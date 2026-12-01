@@ -9,6 +9,7 @@ import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.database.entity.LCItem
@@ -87,6 +88,8 @@ class NativeLibScanReuseInstrumentedTest {
     val directory = "/data/local/tmp/lc-native-reuse-${SystemClock.uptimeMillis()}"
     val fixtures = mapOf(
       "base.apk" to archive("lib/arm64-v8a/libfixture.so", "lib/arm64-v8a/sub/libfixture.so", "lib/armeabi-v7a/libother.so", "assets/libignored.so"),
+      // A STORED entry with bit 3 set has its sizes after the ELF payload.
+      "descriptor.apk" to InstrumentationRegistry.getInstrumentation().context.assets.open("native-stored-descriptor.zip").use { it.readBytes() },
       "empty.apk" to archive("classes.dex"),
       "assets.apk" to archive("assets/libignored.so"),
       "corrupt.apk" to "corrupt archive".toByteArray(),
@@ -99,7 +102,7 @@ class NativeLibScanReuseInstrumentedTest {
         shell("printf '%s' '$encoded' | base64 -d > $directory/$name")
       }
       assertTrue(File("$directory/base.apk").isFile)
-      for (base in listOf("base.apk", "empty.apk", "assets.apk", "corrupt.apk", "missing.apk")) {
+      for (base in listOf("base.apk", "descriptor.apk", "empty.apk", "assets.apk", "corrupt.apk", "missing.apk")) {
         for (split in listOf(false, true)) {
           val target = PackageInfo().apply {
             packageName = "test.native"
@@ -110,6 +113,13 @@ class NativeLibScanReuseInstrumentedTest {
           }
           val expected = BaselineNativeLibReader.getNativeDirLibs(target)
           assertEquals("$base split=$split", expected, NativeLibraryAnalyzer.getNativeDirLibs(target))
+          if (base == "descriptor.apk" && !split) {
+            val item = NativeLibraryAnalyzer.getSourceLibs(target, parseElf = false, parseElfForAbi = ARMV8)
+              .getValue("arm64-v8a").single()
+            assertEquals("libfixture.so", item.name)
+            assertEquals(64L, item.size)
+            assertEquals(ET_DYN, item.elfInfo.elfType)
+          }
           if (base == "base.apk") assertEquals(listOfNotNull("libfixture.so", "libsplit.so".takeIf { split }), expected.map { it.name })
           if (base == "empty.apk" && split) assertEquals(listOf("libsplit.so"), expected.map { it.name })
           for (parseElf in listOf(false, true)) {

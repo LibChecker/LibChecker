@@ -8,9 +8,12 @@ import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.constant.Constants
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -83,7 +86,29 @@ class PrepareApkAnalysisPackageInstrumentedTest {
     }
   }
 
-  private fun useCase(onClose: (Uri) -> Unit): PrepareApkAnalysisPackageUseCase {
+  @Test
+  fun sourceDisappearingDuringCopyReturnsUnreadableAndDeletesPartialApk() = runBlocking {
+    val cache = context.cacheDir
+    val existing = cache.listFiles()!!.toSet()
+    var partialApk: File? = null
+    var reads = 0
+    val useCase = useCase(beforeRead = {
+      if (++reads == 2) {
+        partialApk = cache.listFiles()!!.filterNot(existing::contains)
+          .map { File(it, Constants.TEMP_PACKAGE) }.single { it.length() > 0 }
+        throw IOException("Source disappeared", ErrnoException("read", OsConstants.ENOENT))
+      }
+    })
+    try {
+      assertEquals(PrepareApkAnalysisPackageUseCase.Result.Unreadable, useCase(cache, uri("disappears")))
+      assertEquals(2, reads)
+      assertFalse(requireNotNull(partialApk).parentFile!!.exists())
+    } finally {
+      partialApk?.deleteApkAnalysisCache()
+    }
+  }
+
+  private fun useCase(beforeRead: () -> Unit = {}, onClose: (Uri) -> Unit = {}): PrepareApkAnalysisPackageUseCase {
     val provider = object : ContentProvider() {
       override fun onCreate() = true
       override fun getType(uri: Uri) = "application/vnd.android.package-archive"
@@ -104,6 +129,11 @@ class PrepareApkAnalysisPackageInstrumentedTest {
         )
         return object : AssetFileDescriptor(descriptor, 0, UNKNOWN_LENGTH) {
           override fun createInputStream(): FileInputStream = object : AutoCloseInputStream(this) {
+            override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+              beforeRead()
+              return super.read(buffer, offset, count)
+            }
+
             override fun close() {
               super.close()
               onClose(uri)

@@ -11,6 +11,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -83,6 +84,24 @@ class ManifestReadersTest {
       }
       assertArrayEquals(bytes, ManifestReader.getBytesFromInputStream(input))
       assertFalse(closed)
+    }
+  }
+
+  @Test
+  fun readsKnownSizeDirectlyAndRejectsAnIncorrectZipSize() {
+    val bytes = ByteArray(32 * 1024) { it.toByte() }
+    var readBuffer: ByteArray? = null
+    val input = object : ByteArrayInputStream(bytes) {
+      override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        readBuffer = buffer
+        return super.read(buffer, offset, minOf(length, 997))
+      }
+    }
+    val result = ManifestReader.getBytesFromInputStream(input, bytes.size.toLong())
+    assertArrayEquals(bytes, result)
+    assertSame(readBuffer, result)
+    for (declaredSize in listOf(bytes.size - 1, bytes.size + 1, ManifestReader.MAX_MANIFEST_BYTES + 1)) {
+      assertNull(ManifestReader.getBytesFromInputStream(bytes.inputStream(), declaredSize.toLong()))
     }
   }
 
