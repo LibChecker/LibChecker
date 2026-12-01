@@ -15,13 +15,22 @@ import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValu
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableIntEncodedValue
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.zip.Adler32
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,7 +58,7 @@ class KotlinBuildMetadataDetectorTest {
         }
         val markers = linkedSetOf<String>()
         var visits = 0
-        val result = KotlinBuildMetadataDetector.detect(apk, countedZip, onDexRead = { dex ->
+        val result = KotlinBuildMetadataDetector.detect(apk, countedZip, onR8Dex = { dex ->
           visits++
           markers.addAll(R8BuildMetadataDetector.detect(dex))
         })
@@ -59,6 +68,136 @@ class KotlinBuildMetadataDetectorTest {
         assertEquals(mapOf("classes.dex" to 1, "classes2.dex" to 1), reads)
       }
     }
+  }
+
+  @Test
+  fun largeDexProbeKeepsSplitMarkersAndRejectsUnrelatedStrings() {
+    val negative = largeDex()
+    val kotlinText = negative.copyOf().apply { putSignalAcrossWindow(KOTLIN_METADATA_ANNOTATION) }
+    val r8Text = negative.copyOf().apply { putSignalAcrossWindow(R8_MARKER_PREFIX) }
+    val marker = "~~R8{\"version\":\"9.5.28\"}"
+    val genuine = largeDex(marker)
+    val annotated = largeDex(fixtures = listOf(DexMetadataFixture("fixture.Annotated", listOf(2, 2, 0))))
+    for (compressionMethod in listOf(ZipEntry.STORED, ZipEntry.DEFLATED)) {
+      val apk = temporaryFolder.newFile()
+      ZipOutputStream(apk.outputStream()).use { output ->
+        listOf(negative, kotlinText, r8Text, genuine, annotated).forEachIndexed { index, data ->
+          val entry = ZipEntry(if (index == 0) "classes.dex" else "classes${index + 1}.dex").apply {
+            method = compressionMethod
+            size = data.size.toLong()
+            crc = CRC32().apply { update(data) }.value
+          }
+          output.putNextEntry(entry)
+          output.write(data)
+          output.closeEntry()
+        }
+      }
+      ZipFileCompat(apk).use { zip ->
+        val reads = mutableMapOf<String, Int>()
+        val counted = object : IZipFile by zip {
+          override fun getInputStream(entry: ZipEntry) = zip.getInputStream(entry).also { reads.merge(entry.name, 1, Int::plus) }
+        }
+        val markers = mutableListOf<String>()
+        val metadata = KotlinBuildMetadataDetector.detect(apk, counted, onR8Dex = { markers += R8BuildMetadataDetector.detect(it) })
+        assertEquals("2.2.x", metadata.kotlinVersion)
+        assertEquals(listOf("9.5.28"), markers)
+        assertEquals(listOf(1, 2, 2, 2, 2), reads.values.toList())
+
+        reads.clear()
+        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(apk, counted))
+        assertEquals(listOf(1, 1, 2, 2, 1), reads.values.toList())
+        reads.clear()
+        assertEquals("2.2.x", KotlinBuildMetadataDetector.detect(apk, counted).kotlinVersion)
+        assertEquals(listOf(1, 2, 1, 1, 2), reads.values.toList())
+      }
+    }
+  }
+
+  @Test
+  fun corruptLargeDexDiscardsPartialKotlinInference() {
+    val apk = temporaryFolder.newFile()
+    val bad = largeDex().apply {
+      ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).putInt(52, size)
+      updateDexChecksum()
+    }
+    ZipOutputStream(apk.outputStream()).use { output ->
+      output.putNextEntry(ZipEntry("classes.dex"))
+      output.write(bad)
+      output.closeEntry()
+      output.putNextEntry(ZipEntry("classes2.dex"))
+      output.write(createDex(listOf(DexMetadataFixture("example.App", listOf(2, 1, 0)))))
+      output.closeEntry()
+    }
+    var failures = 0
+    ZipFileCompat(apk).use { zip ->
+      assertEquals(null, KotlinBuildMetadataDetector.detect(apk, zip, onReadFailure = { failures++ }).kotlinVersion)
+    }
+    assertEquals(1, failures)
+  }
+
+  @Test
+  fun boundedNegativeProbeChecksDeclaredLengthAndClosesOnCancellation() {
+    val data = largeDex()
+    val entry = ZipEntry("classes.dex").apply { size = data.size.toLong() }
+    var length = data.size
+    var opened = 0
+    var closed = 0
+    var consumed = 0
+    val zip = object : IZipFile {
+      override fun getZipEntries() = Collections.enumeration(listOf(entry))
+      override fun getEntry(name: String) = entry.takeIf { it.name == name }
+      override fun getInputStream(entry: ZipEntry) = object : ByteArrayInputStream(data.copyOf(length)) {
+        init {
+          opened++
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also { if (it > 0) consumed += it }
+
+        override fun close() {
+          closed++
+        }
+      }
+      override fun close() = error("Borrowed ZIP must stay open")
+    }
+    val apk = File("unused")
+    assertThrows(CancellationException::class.java) {
+      KotlinBuildMetadataDetector.detect(apk, zip, checkCancelled = {
+        if (consumed >= 32 * 1024) throw CancellationException()
+      })
+    }
+    assertTrue(consumed < data.size)
+    assertEquals(1, closed)
+    for (difference in listOf(-1, 1)) {
+      length = data.size + difference
+      var failures = 0
+      KotlinBuildMetadataDetector.detect(apk, zip, onReadFailure = { failures++ })
+      assertEquals(1, failures)
+    }
+    val previousOpens = opened
+    entry.size = MAX_BUILD_METADATA_DEX_BYTES + 1
+    var failures = 0
+    KotlinBuildMetadataDetector.detect(apk, zip, onReadFailure = { failures++ })
+    assertEquals(1, failures)
+    assertEquals(previousOpens, opened)
+    assertEquals(opened, closed)
+  }
+
+  private fun largeDex(marker: String? = null, fixtures: List<DexMetadataFixture> = emptyList()): ByteArray {
+    return createDex(fixtures, marker, padding = "A".repeat(1024 * 1024))
+  }
+
+  private fun ByteArray.putSignalAcrossWindow(signal: String) {
+    val offset = 32 * 1024 - signal.length / 2
+    assertEquals('A'.code.toByte(), this[offset])
+    signal.toByteArray().copyInto(this, offset)
+    updateDexChecksum()
+  }
+
+  private fun ByteArray.updateDexChecksum() {
+    val digest = MessageDigest.getInstance("SHA-1").also { it.update(this, 32, size - 32) }.digest()
+    digest.copyInto(this, 12)
+    val checksum = Adler32().also { it.update(this, 12, size - 12) }.value
+    ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).putInt(8, checksum.toInt())
   }
 
   @Test
@@ -380,7 +519,7 @@ class KotlinBuildMetadataDetectorTest {
     }
   }
 
-  private fun createDex(fixtures: List<DexMetadataFixture>, r8Marker: String? = null): ByteArray {
+  private fun createDex(fixtures: List<DexMetadataFixture>, r8Marker: String? = null, padding: String? = null): ByteArray {
     val classes = fixtures.map { fixture ->
       val metadataAnnotation = ImmutableAnnotation(
         AnnotationVisibility.RUNTIME,
@@ -406,6 +545,7 @@ class KotlinBuildMetadataDetectorTest {
     val pool = DexPool(Opcodes.getDefault())
     classes.forEach(pool::internClass)
     r8Marker?.let(pool.stringSection::intern)
+    padding?.let(pool.stringSection::intern)
     val store = MemoryDataStore()
     pool.writeTo(store)
     return store.data

@@ -44,7 +44,7 @@ object IntentFilterUtils {
     val parsedComponents = mutableListOf<ParsedComponent>()
     ZipFileCompat(File(apkPath)).use { zip ->
       val entry = zip.getEntry(MANIFEST_ENTRY_NAME) ?: return emptyList()
-      val bytes = zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it)) }
+      val bytes = zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it, entry.size)) }
       AxmlReader(bytes).accept(object : AxmlVisitor() {
         override fun child(ns: String?, name: String?): NodeVisitor {
           val child = super.child(ns, name)

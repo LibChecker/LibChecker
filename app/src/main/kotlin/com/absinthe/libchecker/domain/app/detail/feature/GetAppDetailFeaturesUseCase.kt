@@ -317,7 +317,7 @@ class GetAppDetailFeaturesUseCase(
       zip = zip,
       inferenceHints = KotlinVersionInferenceHints.from(packageInfo, componentPackageInfo),
       checkCancelled = checkCancelled,
-      onDexRead = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) }
+      onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) }
     ).toKotlinDialogEntries()
   }
 

@@ -3,9 +3,7 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.fromJson
-import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
@@ -85,16 +83,15 @@ internal object KotlinBuildMetadataDetector {
     loadInferenceHints: (() -> KotlinVersionInferenceHints?)? = null,
     checkCancelled: () -> Unit = {},
     onReadFailure: () -> Unit = {},
-    onDexRead: ((DexBackedDexFile) -> Unit)? = null
+    onR8Dex: ((DexBackedDexFile) -> Unit)? = null
   ): KotlinBuildMetadata {
     checkCancelled()
     val toolingMetadata = readToolingMetadata(zip, onReadFailure)
     val needsInference = toolingMetadata.kotlinVersion == null && inferVersion
-    if (!needsInference && onDexRead == null) return toolingMetadata
+    if (!needsInference && onR8Dex == null) return toolingMetadata
 
     val hints = if (needsInference) loadInferenceHints?.invoke() ?: inferenceHints else null
-    val container = ZipDexContainer2(apk, Opcodes.getDefault(), zip, MAX_BUILD_METADATA_DEX_BYTES, checkCancelled)
-    val dexMetadata = readDexMetadataVersions(container, checkCancelled, onReadFailure, needsInference, onDexRead)
+    val dexMetadata = readDexMetadataVersions(apk, zip, checkCancelled, onReadFailure, needsInference, onR8Dex)
     if (!needsInference) return toolingMetadata
     val scopedDexVersions = dexMetadata.selectVersions(hints)
     if (scopedDexVersions != null) {
@@ -159,41 +156,25 @@ internal object KotlinBuildMetadataDetector {
   }
 
   private fun readDexMetadataVersions(
-    container: ZipDexContainer2,
+    apk: File,
+    zip: IZipFile,
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit,
     readKotlin: Boolean,
-    onDexRead: ((DexBackedDexFile) -> Unit)?
+    onR8Dex: ((DexBackedDexFile) -> Unit)?
   ): List<ClassMetadataVersion> {
-    return runCatching {
-      var failed = false
-      val versions = buildList {
-        container.dexEntryNames.forEach entryLoop@{ entryName ->
-          checkCancelled()
-          try {
-            val dexFile = container.getEntry(entryName)?.dexFile ?: return@entryLoop
-            onDexRead?.invoke(dexFile)
-            if (readKotlin) {
-              dexFile.classes.forEachIndexed { index, classDef ->
-                if (index % 256 == 0) checkCancelled()
-                readClassMetadata(classDef)?.let(::add)
-              }
-            }
-          } catch (e: CancellationException) {
-            throw e
-          } catch (_: Exception) {
-            failed = true
-            onReadFailure()
-          }
+    val versions = mutableListOf<ClassMetadataVersion>()
+    val complete = visitBuildMetadataDexFiles(apk, zip, readKotlin, onR8Dex != null, checkCancelled, onReadFailure) { dexFile ->
+      onR8Dex?.invoke(dexFile)
+      if (readKotlin) {
+        dexFile.classes.forEachIndexed { index, classDef ->
+          if (index % 256 == 0) checkCancelled()
+          readClassMetadata(classDef)?.let(versions::add)
         }
       }
-      // Partial class metadata must not establish a Kotlin version, but other DEX visitors still run.
-      if (failed) emptyList() else versions
-    }.getOrElse {
-      if (it is CancellationException) throw it
-      onReadFailure()
-      emptyList()
     }
+    // Partial class metadata must not establish a Kotlin version, but other DEX visitors still run.
+    return if (complete) versions else emptyList()
   }
 
   private fun readClassMetadata(classDef: ClassDef): ClassMetadataVersion? {
@@ -343,7 +324,6 @@ internal object KotlinBuildMetadataDetector {
   private const val KOTLIN_ANDROID_TARGET = "org.jetbrains.kotlin.gradle.plugin.mpp.KotlinAndroidTarget"
   private const val KOTLIN_ANDROID_PLUGIN = "org.jetbrains.kotlin.gradle.plugin.KotlinAndroidPluginWrapper"
   private const val GRADLE_BUILD_SYSTEM = "Gradle"
-  private const val KOTLIN_METADATA_ANNOTATION = "Lkotlin/Metadata;"
   private const val KOTLIN_METADATA_VERSION_ELEMENT = "mv"
   private const val KOTLIN_MODULE_DIRECTORY = "META-INF/"
   private const val KOTLIN_MODULE_SUFFIX = ".kotlin_module"

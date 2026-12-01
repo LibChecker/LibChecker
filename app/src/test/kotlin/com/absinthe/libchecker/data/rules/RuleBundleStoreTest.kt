@@ -7,6 +7,7 @@ import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -68,10 +69,16 @@ class RuleBundleStoreTest {
     assertEquals(expected.ruleCount, installed.manifest.ruleCount)
     assertEquals(expected.dataVersion, store.candidates().single().manifest.dataVersion)
     store.validateInstalled(installed)
-    File(installed.directory, "rules.db").appendText("corrupt")
+    val databaseDigest = installed.database.sha256()
+    RandomAccessFile(installed.database, "rw").use {
+      // Damage the schema B-tree page type while keeping the SQLite file header intact.
+      it.seek(100)
+      it.writeByte(0)
+    }
     assertThrows(IllegalArgumentException::class.java) { store.validateInstalled(installed) }
-    val repaired = store.install(expected, archive, repairExisting = true)
+    val repaired = store.install(expected, File(installed.directory, "archive.zip"), activate = false, repairExisting = true)
     store.validateInstalled(repaired)
+    assertEquals(databaseDigest, repaired.database.sha256())
     assertEquals(expected.dataVersion, store.candidates().single().manifest.dataVersion)
   }
 

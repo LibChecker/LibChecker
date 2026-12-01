@@ -8,6 +8,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat;
 import org.apache.commons.io.IOUtils;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,7 +82,18 @@ public class ManifestReader {
   }
 
   public static byte[] getBytesFromInputStream(InputStream inputStream) {
-    try (ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+    return getBytesFromInputStream(inputStream, -1);
+  }
+
+  public static byte[] getBytesFromInputStream(InputStream inputStream, long entrySize) {
+    if (entrySize > MAX_MANIFEST_BYTES) return null;
+    try {
+      if (entrySize >= 0) {
+        byte[] bytes = new byte[(int) entrySize];
+        new DataInputStream(inputStream).readFully(bytes);
+        return inputStream.read() == -1 ? bytes : null;
+      }
+      ByteArrayOutputStream bos = new ByteArrayOutputStream();
       if (IOUtils.copyLarge(inputStream, bos, 0, MAX_MANIFEST_BYTES) == MAX_MANIFEST_BYTES
           && inputStream.read() != -1) {
         throw new IOException("Manifest exceeds size limit");
@@ -98,7 +110,7 @@ public class ManifestReader {
       ZipEntry entry = zip.getEntry("AndroidManifest.xml");
       if (entry == null || entry.getSize() > MAX_MANIFEST_BYTES) return;
       try (InputStream input = zip.getInputStream(entry)) {
-        acceptManifest(getBytesFromInputStream(input), visitor);
+        acceptManifest(getBytesFromInputStream(input, entry.getSize()), visitor);
       }
     } catch (Exception e) {
       Timber.w(e);
