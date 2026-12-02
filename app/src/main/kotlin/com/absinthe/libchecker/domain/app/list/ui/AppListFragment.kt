@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.STATUS_INIT_END
@@ -144,6 +145,19 @@ class AppListFragment :
         wireListScreenChrome(this)
         layoutManager = createListScreenLayoutManager(resources.configuration)
         setHasFixedSize(true)
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+          val firstRow = getChildAt(0) as? AppItemView ?: return@addOnLayoutChangeListener
+          val rowType = getChildViewHolder(firstRow).itemViewType
+          recycledViewPool.setMaxRecycledViews(rowType, childCount.coerceIn(5, 16))
+        }
+        addRecyclerListener { holder ->
+          (holder.itemView as? AppItemView)?.container?.resetIconToPlaceholder()
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+          viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            list.prefetchAdjacentAppIcons(appAdapter)
+          }
+        }
         FastScrollerBuilder(this).useMd2Style().build()
         resetScrollbarNavigationReveal =
           ListScreenChrome.installScrollbarNavigationReveal(

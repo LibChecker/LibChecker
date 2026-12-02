@@ -1,12 +1,18 @@
 package com.absinthe.libchecker.macrobenchmark
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
+import android.os.Trace
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
+import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -69,6 +75,96 @@ class AppListBenchmark {
       )
     ) {
       "App list did not keep visible package rows after scrolling"
+    }
+  }
+
+  @Test
+  fun flingAndJumpHomeAppList() {
+    if (InstrumentationRegistry.getArguments().getString("homeGestureOnly").toBoolean()) {
+      // Run the same journey once when an external Perfetto session owns the trace.
+      MacrobenchmarkScope(TARGET_PACKAGE, true).apply {
+        performHomeGestures(openHomeList())
+      }
+      return
+    }
+    lateinit var list: AccessibilityNodeInfo
+    benchmarkRule.measureRepeated(
+      packageName = TARGET_PACKAGE,
+      metrics = listOf(FrameTimingMetric()),
+      compilationMode = CompilationMode.None(),
+      iterations = 5,
+      setupBlock = { list = openHomeList() },
+      measureBlock = { performHomeGestures(list) }
+    )
+  }
+
+  private fun MacrobenchmarkScope.openHomeList(): AccessibilityNodeInfo {
+    requireUncontaminatedBenchmarkEnvironment()
+    pressHome()
+    startActivityAndWait {
+      it.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
+    }
+    check(device.wait(Until.hasObject(By.pkg(TARGET_PACKAGE).textStartsWith(PACKAGE_NAME_PREFIX)), UI_TIMEOUT_MS)) {
+      "Home did not show package rows"
+    }
+    return checkNotNull(device.findObject(By.res(ANDROID_PACKAGE, APP_LIST_RES_ID))).accessibilityNodeInfo
+  }
+
+  private fun MacrobenchmarkScope.performHomeGestures(list: AccessibilityNodeInfo) {
+    val bounds = Rect().also(list::getBoundsInScreen)
+    val upper = bounds.top + bounds.height() * 3 / 10
+    val lower = bounds.top + bounds.height() * 8 / 10
+    val x = bounds.centerX()
+    traceGesture("homeFlingForward") {
+      repeat(3) {
+        check(device.swipe(x, lower, x, upper, 7))
+        SystemClock.sleep(120)
+      }
+    }
+    traceGesture("homeFlingReverse") {
+      repeat(2) {
+        check(device.swipe(x, upper, x, lower, 7))
+        SystemClock.sleep(120)
+      }
+    }
+    val before = list.firstVisibleRow()
+    val count = checkNotNull(list.collectionInfo).rowCount
+    check(count > 0 && before >= 0) { "Cannot read row positions before fast scrolling" }
+    val resources = InstrumentationRegistry.getInstrumentation().context.resources
+    // The MD2 track has a 48dp hit area. Stay inside it and away from the back-gesture edge.
+    val inset = (32 * resources.displayMetrics.density).toInt()
+    val edgeX = if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) bounds.left + inset else bounds.right - inset
+    val towardsEnd = before < count / 2
+    val start = bounds.top + bounds.height() * (if (towardsEnd) 25 else 75) / 100
+    val end = bounds.top + bounds.height() * (if (towardsEnd) 85 else 15) / 100
+    traceGesture("homeFastScrollbar") {
+      check(device.swipe(edgeX, start, edgeX, end, 16))
+      SystemClock.sleep(150)
+    }
+    val after = list.firstVisibleRow()
+    val distance = if (towardsEnd) after - before else before - after
+    // A normal swipe moves rows in the opposite direction to a scrollbar drag.
+    check(after >= 0 && distance >= maxOf(1, count / 5)) {
+      "Fast scrollbar did not jump across the list: first row $before -> $after of $count"
+    }
+  }
+
+  private fun AccessibilityNodeInfo.firstVisibleRow(): Int {
+    check(refresh()) { "Home RecyclerView disappeared during the gesture" }
+    for (index in 0 until childCount) {
+      val child = getChild(index) ?: continue
+      val row = child.collectionItemInfo?.rowIndex
+      if (row != null && row >= 0 && child.isVisibleToUser) return row
+    }
+    return -1
+  }
+
+  private inline fun traceGesture(name: String, block: () -> Unit) {
+    Trace.beginSection(name)
+    try {
+      block()
+    } finally {
+      Trace.endSection()
     }
   }
 

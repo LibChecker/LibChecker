@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.model
 
 import android.content.Context
-import android.content.pm.PackageInfo
 import androidx.annotation.DrawableRes
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
@@ -10,7 +9,7 @@ import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 
 data class AppListItemViewState(
-  val packageInfo: PackageInfo?,
+  val icon: AppListItemIconDisplay?,
   val isPackageMissing: Boolean,
   val versionInfo: String,
   val abiInfo: CharSequence,
@@ -52,7 +51,7 @@ data class AppListItemViewState(
         .append(buildVersionsInfo)
 
       return AppListItemViewState(
-        packageInfo = packageState.packageInfo,
+        icon = AppListItemIconDisplay.create(context, item.packageName, packageState.packageInfo),
         isPackageMissing = packageState.packageInfo == null && item.packageName != Constants.EXAMPLE_PACKAGE,
         versionInfo = "${item.versionName} (${item.versionCode})",
         abiInfo = abiInfo,

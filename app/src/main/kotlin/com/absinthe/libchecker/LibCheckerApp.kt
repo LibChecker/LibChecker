@@ -37,7 +37,7 @@ import com.absinthe.libchecker.ui.base.PackageIconFetcherFactory
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.UiUtils
-import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.apk.PackageIconKey
 import com.absinthe.libchecker.utils.timber.FileLoggingTree
 import com.absinthe.libchecker.utils.timber.ReleaseTree
 import com.absinthe.libchecker.utils.timber.ThreadAwareDebugTree
@@ -48,7 +48,6 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import me.zhanghai.android.appiconloader.AppIconLoader
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -113,8 +112,8 @@ class LibCheckerApp : Application() {
           add(SvgDecoder.Factory())
           @OptIn(ExperimentalCoilApi::class)
           add(OkHttpNetworkFetcherFactory(cacheStrategy = { CacheControlCacheStrategy() }))
-          add(Keyer<PackageInfo> { info, options -> AppIconLoader.getIconKey(info, options.context) })
-          add(PackageIconFetcherFactory(AppIconLoader(40.dp, false, this@LibCheckerApp)))
+          add(Keyer<PackageInfo> { info, options -> PackageIconKey.create(info, options.context)?.value })
+          add(PackageIconFetcherFactory())
         }
         .build()
     }

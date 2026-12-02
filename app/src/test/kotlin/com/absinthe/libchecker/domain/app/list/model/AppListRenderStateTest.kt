@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.domain.app.list.model
 
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.utils.apk.PackageIconKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -10,10 +12,11 @@ class AppListRenderStateTest {
   @Test
   fun `merges prepared rows without losing shared render inputs`() {
     val first = itemViewState("1.0")
-    val second = itemViewState("2.0")
-    val packageInfo = PackageInfo()
+    val oldIcon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("second:1:0", 40))
+    val updatedIcon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("second:2:0", 40))
+    val second = itemViewState("2.0").copy(icon = updatedIcon)
     val initial = AppListRenderState(
-      iconPackageInfos = mapOf("second" to packageInfo),
+      pendingIcons = mapOf("second" to oldIcon),
       itemViewStates = mapOf("first" to first),
       fallbackDisplayOptions = 7,
       highlightText = "sample"
@@ -24,7 +27,9 @@ class AppListRenderStateTest {
     assertEquals(listOf("first", "second"), merged.itemViewStates.keys.toList())
     assertSame(first, merged.itemViewStates["first"])
     assertSame(second, merged.itemViewStates["second"])
-    assertSame(packageInfo, merged.iconPackageInfos["second"])
+    assertSame(oldIcon, initial.iconFor("second"))
+    assertSame(updatedIcon, merged.iconFor("second"))
+    assertNull(merged.pendingIcons["second"])
     assertEquals(7, merged.fallbackDisplayOptions)
     assertEquals("sample", merged.highlightText)
   }
@@ -38,7 +43,7 @@ class AppListRenderStateTest {
 
   private fun itemViewState(versionInfo: String): AppListItemViewState {
     return AppListItemViewState(
-      packageInfo = null,
+      icon = null,
       isPackageMissing = false,
       versionInfo = versionInfo,
       abiInfo = "arm64-v8a",

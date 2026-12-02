@@ -1,17 +1,19 @@
 package com.absinthe.libchecker.domain.app.list.usecase
 
+import android.content.Context
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_FILTER_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_CONTENT
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES
+import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 
 class GetAppListContentUseCase(
-  private val ownPackageName: String,
+  private val context: Context,
   private val appListRepository: AppListRepository,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val filterAppListItemsUseCase: FilterAppListItemsUseCase,
@@ -39,9 +41,13 @@ class GetAppListContentUseCase(
         )
       }
       val packageStateSnapshot = buildAppListItemViewStatesUseCase.createPackageStateSnapshot()
-      val iconPackageInfos = filteredItems.mapNotNull { item ->
-        packageStateSnapshot.applicationMap[item.packageName]?.let { item.packageName to it }
-      }.toMap()
+      val pendingIcons = buildMap {
+        for (index in request.initialItemViewStateCount until filteredItems.size) {
+          val name = filteredItems[index].packageName
+          val icon = AppListItemIconDisplay.create(context, name, packageStateSnapshot.applicationMap[name])
+          if (icon != null) put(name, icon)
+        }
+      }
       val itemViewStates = traceAppListSuspendSection(TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES) {
         buildAppListItemViewStatesUseCase(
           BuildAppListItemViewStatesUseCase.Request(
@@ -56,7 +62,7 @@ class GetAppListContentUseCase(
         backingPackageNames = dbItems.mapTo(mutableSetOf()) { it.packageName },
         items = filteredItems,
         renderState = AppListRenderState(
-          iconPackageInfos = iconPackageInfos,
+          pendingIcons = pendingIcons,
           itemViewStates = itemViewStates,
           fallbackDisplayOptions = displayOptions,
           highlightText = request.keyword
@@ -71,7 +77,7 @@ class GetAppListContentUseCase(
   }
 
   private fun isOnlySelfApp(items: Collection<LCItem>): Boolean {
-    return items.size == 1 && items.first().packageName == ownPackageName
+    return items.size == 1 && items.first().packageName == context.packageName
   }
 
   data class Request(

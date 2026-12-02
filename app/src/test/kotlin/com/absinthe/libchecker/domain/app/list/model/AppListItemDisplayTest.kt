@@ -2,8 +2,10 @@ package com.absinthe.libchecker.domain.app.list.model
 
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.utils.apk.PackageIconKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,9 +14,9 @@ class AppListItemDisplayTest {
 
   @Test
   fun createsRenderableDisplayForAppListItem() {
-    val packageInfo = PackageInfo()
+    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("example:1:0", 40))
     val viewState = newViewState(
-      packageInfo = packageInfo,
+      icon = icon,
       versionInfo = "2.5.5 (2761)",
       packageBadge = AppListItemViewState.PackageBadge.Frozen
     )
@@ -27,8 +29,7 @@ class AppListItemDisplayTest {
       chips = listOf("VoIP Service Kit", "Security Paste View")
     )
 
-    assertTrue(display.icon.usePackageIcon)
-    assertSame(packageInfo, display.icon.packageInfo)
+    assertSame(icon, display.icon)
     assertEquals("LibChecker", display.identity.label)
     assertEquals("com.absinthe.libchecker", display.identity.packageName)
     assertTrue(display.identity.showMissingPackageStrikeThrough)
@@ -43,18 +44,17 @@ class AppListItemDisplayTest {
 
   @Test
   fun usesPreparedIconWhileMetadataStateIsPending() {
-    val packageInfo = PackageInfo()
+    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("example:1:0", 40))
 
     val display = AppListItemDisplay.create(
       label = "Example app",
       packageName = "com.example.app",
-      viewState = newViewState(packageInfo = null),
-      iconPackageInfo = packageInfo,
+      viewState = newViewState(),
+      icon = icon,
       showMissingPackageStrikeThrough = false
     )
 
-    assertTrue(display.icon.usePackageIcon)
-    assertSame(packageInfo, display.icon.packageInfo)
+    assertSame(icon, display.icon)
   }
 
   @Test
@@ -62,21 +62,21 @@ class AppListItemDisplayTest {
     val display = AppListItemDisplay.create(
       label = "Example",
       packageName = Constants.EXAMPLE_PACKAGE,
-      viewState = newViewState(packageInfo = PackageInfo()),
+      viewState = newViewState(),
       showMissingPackageStrikeThrough = false
     )
 
-    assertFalse(display.icon.usePackageIcon)
+    assertNull(display.icon)
     assertFalse(display.identity.showMissingPackageStrikeThrough)
   }
 
   private fun newViewState(
-    packageInfo: PackageInfo? = null,
+    icon: AppListItemIconDisplay? = null,
     versionInfo: String = "",
     packageBadge: AppListItemViewState.PackageBadge? = null
   ): AppListItemViewState {
     return AppListItemViewState(
-      packageInfo = packageInfo,
+      icon = icon,
       isPackageMissing = false,
       versionInfo = versionInfo,
       abiInfo = "arm64-v8a, Target: 37",
