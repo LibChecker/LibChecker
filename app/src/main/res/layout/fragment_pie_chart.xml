@@ -18,16 +18,13 @@
     android:layout_height="0dp"
     android:layout_weight="1">
 
-    <com.google.android.flexbox.FlexboxLayout
+    <com.absinthe.libchecker.view.app.WrappingRowLayout
       android:id="@+id/features_container"
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:overScrollMode="never"
       android:padding="4dp"
       android:scrollbars="none"
-      app:flexDirection="row"
-      app:flexWrap="wrap"
-      app:justifyContent="flex_start"
       app:layout_constraintEnd_toEndOf="parent"
       app:layout_constraintStart_toStartOf="parent"
       app:layout_constraintTop_toTopOf="parent" />

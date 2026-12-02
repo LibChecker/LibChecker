@@ -2,7 +2,7 @@ package com.absinthe.libchecker.domain.snapshot.track.ui.adapter
 
 import android.view.ContextThemeWrapper
 import android.view.ViewGroup
-import coil.load
+import coil3.load
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.track.model.TrackedAppListItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.view.TrackItemView

@@ -151,7 +151,7 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
     }
     when (val summary = displayData.summary) {
       LocalePreferenceSummary.FollowSystem -> {
-        languagePreference.summary = getString(rikka.core.R.string.follow_system)
+        languagePreference.summary = getString(R.string.array_dark_mode_system)
       }
 
       is LocalePreferenceSummary.LocaleName -> {

@@ -43,7 +43,7 @@ dependencies track AGP; they are not packaged into the application.
 
 ## Keep-rule boundaries
 
-- `android-defaults.keep` mirrors AGP 9.4.1 defaults without blanket `View`
+- `android-defaults.keep` mirrors AGP 9.5.3 defaults without blanket `View`
   property retention. Current app and dependency animations use typed properties,
   `ValueAnimator`, or named platform properties. Keep custom named targets
   explicitly if introducing them, including ConstraintLayout custom attributes

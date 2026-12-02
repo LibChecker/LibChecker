@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rikka.widget.borderview.BorderRecyclerView xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto"
+  android:id="@android:id/list"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="?android:attr/colorBackground"
+  android:clipToPadding="false"
+  android:overScrollMode="never"
+  android:paddingBottom="@dimen/settings_list_vertical_padding"
+  android:scrollbars="none"
+  app:borderBottomVisibility="never"
+  app:borderTopDrawable="@null"
+  app:borderTopVisibility="whenTop"
+  app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />

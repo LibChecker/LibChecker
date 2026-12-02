@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="about_contributor_details" translatable="false">Russian &amp; Ukrainian Translation: <a href="https://t.me/tommynok">tommynok</a>\nHarmony OS detection methods: <a href="https://t.me/dear_su1216">su1216</a>\nBug Reporter: <a href="https://www.coolapk.com/u/1382006">LiuXing</a>\nBug Reporter: <a href="https://t.me/Flyzc">Flyzc</a>\nBug Fix: <a href="https://github.com/KRLHY">KR LHY</a></string>
   <string name="app_name" translatable="false">LibChecker</string>
   <string name="apk" translatable="false">APK</string>
   <string name="url" translatable="false">URL</string>

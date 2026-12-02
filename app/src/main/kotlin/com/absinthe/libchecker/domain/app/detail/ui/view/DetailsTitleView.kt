@@ -26,10 +26,7 @@ import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AlwaysMarqueeTextView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderer
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 
 class DetailsTitleView(
   context: Context,
@@ -100,7 +97,7 @@ class DetailsTitleView(
   }
 
   fun setAbiLabels(abis: List<AbiLabelNode>, tintAbiLabels: Boolean) {
-    abiLabelsFlexLayout.removeAllViews()
+    abiLabelsLayout.removeAllViews()
     abis.forEach {
       val res = when (it.abi) {
         Constants.ARMV8 -> R.drawable.ic_abi_label_arm64_v8a
@@ -140,11 +137,11 @@ class DetailsTitleView(
           v.drawable.setTint(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
         }
       }
-      abiLabelsFlexLayout.addView(view)
+      abiLabelsLayout.addView(view)
     }
   }
 
-  private val abiLabelsFlexLayout = FlexboxLayout(context).apply {
+  private val abiLabelsLayout = WrappingRowLayout(context).apply {
     layoutParams = LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT,
       ViewGroup.LayoutParams.WRAP_CONTENT
@@ -155,9 +152,6 @@ class DetailsTitleView(
     isHorizontalScrollBarEnabled = false
     clipToPadding = false
     clipChildren = false
-    flexWrap = FlexWrap.WRAP
-    justifyContent = JustifyContent.FLEX_START
-    flexDirection = FlexDirection.ROW
     this@DetailsTitleView.addView(this)
   }
 
@@ -190,10 +184,10 @@ class DetailsTitleView(
         extraInfoView.defaultHeightMeasureSpec(this)
       )
     }
-    if (abiLabelsFlexLayout.measuredWidth > textWidth) {
-      abiLabelsFlexLayout.measure(
+    if (abiLabelsLayout.measuredWidth > textWidth) {
+      abiLabelsLayout.measure(
         textWidth.toExactlyMeasureSpec(),
-        abiLabelsFlexLayout.defaultHeightMeasureSpec(this)
+        abiLabelsLayout.defaultHeightMeasureSpec(this)
       )
     }
     val basicInfoTotalHeight =
@@ -201,8 +195,8 @@ class DetailsTitleView(
         packageNameView.measuredHeight +
         versionInfoView.measuredHeight +
         extraInfoView.measuredHeight +
-        abiLabelsFlexLayout.measuredHeight +
-        abiLabelsFlexLayout.marginTop
+        abiLabelsLayout.measuredHeight +
+        abiLabelsLayout.marginTop
     setMeasuredDimension(
       measuredWidth,
       paddingTop +
@@ -218,7 +212,7 @@ class DetailsTitleView(
     packageNameView.layout(appNameXOffset, appNameView.bottom)
     versionInfoView.layout(appNameXOffset, packageNameView.bottom)
     extraInfoView.layout(appNameXOffset, versionInfoView.bottom)
-    abiLabelsFlexLayout.layout(appNameXOffset, extraInfoView.bottom + abiLabelsFlexLayout.marginTop)
+    abiLabelsLayout.layout(appNameXOffset, extraInfoView.bottom + abiLabelsLayout.marginTop)
   }
 }
 

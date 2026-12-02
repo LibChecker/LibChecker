@@ -3,9 +3,12 @@ package com.absinthe.libchecker.domain.about.ui.view
 import android.content.Context
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatImageView
-import coil.load
-import coil.request.CachePolicy
-import coil.transform.CircleCropTransformation
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.target
+import coil3.request.transformations
+import coil3.transform.CircleCropTransformation
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.about.model.DeveloperInfo
 import com.absinthe.libchecker.utils.extensions.dp
@@ -32,16 +35,7 @@ class DeveloperItemView(context: Context) : MaterialCardView(context) {
   }
 
   fun bind(item: DeveloperInfo, onClick: () -> Unit) {
-    val avatarCacheKey = "developer_avatar:${item.avatarUrl}"
-    row.icon.load(item.avatarUrl) {
-      memoryCacheKey(avatarCacheKey)
-      diskCacheKey(avatarCacheKey)
-      placeholderMemoryCacheKey(avatarCacheKey)
-      memoryCachePolicy(CachePolicy.ENABLED)
-      diskCachePolicy(CachePolicy.ENABLED)
-      networkCachePolicy(CachePolicy.ENABLED)
-      transformations(CircleCropTransformation())
-    }
+    context.imageLoader.enqueue(developerAvatarRequest(context, item.avatarUrl).target(row.icon).build())
     row.name.text = item.name
     row.description.text = item.desc
     contentDescription = listOf(item.name, item.desc).joinToString()
@@ -66,4 +60,16 @@ class DeveloperItemView(context: Context) : MaterialCardView(context) {
       setLeadingView(icon)
     }
   }
+}
+
+internal fun developerAvatarRequest(context: Context, url: String): ImageRequest.Builder {
+  val key = "developer_avatar:$url"
+  return ImageRequest.Builder(context)
+    .data(url)
+    .memoryCacheKey(key)
+    .diskCacheKey(key)
+    .placeholderMemoryCacheKey(key)
+    // Show the last avatar while the HTTP cache checks freshness.
+    .memoryCachePolicy(CachePolicy.WRITE_ONLY)
+    .transformations(CircleCropTransformation())
 }

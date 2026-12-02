@@ -5,7 +5,6 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import java.io.File
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,7 +24,7 @@ class CaptureInstalledSnapshotReuseTest {
       resourceStatsAvailable = false
     )
 
-    assertFalse(snapshot.isReusableForCapture(packageInfo, shouldSaveFullSnapshot = false))
+    assertFalse(snapshot.isReusableForCapture(packageInfo))
   }
 
   @Test
@@ -33,7 +32,7 @@ class CaptureInstalledSnapshotReuseTest {
     val packageInfo = packageInfo()
     val snapshot = snapshotItem(packageInfo).copy(statsVersion = 0)
 
-    assertFalse(snapshot.isReusableForCapture(packageInfo, shouldSaveFullSnapshot = false))
+    assertFalse(snapshot.isReusableForCapture(packageInfo))
   }
 
   private fun packageInfo(): PackageInfo {

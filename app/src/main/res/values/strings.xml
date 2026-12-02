@@ -108,6 +108,17 @@
   <string name="settings_github_token_dialog_hint">Personal access token</string>
   <string name="settings_github_token_clear">Clear</string>
   <string name="about_info">This app is used to view the third-party libraries used by applications in your device.</string>
+  <string name="about_devs">Devs</string>
+  <string name="about_contribs">Contribs</string>
+  <string name="about_contributors">Contributors</string>
+  <string name="about_credits">Credits</string>
+  <string name="about_libraries">Open-source licenses</string>
+  <string name="about_libraries_unavailable">Library information is unavailable</string>
+  <string name="about_website">Website</string>
+  <string name="about_version">Version %1$s (%2$d)</string>
+  <string name="about_acknowledgement">Acknowledgement</string>
+  <string name="about_declaration">Declaration</string>
+  <string name="about_privacy_policy">Privacy Policy</string>
   <string name="resource_declaration">Part of the resources in the application comes from: </string>
   <string name="library_declaration">All marked libraries information in LibChecker comes from the development documentation or code repository of the SDK to which it belongs. If the information is incorrect, please contact: absinthe@absinthe.life</string>
 

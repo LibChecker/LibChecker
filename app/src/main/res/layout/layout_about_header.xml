@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:gravity="center_horizontal"
+  android:orientation="vertical"
+  android:paddingTop="16dp">
+
+  <ImageView
+    android:layout_width="72dp"
+    android:layout_height="72dp"
+    android:importantForAccessibility="no"
+    android:src="@mipmap/ic_launcher" />
+
+  <TextView
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="8dp"
+    android:text="@string/app_name"
+    android:textAppearance="?attr/textAppearanceTitleLarge" />
+
+  <TextView
+    android:id="@+id/version"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+  <TextView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginVertical="8dp"
+    android:gravity="center"
+    android:text="@string/about_info"
+    android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+  <HorizontalScrollView
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:scrollbars="none">
+
+    <LinearLayout
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:orientation="horizontal">
+
+      <com.google.android.material.button.MaterialButton
+        android:id="@+id/devs"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/about_devs" />
+
+      <com.google.android.material.button.MaterialButton
+        android:id="@+id/contribs"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/about_contribs" />
+
+      <com.google.android.material.button.MaterialButton
+        android:id="@+id/credits"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/about_credits" />
+    </LinearLayout>
+  </HorizontalScrollView>
+
+  <include
+    android:id="@+id/libraries_title"
+    layout="@layout/preference_category_m3e" />
+
+  <TextView
+    android:id="@+id/status"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingVertical="12dp"
+    android:text="@string/loading"
+    android:textAppearance="?attr/textAppearanceBodyMedium" />
+</LinearLayout>

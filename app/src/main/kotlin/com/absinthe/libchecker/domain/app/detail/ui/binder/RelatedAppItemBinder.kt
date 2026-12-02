@@ -3,7 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.ui.binder
 import android.text.SpannableString
 import android.text.style.ImageSpan
 import androidx.core.view.isVisible
-import coil.load
+import coil3.load
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView

@@ -21,12 +21,9 @@ import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
 
 class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
 
@@ -144,21 +141,18 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     ViewCompat.setAccessibilityHeading(this, true)
   }
 
-  private fun createOptionsLayout(): FlexboxLayout {
-    return FlexboxLayout(context).apply {
+  private fun createOptionsLayout(): WrappingRowLayout {
+    return WrappingRowLayout(context).apply {
       layoutParams = LayoutParams(
         LayoutParams.MATCH_PARENT,
         LayoutParams.WRAP_CONTENT
       ).also {
         it.topMargin = 8.dp
       }
-      flexWrap = FlexWrap.WRAP
-      justifyContent = JustifyContent.FLEX_START
-      flexDirection = FlexDirection.ROW
     }
   }
 
-  private fun FlexboxLayout.renderOptions(
+  private fun WrappingRowLayout.renderOptions(
     items: List<MenuOptionItem>,
     onCheckedChanged: (MenuOptionItem, Boolean) -> Unit
   ) {

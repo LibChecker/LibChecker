@@ -35,9 +35,6 @@
 -renamesourcefileattribute SourceFile
 
 # R8 full mode
-# Once
--keep,allowobfuscation,allowshrinking class jonathanfinerty.once.PersistedMap
-
 # FragmentFactory calls these constructors by reflection, including class-based transactions.
 -keepclassmembers,allowoptimization class * extends androidx.fragment.app.Fragment {
     public <init>();

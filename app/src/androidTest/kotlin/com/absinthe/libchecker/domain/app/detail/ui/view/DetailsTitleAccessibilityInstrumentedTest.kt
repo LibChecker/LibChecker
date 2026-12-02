@@ -24,7 +24,6 @@ import com.absinthe.libchecker.domain.app.detail.ui.adapter.node.AbiLabelNode
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.view.CollapsedToolbarView
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
-import com.google.android.flexbox.FlexboxLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -128,7 +127,7 @@ class DetailsTitleAccessibilityInstrumentedTest {
             )
           }
           parent.addView(title)
-          val badges = title.getChildAt(title.childCount - 1) as FlexboxLayout
+          val badges = title.getChildAt(title.childCount - 1) as ViewGroup
           assertTrue(title.isAttachedToWindow)
           assertTrue(badges.getChildAt(0).isAttachedToWindow)
           // Exercise wrapping as well as the ordinary single-badge case below.
@@ -136,10 +135,14 @@ class DetailsTitleAccessibilityInstrumentedTest {
           title.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), 0)
           title.layout(0, 0, title.measuredWidth, title.measuredHeight)
           assertTrue(badges.top >= title.extraInfoView.bottom)
+          val firstBadge = badges.getChildAt(0)
+          assertTrue(badges.getChildAt(abis.lastIndex).top >= firstBadge.bottom)
           if (direction == View.LAYOUT_DIRECTION_RTL) {
             assertEquals(title.appNameView.right, badges.right)
+            assertEquals(badges.width - badges.paddingStart, firstBadge.right)
           } else {
             assertEquals(title.appNameView.left, badges.left)
+            assertEquals(badges.paddingStart, firstBadge.left)
           }
           for (index in abis.indices) {
             val badge = badges.getChildAt(index)
@@ -180,6 +183,28 @@ class DetailsTitleAccessibilityInstrumentedTest {
           assertEquals(0, badges.childCount)
           parent.removeView(title)
         }
+      }
+    }
+  }
+
+  @Test
+  fun abiBadgeFitsWhenTheWholeRowIsNarrowerThanOneBadge() {
+    withAttachedContainer { parent ->
+      val context = ContextThemeWrapper(parent.context, R.style.AppTheme)
+      val title = DetailsTitleView(context)
+      parent.addView(title)
+      title.setAbiLabels(listOf(AbiLabelNode(Constants.ARMV8, true, "arm64-v8a", true)), false)
+      val row = title.getChildAt(title.childCount - 1) as ViewGroup
+      val badge = row.getChildAt(0)
+      val width = (30 * context.resources.displayMetrics.density).toInt()
+      for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+        row.layoutDirection = direction
+        row.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        row.layout(0, 0, width, row.measuredHeight)
+        val params = badge.layoutParams as ViewGroup.MarginLayoutParams
+        assertTrue(badge.width > 0)
+        assertEquals(params.leftMargin, badge.left)
+        assertEquals(width - params.rightMargin, badge.right)
       }
     }
   }

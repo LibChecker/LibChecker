@@ -2,14 +2,20 @@ package com.absinthe.libchecker
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageParser
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.window.embedding.RuleController
 import androidx.window.embedding.SplitController
-import coil.Coil
-import coil.ImageLoader
-import coil.decode.SvgDecoder
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.key.Keyer
+import coil3.network.cachecontrol.CacheControlCacheStrategy
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 import com.absinthe.libchecker.app.MainLooperFilter
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.database.RulesRepository
@@ -27,6 +33,7 @@ import com.absinthe.libchecker.di.snapshotTimeNodeModule
 import com.absinthe.libchecker.di.snapshotTrackModule
 import com.absinthe.libchecker.di.statisticsChartModule
 import com.absinthe.libchecker.di.statisticsReferenceModule
+import com.absinthe.libchecker.ui.base.PackageIconFetcherFactory
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.UiUtils
@@ -38,12 +45,10 @@ import com.absinthe.libraries.utils.utils.Utility
 import com.google.android.material.color.DynamicColors
 import com.jakewharton.processphoenix.ProcessPhoenix
 import java.io.File
-import jonathanfinerty.once.Once
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import me.zhanghai.android.appiconloader.coil.AppIconFetcher
-import me.zhanghai.android.appiconloader.coil.AppIconKeyer
+import me.zhanghai.android.appiconloader.AppIconLoader
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.startKoin
@@ -98,17 +103,18 @@ class LibCheckerApp : Application() {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(GlobalValues.locale))
     }
     AppCompatDelegate.setDefaultNightMode(UiUtils.getNightMode())
-    Once.initialise(this)
     DynamicColors.applyToActivitiesIfAvailable(this)
     initSplitController()
 
-    Coil.setImageLoader {
+    SingletonImageLoader.setSafe {
       ImageLoader.Builder(this)
         .crossfade(true)
         .components {
           add(SvgDecoder.Factory())
-          add(AppIconKeyer())
-          add(AppIconFetcher.Factory(40.dp, false, this@LibCheckerApp))
+          @OptIn(ExperimentalCoilApi::class)
+          add(OkHttpNetworkFetcherFactory(cacheStrategy = { CacheControlCacheStrategy() }))
+          add(Keyer<PackageInfo> { info, options -> AppIconLoader.getIconKey(info, options.context) })
+          add(PackageIconFetcherFactory(AppIconLoader(40.dp, false, this@LibCheckerApp)))
         }
         .build()
     }

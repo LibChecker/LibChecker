@@ -11,10 +11,10 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import coil.load
+import coil3.load
+import coil3.request.transformations
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentPieChartBinding
@@ -37,6 +37,7 @@ import com.absinthe.libchecker.ui.base.SaturationTransformation
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.Chart
@@ -50,7 +51,6 @@ import com.github.mikephil.charting.listener.OnChartValueSelectedListener
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
-import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 
 class ChartFragment :
@@ -352,8 +352,7 @@ class ChartFragment :
           ViewGroup.LayoutParams.WRAP_CONTENT
         )
         chip.setOnClickListener {
-          ClipboardUtils.put(context, ApiManager.ANDROID_VERSION_DISTRIBUTION_URL)
-          VersionCompat.showCopiedOnClipboardToast(context)
+          context.copyToClipboard(ApiManager.ANDROID_VERSION_DISTRIBUTION_URL)
         }
         if (viewModel.distributionLastUpdateTime.value.isNotEmpty()) {
           subtitle.text = getDistDashboardSubtitle(viewModel.distributionLastUpdateTime.value)

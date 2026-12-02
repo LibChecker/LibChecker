@@ -24,8 +24,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.settings.presentation.SettingsViewModel
 import com.absinthe.libchecker.ui.base.IAppBarContainer
-import com.absinthe.libchecker.ui.base.IListController
-import com.absinthe.libchecker.ui.base.IListControllerHost
 import com.absinthe.libchecker.ui.preference.applyM3eLayoutResources
 import com.absinthe.libchecker.ui.preference.buildPreferenceItemRenderState
 import com.absinthe.libchecker.ui.preference.findPreferencePosition
@@ -37,10 +35,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import rikka.recyclerview.fixEdgeEffect
 import rikka.widget.borderview.BorderRecyclerView
-import rikka.widget.borderview.BorderView
-import rikka.widget.borderview.BorderViewDelegate
 
 internal inline fun dispatchPreferenceClick(
   isInvalidClick: Boolean,
@@ -53,9 +48,7 @@ internal inline fun dispatchPreferenceClick(
   return true
 }
 
-abstract class BaseSettingsFragment :
-  PreferenceFragmentCompat(),
-  IListController {
+abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
 
   private companion object {
     const val STATE_EXPANDED_PREFERENCE_KEY = "expanded_preference_key"
@@ -85,7 +78,6 @@ abstract class BaseSettingsFragment :
     )
   }
 
-  private lateinit var borderViewDelegate: BorderViewDelegate
   protected lateinit var prefRecyclerView: RecyclerView
   protected val settingsViewModel: SettingsViewModel by viewModel()
   protected var isGetUpdatesBadgeVisible = false
@@ -105,6 +97,7 @@ abstract class BaseSettingsFragment :
 
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
+    bindSettingsListAppBar(listView as BorderRecyclerView)
     view.setBackgroundColor(requireContext().getColorByAttr(android.R.attr.colorBackground))
   }
 
@@ -235,14 +228,6 @@ abstract class BaseSettingsFragment :
     findPreference<Preference>(Constants.PREF_LIB_REF_THRESHOLD)?.let(::rebindVisiblePreference)
   }
 
-  override fun onResume() {
-    super.onResume()
-    val container = (activity as? IAppBarContainer) ?: return
-    (activity as? IListControllerHost)?.setListController(this)
-    scheduleAppbarRaisingStatus(!getBorderViewDelegate().isShowingTopBorder)
-    container.setLiftOnScrollTargetView(prefRecyclerView)
-  }
-
   override fun onCreateRecyclerView(
     inflater: LayoutInflater,
     parent: ViewGroup,
@@ -252,7 +237,6 @@ abstract class BaseSettingsFragment :
       super.onCreateRecyclerView(inflater, parent, savedInstanceState) as BorderRecyclerView
     recyclerView.id = android.R.id.list
     (recyclerView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
-    recyclerView.fixEdgeEffect()
     recyclerView.overScrollMode = RecyclerView.OVER_SCROLL_NEVER
     recyclerView.isVerticalScrollBarEnabled = false
     (activity as? IAppBarContainer)?.prepareAppbarContentInset(recyclerView)
@@ -263,12 +247,6 @@ abstract class BaseSettingsFragment :
       lp.rightMargin = recyclerView.context.resources.getDimension(R.dimen.normal_padding).toInt()
       lp.leftMargin = lp.rightMargin
     }
-
-    borderViewDelegate = recyclerView.borderViewDelegate
-    borderViewDelegate.borderVisibilityChangedListener =
-      BorderView.OnBorderVisibilityChangedListener { top: Boolean, _: Boolean, _: Boolean, _: Boolean ->
-        scheduleAppbarRaisingStatus(!top)
-      }
 
     prefRecyclerView = recyclerView
     return recyclerView
@@ -337,18 +315,6 @@ abstract class BaseSettingsFragment :
     }
   }
 
-  private fun scheduleAppbarRaisingStatus(isLifted: Boolean) {
-    val host = activity as? IListControllerHost ?: return
-    if (host.isCurrentListController(this)) {
-      (activity as? IAppBarContainer)?.scheduleAppbarLiftingStatus(isLifted)
-    }
-  }
-
-  override fun onDetach() {
-    super.onDetach()
-    (activity as? IListControllerHost)?.clearListController(this)
-  }
-
   override fun onDestroyView() {
     navigationLayoutChangeListener?.let { listener ->
       navigationView?.removeOnLayoutChangeListener(listener)
@@ -357,14 +323,6 @@ abstract class BaseSettingsFragment :
     navigationView = null
     super.onDestroyView()
   }
-
-  override fun onReturnTop() {
-    // Do nothing
-  }
-
-  override fun getBorderViewDelegate(): BorderViewDelegate = borderViewDelegate
-  override fun isAllowRefreshing(): Boolean = true
-  override fun getSuitableLayoutManager(): RecyclerView.LayoutManager? = null
 
   private fun bindSettingsPreferenceItem(
     adapter: PreferenceGroupAdapter,

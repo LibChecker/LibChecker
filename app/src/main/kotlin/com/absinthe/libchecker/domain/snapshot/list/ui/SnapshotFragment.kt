@@ -31,7 +31,6 @@ import androidx.core.view.marginBottom
 import androidx.core.view.marginTop
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentSnapshotBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
@@ -68,6 +67,7 @@ import com.absinthe.libchecker.ui.base.shouldHandleListSearchQueryChange
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
@@ -85,7 +85,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
-import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 
 const val VF_LOADING = 0
@@ -582,8 +581,7 @@ class SnapshotFragment :
           setSpan(
             object : ClickableSpan() {
               override fun onClick(widget: View) {
-                ClipboardUtils.put(widget.context, scheme)
-                VersionCompat.showCopiedOnClipboardToast(widget.context)
+                widget.context.copyToClipboard(scheme)
               }
             },
             start,

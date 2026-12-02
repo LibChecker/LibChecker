@@ -4,18 +4,17 @@ import android.view.LayoutInflater
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.SIGNATURES
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.databinding.FragmentLibComponentBinding
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.base.EXTRA_TYPE
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.SignatureDetailBSDFragment
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import rikka.core.util.ClipboardUtils
 
 class SignaturesAnalysisFragment : BaseDetailFragment<FragmentLibComponentBinding>() {
 
@@ -50,8 +49,7 @@ class SignaturesAnalysisFragment : BaseDetailFragment<FragmentLibComponentBindin
           .show(childFragmentManager, SignatureDetailBSDFragment::class.java.name)
       }
       setOnItemLongClickListener { _, _, position ->
-        ClipboardUtils.put(requireContext(), getItem(position).item.source)
-        VersionCompat.showCopiedOnClipboardToast(context)
+        requireContext().copyToClipboard(getItem(position).item.source)
         true
       }
     }

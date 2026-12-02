@@ -5,7 +5,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemResolver
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
@@ -23,13 +22,13 @@ import com.absinthe.libchecker.integrations.monkeyking.MonkeyKingManager
 import com.absinthe.libchecker.integrations.monkeyking.ShareCmpInfo
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.UiUtils
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.absinthe.libchecker.utils.extensions.reverseStrikeThroughAnimation
 import com.absinthe.libchecker.utils.extensions.startStrikeThroughAnimation
 import com.absinthe.libchecker.utils.showToast
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 
 class DetailItemLongClickController(
@@ -85,8 +84,7 @@ class DetailItemLongClickController(
     val context = fragment.requireContext()
     arrayAdapter.add(fragment.getString(android.R.string.copy))
     actionMap[arrayAdapter.count - 1] = {
-      ClipboardUtils.put(context, actions.copyText)
-      VersionCompat.showCopiedOnClipboardToast(context)
+      context.copyToClipboard(actions.copyText)
     }
   }
 

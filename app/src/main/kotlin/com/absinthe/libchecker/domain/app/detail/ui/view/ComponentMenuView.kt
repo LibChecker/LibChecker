@@ -17,10 +17,7 @@ import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.google.android.material.card.MaterialCardView
 
 class ComponentMenuView(context: Context) : BottomSheetScaffoldView(context) {
@@ -76,21 +73,18 @@ class ComponentMenuView(context: Context) : BottomSheetScaffoldView(context) {
     componentOptionsLayout.renderOptions(state.componentOptions, onChanged)
   }
 
-  private fun createOptionsLayout(): FlexboxLayout {
-    return FlexboxLayout(context).apply {
+  private fun createOptionsLayout(): WrappingRowLayout {
+    return WrappingRowLayout(context).apply {
       layoutParams = LayoutParams(
         LayoutParams.MATCH_PARENT,
         LayoutParams.WRAP_CONTENT
       ).also {
         it.topMargin = 8.dp
       }
-      flexWrap = FlexWrap.WRAP
-      justifyContent = JustifyContent.FLEX_START
-      flexDirection = FlexDirection.ROW
     }
   }
 
-  private fun FlexboxLayout.renderOptions(
+  private fun WrappingRowLayout.renderOptions(
     items: List<MenuOptionItem>,
     onCheckedChanged: (MenuOptionItem, Boolean) -> Unit
   ) {

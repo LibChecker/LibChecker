@@ -2,6 +2,8 @@ package com.absinthe.libchecker.utils.extensions
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.ColorStateList
@@ -14,7 +16,9 @@ import androidx.annotation.Dimension
 import androidx.annotation.StyleRes
 import androidx.annotation.StyleableRes
 import androidx.appcompat.widget.TintTypedArray
+import com.absinthe.libchecker.compat.VersionCompat
 import java.io.File
+import timber.log.Timber
 
 val Context.activity: Activity?
   get() {
@@ -27,6 +31,19 @@ val Context.activity: Activity?
       }
     }
   }
+
+fun Context.copyToClipboard(text: CharSequence?) = copyToClipboard(ClipData.newPlainText("label", text))
+
+fun Context.copyToClipboard(clip: ClipData) {
+  try {
+    val clipboard = getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(clip)
+  } catch (e: RuntimeException) {
+    Timber.w(e, "Failed to copy to clipboard")
+    return
+  }
+  VersionCompat.showCopiedOnClipboardToast(this)
+}
 
 fun Context.requireAvailableCacheDir(): File {
   externalCacheDir?.takeIf { it.isDirectory || it.mkdirs() }?.let { return it }

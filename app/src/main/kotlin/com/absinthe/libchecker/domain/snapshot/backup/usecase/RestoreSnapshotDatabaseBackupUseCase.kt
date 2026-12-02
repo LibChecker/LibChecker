@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +15,7 @@ import okio.source
 class RestoreSnapshotDatabaseBackupUseCase(
   private val contentResolver: ContentResolver,
   private val databaseBackupRestorer: SnapshotDatabaseBackupRestorer,
+  private val baseline: SnapshotCaptureBaseline,
   private val onSuccessfulRestore: () -> Unit
 ) {
 
@@ -23,7 +25,7 @@ class RestoreSnapshotDatabaseBackupUseCase(
   ): SnapshotDatabaseBackupRestoreResult? {
     val restoreFile = File(cacheDir, RESTORE_FILE_NAME)
     if (!copyRestoreFile(uri, restoreFile)) return null
-    val result = databaseBackupRestorer.restore(restoreFile)
+    val result = baseline.restore { databaseBackupRestorer.restore(restoreFile) }
     if (result.success) {
       restoreFile.delete()
       onSuccessfulRestore()

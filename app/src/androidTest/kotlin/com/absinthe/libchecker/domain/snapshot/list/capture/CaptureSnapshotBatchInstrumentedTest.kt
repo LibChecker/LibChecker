@@ -4,36 +4,50 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.utils.extensions.getPackageSize
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 @Suppress("DEPRECATION")
 class CaptureSnapshotBatchInstrumentedTest {
+  @get:Rule
+  val temp = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+
   @Test
   fun unchangedPackagesReuseCompleteRowsWithOneReadPerBatch() = runBlocking {
-    captureAndVerify(fullCapture = false)
+    captureAndVerify(hasPreviousSnapshot = true)
   }
 
   @Test
-  fun fullCaptureDoesNotReadPreviousRows() = runBlocking {
-    captureAndVerify(fullCapture = true)
+  fun firstCaptureScansPackagesWithoutReadingPreviousRows() = runBlocking {
+    captureAndVerify(hasPreviousSnapshot = false)
   }
 
-  private suspend fun captureAndVerify(fullCapture: Boolean) {
+  @Test
+  fun restoredSelectionIsRescannedEvenWhenPackageMetadataMatches() = runBlocking {
+    captureAndVerify(hasPreviousSnapshot = true, previousIsLocal = false)
+  }
+
+  private suspend fun captureAndVerify(hasPreviousSnapshot: Boolean, previousIsLocal: Boolean = hasPreviousSnapshot) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val packages = List(101) { index ->
       PackageInfo().apply {
@@ -75,8 +89,13 @@ class CaptureSnapshotBatchInstrumentedTest {
     val readSizes = mutableListOf<Int>()
     val writeSizes = mutableListOf<Int>()
     val saved = mutableListOf<SnapshotItem>()
+    val scannedPackages = mutableListOf<String>()
     val repository = fake<SnapshotRepository> { method, args ->
       when (method) {
+        "getTimeStamps" -> emptyList<Nothing>()
+
+        "deleteDuplicateSnapshotItems" -> Unit
+
         "getSnapshots" -> {
           assertEquals(1L, args[0])
           @Suppress("UNCHECKED_CAST")
@@ -88,8 +107,9 @@ class CaptureSnapshotBatchInstrumentedTest {
         "insertSnapshots" -> {
           @Suppress("UNCHECKED_CAST")
           val rows = args[0] as List<SnapshotItem>
-          if (rows.isNotEmpty()) writeSizes.add(rows.size)
-          saved.addAll(rows)
+          val captured = rows.filter { it.timeStamp == 2L }
+          if (captured.isNotEmpty()) writeSizes.add(captured.size)
+          saved.addAll(captured)
           Unit
         }
 
@@ -101,13 +121,24 @@ class CaptureSnapshotBatchInstrumentedTest {
       }
     }
     val selection = object : SnapshotSelectionRepository {
-      override var currentTimestamp = 1L
+      override var currentTimestamp = if (hasPreviousSnapshot) 1L else 0L
+    }
+    val refresh = RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
+    val file = File(temp.root, "baseline")
+    val baseline = SnapshotCaptureBaseline(file)
+    if (hasPreviousSnapshot) baseline.capture(1L) {}
+    if (hasPreviousSnapshot && !previousIsLocal) {
+      val codec = ProtoSnapshotArchiveCodec()
+      val archive = ByteArrayOutputStream().also { codec.write(oldRows.values.first(), it) }
+      val restored = SnapshotArchiveUseCase(repository, codec, refresh, baseline).restore(archive.toByteArray().inputStream())
+      selection.currentTimestamp = requireNotNull(restored.latestTimeStamp)
     }
     val useCase = CaptureInstalledSnapshotUseCase(
       context.packageManager,
       repository,
-      fake<InstalledAppRepository> { method, _ ->
-        check(fullCapture && method == "getPackageInfo") { "Unexpected package scan: $method" }
+      fake<InstalledAppRepository> { method, args ->
+        check(method == "getPackageInfo") { "Unexpected package lookup: $method" }
+        scannedPackages.add(args[0] as String)
         null
       },
       SnapshotSelection(selection),
@@ -115,19 +146,16 @@ class CaptureSnapshotBatchInstrumentedTest {
         check(method == "getAutoRemoveThreshold")
         0
       },
-      object : SnapshotCaptureStateRepository {
-        override fun shouldSaveFullSnapshot() = fullCapture
-        override fun markFullSnapshotSaved() {
-          check(fullCapture)
-        }
-      },
-      RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
+      refresh,
+      SnapshotCaptureBaseline(file)
     )
 
     val result = useCase(CaptureInstalledSnapshotUseCase.Request(packages, false, emptyMap(), 2)) {}
 
-    assertEquals(if (fullCapture) emptyList<Int>() else listOf(50, 50, 1), readSizes)
-    assertEquals(if (fullCapture) emptyList<Int>() else listOf(50, 50, 1), writeSizes)
+    val expectedBatchSizes = if (previousIsLocal) listOf(50, 50, 1) else emptyList()
+    assertEquals(expectedBatchSizes, readSizes)
+    assertEquals(expectedBatchSizes, writeSizes)
+    assertEquals(if (previousIsLocal) emptyList() else packages.map { it.packageName }, scannedPackages)
     assertEquals(101, result.processedCount)
     assertEquals(2L, selection.currentTimestamp)
     saved.forEach { row ->
