@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.app.detail.model.FeatureItem
 import com.absinthe.libchecker.domain.app.detail.model.FeatureItemIcon
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.FeaturesDialog
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.BundledFontsDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.utils.OsUtils
@@ -50,6 +51,8 @@ class DetailFeatureController(
       AppDetailFeatureAction.SplitApks -> FeaturesDialog.showSplitApksDialog(activity, viewModel.loadedPackageSource)
 
       AppDetailFeatureAction.XposedModule -> XposedInfoDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
+
+      AppDetailFeatureAction.BundledFonts -> BundledFontsDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
 
       AppDetailFeatureAction.AppProp -> showAppPropDialog()
 

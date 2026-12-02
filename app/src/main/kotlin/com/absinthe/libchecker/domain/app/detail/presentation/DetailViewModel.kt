@@ -652,6 +652,8 @@ class DetailViewModel(
     featureLoadJob = detailPresentationLoader.initFeatures(viewModelScope, isApk, packageInfo, features)
   }
 
+  suspend fun awaitBundledFonts(packageInfo: PackageInfo) = featureState.awaitBundledFonts(packageInfo)
+
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
     abiLoadJob?.cancel()
     abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, packageInfo, apkAnalyticsMode)

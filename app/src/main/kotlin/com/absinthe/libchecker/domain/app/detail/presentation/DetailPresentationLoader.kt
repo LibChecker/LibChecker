@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
@@ -144,6 +145,7 @@ class DetailPresentationLoader(
     features: Int
   ) = scope.launch {
     featureState.setLoading(true)
+    var fonts = emptyList<BundledFontEntry>()
     try {
       Timber.d("initFeatures: features = $features")
 
@@ -152,12 +154,23 @@ class DetailPresentationLoader(
           packageInfo = packageInfo,
           cachedFeatures = features,
           isApk = isApk,
-          onFeature = { withContext(Dispatchers.Main.immediate) { featureState.emitFeature(it) } },
+          onFeature = { feature ->
+            withContext(Dispatchers.Main.immediate) {
+              if (feature.bundledFonts.isNotEmpty()) {
+                fonts = feature.bundledFonts
+                featureState.setBundledFonts(packageInfo, fonts)
+              }
+              featureState.emitFeature(feature)
+            }
+          },
           onAppIcons = { withContext(Dispatchers.Main.immediate) { featureState.setAppIcons(it) } }
         )
       }
     } finally {
-      if (isActive) featureState.setLoading(false)
+      if (isActive) {
+        if (fonts.isEmpty()) featureState.setBundledFonts(packageInfo, emptyList())
+        featureState.setLoading(false)
+      }
     }
   }
 
