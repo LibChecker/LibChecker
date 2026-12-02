@@ -17,10 +17,6 @@ import com.absinthe.libchecker.utils.extensions.dpToDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.app.SegmentedRowPressShape
 import com.absinthe.libchecker.view.app.TextColumnRowView
-import com.google.android.flexbox.AlignItems
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
 import com.google.android.material.R as MaterialR
 import com.google.android.material.listitem.ListItemCardView
 import com.google.android.material.listitem.ListItemLayout
@@ -48,22 +44,13 @@ class AppBundleItemView(context: Context, onFileClick: (AppBundleItem) -> Unit) 
   init {
     layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     setPaddingRelative(context.dpToDimensionPixelSize(16), 0, context.dpToDimensionPixelSize(16), 0)
-    val columns = FlexboxLayout(context).apply {
-      flexWrap = FlexWrap.WRAP
-      alignItems = AlignItems.FLEX_START
-      justifyContent = JustifyContent.FLEX_END
-      // Reserve space for the filename, and wrap the numbers as a unit when both columns cannot fit.
-      addView(labels, FlexboxLayout.LayoutParams((labels.name.textSize * 7).roundToInt(), WRAP_CONTENT).apply { flexGrow = 1f })
-      addView(
-        LinearLayout(context).apply {
-          orientation = LinearLayout.VERTICAL
-          gravity = Gravity.END
-          addView(size, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-          addView(percent, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-        },
-        FlexboxLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
-      )
+    val numbers = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.END
+      addView(size, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+      addView(percent, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
+    val columns = FileColumns(context, labels, numbers)
     addView(
       card.apply {
         isSwipeEnabled = false
@@ -114,6 +101,28 @@ class AppBundleItemView(context: Context, onFileClick: (AppBundleItem) -> Unit) 
   }
 
   private fun hasActiveShape() = isClickable && (isPressed || isHovered || isFocused)
+
+  private class FileColumns(context: Context, private val labels: FileLabels, private val numbers: View) : LinearLayout(context) {
+    init {
+      isBaselineAligned = false
+      addView(labels, LayoutParams(0, WRAP_CONTENT, 1f))
+      addView(numbers, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { gravity = Gravity.TOP or Gravity.END })
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      val width = MeasureSpec.getSize(widthMeasureSpec)
+      measureChild(numbers, widthMeasureSpec, heightMeasureSpec)
+      // On narrow screens the numbers move together to the end of a second row.
+      val minLabelWidth = (labels.name.textSize * 7).roundToInt()
+      val stacked = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED && width - numbers.measuredWidth < minLabelWidth
+      orientation = if (stacked) VERTICAL else HORIZONTAL
+      (labels.layoutParams as LayoutParams).apply {
+        this.width = if (stacked) MATCH_PARENT else 0
+        weight = if (stacked) 0f else 1f
+      }
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+  }
 
   private class FileLabels(context: Context) : TextColumnRowView(context) {
     val dot = GradientDrawable().apply { shape = GradientDrawable.OVAL }

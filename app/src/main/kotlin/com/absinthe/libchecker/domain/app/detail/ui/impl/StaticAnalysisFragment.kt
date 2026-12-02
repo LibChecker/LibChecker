@@ -3,16 +3,15 @@ package com.absinthe.libchecker.domain.app.detail.ui.impl
 import android.view.LayoutInflater
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.databinding.FragmentLibComponentBinding
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.base.EXTRA_TYPE
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.putArguments
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import rikka.core.util.ClipboardUtils
 
 class StaticAnalysisFragment : BaseDetailFragment<FragmentLibComponentBinding>() {
 
@@ -34,8 +33,7 @@ class StaticAnalysisFragment : BaseDetailFragment<FragmentLibComponentBinding>()
 
     adapter.apply {
       setOnItemLongClickListener { _, _, position ->
-        ClipboardUtils.put(requireContext(), getItem(position).item.name)
-        VersionCompat.showCopiedOnClipboardToast(context)
+        requireContext().copyToClipboard(getItem(position).item.name)
         true
       }
     }

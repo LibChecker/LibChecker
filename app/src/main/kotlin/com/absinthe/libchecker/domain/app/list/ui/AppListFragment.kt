@@ -23,8 +23,9 @@ import com.absinthe.libchecker.annotation.STATUS_NOT_START
 import com.absinthe.libchecker.annotation.STATUS_START_INIT
 import com.absinthe.libchecker.annotation.STATUS_START_REQUEST_CHANGE
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.OnceTag
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.data.InstallMarkerStore
+import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.databinding.FragmentAppListBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
@@ -57,7 +58,6 @@ import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.EmptyListView
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
-import jonathanfinerty.once.Once
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -91,7 +91,8 @@ class AppListFragment :
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentAppListBinding.inflate(inflater)
 
-  private val isFirstLaunch get() = !Once.beenDone(Once.THIS_APP_INSTALL, OnceTag.FIRST_LAUNCH)
+  private val installMarkers: InstallMarkerStore by inject()
+  private val isFirstLaunch get() = !installMarkers.isMarked(Marker.APP_LIST_INITIALIZED)
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
   private val appAdapter = AppAdapter().apply { setHasStableIds(true) }
   private val particleItemAnimator = ParticleRemoveItemAnimator()
@@ -394,7 +395,7 @@ class AppListFragment :
           }
 
           is HomeViewModel.Effect.ReloadApps -> {
-            Once.clearDone(OnceTag.FIRST_LAUNCH)
+            installMarkers.clear(Marker.APP_LIST_INITIALIZED)
             doOnMainThreadIdle {
               viewScope.launch { initApps() }
             }
@@ -422,8 +423,7 @@ class AppListFragment :
                     Timber.d("Only the app itself")
                     flip(VF_REJECT)
                   } else {
-                    Once.markDone(OnceTag.FIRST_LAUNCH)
-                    Once.markDone(OnceTag.SHOULD_RELOAD_APP_LIST)
+                    installMarkers.mark(Marker.APP_LIST_INITIALIZED)
                   }
                 }
                 removeMenuProviderPreservingSearch()
@@ -431,14 +431,9 @@ class AppListFragment :
               }
 
               STATUS_NOT_START -> {
-                val first = HarmonyOsUtil.isHarmonyOs() &&
-                  !Once.beenDone(Once.THIS_APP_INSTALL, OnceTag.HARMONY_FIRST_INIT)
-                val second = !isFirstLaunch &&
-                  !Once.beenDone(Once.THIS_APP_INSTALL, OnceTag.SHOULD_RELOAD_APP_LIST)
-                if (first || second) {
+                if (HarmonyOsUtil.isHarmonyOs() && !installMarkers.isMarked(Marker.HARMONY_INITIALIZED)) {
                   initApps()
-                  Once.markDone(OnceTag.SHOULD_RELOAD_APP_LIST)
-                  Once.markDone(OnceTag.HARMONY_FIRST_INIT)
+                  installMarkers.mark(Marker.HARMONY_INITIALIZED)
                 }
               }
             }
@@ -515,7 +510,7 @@ class AppListFragment :
       HomeViewModel.AppListUpdate.OnlySelf -> {
         Timber.d("updateItemsImpl: only the app itself")
         if (homeViewModel.appListStatus == STATUS_NOT_START) {
-          Once.clearDone(OnceTag.FIRST_LAUNCH)
+          installMarkers.clear(Marker.APP_LIST_INITIALIZED)
           flip(VF_REJECT)
         }
         return@launch

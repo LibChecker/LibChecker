@@ -243,7 +243,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
     }
 
     val appbar = findViewById<AppBarLayout>(R.id.appbar)
-    val navigation = findViewById<View>(R.id.nav_view)
+    val navigation = findViewById<View>(R.id.nav_view)?.takeIf { it.visibility == VISIBLE }
     val navView = navigation as? BottomNavigationView
     val contentView = findViewById<View>(contentViewId)
 
@@ -272,7 +272,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
         val appbarSource = obtainAppbarSourceNode(content, appbar.bottom + appbarBlurOffsetPx.roundToInt())
         drawAppbarBlur(canvas, appbarSource)
       }
-      if (navView != null && navView.visibility == VISIBLE && navView.alpha > 0f) {
+      if (navView != null && navView.alpha > 0f) {
         val navSource = if (BackdropBlurCompat.isSupported) content else obtainNavDownsampleNode(content)
         drawNavBlur(canvas, navSource, navView)
       }

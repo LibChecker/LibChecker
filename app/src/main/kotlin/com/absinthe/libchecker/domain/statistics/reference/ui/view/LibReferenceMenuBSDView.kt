@@ -31,12 +31,9 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
 import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.motion.MotionUtils
 
@@ -107,16 +104,13 @@ class LibReferenceMenuBSDView(
   }
   private val demoDividerMargin = 8.dp
 
-  private val optionsLayout = FlexboxLayout(context).apply {
+  private val optionsLayout = WrappingRowLayout(context).apply {
     layoutParams = LayoutParams(
       LayoutParams.MATCH_PARENT,
       LayoutParams.WRAP_CONTENT
     ).also {
       it.bottomMargin = 8.dp
     }
-    flexWrap = FlexWrap.WRAP
-    justifyContent = JustifyContent.FLEX_START
-    flexDirection = FlexDirection.ROW
   }
 
   private val demoDivider = MaterialDivider(context).apply {

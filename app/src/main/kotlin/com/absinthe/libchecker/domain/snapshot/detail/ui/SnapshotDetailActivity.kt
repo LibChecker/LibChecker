@@ -25,7 +25,6 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.SnapshotOptions
@@ -51,6 +50,7 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
@@ -69,7 +69,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 
 const val EXTRA_ICON = "EXTRA_ICON"
@@ -350,8 +349,7 @@ class SnapshotDetailActivity :
     val report = sb.toString()
     when (chooseSnapshotReportExportTarget(report)) {
       SnapshotReportExportTarget.CLIPBOARD -> {
-        ClipboardUtils.put(this, report)
-        VersionCompat.showCopiedOnClipboardToast(this)
+        copyToClipboard(report)
       }
 
       SnapshotReportExportTarget.TEXT_FILE -> shareReportFile(report)

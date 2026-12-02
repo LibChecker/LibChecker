@@ -18,11 +18,11 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.presentation.StatisticSelectorPlan
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.ExpandingView
 import com.absinthe.libchecker.utils.extensions.dp
-import com.google.android.flexbox.FlexboxLayout
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 
 internal class StatisticSelectorController(
   private val context: Context,
-  private val container: FlexboxLayout,
+  private val container: WrappingRowLayout,
   private val chartContainer: View,
   private val onStatisticSelected: (String) -> Unit,
   private val onAddStatistic: () -> Unit
@@ -94,7 +94,7 @@ internal class StatisticSelectorController(
 
   private fun createView(): ExpandingView {
     return ExpandingView(context).apply {
-      layoutParams = FlexboxLayout.LayoutParams(
+      layoutParams = ViewGroup.MarginLayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT,
         ViewGroup.LayoutParams.WRAP_CONTENT
       ).also { params ->

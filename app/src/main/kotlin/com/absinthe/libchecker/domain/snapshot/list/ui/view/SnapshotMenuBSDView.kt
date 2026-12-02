@@ -21,12 +21,9 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
 
 class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
 
@@ -36,16 +33,13 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
 
   private val adapter = SnapshotMenuAdapter()
 
-  private val optionsLayout = FlexboxLayout(context).apply {
+  private val optionsLayout = WrappingRowLayout(context).apply {
     layoutParams = LayoutParams(
       LayoutParams.MATCH_PARENT,
       LayoutParams.WRAP_CONTENT
     ).also {
       it.topMargin = 8.dp
     }
-    flexWrap = FlexWrap.WRAP
-    justifyContent = JustifyContent.FLEX_START
-    flexDirection = FlexDirection.ROW
   }
 
   private val list = BottomSheetRecyclerView(context).apply {
@@ -85,7 +79,7 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     super.onDetachedFromWindow()
   }
 
-  private fun FlexboxLayout.renderOptions(items: List<MenuOptionItem>) {
+  private fun WrappingRowLayout.renderOptions(items: List<MenuOptionItem>) {
     removeAllViews()
     items.forEach { item ->
       addView(

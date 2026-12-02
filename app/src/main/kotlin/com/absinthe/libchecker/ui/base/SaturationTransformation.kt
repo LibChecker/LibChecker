@@ -6,10 +6,10 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import androidx.core.graphics.createBitmap
-import coil.size.Size
-import coil.transform.Transformation
+import coil3.size.Size
+import coil3.transform.Transformation
 
-class SaturationTransformation(private val saturation: Float) : Transformation {
+class SaturationTransformation(private val saturation: Float) : Transformation() {
 
   override val cacheKey: String
     get() = "SaturationTransformation(saturation=$saturation)"
@@ -26,7 +26,6 @@ class SaturationTransformation(private val saturation: Float) : Transformation {
     paint.colorFilter = ColorMatrixColorFilter(colorMatrix)
     canvas.drawBitmap(input, 0f, 0f, paint)
 
-    input.recycle()
     return output
   }
 }

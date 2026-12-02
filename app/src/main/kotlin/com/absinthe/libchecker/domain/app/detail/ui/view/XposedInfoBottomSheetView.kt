@@ -14,7 +14,9 @@ import androidx.core.view.isVisible
 import androidx.core.view.marginEnd
 import androidx.core.view.marginStart
 import androidx.core.view.marginTop
-import coil.load
+import coil3.load
+import coil3.request.crossfade
+import coil3.request.placeholder
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoAction
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoBottomSheetDisplay

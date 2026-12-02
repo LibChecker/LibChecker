@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.di
 
+import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
@@ -11,6 +12,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val appModule = module {
+  single { InstallMarkerStore(androidContext()) }
   single<LCDatabase> { LCDatabase.getDatabase() }
   single<LCDao> { get<LCDatabase>().lcDao() }
   single<RecentVisitsRepository> { LocalRecentVisitsRepository { SPUtils.sp } }

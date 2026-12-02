@@ -5,13 +5,12 @@ import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSelectionRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
-import com.absinthe.libchecker.data.snapshot.OnceSnapshotCaptureStateRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
-import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStateRepository
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
@@ -25,8 +24,8 @@ val snapshotCoreModule = module {
   single<SnapshotDetailPayloadRepository> {
     FileSnapshotDetailPayloadRepository(File(androidContext().cacheDir, "snapshot_details"))
   }
+  single { SnapshotCaptureBaseline(File(androidContext().cacheDir, "local-snapshot-timestamp")) }
   single<SnapshotItemFactory> { AndroidSnapshotItemFactory() }
-  single<SnapshotCaptureStateRepository> { OnceSnapshotCaptureStateRepository() }
   single<SnapshotSelectionRepository> { GlobalSnapshotSelectionRepository() }
   single<SnapshotSettingsRepository> { GlobalSnapshotSettingsRepository() }
   single<SnapshotRepository> { LocalSnapshotRepository(get(), get()) }

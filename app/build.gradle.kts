@@ -28,7 +28,6 @@ tasks.withType<Test>().configureEach {
 
 ksp {
   arg("appfunctions:aggregateAppFunctions", "true")
-  arg("moshi.generated", "javax.annotation.Generated")
 }
 
 room3 {
@@ -146,6 +145,7 @@ dependencies {
   implementation(libs.kotlinX.coroutines)
   implementation(platform(libs.koin.bom))
   implementation(libs.koin.android)
+  implementation(libs.androidX.appcompat)
   implementation(libs.androidX.core)
   implementation(libs.androidX.activity)
   implementation(libs.androidX.appfunctions)
@@ -160,6 +160,8 @@ dependencies {
   implementation(libs.bundles.androidX.room3)
   implementation(libs.google.material)
   implementation(libs.coil)
+  implementation(libs.coil.cacheControl)
+  implementation(libs.coil.network)
   implementation(libs.coil.svg)
   implementation(libs.square.okHttp)
   implementation(libs.square.okio)
@@ -181,20 +183,16 @@ dependencies {
   androidTestImplementation(libs.androidX.test.runner)
 
   implementation(libs.aboutlibraries.core)
-  implementation(libs.aboutlibraries.ui)
-  implementation(libs.brvah)
   implementation(libs.mpAndroidChart)
   implementation(libs.timber)
   implementation(libs.processPhoenix)
-  implementation(libs.once)
   implementation(libs.fastScroll)
   implementation(libs.appIconLoader)
-  implementation(libs.appIconLoader.coil)
   implementation(libs.hiddenApiBypass)
+  implementation(libs.commons.io)
   implementation(libs.commons.compress)
-  implementation(libs.flexbox)
 
-  implementation(libs.bundles.rikkax)
+  implementation(libs.rikkax.borderview)
 
   implementation(libs.bundles.shizuku)
 

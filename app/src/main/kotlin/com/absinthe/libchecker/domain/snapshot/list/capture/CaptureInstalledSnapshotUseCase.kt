@@ -34,12 +34,20 @@ class CaptureInstalledSnapshotUseCase(
   private val installedAppRepository: InstalledAppRepository,
   private val snapshotSelection: SnapshotSelection,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
-  private val snapshotCaptureStateRepository: SnapshotCaptureStateRepository,
-  private val refreshSnapshotRepresentativeApps: RefreshSnapshotRepresentativeAppsUseCase
+  private val refreshSnapshotRepresentativeApps: RefreshSnapshotRepresentativeAppsUseCase,
+  private val baseline: SnapshotCaptureBaseline
 ) {
 
   suspend operator fun invoke(
     request: Request,
+    onProgress: suspend (Progress) -> Unit
+  ): Result = baseline.capture(request.timestamp) { previous ->
+    capture(request, previous, onProgress)
+  }
+
+  private suspend fun capture(
+    request: Request,
+    previousLocalTimestamp: Long?,
     onProgress: suspend (Progress) -> Unit
   ): Result {
     val timestamp = request.timestamp
@@ -48,13 +56,12 @@ class CaptureInstalledSnapshotUseCase(
     val total = request.appList.size
     val snapshotItems = mutableListOf<SnapshotItem>()
     val currentSnapshotTimestamp = snapshotSelection.getCurrentTimestamp()
-    val shouldSaveFullSnapshot = snapshotCaptureStateRepository.shouldSaveFullSnapshot()
     var count = 0
     var lastProgress = 0
 
     for (packages in request.appList.chunked(BATCH_SIZE)) {
       currentCoroutineContext().ensureActive()
-      val previousByPackage = if (shouldSaveFullSnapshot) {
+      val previousByPackage = if (currentSnapshotTimestamp == 0L || currentSnapshotTimestamp != previousLocalTimestamp) {
         emptyMap()
       } else {
         snapshotRepository.getSnapshots(
@@ -70,7 +77,7 @@ class CaptureInstalledSnapshotUseCase(
 
         val previousSnapshotItem = previousByPackage[packageInfo.packageName]
         val snapshotItem = previousSnapshotItem
-          ?.takeIf { it.isReusableForCapture(packageInfo, shouldSaveFullSnapshot) }
+          ?.takeIf { it.isReusableForCapture(packageInfo) }
           ?.copy()
           ?.also {
             it.id = null
@@ -107,10 +114,6 @@ class CaptureInstalledSnapshotUseCase(
     val autoRemoveThreshold = snapshotSettingsRepository.autoRemoveThreshold
     if (autoRemoveThreshold > 0) {
       snapshotRepository.retainLatestSnapshots(autoRemoveThreshold)
-    }
-
-    if (shouldSaveFullSnapshot) {
-      snapshotCaptureStateRepository.markFullSnapshotSaved()
     }
 
     snapshotSelection.setCurrentTimestamp(timestamp)
@@ -211,10 +214,7 @@ class CaptureInstalledSnapshotUseCase(
   }
 }
 
-internal fun SnapshotItem.isReusableForCapture(
-  packageInfo: PackageInfo,
-  shouldSaveFullSnapshot: Boolean
-): Boolean {
+internal fun SnapshotItem.isReusableForCapture(packageInfo: PackageInfo): Boolean {
   return versionCode == packageInfo.getVersionCode() &&
     isArchived == packageInfo.isArchivedPackage() &&
     lastUpdatedTime == packageInfo.lastUpdateTime &&
@@ -226,6 +226,5 @@ internal fun SnapshotItem.isReusableForCapture(
             dexStatsAvailable &&
             resourceStatsAvailable
           )
-      ) &&
-    !shouldSaveFullSnapshot
+      )
 }

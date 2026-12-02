@@ -11,7 +11,7 @@
   </string-array>
 
   <string-array name="language" translatable="false">
-    <item>@string/follow_system</item>
+    <item>@string/array_dark_mode_system</item>
     <item>en</item>
     <item>zh-CN</item>
     <item>zh-TW</item>

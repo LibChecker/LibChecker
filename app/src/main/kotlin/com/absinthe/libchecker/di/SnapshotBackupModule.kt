@@ -1,7 +1,8 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.LibCheckerApp
-import com.absinthe.libchecker.constant.OnceTag
+import com.absinthe.libchecker.data.InstallMarkerStore
+import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupExporter
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupRestorer
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseFileRepository
@@ -19,7 +20,6 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.GetSnapshotBackupT
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArchiveFromUriUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.jakewharton.processphoenix.ProcessPhoenix
-import jonathanfinerty.once.Once
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.parameter.parametersOf
@@ -29,7 +29,7 @@ val snapshotBackupModule = module {
   single<SnapshotDatabaseFileRepository> { LocalSnapshotDatabaseFileRepository() }
   single<SnapshotArchiveCodec> { ProtoSnapshotArchiveCodec() }
 
-  factory { SnapshotArchiveUseCase(get(), get(), get()) }
+  factory { SnapshotArchiveUseCase(get(), get(), get(), get()) }
   factory { BuildSnapshotRestorePlanUseCase(androidContext().contentResolver) }
   factory { GetSnapshotBackupTargetUseCase(get(), get()) }
   factory { BackupSnapshotArchiveToUriUseCase(androidContext().contentResolver, get()) }
@@ -43,6 +43,7 @@ val snapshotBackupModule = module {
     )
   }
   factory { (roomBackup: RoomBackup) ->
+    val installMarkers = get<InstallMarkerStore>()
     RestoreSnapshotDatabaseBackupUseCase(
       contentResolver = androidContext().contentResolver,
       databaseBackupRestorer = LocalSnapshotDatabaseBackupRestorer(
@@ -50,8 +51,9 @@ val snapshotBackupModule = module {
         databaseName = LCDatabase.DATABASE_NAME,
         database = { LCDatabase.getDatabase() }
       ),
+      baseline = get(),
       onSuccessfulRestore = {
-        Once.clearDone(OnceTag.FIRST_LAUNCH)
+        installMarkers.clear(Marker.APP_LIST_INITIALIZED)
         ProcessPhoenix.triggerRebirth(LibCheckerApp.app)
       }
     )

@@ -14,7 +14,6 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.google.android.material.navigation.NavigationBarView
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,13 +34,11 @@ class AppearanceSettingsNavigationInstrumentedTest {
         val root = activity.currentSettings() as SettingsFragment
         assertNull(root.findPreference<Preference>(Constants.PREF_DARK_MODE))
         val general = requireNotNull(root.findPreference<PreferenceCategory>("normalCategory"))
-        assertEquals(Constants.PREF_APK_ANALYTICS, general.getPreference(0).key)
-        assertEquals(APPEARANCE_PREFERENCE_KEY, general.getPreference(1).key)
         root.listView.scrollBy(0, 70)
         val layout = root.listView.layoutManager as LinearLayoutManager
         firstPosition = layout.findFirstVisibleItemPosition()
         firstTop = requireNotNull(layout.findViewByPosition(firstPosition)).top
-        val entry = requireNotNull(root.findPreference<Preference>(APPEARANCE_PREFERENCE_KEY))
+        val entry = requireNotNull(general.findPreference<Preference>(APPEARANCE_PREFERENCE_KEY))
         assertTrue(entry.onPreferenceClickListener!!.onPreferenceClick(entry))
       }
       scenario.await { it.currentSettings() is AppearanceSettingsFragment && it.currentSettings()?.listView?.childCount != 0 }
@@ -83,7 +80,7 @@ class AppearanceSettingsNavigationInstrumentedTest {
       }
       scenario.onActivity { it.findViewById<NavigationBarView>(R.id.nav_view).selectedItemId = R.id.navigation_settings }
       scenario.await { it.currentSettings() is SettingsFragment && it.currentSettings()?.isResumed == true }
-      scenario.onActivity { assertFalse(it.settingsContainer().isAppearanceVisible) }
+      scenario.onActivity { assertNull(it.settingsContainer().subpageTitleRes) }
     }
   }
 

@@ -28,20 +28,17 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.BuildConfig
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.shape.SuperEllipseCornerTreatment
 import java.io.File
-import rikka.core.util.ClipboardUtils
 import timber.log.Timber
 
 fun View.setLongClickCopiedToClipboard(text: CharSequence) {
   setOnLongClickListener {
-    ClipboardUtils.put(context, text)
-    VersionCompat.showCopiedOnClipboardToast(context)
+    context.copyToClipboard(text)
     true
   }
 }
@@ -185,13 +182,7 @@ fun Context.copyBitmapToClipboard(bitmap: Bitmap) {
     BuildConfig.APPLICATION_ID + ".fileprovider",
     iconFile
   )
-  if (ClipboardUtils.put(
-      this,
-      ClipData.newUri(contentResolver, Constants.TEMP_ICON, uri)
-    )
-  ) {
-    VersionCompat.showCopiedOnClipboardToast(this)
-  }
+  copyToClipboard(ClipData.newUri(contentResolver, Constants.TEMP_ICON, uri))
 }
 
 fun TextView.addStrikeThroughSpan() {

@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import android.content.Context
 import android.graphics.Color
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.AppInfoActionItem
@@ -17,7 +18,6 @@ import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.google.android.flexbox.FlexboxLayout
 
 class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
 
@@ -27,7 +27,9 @@ class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
     bind(item) { onAction(AppInfoBottomSheetAction.OpenExternal(it)) }
   }
 
-  private val functionsContainer = FlexboxLayout(context).apply {
+  private val functionsContainer = LinearLayout(context).apply {
+    weightSum = ACTION_COLUMN_COUNT.toFloat()
+    isBaselineAligned = false
     layoutParams = LayoutParams(
       LayoutParams.MATCH_PARENT,
       LayoutParams.WRAP_CONTENT
@@ -110,14 +112,7 @@ class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
     actionAdapter.setList(state.externalActions)
   }
 
-  private fun primaryActionLayoutParams(): FlexboxLayout.LayoutParams {
-    return FlexboxLayout.LayoutParams(
-      FlexboxLayout.LayoutParams.WRAP_CONTENT,
-      FlexboxLayout.LayoutParams.WRAP_CONTENT
-    ).apply {
-      flexBasisPercent = 0.25f
-    }
-  }
+  private fun primaryActionLayoutParams() = LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
 
   private companion object {
     const val ACTION_COLUMN_COUNT = 4

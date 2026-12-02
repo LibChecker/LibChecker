@@ -29,7 +29,10 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
-import coil.load
+import coil3.load
+import coil3.request.crossfade
+import coil3.request.error as errorDrawable
+import coil3.request.placeholder
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
@@ -179,7 +182,7 @@ class SnapshotContributionUpdatesPopup(
       val source = packageIconSources[item.packageName]
       load((source as? SnapshotPackageIconSource.InstalledPackage)?.packageInfo ?: R.drawable.ic_icon_blueprint) {
         placeholder(R.drawable.ic_icon_blueprint)
-        error(R.drawable.ic_icon_blueprint)
+        errorDrawable(R.drawable.ic_icon_blueprint)
         crossfade(false)
       }
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

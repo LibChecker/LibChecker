@@ -7,6 +7,7 @@ import android.os.Build
 import android.text.Html
 import android.text.style.ImageSpan
 import android.view.View
+import android.view.ViewGroup.MarginLayoutParams
 import android.widget.ImageView
 import android.widget.LinearLayout.LayoutParams
 import android.widget.ScrollView
@@ -37,11 +38,7 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.utils.toJson
-import com.google.android.flexbox.AlignItems
-import com.google.android.flexbox.FlexDirection
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
-import com.google.android.flexbox.JustifyContent
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.google.android.material.badge.BadgeDrawable
 import com.google.android.material.badge.BadgeUtils
 import com.google.android.material.badge.ExperimentalBadgeUtils
@@ -143,7 +140,7 @@ object FeaturesDialog {
     }
     val preferredIconSize = 48.dp
     val spacing = 24.dp
-    val flexLayout = object : FlexboxLayout(context) {
+    val iconGrid = object : WrappingRowLayout(context) {
       override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
         val columns = ((available + spacing) / (preferredIconSize + spacing)).coerceAtLeast(1)
@@ -152,13 +149,12 @@ object FeaturesDialog {
         val extraPixels = iconPixels % columns
         for (index in 0 until childCount) {
           val column = index % columns
-          val params = getChildAt(index).layoutParams as FlexboxLayout.LayoutParams
+          val params = getChildAt(index).layoutParams as MarginLayoutParams
           // Distribute rounding pixels across columns so the end inset stays exact.
           params.width = size + if (column < extraPixels) 1 else 0
           params.height = params.width
           params.marginStart = if (column == 0) 0 else spacing
           params.topMargin = if (index < columns) 0 else spacing
-          params.resolveLayoutDirection(layoutDirection)
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
       }
@@ -168,10 +164,6 @@ object FeaturesDialog {
         LayoutParams.WRAP_CONTENT
       )
       setPadding(spacing, spacing, spacing, spacing)
-      alignItems = AlignItems.FLEX_START
-      flexWrap = FlexWrap.WRAP
-      justifyContent = JustifyContent.FLEX_START
-      flexDirection = FlexDirection.ROW
     }
 
     @OptIn(ExperimentalBadgeUtils::class)
@@ -185,9 +177,9 @@ object FeaturesDialog {
 
     val titleRes = R.string.dialog_themed_and_alternative_app_icons
     dialogDrawables.forEach { drawable ->
-      flexLayout.addView(
+      iconGrid.addView(
         AppCompatImageView(context).apply {
-          layoutParams = FlexboxLayout.LayoutParams(preferredIconSize, preferredIconSize)
+          layoutParams = MarginLayoutParams(preferredIconSize, preferredIconSize)
           scaleType = ImageView.ScaleType.FIT_XY
           setImageDrawable(drawable)
           contentDescription = context.getString(titleRes)
@@ -199,7 +191,7 @@ object FeaturesDialog {
       )
     }
     if (isFirstMonochrome) {
-      flexLayout.getChildAt(0)?.let {
+      iconGrid.getChildAt(0)?.let {
         it.post { createBadge(it) }
       }
     }
@@ -209,7 +201,7 @@ object FeaturesDialog {
         LayoutParams.MATCH_PARENT,
         LayoutParams.WRAP_CONTENT
       )
-      addView(flexLayout)
+      addView(iconGrid)
     }
 
     val dialog = BaseAlertDialogBuilder(context)

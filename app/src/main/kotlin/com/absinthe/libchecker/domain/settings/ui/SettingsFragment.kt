@@ -17,7 +17,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
-import com.absinthe.libchecker.domain.about.ui.AboutPageBuilder
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.Toasty
@@ -113,7 +112,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
     findPreference<Preference>(Constants.PREF_ABOUT)?.apply {
       summary = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
-      bindClick { AboutPageBuilder.start(requireContext()) }
+      bindDebouncedClick { (parentFragment as SettingsContainerFragment).openAbout() }
     }
     findPreference<Preference>(Constants.PREF_GET_UPDATES)?.bindDebouncedClick {
       GetUpdatesDialogFragment().show(

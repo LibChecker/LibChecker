@@ -6,10 +6,14 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.Drawable
 import android.widget.ImageView
-import coil.Coil
-import coil.load
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.SingletonImageLoader
+import coil3.asDrawable
+import coil3.load
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.crossfade
+import coil3.request.error as errorDrawable
+import coil3.request.fallback
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDrawableIcon
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetSpec
@@ -36,8 +40,8 @@ internal suspend fun StatisticIconSpec.resolveDrawable(context: Context): Drawab
     ?: localPath?.let(::File)?.let { data ->
       withContext(Dispatchers.IO) {
         val request = ImageRequest.Builder(context).data(data).build()
-        when (val result = Coil.imageLoader(context).execute(request)) {
-          is SuccessResult -> result.drawable
+        when (val result = SingletonImageLoader.get(context).execute(request)) {
+          is SuccessResult -> result.image.asDrawable(context.resources)
           else -> null
         }
       }
@@ -114,7 +118,7 @@ internal fun ImageView.loadStatisticIcon(
   load(imageData) {
     crossfade(false)
     fallback(R.drawable.ic_chart)
-    error(R.drawable.ic_chart)
+    errorDrawable(R.drawable.ic_chart)
   }
 }
 

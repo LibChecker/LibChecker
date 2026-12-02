@@ -6,13 +6,12 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageButton
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.compat.VersionCompat
 import com.absinthe.libchecker.domain.app.detail.model.SignatureDetailItem
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawableByAttr
 import com.absinthe.libchecker.view.app.TextColumnRowView
-import rikka.core.util.ClipboardUtils
 
 class SignatureDetailItemView(context: Context) : TextColumnRowView(context) {
 
@@ -31,8 +30,7 @@ class SignatureDetailItemView(context: Context) : TextColumnRowView(context) {
     contentDescription = context.getString(android.R.string.copy)
     setBackgroundDrawable(context.getDrawableByAttr(android.R.attr.selectableItemBackgroundBorderless))
     setOnClickListener {
-      ClipboardUtils.put(context, "${type.text}:${content.text}")
-      VersionCompat.showCopiedOnClipboardToast(context)
+      context.copyToClipboard("${type.text}:${content.text}")
     }
   }
 

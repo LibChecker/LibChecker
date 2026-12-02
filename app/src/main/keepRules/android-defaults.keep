@@ -1,4 +1,4 @@
-# AGP 9.4.1 proguard-android-optimize.txt; resync when upgrading AGP.
+# AGP 9.5.3 proguard-android-optimize.txt; resync when upgrading AGP.
 # Omit blanket View property retention: named View animations target platform properties;
 # custom animations use typed properties or ValueAnimator. Keep custom named targets explicitly
 # if introducing them, including ConstraintLayout custom attributes or MotionLayout scenes.

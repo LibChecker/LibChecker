@@ -17,10 +17,8 @@ import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.absinthe.libchecker.view.drawable.G2PillDrawable
-import com.google.android.flexbox.AlignItems
-import com.google.android.flexbox.FlexWrap
-import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.R as MaterialR
 
 class LegacySnapshotDetailSectionView(context: Context) : LinearLayout(context) {
@@ -35,12 +33,11 @@ class LegacySnapshotDetailSectionView(context: Context) : LinearLayout(context) 
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
-  private val labels = FlexboxLayout(context).apply {
-    flexWrap = FlexWrap.WRAP
-    alignItems = AlignItems.CENTER
+  private val labels = WrappingRowLayout(context).apply {
+    centerChildrenVertically = true
     addView(
       label,
-      FlexboxLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+      MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
         marginEnd = 8.dp
       }
     )
@@ -74,7 +71,7 @@ class LegacySnapshotDetailSectionView(context: Context) : LinearLayout(context) 
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         labels.addView(
           this,
-          FlexboxLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+          MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
             setMargins(4.dp, 2.dp, 4.dp, 2.dp)
           }
         )

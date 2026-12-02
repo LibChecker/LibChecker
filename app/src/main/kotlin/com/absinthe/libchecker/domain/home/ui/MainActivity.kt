@@ -34,6 +34,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.get
+import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
@@ -49,7 +50,8 @@ import com.absinthe.libchecker.annotation.STATUS_INIT_END
 import com.absinthe.libchecker.annotation.STATUS_START_INIT
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
-import com.absinthe.libchecker.constant.OnceTag
+import com.absinthe.libchecker.data.InstallMarkerStore
+import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -93,7 +95,6 @@ import com.google.android.material.motion.MotionUtils
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigationrail.NavigationRailView
 import java.util.WeakHashMap
-import jonathanfinerty.once.Once
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
@@ -138,6 +139,7 @@ class MainActivity :
   private val appViewModel: HomeViewModel by viewModel()
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private var recentVisitsPopup: RecentVisitsPopup? = null
+  private val installMarkers: InstallMarkerStore by inject()
   private val cloudRulesRepository: CloudRulesRepository by inject()
   private var listController: IListController? = null
   private var imeController: HomeImeAnimationController? = null
@@ -850,7 +852,7 @@ class MainActivity :
             super.onPageSelected(position)
             viewpager.post {
               if (viewpager.currentItem != HomeDestination.SETTINGS.pageIndex) {
-                settingsContainer()?.closeAppearance()
+                settingsContainer()?.closeSubpage()
               }
               updateSettingsNavigation()
             }
@@ -1038,7 +1040,7 @@ class MainActivity :
   }
 
   private fun navigateToPage(index: Int) {
-    settingsContainer()?.closeAppearance()
+    settingsContainer()?.closeSubpage()
     val viewPager = binding.viewpager
     isPageTransitionRunning = true
     updateAppbarContentUnderlap()
@@ -1101,22 +1103,28 @@ class MainActivity :
   private fun renderToolbarTitle(state: HomeToolbarTitleState) {
     toolbarTitleState = state
     toolbarTitleView.bind(
-      if (isAppearanceVisible()) {
-        HomeToolbarTitleState(title = getString(R.string.pref_group_appearance))
-      } else {
-        state
-      }
+      currentSettingsContainer()?.subpageTitleRes?.let { HomeToolbarTitleState(title = getString(it)) } ?: state
     )
   }
 
   private fun settingsContainer(): SettingsContainerFragment? = supportFragmentManager.findFragmentByTag("f${HomeDestination.SETTINGS.pageIndex}") as? SettingsContainerFragment
 
-  private fun isAppearanceVisible(): Boolean = binding.viewpager.currentItem == HomeDestination.SETTINGS.pageIndex &&
-    settingsContainer()?.isAppearanceVisible == true
+  private fun currentSettingsContainer(): SettingsContainerFragment? = if (binding.viewpager.currentItem == HomeDestination.SETTINGS.pageIndex) {
+    settingsContainer()
+  } else {
+    null
+  }
 
   fun updateSettingsNavigation() {
-    supportActionBar?.setDisplayHomeAsUpEnabled(isAppearanceVisible())
-    binding.toolbar.setNavigationOnClickListener { settingsContainer()?.closeAppearance() }
+    val settings = currentSettingsContainer()
+    val bottomNav = binding.navView as? BottomNavigationView
+    if (bottomNav != null) {
+      val show = settings?.isAboutPage != true
+      if (show && !bottomNav.isVisible) navViewBehavior.slideUp(bottomNav, false)
+      bottomNav.isVisible = show
+    }
+    supportActionBar?.setDisplayHomeAsUpEnabled(settings?.subpageTitleRes != null)
+    binding.toolbar.setNavigationOnClickListener { settingsContainer()?.closeSubpage() }
     if (::toolbarTitleState.isInitialized) renderToolbarTitle(toolbarTitleState)
   }
 
@@ -1214,7 +1222,7 @@ class MainActivity :
 
   private fun initObserver() {
     appViewModel.apply {
-      if (!Once.beenDone(Once.THIS_APP_INSTALL, OnceTag.FIRST_LAUNCH)) {
+      if (!installMarkers.isMarked(Marker.APP_LIST_INITIALIZED)) {
         initItems()
       }
 
