@@ -1,9 +1,11 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.data.InstallMarkerStore
+import com.absinthe.libchecker.data.app.font.BundledFontPreviewLoader
 import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
+import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreviewSession
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.utils.SPUtils
@@ -12,6 +14,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val appModule = module {
+  factory<BundledFontPreviewSession> { BundledFontPreviewLoader(androidContext().cacheDir) }
   single { InstallMarkerStore(androidContext()) }
   single<LCDatabase> { LCDatabase.getDatabase() }
   single<LCDao> { get<LCDatabase>().lcDao() }

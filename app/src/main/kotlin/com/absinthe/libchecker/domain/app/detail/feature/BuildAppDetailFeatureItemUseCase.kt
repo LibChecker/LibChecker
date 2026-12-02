@@ -74,6 +74,12 @@ class BuildAppDetailFeatureItemUseCase {
         action = AppDetailFeatureAction.AppFunction(feature.appFunctions)
       )
 
+      Features.Ext.BUNDLED_FONTS -> AppDetailFeatureItemData(
+        icon = resourceIcon(R.drawable.ic_feature_bundled_fonts),
+        titleRes = R.string.string_bundled_fonts,
+        action = AppDetailFeatureAction.BundledFonts
+      )
+
       Features.Ext.APPLICATION_PROP -> AppDetailFeatureItemData(
         icon = resourceIcon(R.drawable.ic_app_prop),
         titleRes = R.string.lib_detail_app_props_title,
@@ -177,6 +183,7 @@ sealed interface AppDetailFeatureAction {
   data class ComposeMultiplatformResources(val version: String?) : Dialog
   data object LiveUpdateNotification : Dialog
   data class AppFunction(val functions: List<AppFunctionInfo>) : Dialog
+  data object BundledFonts : AppDetailFeatureAction
   data object AppProp : AppDetailFeatureAction
   data object InstallSource : AppDetailFeatureAction
   data object ElfPageSize16Kb : Dialog

@@ -1,12 +1,16 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
+import android.content.pm.PackageInfo
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.model.AppIconItem
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 class DetailFeatureState {
   private val _featuresFlow = MutableSharedFlow<VersionedFeature>()
@@ -20,6 +24,14 @@ class DetailFeatureState {
 
   private val _isLoading = MutableStateFlow(false)
   val isLoading = _isLoading.asStateFlow()
+
+  private val bundledFonts = MutableStateFlow<Pair<PackageInfo, List<BundledFontEntry>>?>(null)
+
+  suspend fun awaitBundledFonts(packageInfo: PackageInfo): List<BundledFontEntry> = bundledFonts.filterNotNull().first { it.first === packageInfo }.second
+
+  fun setBundledFonts(packageInfo: PackageInfo, fonts: List<BundledFontEntry>) {
+    bundledFonts.value = packageInfo to fonts
+  }
 
   var appIcons: List<AppIconItem> = emptyList()
     private set
@@ -45,6 +57,7 @@ class DetailFeatureState {
   }
 
   fun reset() {
+    bundledFonts.value = null
     appIcons = emptyList()
     _abiBundleStateFlow.value = null
     _is64Bit.value = null

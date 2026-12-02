@@ -149,6 +149,18 @@
   <!--  Detail  -->
   <string name="detail">详情</string>
   <string name="detail_label">查看应用详情</string>
+  <string name="string_bundled_fonts">内置字体</string>
+  <string name="bundled_font_preview_unavailable">无法预览</string>
+  <string name="bundled_font_weight">字重 %1$s</string>
+  <string name="bundled_font_weight_unknown">字重未知</string>
+  <string name="bundled_font_variable_weight">字重 %2$s–%3$s（默认 %1$s）</string>
+  <string name="bundled_font_variable">可变字体</string>
+  <string name="bundled_font_serif">衬线</string>
+  <string name="bundled_font_sans_serif">无衬线</string>
+  <string name="bundled_font_monospace">等宽</string>
+  <string name="bundled_font_script">手写体</string>
+  <string name="bundled_font_decorative">装饰体</string>
+  <string name="bundled_font_symbol">符号字体</string>
   <string name="app_bundle_total_size">总体积</string>
   <string name="bundle_navigate_up">返回%1$s</string>
   <string name="app_bundle_total_size_description">总体积，%1$s。查看详情</string>

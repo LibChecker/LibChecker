@@ -25,7 +25,9 @@ import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.AppFunctionReader
+import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isPageSizeCompat
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -231,6 +233,7 @@ class GetAppDetailFeaturesUseCase(
     suspend fun emitFromZip(zip: ZipFileCompat) {
       val context = currentCoroutineContext()
       val checkCancelled = { context.ensureActive() }
+      val fonts = BundledFontScanner(packageInfo.packageName, sourceDir, zip, checkCancelled)
       val r8 = linkedSetOf<String>()
       if (readKotlin) {
         emitFeature(
@@ -242,17 +245,26 @@ class GetAppDetailFeaturesUseCase(
       } else {
         r8.addAll(R8BuildMetadataDetector.detect(File(sourceDir), zip, checkCancelled = checkCancelled))
       }
-      packageInfo.applicationInfo?.splitSourceDirs.orEmpty().distinct().forEach { path ->
+      val declaredSplits = packageInfo.applicationInfo?.splitSourceDirs.orEmpty().toSet()
+      val splitPaths = if (isApk) declaredSplits else declaredSplits + PackageUtils.getSplitsSourceDir(packageInfo).orEmpty()
+      for (path in splitPaths) {
+        if (path == sourceDir) continue
         context.ensureActive()
         try {
           ZipFileCompat(File(path)).use { splitZip ->
-            r8.addAll(R8BuildMetadataDetector.detect(File(path), splitZip) { context.ensureActive() })
+            if (path in declaredSplits) {
+              r8.addAll(R8BuildMetadataDetector.detect(File(path), splitZip, checkCancelled = checkCancelled))
+            }
+            fonts.scanSplit(path, splitZip)
           }
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
           // Keep base APK metadata if a split is unavailable.
         }
+      }
+      if (fonts.entries.isNotEmpty()) {
+        emitFeature(VersionedFeature(Features.Ext.BUNDLED_FONTS, bundledFonts = fonts.entries))
       }
       val agpVersion = zip.readAgpVersion()
       if (readAgp || agpVersion != null || r8.isNotEmpty()) {

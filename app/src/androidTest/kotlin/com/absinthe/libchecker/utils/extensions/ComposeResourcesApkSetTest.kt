@@ -11,6 +11,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.appfunctions.toEvidence
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
@@ -104,6 +105,35 @@ class ComposeResourcesApkSetTest {
       assertFalse(Features.Ext.APPLICATION_ICONS in types)
       assertTrue(result.appIcons.isEmpty())
     }
+  }
+
+  @Test
+  fun bundledFontsFollowTheOpenedArchiveAndIgnoreCachedFeatureBits() = runBlocking {
+    val useCase = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()
+    val header = "OTTO\u0000\u0001\u0000\u0010\u0000\u0000\u0000\u0000"
+    val fontEntries = mapOf("res/RV.otf" to header)
+    val splitBytes = apk(packageName, "config.resources", extraEntries = fontEntries)
+    for (xapk in listOf(false, true)) {
+      val info = archive(xapk, splitBytes)
+      val features = useCase(info, cachedFeatures = 0, isApk = true).features
+      val font = features.single { it.featureType == Features.Ext.BUNDLED_FONTS }.bundledFonts.single()
+      assertEquals(info.applicationInfo!!.splitSourceDirs!!.single(), font.apkPath)
+      assertEquals("res/RV.otf", font.entryName)
+    }
+
+    val owner = instrumentation.targetContext.packageName
+    val base = packageInfo(write("base.apk", apk(owner)))
+    val split = write("split_config.fonts.apk", apk(owner, "config.fonts", extraEntries = fontEntries))
+    base.applicationInfo!!.enabled = false
+    val standalone = useCase(base, cachedFeatures = 0, isApk = true)
+    assertFalse(standalone.features.any { it.featureType == Features.Ext.BUNDLED_FONTS })
+
+    val installed = useCase(base, cachedFeatures = 0, isApk = false)
+    val feature = installed.features.single { it.featureType == Features.Ext.BUNDLED_FONTS }
+    assertEquals("bundled_fonts", feature.toEvidence().name)
+    val font = feature.bundledFonts.single()
+    assertEquals(split.path, font.apkPath)
+    assertEquals("res/RV.otf", font.entryName)
   }
 
   @Test

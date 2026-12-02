@@ -46,6 +46,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.BundledFontsDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
@@ -63,6 +64,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -684,6 +686,38 @@ class AppDetailIntentInstrumentedTest {
         FeaturesDialog.showSplitApksDialog(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource)
       }
       awaitUi("A single APK cannot become a one-item bundle") { activity.supportFragmentManager.findFragmentByTag(tag) == null }
+    }
+  }
+
+  @Test
+  fun bundledFontsSheetRestoresItsPreviewAndClosesOnPackageSwitch() {
+    val maps = "com.google.android.apps.maps"
+    val fontPath = "assets/ProductSans-Regular.ttf"
+    val source = instrumentation.targetContext.packageManager.getInstalledApplications(0).firstOrNull { it.packageName == maps }?.sourceDir
+    assumeTrue("Requires Maps with its Product Sans font", source != null && ZipFile(source).use { it.getEntry(fontPath) != null })
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(maps)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      val tag = BundledFontsDialogFragment::class.java.name
+      fun sheet() = host.supportFragmentManager.findFragmentByTag(tag) as? BundledFontsDialogFragment
+      fun hasPreview(): Boolean {
+        val root = sheet()?.view as? ViewGroup ?: return false
+        val path = root.descendants.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.toString() == fontPath } ?: return false
+        val row = (path.parent as ViewGroup).children.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        val weight = java.text.NumberFormat.getIntegerInstance(host.resources.configuration.locales[0]).format(400)
+        return "Product Sans" in row && "Aa 0123" in row && row.any { it.contains(host.getString(R.string.bundled_font_weight, weight)) }
+      }
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, maps)
+      scenario.onActivity {
+        BundledFontsDialogFragment().showForSource(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource)
+      }
+      awaitUi("A bundled face must render its Latin sample") { hasPreview() }
+      scenario.recreate()
+      scenario.onActivity { host = it }
+      awaitUi("The restored sheet must render the font sample again") { hasPreview() }
+      scenario.onActivity { it.startActivity(detailIntent(second)) }
+      awaitPackage(scenario, second)
+      awaitUi("The previous font sheet must close when opening LibChecker") { sheet() == null }
     }
   }
 

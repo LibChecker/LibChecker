@@ -172,6 +172,18 @@
   <!--  Detail  -->
   <string name="detail">Details</string>
   <string name="detail_label">View app details</string>
+  <string name="string_bundled_fonts">Bundled fonts</string>
+  <string name="bundled_font_preview_unavailable">Preview unavailable</string>
+  <string name="bundled_font_weight">Weight %1$s</string>
+  <string name="bundled_font_weight_unknown">Unknown weight</string>
+  <string name="bundled_font_variable_weight">Weight %2$s–%3$s (default %1$s)</string>
+  <string name="bundled_font_variable">Variable font</string>
+  <string name="bundled_font_serif">Serif</string>
+  <string name="bundled_font_sans_serif">Sans serif</string>
+  <string name="bundled_font_monospace">Monospace</string>
+  <string name="bundled_font_script">Script</string>
+  <string name="bundled_font_decorative">Decorative</string>
+  <string name="bundled_font_symbol">Symbol</string>
   <string name="app_bundle_total_size">Total size</string>
   <string name="bundle_navigate_up">Back to %1$s</string>
   <string name="app_bundle_total_size_description">Total size, %1$s. View details</string>
