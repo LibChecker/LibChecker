@@ -1,26 +1,57 @@
 package com.absinthe.libchecker.utils.extensions
 
+import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.drawable.toBitmap
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.constant.Constants.ARMV8
+import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
+import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
+import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
+import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
+import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
+import com.absinthe.libchecker.domain.app.detail.feature.archiveLauncherIconIds
+import com.absinthe.libchecker.domain.app.detail.model.EXPORTED
+import com.absinthe.libchecker.domain.app.detail.model.LibStringComponentItemDisplay
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItemNameDisplay.Decoration
+import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
+import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
+import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
+import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter
+import pxb.android.axml.NodeVisitor
 
 @SdkSuppress(minSdkVersion = 31)
 class ComposeResourcesApkSetTest {
@@ -52,6 +83,357 @@ class ComposeResourcesApkSetTest {
   fun childAttributesCannotOverrideSplitPackageIdentity() {
     val split = apk("com.example.unrelated", "config.resources", payload = true, applicationPackage = packageName)
     assertFalse(archive(false, split).usesComposeMultiplatformResources())
+  }
+
+  @Test
+  fun archiveFeaturesIgnoreInstalledCacheAndLauncher() = runBlocking {
+    val owner = instrumentation.targetContext.packageName
+    val file = write("split_config.resources.apk", apk(owner, "config.resources", payload = true))
+    val archive = checkNotNull(GetArchivePackageInfoUseCase()(file))
+    val koin = GlobalContext.get()
+    val appList = object : AppListRepository by koin.get<AppListRepository>() {
+      override suspend fun updateFeatures(packageName: String, features: Int) {
+        error("Reading an archive wrote feature flags for $packageName")
+      }
+    }
+    val useCase = GetAppDetailFeaturesUseCase(appList, koin.get())
+    for (cached in listOf(-1, Features.SPLIT_APKS)) {
+      val result = useCase(archive, cachedFeatures = cached, isApk = true)
+      val types = result.features.map { it.featureType }
+      assertFalse(Features.SPLIT_APKS in types)
+      assertFalse(Features.Ext.APPLICATION_ICONS in types)
+      assertTrue(result.appIcons.isEmpty())
+    }
+  }
+
+  @Test
+  fun disabledXapkCountsFeatureWithItsOriginalFilename() = runBlocking {
+    val base = apk(packageName) { ns -> attr(ns, "enabled", android.R.attr.enabled, null, Res_value.newFalse()) }
+    val feature = apk(packageName, "feature")
+    val archive = archive(xapk = true, split = feature, base = base, splitName = "feature.apk")
+    assertFalse(archive.applicationInfo!!.enabled)
+    val size = GetAppDetailPackageSizeUseCase()(archive, apkPreviewInfo = null, isApkPreview = false, isApk = true)
+    assertEquals(setOf("$packageName.apk", "feature.apk"), size.files.map { it.name }.toSet())
+    assertEquals((base.size + feature.size).toLong(), size.totalSize)
+    assertTrue(size.hasSplits)
+  }
+
+  @Test
+  fun launcherDrawableIsLoadedFromFeatureResources() = runBlocking {
+    val asset = "assets/archive-header-versions.zip"
+    shell("unzip -o -d ${directory.path} ${instrumentation.context.applicationInfo.sourceDir} $asset")
+    shell("unzip -o -d ${directory.path} ${File(directory, asset).path} first.apks")
+    shell("unzip -o -d ${directory.path} ${directory.path}/first.apks base.apk")
+    val fixture = File(directory, "base.apk")
+    shell("chmod 644 ${fixture.path}")
+    val original = packageInfo(fixture)
+    val icon = original.applicationInfo!!.icon
+    assertTrue(icon != 0)
+    val table = ZipFile(fixture).use { zip -> zip.getInputStream(zip.getEntry("resources.arsc")).use { it.readBytes() } }
+    // Place the fixture's real red drawable exclusively in the feature, with a resource-free base.
+    val base = apk(original.packageName)
+    val feature = apk(original.packageName, "feature", resourceTable = table) { ns ->
+      launcherActivity(ns, ".FromFeature", filterIcon = icon)
+    }
+    val file = write("launcher.apks", zip(mapOf("base.apk" to base, "split_feature.apk" to feature)))
+    val archive = checkNotNull(GetArchivePackageInfoUseCase()(file))
+    val features = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()(archive, cachedFeatures = -1, isApk = true)
+    val drawable = features.appIcons.single { !it.isMonochrome }.drawable
+    assertEquals(Color.RED, drawable.toBitmap(24, 24).getPixel(12, 12))
+  }
+
+  @Test
+  fun archiveLauncherIconsIncludeFilterOverridesAndFeatureAliases() = runBlocking {
+    val filterIcon = android.R.drawable.ic_menu_camera
+    val aliasIcon = android.R.drawable.ic_menu_compass
+    val targetIcon = android.R.drawable.ic_menu_gallery
+    val base = apk(packageName) { ns ->
+      launcherActivity(ns, ".Base", filterIcon = filterIcon)
+    }
+    fun feature(owner: String): ByteArray = apk(owner, "feature") { ns ->
+      child(null, "activity").apply {
+        attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Target"))
+        attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(targetIcon))
+        end()
+      }
+      launcherActivity(ns, ".Explicit", target = ".Target", icon = aliasIcon)
+      launcherActivity(ns, ".Inherited", target = ".Target")
+      launcherActivity(ns, ".Duplicate", target = ".Target", filterIcon = filterIcon)
+      launcherActivity(ns, ".NotLauncher", icon = android.R.drawable.ic_menu_delete, category = Intent.CATEGORY_DEFAULT)
+    }
+    val valid = archive(xapk = false, split = feature(packageName), base = base)
+    assertEquals(setOf(filterIcon, aliasIcon, targetIcon), valid.archiveLauncherIconIds {})
+    val features = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()(valid, cachedFeatures = -1, isApk = true)
+    assertEquals(3, features.appIcons.count { !it.isMonochrome })
+    assertTrue(features.features.any { it.featureType == Features.Ext.APPLICATION_ICONS })
+
+    val mixed = archive(xapk = false, split = feature("com.example.unrelated"), base = base)
+    assertTrue(mixed.archiveLauncherIconIds {}.isEmpty())
+    val standalone = checkNotNull(GetArchivePackageInfoUseCase()(write("base-only.apk", base)))
+    assertEquals(setOf(filterIcon), standalone.archiveLauncherIconIds {})
+  }
+
+  private fun NodeVisitor.launcherActivity(
+    ns: String,
+    name: String,
+    target: String? = null,
+    icon: Int = 0,
+    filterIcon: Int = 0,
+    category: String = Intent.CATEGORY_LAUNCHER
+  ) {
+    child(null, if (target == null) "activity" else "activity-alias").apply {
+      attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(name))
+      attr(ns, "exported", android.R.attr.exported, null, Res_value.newTrue())
+      if (target != null) attr(ns, "targetActivity", android.R.attr.targetActivity, null, Res_value.newStringValue(target))
+      if (icon != 0) attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(icon))
+      child(null, "intent-filter").apply {
+        if (filterIcon != 0) attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(filterIcon))
+        child(null, "action").apply {
+          attr(ns, "name", android.R.attr.name, Intent.ACTION_MAIN, Res_value.newStringValue(Intent.ACTION_MAIN))
+          end()
+        }
+        child(null, "category").apply {
+          attr(ns, "name", android.R.attr.name, category, Res_value.newStringValue(category))
+          end()
+        }
+        end()
+      }
+      end()
+    }
+  }
+
+  @Test
+  fun standaloneXposedModuleUsesOnlyItsOwnModuleFiles() = runBlocking {
+    val context = instrumentation.targetContext
+    val owner = context.packageName
+    val moduleEntries = mapOf(
+      "META-INF/xposed/module.prop" to "minApiVersion=101\ntargetApiVersion=102\ndescription=Archive module",
+      "META-INF/xposed/java_init.list" to "example.ArchiveEntry",
+      "META-INF/xposed/scope.list" to owner
+    )
+    val file = write("split_module.apk", apk(owner, "module", extraEntries = moduleEntries))
+    val archive = checkNotNull(GetArchivePackageInfoUseCase()(file))
+    val koin = GlobalContext.get()
+    val features = koin.get<GetAppDetailFeaturesUseCase>()(archive, cachedFeatures = -1, isApk = true)
+    assertTrue(features.features.any { it.featureType == Features.XPOSED_MODULE })
+    val resolver = DetailAppInfoResolver(context, owner, koin.get(), koin.get(), koin.get()) { _, _ ->
+      error("Archive module queried installed settings")
+    }
+    val module = checkNotNull(resolver.getXposedModuleInfo(archive, isApk = true))
+    assertEquals("101", module.minVersion)
+    assertEquals("102", module.targetVersion)
+    assertEquals("Archive module", module.description)
+    assertEquals("example.ArchiveEntry", module.javaInitClasses)
+    assertEquals(owner, module.appName)
+    val scope = checkNotNull(module.defaultScope).single()
+    assertEquals(owner, scope.packageName)
+    assertEquals(owner, scope.label)
+    assertNull(scope.packageInfo)
+    assertNull(module.settingsIntent)
+  }
+
+  @Test
+  fun standaloneComponentWithUnresolvedFlagsIsDisplayedAsEnabled() = runBlocking {
+    val context = instrumentation.targetContext
+    val file = write(
+      "flags.apk",
+      apk(context.packageName, "feature", targetSdk = 29) { ns ->
+        val missing = Res_value.newReference(R.bool.app_functions_enabled)
+        for (componentName in listOf(".ResourceFlags", ".Disabled", ".Exported", ".Defaults")) {
+          child(null, "activity").apply {
+            attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(componentName))
+            if (componentName != ".Defaults") {
+              // This resource belongs to the installed app, not the selected APK.
+              val enabled = if (componentName == ".Disabled") Res_value.newFalse() else missing
+              val exported = if (componentName == ".Exported") Res_value.newTrue() else missing
+              attr(ns, "enabled", android.R.attr.enabled, null, enabled)
+              attr(ns, "exported", android.R.attr.exported, null, exported)
+            }
+            child(null, "intent-filter").apply {
+              child(null, "action").apply {
+                attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("example.ACTION"))
+                end()
+              }
+              end()
+            }
+            end()
+          }
+        }
+      }
+    )
+    val prepare = PrepareApkAnalysisPackageUseCase(context.contentResolver, GetArchivePackageInfoUseCase())
+    val prepared = prepare(context.cacheDir, Uri.fromFile(file)) as PrepareApkAnalysisPackageUseCase.Result.Available
+    try {
+      val content = GlobalContext.get().get<DetailContentResolver>()
+      val chips = content.getComponentChips(prepared.packageInfo, isApk = true, unresolvedFlags = prepared.archive.unresolvedFlags)
+      val unknown = chips.activities.single { it.item.name == ".ResourceFlags" }
+      val implicit = chips.activities.single { it.item.name == ".Defaults" }
+      assertEquals(EXPORTED, implicit.item.source)
+      val options = AdvancedOptions.MARK_DISABLED or AdvancedOptions.MARK_EXPORTED
+      val displays = chips.activities.associate { chip ->
+        chip.item.name to LibStringComponentItemDisplay.create(chip, ACTIVITY, options, processMode = false)
+      }
+      assertTrue(unknown.labels.isEmpty())
+      assertEquals(Decoration.Plain, displays.getValue(".ResourceFlags").name.decoration)
+      assertEquals(".ResourceFlags", displays.getValue(".ResourceFlags").contentDescription)
+      assertEquals(Decoration.Disabled, displays.getValue(".Disabled").name.decoration)
+      assertEquals(Decoration.Exported, displays.getValue(".Exported").name.decoration)
+    } finally {
+      prepared.file.deleteApkAnalysisCache()
+    }
+  }
+
+  @Test
+  fun standaloneTypedMetadataDrivesXposedAndNativeActivityLabels() = runBlocking {
+    val context = instrumentation.targetContext
+    val libraries = mapOf("lib/$ARMV8_STRING/libselected.so" to "fixture")
+    val file = write(
+      "metadata.apk",
+      apk(packageName, "module", extraEntries = libraries) { ns ->
+        fun NodeVisitor.metadata(name: String, value: Res_value, resource: Int? = null) {
+          child(null, "meta-data").apply {
+            attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(name))
+            attr(ns, "value", android.R.attr.value, null, value)
+            if (resource != null) attr(ns, "resource", android.R.attr.resource, null, Res_value.newReference(resource))
+            end()
+          }
+        }
+        metadata("xposedmodule", Res_value.newTrue())
+        metadata("integer", Res_value.newDecInt(11))
+        metadata("float", Res_value.newFloat(1.25f))
+        metadata("stringResource", Res_value.newReference(android.R.string.ok))
+        metadata("resourceId", Res_value.newFalse(), resource = android.R.string.ok)
+        metadata("android.app.lib_name", Res_value.newStringValue("application"))
+        child(null, "activity").apply {
+          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("android.app.NativeActivity"))
+          metadata("android.app.lib_name", Res_value.newStringValue("selected"))
+          end()
+        }
+      }
+    )
+    val info = checkNotNull(GetArchivePackageInfoUseCase()(file))
+    val values = checkNotNull(info.applicationInfo?.metaData)
+    assertTrue(values.getBoolean("xposedmodule"))
+    assertEquals(11, values.getInt("integer"))
+    assertEquals(1.25f, values.getFloat("float"), 0f)
+    assertEquals(context.getString(android.R.string.ok), values.getString("stringResource"))
+    assertEquals(android.R.string.ok, values.getInt("resourceId"))
+    assertEquals("application", values.getString("android.app.lib_name"))
+    assertEquals("selected", info.activities.orEmpty().single().metaData?.getString("android.app.lib_name"))
+    val koin = GlobalContext.get()
+    val features = koin.get<GetAppDetailFeaturesUseCase>()(info, cachedFeatures = -1, isApk = true)
+    assertTrue(features.features.any { it.featureType == Features.XPOSED_MODULE })
+    val repository = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo? {
+        error("Archive NativeActivity queried installed package $packageName")
+      }
+    }
+    val content = DetailContentResolver(context, repository)
+    suspend fun nativeLibraryLabels(archive: PackageInfo): List<String> {
+      val rows = content.getNativeLibraries(archive, null, isApk = true, isApkPreview = false, abi = ARMV8)
+      val chips = content.buildChipList(
+        archive,
+        null,
+        isApkPreview = false,
+        tab = ARMV8_STRING,
+        items = rows.itemsByAbi.getValue(ARMV8_STRING),
+        sortBySize = false
+      )
+      return chips.single { it.item.name == "libselected.so" }.labels
+    }
+    assertTrue("NativeActivity" in nativeLibraryLabels(info))
+    val base = write("base_no_activity.apk", apk(context.packageName, extraEntries = libraries))
+    val noActivity = checkNotNull(GetArchivePackageInfoUseCase()(base))
+    assertFalse("NativeActivity" in nativeLibraryLabels(noActivity))
+  }
+
+  @Test
+  fun standaloneSplitsOnlyExposeTheSelectedFilesManifestAndPayload() = runBlocking {
+    val context = instrumentation.targetContext
+    val owner = context.packageName
+    val feature = write(
+      "split_feature.apk",
+      apk(owner, "feature", provider = true, majorVersion = 1, targetSdk = 29) { ns ->
+        child(null, "activity").apply {
+          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Feature"))
+          attr(ns, "process", android.R.attr.process, null, Res_value.newStringValue(":feature"))
+          end()
+        }
+        child(null, "activity-alias").apply {
+          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Launcher"))
+          attr(ns, "targetActivity", android.R.attr.targetActivity, null, Res_value.newStringValue(".Feature"))
+          attr(ns, "enabled", android.R.attr.enabled, null, Res_value(Res_value.TYPE_INT_BOOLEAN, 0, null, null))
+          attr(ns, "icon", android.R.attr.icon, null, Res_value(Res_value.TYPE_REFERENCE, android.R.drawable.ic_menu_camera, null, null))
+          child(null, "intent-filter").apply {
+            child(null, "action").apply {
+              attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("android.intent.action.MAIN"))
+              end()
+            }
+            end()
+          }
+          end()
+        }
+        child(null, "service").apply {
+          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".PrivateService"))
+          attr(ns, "exported", android.R.attr.exported, null, Res_value(Res_value.TYPE_INT_BOOLEAN, 0, null, null))
+          child(null, "intent-filter").end()
+          end()
+        }
+      }
+    )
+    val config = write("split_config.resources.apk", apk(owner, "config.resources", payload = true, targetSdk = null))
+    val prepare = PrepareApkAnalysisPackageUseCase(context.contentResolver, GetArchivePackageInfoUseCase())
+    val header = GlobalContext.get().get<DetailPresentationLoader>()
+    val content = GlobalContext.get().get<DetailContentResolver>()
+    for (selected in listOf(feature, config)) {
+      val result = prepare(context.cacheDir, Uri.fromFile(selected)) as PrepareApkAnalysisPackageUseCase.Result.Available
+      try {
+        val parsed = result.packageInfo
+        val app = requireNotNull(parsed.applicationInfo)
+        assertEquals(owner, parsed.packageName)
+        assertEquals(result.file.path, app.sourceDir)
+        assertEquals(result.file.path, app.publicSourceDir)
+        assertTrue(app.splitSourceDirs.isNullOrEmpty())
+        assertTrue(parsed.splitNames.isNullOrEmpty())
+        assertTrue(parsed.receivers.isNullOrEmpty())
+        val providers = parsed.providers.orEmpty().map { it.name }
+        assertEquals(if (selected == feature) listOf("org.jetbrains.compose.resources.AndroidContextProvider") else emptyList(), providers)
+        assertEquals(if (selected == feature) (1L shl 32) + 1 else 1L, parsed.longVersionCode)
+        assertFalse(parsed.usesComposeMultiplatformResources())
+        assertTrue(selected.readBytes().contentEquals(result.file.readBytes()))
+        val signatures = content.getSignatureChips(parsed, isApk = true)
+        assertTrue("An unsigned split must not inherit the installed app's signer", signatures.items.isEmpty())
+        assertTrue(signatures.verificationUnavailable)
+        if (selected == feature) {
+          val activities = parsed.activities.orEmpty().associateBy { it.name }
+          val activity = activities.getValue("$owner.Feature")
+          assertFalse(activity.exported)
+          assertTrue(activity.enabled)
+          assertEquals("$owner:feature", activity.processName)
+          val alias = activities.getValue("$owner.Launcher")
+          assertTrue(alias.exported)
+          assertFalse(alias.enabled)
+          assertEquals(activity.name, alias.targetActivity)
+          assertEquals(activity.processName, alias.processName)
+          assertEquals(android.R.drawable.ic_menu_camera, alias.icon)
+          assertFalse(parsed.services.orEmpty().single().exported)
+          assertEquals("$owner.resources", parsed.providers.orEmpty().single().authority)
+        } else {
+          assertTrue(parsed.activities.isNullOrEmpty())
+          assertTrue(parsed.services.isNullOrEmpty())
+          val state = DetailPackageState().apply { startApkMode(selected.name) }
+          for (showAndroidVersion in listOf(false, true)) {
+            val extra = header.buildAppDetailHeaderExtraInfo(state, parsed, showAndroidVersion)
+            assertEquals("?", extra.targetSdkInfo)
+            assertEquals("?", extra.compileSdkInfo)
+            assertEquals(if (showAndroidVersion) "24 (7.0)" else "24", extra.minSdkInfo)
+          }
+        }
+      } finally {
+        result.file.deleteApkAnalysisCache()
+      }
+      assertTrue("The bundle member must survive closing its detail", selected.isFile)
+    }
   }
 
   private fun assertArchivePackageIsolation(xapk: Boolean) {
@@ -115,11 +497,15 @@ class ComposeResourcesApkSetTest {
     assertFalse(info.usesComposeMultiplatformResources())
   }
 
-  private fun archive(xapk: Boolean, split: ByteArray): PackageInfo {
+  private fun archive(
+    xapk: Boolean,
+    split: ByteArray,
+    base: ByteArray = apk(packageName, provider = true),
+    splitName: String = if (xapk) "config.resources.apk" else "split_config.resources.apk"
+  ): PackageInfo {
     val baseName = if (xapk) "$packageName.apk" else "base.apk"
-    val splitName = if (xapk) "config.resources.apk" else "split_config.resources.apk"
     val entries = linkedMapOf(
-      baseName to apk(packageName, provider = true),
+      baseName to base,
       splitName to split
     )
     if (xapk) {
@@ -154,7 +540,11 @@ class ComposeResourcesApkSetTest {
     majorVersion: Int = 0,
     provider: Boolean = false,
     payload: Boolean = false,
-    applicationPackage: String? = null
+    applicationPackage: String? = null,
+    targetSdk: Int? = 36,
+    extraEntries: Map<String, String> = emptyMap(),
+    resourceTable: ByteArray? = null,
+    configureApplication: NodeVisitor.(String) -> Unit = {}
   ): ByteArray {
     val android = "http://schemas.android.com/apk/res/android"
     val writer = AxmlWriter()
@@ -166,7 +556,9 @@ class ComposeResourcesApkSetTest {
     if (split != null) root.attr(null, "split", -1, split, Res_value.newStringValue(split))
     root.child(null, "uses-sdk").apply {
       attr(android, "minSdkVersion", 0x0101020c, null, Res_value(Res_value.TYPE_INT_DEC, 24, null, null))
-      attr(android, "targetSdkVersion", 0x01010270, null, Res_value(Res_value.TYPE_INT_DEC, 36, null, null))
+      if (targetSdk != null) {
+        attr(android, "targetSdkVersion", 0x01010270, null, Res_value(Res_value.TYPE_INT_DEC, targetSdk, null, null))
+      }
       end()
     }
     root.child(null, "application").apply {
@@ -181,14 +573,17 @@ class ComposeResourcesApkSetTest {
           end()
         }
       }
+      configureApplication(android)
       end()
     }
     root.end()
     writer.end()
     return zip(
       buildMap {
+        if (resourceTable != null) put("resources.arsc", resourceTable)
         put("AndroidManifest.xml", writer.toByteArray())
         if (payload) put("assets/composeResources/example/files/config.json", "{}".toByteArray())
+        extraEntries.forEach { (path, contents) -> put(path, contents.toByteArray()) }
       }
     )
   }
@@ -197,7 +592,14 @@ class ComposeResourcesApkSetTest {
     return ByteArrayOutputStream().apply {
       ZipOutputStream(this).use { output ->
         entries.forEach { (name, bytes) ->
-          output.putNextEntry(ZipEntry(name))
+          val entry = ZipEntry(name)
+          if (name == "resources.arsc") {
+            // The first entry's data starts at 30 + 14 bytes, a four-byte aligned offset.
+            entry.method = ZipEntry.STORED
+            entry.size = bytes.size.toLong()
+            entry.crc = CRC32().apply { update(bytes) }.value
+          }
+          output.putNextEntry(entry)
           output.write(bytes)
           output.closeEntry()
         }

@@ -1,17 +1,79 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.appcompat.widget.SearchView
+import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.ViewCompat
+import androidx.core.view.children
+import androidx.core.view.descendants
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.viewpager2.widget.ViewPager2
+import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
+import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleItemView
+import com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
+import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
+import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
+import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
+import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
+import com.absinthe.libchecker.utils.extensions.launchDetailPage
+import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
+import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.tabs.TabLayout
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class AppDetailIntentInstrumentedTest {
@@ -20,6 +82,650 @@ class AppDetailIntentInstrumentedTest {
   private val second = instrumentation.targetContext.packageName
   private fun detailIntent(name: String) = Intent(instrumentation.targetContext, AppDetailActivity::class.java)
     .putExtra(EXTRA_PACKAGE_NAME, name)
+
+  @Test
+  fun bundleMemberUsesTheInstalledDetailAndReturnsToItsParent() {
+    val context = instrumentation.targetContext
+    val base = File(context.applicationInfo.sourceDir)
+    val parentName = "Parent app with a long display name ".repeat(12).trimEnd()
+    val parentColor = Color.rgb(11, 173, 219)
+    val parentIcon = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888).apply { eraseColor(parentColor) }
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitUi("The installed package's header must be ready") { host.appBundleOwner?.packageName == second }
+      selectTab(host, R.string.ref_category_perm)
+      lateinit var installedName: String
+      scenario.onActivity {
+        installedName = it.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString()
+        assertFalse(it.findViewById<View>(R.id.bundle_up_button)?.isShown == true)
+        it.openBundleMember(base, AppBundleOwner(second, parentName, parentIcon))
+      }
+      awaitUi("The selected file and its package must appear alongside the parent’s Up button") {
+        val header = host.findViewById<DetailsTitleView>(R.id.details_title)
+        header.appNameView.text.toString() == base.name &&
+          header.packageNameView.text.toString() == context.packageName &&
+          host.findViewById<TextView>(R.id.bundle_up_label)?.layout != null &&
+          host.findViewById<View>(R.id.search)?.isShown == true
+      }
+      instrumentation.runOnMainSync {
+        val model = ViewModelProvider(host)[DetailViewModel::class.java]
+        val currentSource = model.requestedPackageSource
+        host.openBundleMember(File(instrumentation.context.applicationInfo.sourceDir), AppBundleOwner(first, first, null))
+        assertEquals("A member cannot open a nested package", currentSource, model.requestedPackageSource)
+        val button = host.findViewById<ViewGroup>(R.id.bundle_up_button)
+        val label = button.findViewById<TextView>(R.id.bundle_up_label)
+        val icon = button.findViewById<ImageView>(R.id.bundle_up_icon)
+        val search = host.findViewById<View>(R.id.search)
+        val hasUpArrow = button.descendants.filterIsInstance<ImageView>().any { it !== icon && it.isShown && it.drawable != null }
+        assertTrue("The Up arrow should share the button with the owner icon and name", hasUpArrow)
+        assertEquals(parentName, label.text.toString())
+        assertTrue("Long names should ellipsize within the button", label.layout.getEllipsisCount(0) > 0)
+        val actualIcon = requireNotNull(icon.drawable).toBitmap(24, 24)
+        assertEquals("The Up button should show the parent icon", parentColor, actualIcon.getPixel(12, 12))
+        val node = button.createAccessibilityNodeInfo()
+        assertEquals(Button::class.java.name, node.className.toString())
+        assertEquals(host.getString(R.string.bundle_navigate_up, parentName), node.contentDescription.toString())
+        assertTrue(node.isClickable)
+        assertFalse(icon.isImportantForAccessibility)
+        assertFalse(label.isImportantForAccessibility)
+        val buttonBounds = Rect()
+        val searchBounds = Rect()
+        assertTrue(button.getGlobalVisibleRect(buttonBounds))
+        assertTrue(search.getGlobalVisibleRect(searchBounds))
+        assertTrue(search.isClickable)
+        assertFalse("The long parent label must leave Search visible", Rect.intersects(buttonBounds, searchBounds))
+        assertFalse(button.findViewById<View>(R.id.bundle_up_split_label).isVisiblyDrawn())
+        assertReversibleCollapse(button.findViewById(R.id.bundle_up_labels))
+        host.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(false, false)
+      }
+      awaitUi("Collapsing the header should move the filename into the Up button") {
+        host.hasToolbarAction(AppDetailToolbarAction.QUICK_LAUNCH) &&
+          host.findViewById<View>(R.id.bundle_up_split_label).let { it.isVisiblyDrawn() && it.alpha >= 0.99f }
+      }
+      instrumentation.runOnMainSync {
+        val button = host.findViewById<ViewGroup>(R.id.bundle_up_button)
+        val label = button.findViewById<TextView>(R.id.bundle_up_label)
+        val split = button.findViewById<TextView>(R.id.bundle_up_split_label)
+        val icon = button.findViewById<ImageView>(R.id.bundle_up_icon)
+        val ownerBounds = visibleBounds(label)
+        val splitBounds = visibleBounds(split)
+        assertEquals(parentName, label.text.toString())
+        assertEquals(base.name, split.text.toString())
+        assertTrue("Owner name must be above the filename", ownerBounds.bottom <= splitBounds.top + 1)
+        assertEquals(
+          "The two text lines should be vertically centered next to the icon",
+          visibleBounds(icon).exactCenterY(),
+          (ownerBounds.top + splitBounds.bottom) / 2f,
+          host.resources.displayMetrics.density
+        )
+        assertFalse(host.findViewById<View>(R.id.collapsed_toolbar_title).isShown)
+        assertFalse(host.hasToolbarAction(AppDetailToolbarAction.COMPARE))
+        val search = host.findViewById<View>(R.id.search)
+        assertFalse(Rect.intersects(visibleBounds(button), visibleBounds(search)))
+        assertTrue(search.performClick())
+        assertTrue(host.getToolbar().hasExpandedActionView())
+        host.getToolbar().collapseActionView()
+        host.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(true, false)
+      }
+      awaitUi("Expanding again should restore the one-line parent button") {
+        !host.hasToolbarAction(AppDetailToolbarAction.QUICK_LAUNCH) &&
+          !host.findViewById<View>(R.id.bundle_up_split_label).isVisiblyDrawn()
+      }
+      instrumentation.runOnMainSync {
+        val label = host.findViewById<TextView>(R.id.bundle_up_label)
+        val icon = host.findViewById<ImageView>(R.id.bundle_up_icon)
+        assertEquals(parentName, label.text.toString())
+        assertEquals(visibleBounds(icon).exactCenterY(), visibleBounds(label).exactCenterY(), host.resources.displayMetrics.density)
+        assertFalse(host.hasToolbarAction(AppDetailToolbarAction.COMPARE))
+        tapLabel(host.window.decorView as ViewGroup, label)
+      }
+      awaitUi("Tapping the Up label must restore the installed app header in the same activity") {
+        host.lifecycle.currentState == Lifecycle.State.RESUMED && host.findViewById<View>(R.id.bundle_up_button)?.isShown != true &&
+          host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == installedName
+      }
+      awaitPackage(scenario, second)
+      awaitUi("Returning from the split must retain the parent's Permissions tab") { isSelectedTab(host, R.string.ref_category_perm) }
+      scenario.onActivity { assertSame(host, it) }
+    }
+    assertTrue(base.isFile)
+  }
+
+  @Test
+  fun returningFromArchiveMemberRestoresTheOpenBundleSheet() {
+    val directory = File("/data/local/tmp/lc-archive-navigation-${UUID.randomUUID()}")
+    fun shell(command: String) {
+      ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+    }
+    shell("mkdir -m 755 ${directory.path}")
+    try {
+      val asset = "assets/archive-header-versions.zip"
+      shell("unzip -o -d ${directory.path} ${instrumentation.context.applicationInfo.sourceDir} $asset")
+      shell("unzip -o -d ${directory.path} ${File(directory, asset).path} first.apks")
+      val file = File(directory, "first.apks")
+      shell("chmod 644 ${file.path}")
+      withOrdinaryArchive(file) { scenario ->
+        lateinit var host: ApkDetailActivity
+        scenario.onActivity { host = it }
+        awaitUi("The APKS header must finish loading before opening the bundle") { host.appBundleOwner?.label == "Archive Red" }
+        selectTab(host, R.string.ref_category_signatures)
+        val tag = AppBundleBottomSheetDialogFragment::class.java.name
+        fun rows(): List<AppBundleItemView> {
+          val sheet = host.supportFragmentManager.findFragmentByTag(tag) as? AppBundleBottomSheetDialogFragment ?: return emptyList()
+          if (sheet.view?.isShown != true) return emptyList()
+          return sheet.root.descendants.filterIsInstance<AppBundleItemView>().filter { it.isShown && it.isClickable }.toList()
+        }
+        fun showsMember(): Boolean {
+          return host.lifecycle.currentState == Lifecycle.State.RESUMED &&
+            host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == "split_feature.apk" &&
+            host.findViewById<TextView>(R.id.bundle_up_label)?.text.toString() == "Archive Red" &&
+            host.findViewById<View>(R.id.bundle_up_button)?.isShown == true
+        }
+        scenario.onActivity { FeaturesDialog.showSplitApksDialog(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource) }
+        awaitUi("The APKS sheet must display both files") { rows().size == 2 }
+        fun sheetBehavior() = ((host.supportFragmentManager.findFragmentByTag(tag) as AppBundleBottomSheetDialogFragment).requireDialog() as BottomSheetDialog).behavior
+        scenario.onActivity { sheetBehavior().state = BottomSheetBehavior.STATE_EXPANDED }
+        awaitUi("The original APKS sheet must be expanded") { sheetBehavior().state == BottomSheetBehavior.STATE_EXPANDED }
+        lateinit var originalRows: List<String>
+        lateinit var parentFile: File
+        lateinit var stagedBase: File
+        lateinit var stagedSplit: File
+        fun currentFile() = File(checkNotNull(ViewModelProvider(host)[DetailViewModel::class.java].apkAnalysisPath))
+        scenario.onActivity {
+          originalRows = rows().map { it.contentDescription.toString() }
+          parentFile = currentFile()
+          val app = requireNotNull(ViewModelProvider(host)[DetailViewModel::class.java].packageInfo.applicationInfo)
+          stagedBase = File(app.sourceDir)
+          stagedSplit = File(app.splitSourceDirs.orEmpty().single())
+        }
+        repeat(3) { visit ->
+          scenario.onActivity {
+            assertSame(host, it)
+            assertTrue(rows().single { row -> row.contentDescription.toString().contains("split_feature.apk") }.performClick())
+          }
+          awaitUi("The selected split must appear in the current archive detail", ::showsMember)
+          val memberFiles = mutableSetOf<File>()
+          scenario.onActivity { memberFiles += currentFile() }
+          if (visit == 1) {
+            scenario.recreate()
+            scenario.onActivity { host = it }
+            awaitUi("Recreation must retain the selected split and its parent", ::showsMember)
+            scenario.onActivity { memberFiles += currentFile() }
+          }
+          when (visit) {
+            1 -> {
+              assertEquals(1, host.contentResolver.delete(requireNotNull(host.intent.data), null, null))
+              assertTrue("Simulate eviction of just the split", stagedSplit.delete())
+            }
+
+            2 -> assertTrue("Simulate eviction of just the base", stagedBase.delete())
+          }
+          scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+          awaitUi("Back must restore the archive and the original file list in the same activity") {
+            host.lifecycle.currentState == Lifecycle.State.RESUMED && host.findViewById<View>(R.id.bundle_up_button)?.isShown != true &&
+              host.appBundleOwner?.label == "Archive Red" && rows().map { it.contentDescription.toString() } == originalRows
+          }
+          awaitUi("The APKS parent must keep its Signatures tab and expanded sheet") {
+            isSelectedTab(host, R.string.ref_category_signatures) && sheetBehavior().state == BottomSheetBehavior.STATE_EXPANDED
+          }
+          scenario.onActivity {
+            assertEquals("Returning must reuse the prepared APKS", parentFile, currentFile())
+            assertTrue(parentFile.isFile)
+            assertTrue("Restore both staged APKs using the retained archive", stagedBase.isFile && stagedSplit.isFile)
+            assertTrue("Each temporary member copy must be released", memberFiles.none(File::exists))
+          }
+        }
+        scenario.recreate()
+        scenario.onActivity { host = it }
+        awaitUi("Recreation of the parent must work after the provider loses the original archive") {
+          host.appBundleOwner?.label == "Archive Red" && rows().map { it.contentDescription.toString() } == originalRows &&
+            isSelectedTab(host, R.string.ref_category_signatures) && sheetBehavior().state == BottomSheetBehavior.STATE_EXPANDED
+        }
+        scenario.onActivity { assertEquals(parentFile, currentFile()) }
+      }
+    } finally {
+      shell("rm -rf ${directory.path}")
+    }
+  }
+
+  @Test
+  fun installedBundleRestoresItsScrolledSheetAfterRecreation() {
+    val apps = instrumentation.targetContext.packageManager.getInstalledApplications(0)
+    val owner = requireNotNull(apps.maxByOrNull { it.splitSourceDirs.orEmpty().size })
+    assumeTrue("Requires an installed bundle with enough files to scroll", owner.splitSourceDirs.orEmpty().size >= 10)
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(owner.packageName)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, owner.packageName)
+      selectTab(host, R.string.ref_category_perm)
+      fun sheet() = host.supportFragmentManager.findFragmentByTag(AppBundleBottomSheetDialogFragment::class.java.name) as? AppBundleBottomSheetDialogFragment
+      fun list() = sheet()?.view?.let { (it as ViewGroup).descendants.filterIsInstance<RecyclerView>().single() }
+      fun layout() = list()?.layoutManager as? LinearLayoutManager
+      fun behavior() = (sheet()?.dialog as? BottomSheetDialog)?.behavior
+      fun anchor(): Pair<Int, Int>? {
+        val manager = layout() ?: return null
+        val index = manager.findFirstVisibleItemPosition()
+        val row = manager.findViewByPosition(index) ?: return null
+        return index to manager.getDecoratedTop(row) - manager.paddingTop
+      }
+      scenario.onActivity { FeaturesDialog.showSplitApksDialog(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource) }
+      awaitUi("The installed bundle must show its list") { (layout()?.itemCount ?: 0) > 10 }
+      scenario.onActivity { requireNotNull(behavior()).state = BottomSheetBehavior.STATE_EXPANDED }
+      awaitUi("The sheet must expand before scrolling") { behavior()?.state == BottomSheetBehavior.STATE_EXPANDED }
+      scenario.onActivity { requireNotNull(layout()).scrollToPositionWithOffset(5, -10) }
+      awaitUi("Scroll past the chart to a partially visible APK row") { (anchor()?.first ?: 0) > 0 }
+      lateinit var original: Pair<Int, Int>
+      scenario.onActivity {
+        original = requireNotNull(anchor())
+        val row = requireNotNull(list()).descendants.filterIsInstance<AppBundleItemView>().first { view -> view.isShown && view.isClickable }
+        assertTrue(row.performClick())
+      }
+      fun isMember() = host.findViewById<View>(R.id.bundle_up_button)?.isShown == true && ViewModelProvider(host)[DetailViewModel::class.java].isPackageInfoAvailable()
+      awaitUi("The tapped file must open before recreation", ::isMember)
+      scenario.recreate()
+      scenario.onActivity { host = it }
+      awaitUi("Restore the selected file", ::isMember)
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitUi("Back must reopen the expanded sheet with its files") {
+        behavior()?.state == BottomSheetBehavior.STATE_EXPANDED && anchor() != null
+      }
+      instrumentation.waitForIdleSync()
+      scenario.onActivity { assertEquals("The reopened sheet must retain the first row and pixel offset", original, anchor()) }
+      scenario.onActivity { sheet()?.dismissNow() }
+      awaitUi("Closing the restored sheet must reveal the original parent tab") { isSelectedTab(host, R.string.ref_category_perm) }
+    }
+  }
+
+  @Test
+  fun referenceNavigationReusesDetailAndReleasesMemberPages() {
+    val context = instrumentation.targetContext
+    val apps = context.packageManager.getInstalledApplications(0)
+    val owner = apps.firstOrNull { app -> app.packageName != first && app.splitSourceDirs.orEmpty().any { File(it).canRead() } }
+      ?: context.applicationInfo
+    val file = owner.splitSourceDirs.orEmpty().map(::File).filter(File::canRead).minByOrNull(File::length) ?: File(owner.sourceDir)
+    val ownerName = owner.packageName
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(ownerName)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      lateinit var model: DetailViewModel
+      scenario.onActivity {
+        host = it
+        model = ViewModelProvider(it)[DetailViewModel::class.java]
+      }
+      fun pages() = host.supportFragmentManager.fragments.filterIsInstance<BaseDetailFragment<*>>()
+      awaitPackage(scenario, ownerName)
+      awaitUi("The installed app must be ready to open its bundle") { host.appBundleOwner?.packageName == ownerName }
+      lateinit var ownerLabel: String
+      scenario.onActivity {
+        val bundleOwner = requireNotNull(it.appBundleOwner)
+        ownerLabel = bundleOwner.label
+        it.openBundleMember(file, bundleOwner)
+      }
+      repeat(3) {
+        awaitUi("The bundle member must load its pages before leaving for references") {
+          model.isApk && host.findViewById<View>(R.id.bundle_up_button)?.isShown == true &&
+            host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == file.name && pages().any { it.isResumed }
+        }
+        lateinit var memberPages: List<BaseDetailFragment<*>>
+        scenario.onActivity { memberPages = pages() }
+        selectReferencedApp(host, first)
+        awaitUi("Selecting the next app must resume the original detail with only that app's pages") {
+          val currentPages = pages()
+          host.findViewById<View>(R.id.bundle_up_button)?.isShown != true &&
+            currentPages.any { it.isResumed } && currentPages.all { it.arguments?.getString(EXTRA_PACKAGE_NAME) == first } &&
+            currentPages.none(memberPages::contains)
+        }
+        scenario.onActivity {
+          assertSame(host, it)
+          assertEquals(first, it.intent.getStringExtra(EXTRA_PACKAGE_NAME))
+          val tags = pages().map { page -> page.tag }
+          assertEquals("Each detail tab must own at most one added fragment", tags.distinct().size, tags.size)
+          val toolbar = it.getToolbar()
+          val up = toolbar.children.filterIsInstance<ImageButton>().single { button -> button.isShown && button.drawable === toolbar.navigationIcon }
+          assertTrue("The referenced app's Up button should return to the split", up.performClick())
+        }
+        awaitUi("Toolbar Up must restore the original split, including its owner") {
+          model.isApk && host.findViewById<View>(R.id.bundle_up_button)?.isShown == true &&
+            host.findViewById<TextView>(R.id.bundle_up_label)?.text.toString() == ownerLabel &&
+            host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == file.name
+        }
+      }
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitReturnedDetail(host, ownerName)
+    }
+  }
+
+  @Test
+  fun backReturnsToTheAppThatOpenedReferences() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      selectTab(host, R.string.ref_category_perm)
+      selectReferencedApp(host, first)
+      selectTab(host, R.string.ref_category_signatures)
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      awaitReturnedDetail(host, second)
+      awaitUi("Back must restore the source app's Permissions tab") { isSelectedTab(host, R.string.ref_category_perm) }
+      scenario.onActivity { assertSame("Back must reuse the same detail host", host, it) }
+    }
+  }
+
+  @Test
+  fun recreationPreservesNestedReferenceHistory() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      selectReferencedApp(host, first)
+      selectReferencedApp(host, "android")
+      scenario.recreate()
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, "android")
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitReturnedDetail(host, first)
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitReturnedDetail(host, second)
+    }
+  }
+
+  @Test
+  fun unrelatedDetailRequestClearsReferenceHistory() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      selectReferencedApp(host, first)
+      scenario.onActivity {
+        assertTrue(it.findViewById<View>(R.id.search).performClick())
+        assertTrue(it.getToolbar().hasExpandedActionView())
+        (it.getToolbar().menu.findItem(R.id.search).actionView as SearchView).setQuery("old search", false)
+        it.startActivity(detailIntent("android"))
+      }
+      awaitPackage(scenario, "android")
+      scenario.onActivity {
+        assertFalse("The new request must dismiss the old search field", it.getToolbar().hasExpandedActionView())
+        assertFalse(it.findViewById<View>(R.id.bundle_up_button)?.isShown == true)
+        it.onBackPressedDispatcher.onBackPressed()
+      }
+      awaitUi("An independent detail request must discard the previous reference history") { host.isDestroyed }
+    }
+  }
+
+  private fun selectTab(host: BaseAppDetailActivity, titleRes: Int) {
+    val title = host.getString(titleRes)
+    fun tab(): TabLayout.Tab? {
+      val tabs = host.findViewById<TabLayout>(R.id.tab_layout)
+      return (0 until tabs.tabCount).mapNotNull(tabs::getTabAt).firstOrNull { it.text == title }
+    }
+    awaitUi("The $title tab must be available") { tab() != null }
+    instrumentation.runOnMainSync { requireNotNull(tab()).select() }
+    awaitUi("The $title tab must be selected") { isSelectedTab(host, titleRes) }
+  }
+
+  private fun isSelectedTab(host: BaseAppDetailActivity, titleRes: Int): Boolean {
+    val tabs = host.findViewById<TabLayout>(R.id.tab_layout)
+    val pager = host.findViewById<ViewPager2>(R.id.viewpager)
+    return tabs.getTabAt(tabs.selectedTabPosition)?.text == host.getString(titleRes) &&
+      pager.currentItem == tabs.selectedTabPosition && pager.scrollState == ViewPager2.SCROLL_STATE_IDLE
+  }
+
+  private fun selectReferencedApp(host: AppDetailActivity, destination: String) {
+    val permission = "android.permission.INTERNET"
+    val monitor = instrumentation.addMonitor(LibReferenceActivity::class.java.name, null, false)
+    var openedReference: LibReferenceActivity? = null
+    try {
+      instrumentation.runOnMainSync { host.launchLibReferencePage(permission, null, PERMISSION, arrayOf(destination)) }
+      val reference = instrumentation.waitForMonitorWithTimeout(monitor, 10_000) as LibReferenceActivity
+      openedReference = reference
+      awaitUi("The app's references screen must become active") { reference.lifecycle.currentState == Lifecycle.State.RESUMED }
+      val item = LCItem(destination, destination, "1", 1, 0, 0, false, 0, 0, 35, 0)
+      instrumentation.runOnMainSync { reference.launchDetailPage(item, permission, PERMISSION, forceDetail = true) }
+      awaitUi("Selecting a referenced app must show its detail in the original host") {
+        val model = ViewModelProvider(host)[DetailViewModel::class.java]
+        reference.isDestroyed && host.lifecycle.currentState == Lifecycle.State.RESUMED &&
+          !model.isApk && model.isPackageInfoAvailable() && model.packageName() == destination &&
+          host.findViewById<DetailsTitleView>(R.id.details_title).packageNameView.text.toString() == destination
+      }
+    } finally {
+      instrumentation.removeMonitor(monitor)
+      instrumentation.runOnMainSync { openedReference?.takeUnless { it.isDestroyed }?.finish() }
+    }
+  }
+
+  private fun awaitReturnedDetail(host: AppDetailActivity, packageName: String) {
+    awaitUi("Back from a referenced app must restore its source detail") {
+      if (host.isFinishing || host.isDestroyed) return@awaitUi true
+      host.lifecycle.currentState == Lifecycle.State.RESUMED &&
+        !ViewModelProvider(host)[DetailViewModel::class.java].isApk &&
+        host.findViewById<DetailsTitleView>(R.id.details_title).packageNameView.text.toString() == packageName
+    }
+    instrumentation.runOnMainSync {
+      assertFalse("Back from a referenced app closed the detail host instead of restoring $packageName", host.isFinishing || host.isDestroyed)
+    }
+  }
+
+  @Test
+  fun ordinaryApkKeepsCompareWithInstalledApp() {
+    withOrdinaryArchive(File(instrumentation.targetContext.applicationInfo.sourceDir)) { scenario ->
+      lateinit var archive: ApkDetailActivity
+      scenario.onActivity { archive = it }
+      awaitUi("Opening the same APK through the regular file entry must offer comparison") {
+        archive.hasToolbarAction(AppDetailToolbarAction.COMPARE) && archive.findViewById<View>(R.id.bundle_up_button)?.isShown != true
+      }
+    }
+  }
+
+  private fun withOrdinaryArchive(file: File, checkArchive: (ActivityScenario<ApkDetailActivity>) -> Unit) = runBlocking {
+    val context = instrumentation.targetContext
+    val prepare = GlobalContext.get().get<PrepareApkAnalysisPackageUseCase>()
+    val source = prepare(context.cacheDir, Uri.fromFile(file)) as PrepareApkAnalysisPackageUseCase.Result.Available
+    try {
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", source.file)
+      val intent = Intent(Intent.ACTION_VIEW, uri, context, ApkDetailActivity::class.java)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+      ActivityScenario.launch<ApkDetailActivity>(intent).use(checkArchive)
+    } finally {
+      source.file.deleteApkAnalysisCache()
+    }
+  }
+
+  private fun BaseAppDetailActivity.hasToolbarAction(action: AppDetailToolbarAction): Boolean {
+    val adapter = findViewById<RecyclerView>(R.id.rv_toolbar).adapter as? AppDetailToolbarAdapter
+    return adapter?.data?.any { it.action == action } == true
+  }
+
+  private fun visibleBounds(view: View): Rect = Rect().also { assertTrue(view.getGlobalVisibleRect(it)) }
+
+  private fun assertReversibleCollapse(labels: BundleUpLabelsView) {
+    val owner = labels.findViewById<TextView>(R.id.bundle_up_label)
+    val split = labels.findViewById<TextView>(R.id.bundle_up_split_label)
+    val startY = owner.translationY
+    val startAlpha = split.alpha
+    val button = labels.parent as View
+    assertEquals(null, ViewCompat.getStateDescription(button))
+    labels.setCollapseFraction(0.5f)
+    val middleY = owner.translationY
+    val middleAlpha = split.alpha
+    labels.setCollapseFraction(1f)
+    assertEquals(split.text.toString(), ViewCompat.getStateDescription(button)?.toString())
+    assertTrue(startY > middleY && middleY > owner.translationY)
+    assertTrue(startAlpha < middleAlpha && middleAlpha < split.alpha)
+    assertTrue("Parent label should ease upward", abs(middleY - (startY + owner.translationY) / 2f) > 0.1f)
+    assertTrue("Filename should fade nonlinearly", abs(middleAlpha - (startAlpha + split.alpha) / 2f) > 0.01f)
+    labels.setCollapseFraction(0.5f)
+    assertEquals(middleY, owner.translationY, 0.01f)
+    assertEquals(middleAlpha, split.alpha, 0.001f)
+    labels.setCollapseFraction(0f)
+    assertEquals(null, ViewCompat.getStateDescription(button))
+    assertEquals(startY, owner.translationY, 0.01f)
+    assertEquals(startAlpha, split.alpha, 0.001f)
+  }
+
+  private fun View.isVisiblyDrawn() = isShown && alpha > 0.01f
+
+  private fun awaitUi(message: String, condition: () -> Boolean) {
+    val deadline = SystemClock.uptimeMillis() + 30_000
+    var ready = false
+    while (!ready && SystemClock.uptimeMillis() < deadline) {
+      instrumentation.runOnMainSync { ready = condition() }
+      if (!ready) SystemClock.sleep(20)
+    }
+    assertTrue(message, ready)
+  }
+
+  private fun tapLabel(root: ViewGroup, label: TextView) {
+    val bounds = Rect().also(label::getDrawingRect)
+    root.offsetDescendantRectToMyCoords(label, bounds)
+    val time = SystemClock.uptimeMillis()
+    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+      val event = MotionEvent.obtain(time, time, action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+      try {
+        root.dispatchTouchEvent(event)
+      } finally {
+        event.recycle()
+      }
+    }
+  }
+
+  @Test
+  fun ordinaryCollapsedToolbarDrawsTheWholeAppIcon() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var activity: AppDetailActivity
+      scenario.onActivity {
+        activity = it
+        it.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(false, false)
+      }
+      awaitUi("The ordinary detail title must finish its reveal before sampling its icon") {
+        val title = activity.findViewById<View>(R.id.collapsed_toolbar_title)
+        title.isShown && title.alpha == 1f && title.translationY == 0f
+      }
+      val bounds = Rect()
+      scenario.onActivity {
+        val title = it.findViewById<ViewGroup>(R.id.collapsed_toolbar_title)
+        val icon = title.descendants.filterIsInstance<ImageView>().single()
+        // A solid foreground makes even transparent launcher-icon margins observable without changing layout.
+        icon.foreground = ColorDrawable(Color.MAGENTA)
+        val location = IntArray(2).also(icon::getLocationInWindow)
+        bounds.set(location[0], location[1], location[0] + icon.width, location[1] + icon.height)
+      }
+      val pixels = Bitmap.createBitmap(bounds.width(), bounds.height(), Bitmap.Config.ARGB_8888)
+      fun isMarker(x: Int, y: Int): Boolean {
+        val color = pixels.getPixel(x, y)
+        return Color.red(color) >= 250 && Color.green(color) <= 5 && Color.blue(color) >= 250
+      }
+      try {
+        val handler = Handler(Looper.getMainLooper())
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        do {
+          val copied = CountDownLatch(1)
+          var result = PixelCopy.ERROR_UNKNOWN
+          PixelCopy.request(activity.window, Rect(bounds), pixels, {
+            result = it
+            copied.countDown()
+          }, handler)
+          assertTrue("Window copy timed out", copied.await(5, TimeUnit.SECONDS))
+          assertEquals(PixelCopy.SUCCESS, result)
+        } while (!isMarker(pixels.width / 2, pixels.height / 2) && SystemClock.uptimeMillis() < deadline)
+        assertTrue("The window must contain the fully revealed icon", isMarker(pixels.width / 2, pixels.height / 2))
+        val columns = (1 until pixels.width - 1).filter { x ->
+          (1 until pixels.height - 1).all { y -> isMarker(x, y) }
+        }
+        assertEquals(
+          "Fully drawn icon columns ${columns.firstOrNull()}..${columns.lastOrNull()} of ${pixels.width}px at $bounds",
+          pixels.width - 2,
+          columns.size
+        )
+      } finally {
+        pixels.recycle()
+      }
+    }
+  }
+
+  @Test
+  fun bundleSheetRejectsOldRowsWhenTargetChanges() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(first)).use { scenario ->
+      awaitPackage(scenario, first)
+      val tag = AppBundleBottomSheetDialogFragment::class.java.name
+      lateinit var activity: AppDetailActivity
+      lateinit var sheet: AppBundleBottomSheetDialogFragment
+      scenario.onActivity {
+        activity = it
+        val model = ViewModelProvider(it)[DetailViewModel::class.java]
+        // Use two installed, readable files so the test also works on devices without Play splits.
+        val selected = it.packageManager.getPackageInfo(first, 0)
+        selected.applicationInfo = ApplicationInfo(checkNotNull(selected.applicationInfo)).apply {
+          splitSourceDirs = arrayOf(instrumentation.context.applicationInfo.sourceDir)
+        }
+        model.initPackageInfo(selected)
+        FeaturesDialog.showSplitApksDialog(it, model.loadedPackageSource)
+        sheet = it.supportFragmentManager.findFragmentByTag(tag) as AppBundleBottomSheetDialogFragment
+      }
+      awaitUi("Bundle must contain a clickable APK row") {
+        sheet.root.descendants.filterIsInstance<AppBundleItemView>().any { it.isShown && it.isClickable }
+      }
+      scenario.onActivity {
+        val oldRow = sheet.root.descendants.filterIsInstance<AppBundleItemView>().first { row -> row.isClickable }
+        val method = android.app.Activity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
+        method.isAccessible = true
+        method.invoke(it, detailIntent(second))
+        val model = ViewModelProvider(it)[DetailViewModel::class.java]
+        val newSource = model.requestedPackageSource
+        oldRow.performClick()
+        assertEquals("The previous APK must stop accepting clicks as soon as the intent changes", newSource, model.requestedPackageSource)
+        assertFalse(it.findViewById<View>(R.id.bundle_up_button)?.isShown == true)
+      }
+      awaitPackage(scenario, second)
+      awaitUi("An open bundle must close when the host switches to a single APK") {
+        activity.supportFragmentManager.findFragmentByTag(tag) == null
+      }
+      scenario.onActivity {
+        FeaturesDialog.showSplitApksDialog(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource)
+      }
+      awaitUi("A single APK cannot become a one-item bundle") { activity.supportFragmentManager.findFragmentByTag(tag) == null }
+    }
+  }
+
+  @Test
+  fun restoredXposedSheetRejectsPreviewPlaceholder() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(first)).use { scenario ->
+      awaitPackage(scenario, first)
+      val tag = XposedInfoDialogFragment::class.java.name
+      scenario.onActivity {
+        XposedInfoDialogFragment().showForSource(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource)
+      }
+      scenario.recreate()
+      lateinit var activity: AppDetailActivity
+      scenario.onActivity { activity = it }
+      awaitUi("The same source must retain its open sheet through recreation") {
+        activity.supportFragmentManager.findFragmentByTag(tag)?.view?.isShown == true
+      }
+      lateinit var arguments: Bundle
+      lateinit var saved: Fragment.SavedState
+      lateinit var model: DetailViewModel
+      scenario.onActivity {
+        val manager = it.supportFragmentManager
+        val sheet = checkNotNull(manager.findFragmentByTag(tag))
+        arguments = Bundle(sheet.requireArguments())
+        saved = checkNotNull(manager.saveFragmentInstanceState(sheet))
+        model = ViewModelProvider(it)[DetailViewModel::class.java]
+        // Drive the same state that a completed URL preview publishes, independently of network access.
+        model.loadApkPreview("invalid URL")
+        model.initPackageInfo(PackageInfo())
+      }
+      awaitUi("Changing to a URL preview must close the old Xposed sheet") { activity.supportFragmentManager.findFragmentByTag(tag) == null }
+      scenario.onActivity {
+        XposedInfoDialogFragment().also { restored ->
+          restored.arguments = arguments
+          restored.setInitialSavedState(saved)
+          restored.showNow(it.supportFragmentManager, tag)
+        }
+      }
+      awaitUi("A restored sheet must reject the URL preview's empty PackageInfo") { activity.supportFragmentManager.findFragmentByTag(tag) == null }
+      assertNull(runBlocking { model.getXposedInfoBottomSheetDisplay(PackageInfo()) })
+    }
+  }
 
   @Test
   fun legacyNewIntentMustSwitchPackage() {
@@ -51,7 +757,7 @@ class AppDetailIntentInstrumentedTest {
       }
       assertTrue("Real launch must deliver the second intent before recreation", switched)
       scenario.onActivity { activity ->
-        assertTrue("singleTask should reuse the existing Activity", oldActivity === activity)
+        assertSame("singleTask should reuse the existing activity", oldActivity, activity)
       }
       awaitPackage(scenario, second)
       scenario.recreate()

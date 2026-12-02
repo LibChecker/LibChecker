@@ -2,13 +2,18 @@ package com.absinthe.libchecker.utils.apk
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.content.pm.SigningInfo
+import android.content.pm.SigningInfoException
 import android.content.res.Configuration
+import android.os.Build
+import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.apk.ApkSignatureSchemeDetector
 import com.absinthe.libchecker.utils.extensions.md5
 import com.absinthe.libchecker.utils.extensions.sha1
 import com.absinthe.libchecker.utils.extensions.sha256
@@ -18,7 +23,6 @@ import java.security.interfaces.DSAPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.text.DateFormat
 import javax.security.cert.X509Certificate
-import okio.source
 import timber.log.Timber
 
 object PackageSignatureReader {
@@ -80,6 +84,37 @@ object PackageSignatureReader {
    * @return List of LibStringItem
    */
   fun PackageInfo.getSignatures(context: Context): Sequence<LibStringItem> {
+    val signers = if (OsUtils.atLeastP() && signingInfo != null) {
+      signingInfo!!.signerCertificates()
+    } else {
+      @Suppress("DEPRECATION")
+      signatures
+    }
+    return formatSignatures(context, signers, getSignatureSchemes())
+  }
+
+  /** Null means the system could not verify this file. An empty sequence is a successful lookup without signers. */
+  fun PackageInfo.getArchiveSignatures(context: Context, flags: Int): Sequence<LibStringItem>? {
+    val file = applicationInfo?.sourceDir?.let(::File) ?: return null
+    if (!file.isFile || !file.canRead()) return null
+    PackageManagerCompat.getPackageArchiveInfo(file.path, flags)?.let { return it.getSignatures(context) }
+    // PackageManager's archive parser expects a base manifest. Verify a standalone split itself.
+    if (!OsUtils.atLeastBaklava()) return null
+    val signers = platformArchiveSigners(file) ?: return null
+    return formatSignatures(context, signers, getSignatureSchemes())
+  }
+
+  @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+  private fun platformArchiveSigners(file: File): Array<Signature>? = try {
+    PackageManager.getVerifiedSigningInfo(file.path, SigningInfo.VERSION_JAR).signerCertificates()
+  } catch (_: SigningInfoException) {
+    null
+  }
+
+  @RequiresApi(Build.VERSION_CODES.P)
+  private fun SigningInfo.signerCertificates(): Array<Signature>? = if (hasMultipleSigners()) apkContentsSigners else signingCertificateHistory
+
+  private fun formatSignatures(context: Context, signers: Array<Signature>?, schemes: List<String>): Sequence<LibStringItem> {
     val locale = GlobalValues.locale
     val localedContext = context.createConfigurationContext(
       Configuration(context.resources.configuration).apply {
@@ -91,19 +126,8 @@ object PackageSignatureReader {
       DateFormat.LONG,
       locale
     )
-    val signatureArray = if (OsUtils.atLeastP() && signingInfo != null) {
-      if (signingInfo!!.hasMultipleSigners()) {
-        signingInfo!!.apkContentsSigners
-      } else {
-        signingInfo!!.signingCertificateHistory
-      }
-    } else {
-      @Suppress("DEPRECATION")
-      this.signatures
-    }
-    val signatureSchemes = getSignatureSchemes()
-    return signatureArray.orEmpty().asSequence().map {
-      PackageSignatureReader.describeSignature(localedContext, dateFormat, it, signatureSchemes)
+    return signers.orEmpty().asSequence().map {
+      describeSignature(localedContext, dateFormat, it, schemes)
     }
   }
 

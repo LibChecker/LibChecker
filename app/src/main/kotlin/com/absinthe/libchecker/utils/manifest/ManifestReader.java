@@ -105,16 +105,21 @@ public class ManifestReader {
     return null;
   }
 
-  static void acceptManifest(File apk, Supplier<NodeVisitor> visitor) {
+  public static byte[] readManifest(File apk) {
     try (IZipFile zip = new ZipFileCompat(apk)) {
       ZipEntry entry = zip.getEntry("AndroidManifest.xml");
-      if (entry == null || entry.getSize() > MAX_MANIFEST_BYTES) return;
+      if (entry == null || entry.getSize() > MAX_MANIFEST_BYTES) return null;
       try (InputStream input = zip.getInputStream(entry)) {
-        acceptManifest(getBytesFromInputStream(input, entry.getSize()), visitor);
+        return getBytesFromInputStream(input, entry.getSize());
       }
     } catch (Exception e) {
       Timber.w(e);
+      return null;
     }
+  }
+
+  static void acceptManifest(File apk, Supplier<NodeVisitor> visitor) {
+    acceptManifest(readManifest(apk), visitor);
   }
 
   static void acceptManifest(byte[] bytes, Supplier<NodeVisitor> visitor) {

@@ -1,7 +1,11 @@
 package com.absinthe.libchecker.domain.app.detail.ui.view
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Rect
+import android.os.SystemClock
+import android.text.Spanned
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -11,8 +15,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
+import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
+import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
+import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
+import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.node.AbiLabelNode
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.view.CollapsedToolbarView
+import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.flexbox.FlexboxLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +33,69 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DetailsTitleAccessibilityInstrumentedTest {
+  @Test
+  fun onlyTheSplitSizeOpensTheSheetEvenAfterRebinding() {
+    withAttachedContainer { parent ->
+      val context = ContextThemeWrapper(parent.context, R.style.AppTheme)
+      val title = DetailsTitleView(context)
+      parent.addView(title)
+      var opened = 0
+      val binder = DetailHeaderBinder(title, CollapsedToolbarView(context), parent, {}, { opened++ })
+      val info = AppDetailHeaderExtraInfo("37", "32", "37", "125 MB", hasSplits = true, sharedUserId = "com.example")
+      val state = DetailHeaderRenderState(
+        renderId = 0,
+        title = AppDetailHeaderTitleData("com.example", "Example", "Example", "1.0", false),
+        extraInfo = DetailHeaderExtraInfoState.Android(info)
+      )
+      val text = title.extraInfoView
+      fun tapOffset(offset: Int, longPress: Boolean = false) {
+        title.measure(View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.EXACTLY), 0)
+        title.layout(0, 0, title.measuredWidth, title.measuredHeight)
+        assertTrue(offset >= 0)
+        val layout = text.layout
+        val line = layout.getLineForOffset(offset)
+        val x = (layout.getPrimaryHorizontal(offset) + layout.getPrimaryHorizontal(offset + 1)) / 2 + text.totalPaddingLeft
+        val y = (layout.getLineTop(line) + layout.getLineBottom(line)) * 0.5f + text.totalPaddingTop
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+          val event = MotionEvent.obtain(time, time, action, x, y, 0)
+          text.dispatchTouchEvent(event)
+          event.recycle()
+          if (action == MotionEvent.ACTION_DOWN && longPress) assertTrue(text.performLongClick())
+        }
+      }
+      for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+        title.layoutDirection = direction
+        binder.bind(state, null)
+        val before = opened
+        val spanned = text.text as Spanned
+        val icon = spanned.getSpans(0, spanned.length, CenterAlignImageSpan::class.java).single()
+        assertTrue(icon.drawable.isAutoMirrored)
+        assertEquals(direction, icon.drawable.layoutDirection)
+        val iconIndex = spanned.getSpanStart(icon)
+        val expectedCopy = "sharedUserId = com.example\nTarget: 37 Min: 32 Compile: 37 Size: ∑ 125 MB"
+        assertEquals(expectedCopy, spanned.toString().trimEnd())
+        tapOffset(spanned.indexOf("Target"))
+        tapOffset(spanned.indexOf("sharedUserId"))
+        assertEquals(before, opened)
+        tapOffset(spanned.indexOf("125"))
+        tapOffset(iconIndex)
+        assertEquals(before + 2, opened)
+        tapOffset(iconIndex, longPress = true)
+        assertEquals(before + 2, opened)
+        val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
+        assertEquals(expectedCopy, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+
+        binder.bind(state.copy(extraInfo = DetailHeaderExtraInfoState.Android(info.copy(hasSplits = false))), null)
+        tapOffset(text.text.indexOf("125"))
+        assertFalse(text.text.contains("∑"))
+        assertEquals(before + 2, opened)
+      }
+      binder.bind(state.copy(extraInfo = DetailHeaderExtraInfoState.Harmony("12", "10", "com.example")), null)
+      assertEquals("jointUserId = com.example\nTarget: 12 Min: 10", text.text.toString())
+    }
+  }
+
   @Test
   fun badgesAreSeparateSpeakingNodesWithScreenBoundsInBothDirections() {
     withAttachedContainer { parent ->

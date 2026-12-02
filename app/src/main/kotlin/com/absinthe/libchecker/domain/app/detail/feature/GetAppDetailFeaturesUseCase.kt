@@ -65,7 +65,7 @@ class GetAppDetailFeaturesUseCase(
     }
 
     val featureContext = currentCoroutineContext()
-    var feat = cachedFeatures
+    var feat = if (isApk) -1 else cachedFeatures
     var metadataEmitted = false
     var pageSizeCompatChecked = false
     var isPageSizeCompat = false
@@ -105,7 +105,9 @@ class GetAppDetailFeaturesUseCase(
       } else {
         packageInfo.getFeatures { featureContext.ensureActive() }
       }
-      appListRepository.updateFeatures(packageInfo.packageName, feat)
+      if (!isApk) {
+        appListRepository.updateFeatures(packageInfo.packageName, feat)
+      }
     }
 
     if ((feat and Features.SPLIT_APKS) > 0) {
@@ -176,7 +178,7 @@ class GetAppDetailFeaturesUseCase(
       emitFeature(VersionedFeature(Features.Ext.APP_FUNCTION, appFunctions = appFunctions))
     }
 
-    val appIcons = getAllAppIcons(packageInfo)
+    val appIcons = if (isApk) getArchiveAppIcons(packageInfo) { featureContext.ensureActive() } else getInstalledAppIcons(packageInfo)
     onAppIcons(appIcons)
     if (appIcons.isNotEmpty()) {
       emitFeature(VersionedFeature(Features.Ext.APPLICATION_ICONS))
@@ -321,7 +323,28 @@ class GetAppDetailFeaturesUseCase(
     ).toKotlinDialogEntries()
   }
 
-  private fun getAllAppIcons(packageInfo: PackageInfo): List<AppIconItem> {
+  private fun getArchiveAppIcons(packageInfo: PackageInfo, checkCancelled: () -> Unit): List<AppIconItem> {
+    val appInfo = packageInfo.applicationInfo ?: return emptyList()
+    val alternateIcons = packageInfo.archiveLauncherIconIds(checkCancelled)
+    if (alternateIcons.isEmpty() && (!OsUtils.atLeastT() || appInfo.icon == 0)) return emptyList()
+    val resources = try {
+      SystemServices.packageManager.getResourcesForApplication(appInfo)
+    } catch (_: PackageManager.NameNotFoundException) {
+      return emptyList()
+    }
+    return buildList {
+      if (OsUtils.atLeastT() && appInfo.icon != 0) {
+        val icon = runCatching { resources.getDrawable(appInfo.icon, null) }.getOrNull()
+        if (icon is AdaptiveIconDrawable && icon.monochrome != null) add(AppIconItem(icon, true))
+      }
+      alternateIcons.forEach { iconId ->
+        val icon = runCatching { resources.getDrawable(iconId, null) }.getOrNull()
+        if (icon != null) add(AppIconItem(icon, false))
+      }
+    }
+  }
+
+  private fun getInstalledAppIcons(packageInfo: PackageInfo): List<AppIconItem> {
     val applicationInfo = packageInfo.applicationInfo ?: return emptyList()
     val packageManager = SystemServices.packageManager
     val icons = mutableListOf<AppIconItem>()

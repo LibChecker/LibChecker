@@ -2,27 +2,41 @@ package com.absinthe.libchecker.domain.app.packageinfo
 
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInfoHidden
 import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
+import android.content.res.Resources
 import android.os.Build
+import android.os.Bundle
+import android.util.TypedValue
+import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.utils.apk.APKSParser
 import com.absinthe.libchecker.utils.apk.XAPKParser
 import com.absinthe.libchecker.utils.manifest.FullManifestReader
+import com.absinthe.libchecker.utils.manifest.ManifestReader
 import dev.rikka.tools.refine.Refine
 import java.io.File
+import pxb.android.Res_value
 import timber.log.Timber
 
 class GetArchivePackageInfoUseCase {
 
-  operator fun invoke(file: File): PackageInfo? {
-    return getPackageArchiveInfo(file)
-      ?: getOverlayPackageInfo(file)
+  operator fun invoke(file: File): PackageInfo? = read(file)?.packageInfo
+
+  fun read(file: File): ArchivePackage? {
+    val unresolvedFlags = mutableMapOf<ComponentInfo, ArchiveComponentFlags>()
+    val packageInfo = getPackageArchiveInfo(file)
+      ?: getManifestPackageInfo(file, unresolvedFlags)
       ?: getApksPackageInfo(file)
       ?: getXapkPackageInfo(file)
+      ?: return null
+    // GET_ACTIVITIES was requested. An empty archive must not trigger an installed-package lookup.
+    if (packageInfo.activities == null) packageInfo.activities = emptyArray()
+    return ArchivePackage(packageInfo, unresolvedFlags)
   }
 
   private fun getPackageArchiveInfo(file: File): PackageInfo? {
@@ -40,37 +54,68 @@ class GetArchivePackageInfoUseCase {
   }
 
   @Suppress("DEPRECATION")
-  private fun getOverlayPackageInfo(file: File): PackageInfo? {
-    val manifestReader = runCatching {
-      FullManifestReader(file, null)
-    }.onFailure {
-      Timber.w(it, "Failed to read archive manifest")
-    }.getOrNull() ?: return null
-    val properties = manifestReader.properties
-    if (properties["overlay"] as? Boolean != true) {
+  private fun getManifestPackageInfo(
+    file: File,
+    unresolvedFlags: MutableMap<ComponentInfo, ArchiveComponentFlags>
+  ): PackageInfo? {
+    val bytes = ManifestReader.readManifest(file) ?: return null
+    val identity = try {
+      ManifestReader.getApkIdentity(bytes)
+    } catch (e: Exception) {
+      Timber.w(e, "Invalid archive manifest")
       return null
     }
-    val packageName = properties["package"] as? String ?: return null
-    val overlayTarget = properties["targetPackage"] as? String
+    val packageName = identity["package"]?.takeIf { it.isNotBlank() } ?: return null
+    val manifestReader = FullManifestReader(bytes, null)
+    val properties = manifestReader.properties
+    val isOverlay = properties["overlay"] == true
+    // Android's package parser requires a base manifest even when opening just one split.
+    if (!isOverlay && identity["split"].isNullOrBlank()) return null
+    val appInfo = buildApplicationInfo(file, packageName, properties)
+    val resources = lazy(LazyThreadSafetyMode.NONE) {
+      try {
+        SystemServices.packageManager.getResourcesForApplication(appInfo)
+      } catch (_: PackageManager.NameNotFoundException) {
+        Resources.getSystem()
+      }
+    }
+    appInfo.metaData = manifestReader.metadata.toMetadataBundle(resources)
 
     return PackageInfo().apply {
       this.packageName = packageName
       versionName = properties["versionName"] as? String
-      versionCode = properties["versionCode"].asLong()?.toInt() ?: 0
+      val minor = identity["versionCode"]?.let(java.lang.Long::decode)?.toInt() ?: 0
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val major = identity["versionCodeMajor"]?.let(java.lang.Long::decode) ?: 0L
+        longVersionCode = (major shl 32) or (minor.toLong() and 0xffffffffL)
+      } else {
+        versionCode = minor
+      }
       sharedUserId = properties["sharedUserId"] as? String
-      applicationInfo = buildApplicationInfo(file, packageName, properties)
+      applicationInfo = appInfo
       requestedPermissions = manifestReader.permissionList.toTypedArray()
       requestedPermissionsFlags = IntArray(manifestReader.permissionList.size)
-      services = manifestReader.services.toServiceInfoArray(packageName)
-      activities = manifestReader.activities.toActivityInfoArray(packageName)
-      receivers = manifestReader.receivers.toActivityInfoArray(packageName)
-      providers = manifestReader.providers.toProviderInfoArray(packageName)
-      runCatching {
-        Refine.unsafeCast<PackageInfoHidden>(this).overlayTarget = overlayTarget
-      }.onFailure {
-        Timber.w(it, "Failed to mark archive as overlay")
+      services = manifestReader.declaredServices.toComponentArray(appInfo, resources, unresolvedFlags, ::ServiceInfo)
+      activities = manifestReader.declaredActivities.toComponentArray(appInfo, resources, unresolvedFlags, ::ActivityInfo)
+        .also { activities ->
+          if (activities.any { it.targetActivity != null }) {
+            val byName = activities.associateBy { it.name }
+            for (alias in activities) {
+              val target = byName[alias.targetActivity] ?: continue
+              alias.processName = target.processName
+              if (alias.icon == 0) alias.icon = target.icon
+            }
+          }
+        }
+      receivers = manifestReader.declaredReceivers.toComponentArray(appInfo, resources, unresolvedFlags, ::ActivityInfo)
+      providers = manifestReader.declaredProviders.toComponentArray(appInfo, resources, unresolvedFlags, ::ProviderInfo)
+      if (isOverlay) {
+        runCatching {
+          Refine.unsafeCast<PackageInfoHidden>(this).overlayTarget = properties["targetPackage"] as? String
+        }.onFailure {
+          Timber.w(it, "Failed to mark archive as overlay")
+        }
       }
-      Timber.w("Using manifest parsed overlay PackageInfo for $packageName")
     }
   }
 
@@ -102,6 +147,11 @@ class GetArchivePackageInfoUseCase {
   }
 }
 
+// ComponentInfo requires primitive booleans even when a standalone split lacks a referenced resource.
+data class ArchiveComponentFlags(val enabled: Boolean?, val exported: Boolean?)
+
+data class ArchivePackage(val packageInfo: PackageInfo, val unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>)
+
 private fun buildApplicationInfo(
   file: File,
   packageName: String,
@@ -111,6 +161,7 @@ private fun buildApplicationInfo(
     this.packageName = packageName
     name = (properties["name"] as? String)?.toPackageClassName(packageName)
     className = name
+    processName = (properties["process"] as? String)?.toProcessName(packageName) ?: packageName
     sourceDir = file.path
     publicSourceDir = file.path
     minSdkVersion = properties["minSdkVersion"].asInt() ?: 0
@@ -125,32 +176,79 @@ private fun buildApplicationInfo(
   }
 }
 
-private fun List<String>.toActivityInfoArray(packageName: String): Array<ActivityInfo> {
-  return map { componentName ->
-    ActivityInfo().apply {
-      this.packageName = packageName
-      name = componentName.toPackageClassName(packageName)
+private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component>.toComponentArray(
+  appInfo: ApplicationInfo,
+  resources: Lazy<Resources>,
+  unresolvedFlags: MutableMap<ComponentInfo, ArchiveComponentFlags>,
+  create: () -> T
+): Array<T> {
+  return map { component ->
+    create().apply {
+      applicationInfo = appInfo
+      packageName = appInfo.packageName
+      name = component.name.toPackageClassName(packageName)
+      processName = component.process?.toProcessName(packageName) ?: appInfo.processName
+      icon = component.icon
+      val manifestEnabled = if (component.enabled == null) true else component.enabled.asBoolean(resources)
+      val manifestExported = when {
+        component.exported != null -> component.exported.asBoolean(resources)
+        this is ProviderInfo -> appInfo.targetSdkVersion.takeIf { it > 0 }?.let { it <= Build.VERSION_CODES.JELLY_BEAN }
+        else -> component.hasIntentFilter
+      }
+      enabled = manifestEnabled ?: true
+      exported = manifestExported ?: false
+      if (manifestEnabled == null || manifestExported == null) {
+        unresolvedFlags[this] = ArchiveComponentFlags(manifestEnabled, manifestExported)
+      }
+      metaData = component.metadata.toMetadataBundle(resources)
+      if (this is ProviderInfo) authority = component.authorities
+      if (this is ActivityInfo) targetActivity = component.targetActivity?.toPackageClassName(packageName)
     }
   }.toTypedArray()
 }
 
-private fun List<String>.toServiceInfoArray(packageName: String): Array<ServiceInfo> {
-  return map { componentName ->
-    ServiceInfo().apply {
-      this.packageName = packageName
-      name = componentName.toPackageClassName(packageName)
-    }
-  }.toTypedArray()
+private fun Res_value.asBoolean(resources: Lazy<Resources>): Boolean? = when (type) {
+  Res_value.TYPE_INT_BOOLEAN, Res_value.TYPE_INT_DEC, Res_value.TYPE_INT_HEX -> data != 0
+
+  Res_value.TYPE_REFERENCE -> try {
+    resources.value.getBoolean(data)
+  } catch (_: Resources.NotFoundException) {
+    null
+  }
+
+  else -> null
 }
 
-private fun List<String>.toProviderInfoArray(packageName: String): Array<ProviderInfo> {
-  return map { componentName ->
-    ProviderInfo().apply {
-      this.packageName = packageName
-      name = componentName.toPackageClassName(packageName)
+private fun Map<String, FullManifestReader.MetadataValue>?.toMetadataBundle(resources: Lazy<Resources>): Bundle? {
+  if (isNullOrEmpty()) return null
+  return Bundle(size).apply {
+    for ((name, entry) in this@toMetadataBundle) {
+      val value = entry.value()
+      if (entry.resourceId()) {
+        putInt(name, value.data)
+        continue
+      }
+      val resolved = if (value.type == TypedValue.TYPE_REFERENCE) {
+        try {
+          TypedValue().also { resources.value.getValue(value.data, it, true) }
+        } catch (_: Resources.NotFoundException) {
+          continue
+        }
+      } else {
+        null
+      }
+      val data = resolved?.data ?: value.data
+      when (resolved?.type ?: value.type) {
+        TypedValue.TYPE_STRING -> putString(name, resolved?.string?.toString() ?: value.raw)
+        TypedValue.TYPE_INT_BOOLEAN -> putBoolean(name, data != 0)
+        TypedValue.TYPE_FLOAT -> putFloat(name, Float.fromBits(data))
+        in TypedValue.TYPE_FIRST_INT..TypedValue.TYPE_LAST_INT -> putInt(name, data)
+      }
     }
-  }.toTypedArray()
+  }
 }
+
+private fun String.toProcessName(packageName: String): String = if (startsWith(':')) packageName + this else this
 
 private fun String.toPackageClassName(packageName: String): String {
   return when {
@@ -165,15 +263,6 @@ private fun Any?.asInt(): Int? {
     is Int -> this
     is Long -> toInt()
     is String -> toIntOrNull()
-    else -> null
-  }
-}
-
-private fun Any?.asLong(): Long? {
-  return when (this) {
-    is Int -> toLong()
-    is Long -> this
-    is String -> toLongOrNull()
     else -> null
   }
 }

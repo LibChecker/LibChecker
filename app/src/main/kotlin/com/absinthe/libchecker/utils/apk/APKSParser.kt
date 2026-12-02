@@ -32,6 +32,7 @@ class APKSParser(private val file: File, private val flags: Int = 0) {
             ai.sourceDir = baseApkFile.path
             ai.publicSourceDir = baseApkFile.path
             ai.splitSourceDirs = splitApkFiles.map { file -> file.path }.toTypedArray()
+            ai.splitPublicSourceDirs = ai.splitSourceDirs
             pai.splitNames = resolveApksSplitNames(splitApkFiles) { splitApk ->
               ManifestReader.getManifestProperties(
                 splitApk,

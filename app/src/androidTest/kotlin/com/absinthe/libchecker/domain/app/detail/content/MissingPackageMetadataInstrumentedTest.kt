@@ -67,11 +67,13 @@ class MissingPackageMetadataInstrumentedTest {
     Timber.plant(tree)
     try {
       val info = PackageInfo().apply { packageName = "test.missing.package" }
-      assertTrue(DetailContentResolver(context, repository).getSignatureChips(info, false).isEmpty())
+      val missing = DetailContentResolver(context, repository).getSignatureChips(info, false)
+      assertTrue(missing.items.isEmpty())
+      assertTrue(missing.verificationUnavailable)
       assertEquals(1, lookups)
       assertTrue("Missing packages must not be reported as exceptions: $errors", errors.isEmpty())
       val actual = checkNotNull(installed.getPackageInfo(context.packageName))
-      assertTrue(DetailContentResolver(context, installed).getSignatureChips(actual, false).isNotEmpty())
+      assertTrue(DetailContentResolver(context, installed).getSignatureChips(actual, false).items.isNotEmpty())
     } finally {
       Timber.uproot(tree)
     }
@@ -91,10 +93,14 @@ class MissingPackageMetadataInstrumentedTest {
           applicationInfo = ApplicationInfo().apply { sourceDir = "/data/local/tmp/libchecker-missing-signature.apk" }
         }
       )
-      missingArchives.forEach { assertTrue(resolver.getSignatureChips(it, true).isEmpty()) }
+      missingArchives.forEach {
+        val result = resolver.getSignatureChips(it, true)
+        assertTrue(result.items.isEmpty())
+        assertTrue(result.verificationUnavailable)
+      }
       assertTrue("Missing archives must not be reported as exceptions: $errors", errors.isEmpty())
       val actual = checkNotNull(installed.getPackageInfo(context.packageName))
-      assertTrue(resolver.getSignatureChips(actual, true).isNotEmpty())
+      assertTrue(resolver.getSignatureChips(actual, true).items.isNotEmpty())
     } finally {
       Timber.uproot(tree)
     }

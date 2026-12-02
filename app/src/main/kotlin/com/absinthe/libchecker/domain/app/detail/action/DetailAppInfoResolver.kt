@@ -55,21 +55,32 @@ class DetailAppInfoResolver(
 ) {
   private val packageManager = context.packageManager
 
-  suspend fun getXposedModuleInfo(packageName: String): XposedModuleInfo? = withContext(Dispatchers.IO) {
-    val packageInfo = installedAppRepository.getPackageInfo(packageName, PackageManager.GET_META_DATA)
-      ?: return@withContext null
-    val applicationInfo = packageInfo.applicationInfo
+  suspend fun getXposedModuleInfo(selectedPackage: PackageInfo, isApk: Boolean): XposedModuleInfo? = withContext(Dispatchers.IO) {
+    val packageName = selectedPackage.packageName?.takeIf(String::isNotBlank) ?: return@withContext null
+    val packageInfo = if (isApk) {
+      selectedPackage
+    } else {
+      installedAppRepository.getPackageInfo(packageName, PackageManager.GET_META_DATA) ?: return@withContext null
+    }
+    val applicationInfo = packageInfo.applicationInfo ?: return@withContext null
     val metadataBundle = PackageUtils.getMetaDataItems(packageInfo).associateBy { it.name }
-    val sourceDir = applicationInfo?.sourceDir
+    val sourceDir = applicationInfo.sourceDir
     val zipInfo = sourceDir?.let(::readZipInfo)
 
     val moduleProp = zipInfo?.moduleProp
     val targetVersion = moduleProp?.getProperty("targetApiVersion")?.takeIf(String::isNotBlank)
-    val defaultScope = getDefaultScope(zipInfo?.defaultScope, packageName, metadataBundle["xposedscope"]?.size)
-      ?.map(::getXposedScopeAppInfo)
+    val appName = if (isApk) {
+      applicationInfo.nonLocalizedLabel?.toString() ?: applicationInfo.getTextResource(applicationInfo.labelRes) ?: packageName
+    } else {
+      packageInfo.getAppName(packageManager).orEmpty()
+    }
+    val defaultScope = getDefaultScope(zipInfo?.defaultScope, applicationInfo, metadataBundle["xposedscope"]?.size)
+      ?.map { target ->
+        if (isApk && target == packageName) XposedScopeAppInfo(target, appName, null) else getXposedScopeAppInfo(target)
+      }
     XposedModuleInfo(
-      appName = packageInfo.getAppName(packageManager).orEmpty(),
-      settingsIntent = getSettingsIntent(packageName),
+      appName = appName,
+      settingsIntent = if (isApk) null else getSettingsIntent(packageName),
       minVersion = getMinVersion(moduleProp, metadataBundle["xposedminversion"]?.source),
       targetVersion = targetVersion,
       autoHotReloadDeclared = targetVersion?.toIntOrNull()?.let { it >= XPOSED_API_HOT_RELOAD } == true &&
@@ -379,7 +390,7 @@ class DetailAppInfoResolver(
 
   private fun getDefaultScope(
     modernScope: ZipEntryLines?,
-    packageName: String,
+    applicationInfo: ApplicationInfo,
     legacyScopeResourceId: Long?
   ): List<String>? {
     val rawScope = if (modernScope?.exists == true) {
@@ -387,7 +398,7 @@ class DetailAppInfoResolver(
     } else {
       legacyScopeResourceId?.let { resourceId ->
         runCatching {
-          packageManager.getResourcesForApplication(packageName)
+          packageManager.getResourcesForApplication(applicationInfo)
             .getStringArray(resourceId.toInt())
             .toList()
         }.getOrNull()
@@ -429,20 +440,20 @@ class DetailAppInfoResolver(
   }
 
   private fun getDescription(
-    applicationInfo: ApplicationInfo?,
+    applicationInfo: ApplicationInfo,
     moduleProp: Properties?,
     legacyDescription: String?
   ): String? {
-    val resourceDescription = applicationInfo
-      ?.takeIf { it.descriptionRes != 0 }
-      ?.loadDescription(packageManager)
-      ?.toString()
-
-    return resourceDescription
+    return applicationInfo.getTextResource(applicationInfo.descriptionRes)
       ?: moduleProp?.getProperty("description")
       ?: legacyDescription
         ?.takeIf { it != "null" }
         ?.takeIf(String::isNotBlank)
+  }
+
+  private fun ApplicationInfo.getTextResource(id: Int): String? {
+    if (id == 0) return null
+    return runCatching { packageManager.getResourcesForApplication(this).getString(id) }.getOrNull()
   }
 
   private companion object {

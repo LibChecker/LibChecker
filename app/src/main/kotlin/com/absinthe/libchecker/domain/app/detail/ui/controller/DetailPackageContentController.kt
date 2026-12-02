@@ -17,7 +17,7 @@ class DetailPackageContentController(
   private val tabController: DetailTabController,
   private val currentUiGeneration: () -> Int,
   private val staticLibraryTitle: () -> CharSequence,
-  private val onStaticLibsAvailable: () -> Unit,
+  private val onStaticTabsResolved: () -> Unit,
   private val onPostPackageInfoAvailable: () -> Unit
 ) {
 
@@ -49,7 +49,7 @@ class DetailPackageContentController(
     // Keep the legacy hook after the current UI-thread work queue.
     coroutineScope.launch {
       delay(1L)
-      onPostPackageInfoAvailable()
+      if (uiGeneration == currentUiGeneration()) onPostPackageInfoAvailable()
     }
   }
 
@@ -59,13 +59,12 @@ class DetailPackageContentController(
   ) {
     coroutineScope.launch {
       val staticLibItems = viewModel.loadStaticLibraryTabItems(packageName)
-      if (staticLibItems.isEmpty() || uiGeneration != currentUiGeneration()) {
-        return@launch
+      if (uiGeneration != currentUiGeneration()) return@launch
+      if (staticLibItems.isNotEmpty()) {
+        viewModel.emitStaticLibItems(staticLibItems)
+        tabController.insertStaticLibraryTab(staticLibraryTitle())
       }
-      viewModel.emitStaticLibItems(staticLibItems)
-      if (tabController.insertStaticLibraryTab(staticLibraryTitle())) {
-        onStaticLibsAvailable()
-      }
+      onStaticTabsResolved()
     }
   }
 

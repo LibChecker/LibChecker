@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
@@ -30,12 +29,12 @@ import com.absinthe.libchecker.utils.extensions.copyBitmapToClipboard
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 
-fun ImageView.setDetailIconLongClick(applicationInfo: ApplicationInfo?, blurView: View) {
+fun ImageView.setDetailIconLongClick(blurView: View, loadIcon: () -> Drawable?) {
   if (OsUtils.atLeastT()) {
     post(ProgressiveBlurShaderCache::prewarm)
   }
   setOnLongClickListener {
-    val adaptiveIcon = applicationInfo?.loadIcon(context.packageManager) as? AdaptiveIconDrawable
+    val adaptiveIcon = loadIcon() as? AdaptiveIconDrawable
     if (adaptiveIcon == null) {
       copyToClipboard()
     } else {

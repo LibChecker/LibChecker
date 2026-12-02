@@ -170,7 +170,7 @@ class BottomSheetRecyclerViewInstrumentedTest {
       val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
       val hosts = listOf(
         AlternativeLaunchBSDView(context),
-        AppBundleBottomSheetView(context),
+        AppBundleBottomSheetView(context) {},
         AppPropsBottomSheetView(context) {},
         ELFInfoBottomSheetView(context),
         LibDetailBottomSheetView(context),

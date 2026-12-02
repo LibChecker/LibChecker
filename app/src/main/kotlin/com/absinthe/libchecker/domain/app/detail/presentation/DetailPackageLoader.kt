@@ -33,9 +33,10 @@ class DetailPackageLoader(
 
   suspend fun prepareApkAnalysisPackage(
     cacheDir: File,
-    uri: Uri
+    uri: Uri,
+    retained: PrepareApkAnalysisPackageUseCase.Result.Available?
   ): PrepareApkAnalysisPackageUseCase.Result {
-    return prepareApkAnalysisPackageUseCase(cacheDir, uri)
+    return prepareApkAnalysisPackageUseCase(cacheDir, uri, retained)
   }
 
   suspend fun isInstalledAppComparisonAvailable(packageName: String): Boolean {

@@ -76,6 +76,7 @@ val appDetailModule = module {
   factory {
     DetailActionLoader(
       context = androidContext(),
+      getAppDetailPackageSize = get(),
       installedAppRepository = get(),
       appInfoResolver = get(),
       itemResolver = get(),

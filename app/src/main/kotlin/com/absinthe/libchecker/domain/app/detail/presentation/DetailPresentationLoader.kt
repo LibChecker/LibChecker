@@ -13,7 +13,7 @@ import com.absinthe.libchecker.domain.app.detail.feature.BuildAppDetailFeatureIt
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
-import com.absinthe.libchecker.domain.app.detail.packageinfo.AppDetailPackageSize
+import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
@@ -22,13 +22,12 @@ import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
-import com.absinthe.libchecker.utils.extensions.getCompileSdkVersionString
-import com.absinthe.libchecker.utils.extensions.getTargetApiString
 import com.absinthe.libchecker.utils.extensions.getVersionString
 import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -74,26 +73,28 @@ class DetailPresentationLoader(
     showAndroidVersion: Boolean
   ): AppDetailHeaderExtraInfo = withContext(Dispatchers.IO) {
     val apkPreviewInfo = packageState.apkPreviewInfo
-    val applicationInfo = packageInfo.applicationInfo!!
-    val targetSdkVersion = apkPreviewInfo?.targetSdkVersion ?: applicationInfo.targetSdkVersion
-    val minSdkVersion = apkPreviewInfo?.minSdkVersion ?: applicationInfo.minSdkVersion
+    val targetSdkVersion = apkPreviewInfo?.targetSdkVersion ?: packageInfo.applicationInfo?.targetSdkVersion ?: 0
+    val minSdkVersion = apkPreviewInfo?.minSdkVersion ?: packageInfo.applicationInfo?.minSdkVersion ?: 0
     val compileSdkVersion = apkPreviewInfo?.compileSdkVersion ?: packageInfo.getCompileSdkVersion()
-    val packageSize = getAppDetailPackageSize(packageInfo, apkPreviewInfo, packageState.isApkPreview)
+    val packageSize = getAppDetailPackageSize(packageInfo, apkPreviewInfo, packageState.isApkPreview, isApk = packageState.isApk)
     AppDetailHeaderExtraInfo(
-      targetSdkInfo = formatSdkInfo(
-        apkPreviewInfo?.targetSdkVersion?.toString() ?: packageInfo.getTargetApiString(),
-        targetSdkVersion,
-        showAndroidVersion
-      ),
-      minSdkInfo = formatSdkInfo(minSdkVersion.toString(), minSdkVersion, showAndroidVersion),
-      compileSdkInfo = formatSdkInfo(
-        apkPreviewInfo?.compileSdkVersion?.toString() ?: packageInfo.getCompileSdkVersionString(),
-        compileSdkVersion,
-        showAndroidVersion
-      ),
-      sizeInfo = formatPackageSize(packageSize),
+      targetSdkInfo = formatSdkInfo(targetSdkVersion, showAndroidVersion),
+      minSdkInfo = formatSdkInfo(minSdkVersion, showAndroidVersion),
+      compileSdkInfo = formatSdkInfo(compileSdkVersion, showAndroidVersion),
+      sizeInfo = packageSize.totalSize.sizeToString(context, showBytes = false),
+      hasSplits = packageSize.hasSplits,
       sharedUserId = packageInfo.sharedUserId
     )
+  }
+
+  internal suspend fun loadArchiveIdentity(packageInfo: PackageInfo): ArchiveHeaderIdentity = withContext(Dispatchers.IO) {
+    val app = packageInfo.applicationInfo
+    // PackageManager.getText/getDrawable cache by package and resource ID across archive versions.
+    val resources = app?.let { runCatching { context.packageManager.getResourcesForApplication(it) }.getOrNull() }
+    val label = app?.nonLocalizedLabel
+      ?: app?.labelRes?.takeUnless { it == 0 }?.let { runCatching { resources?.getText(it) }.getOrNull() }
+    val icon = app?.icon?.takeUnless { it == 0 }?.let { runCatching { resources?.getDrawable(it, null) }.getOrNull() }
+    ArchiveHeaderIdentity(label?.toString()?.trim()?.takeIf(String::isNotBlank) ?: packageInfo.packageName, icon)
   }
 
   fun buildAppDetailHeaderTitleData(
@@ -103,8 +104,9 @@ class DetailPresentationLoader(
   ): AppDetailHeaderTitleData {
     val apkPreviewInfo = packageState.apkPreviewInfo
     val packageName = apkPreviewInfo?.packageName ?: packageInfo.packageName
-    val appName = apkPreviewInfo
-      ?.let { context.getString(R.string.apk_preview) }
+    val appName = packageState.archiveDisplayName
+      ?: apkPreviewInfo?.let { context.getString(R.string.apk_preview) }
+      ?: packageState.archiveIdentity?.label
       ?: packageInfo.getAppName(context.packageManager)
     return AppDetailHeaderTitleData(
       packageName = packageName,
@@ -113,7 +115,8 @@ class DetailPresentationLoader(
       versionInfo = apkPreviewInfo
         ?.let { "${it.versionName} (${it.versionCode})" }
         ?: packageInfo.getVersionString(),
-      isAppInfoAvailable = !apkAnalyticsMode || installedAppRepository.isPackageInstalled(packageName)
+      isAppInfoAvailable = !apkAnalyticsMode || installedAppRepository.isPackageInstalled(packageName),
+      archiveIdentity = packageState.archiveIdentity
     )
   }
 
@@ -136,23 +139,25 @@ class DetailPresentationLoader(
 
   fun initFeatures(
     scope: CoroutineScope,
-    packageState: DetailPackageState,
+    isApk: Boolean,
     packageInfo: PackageInfo,
     features: Int
-  ) = scope.launch(Dispatchers.IO) {
+  ) = scope.launch {
     featureState.setLoading(true)
     try {
       Timber.d("initFeatures: features = $features")
 
-      getAppDetailFeaturesUseCase(
-        packageInfo = packageInfo,
-        cachedFeatures = features,
-        isApk = packageState.isApk,
-        onFeature = featureState::emitFeature,
-        onAppIcons = featureState::setAppIcons
-      )
+      withContext(Dispatchers.IO) {
+        getAppDetailFeaturesUseCase(
+          packageInfo = packageInfo,
+          cachedFeatures = features,
+          isApk = isApk,
+          onFeature = { withContext(Dispatchers.Main.immediate) { featureState.emitFeature(it) } },
+          onAppIcons = { withContext(Dispatchers.Main.immediate) { featureState.setAppIcons(it) } }
+        )
+      }
     } finally {
-      featureState.setLoading(false)
+      if (isActive) featureState.setLoading(false)
     }
   }
 
@@ -160,8 +165,8 @@ class DetailPresentationLoader(
     scope: CoroutineScope,
     packageInfo: PackageInfo,
     apkAnalyticsMode: Boolean
-  ) = scope.launch(Dispatchers.IO) {
-    getAppDetailAbi(packageInfo, apkAnalyticsMode)?.let {
+  ) = scope.launch {
+    withContext(Dispatchers.IO) { getAppDetailAbi(packageInfo, apkAnalyticsMode) }?.let {
       featureState.emitAbiBundle(it)
     }
   }
@@ -169,7 +174,7 @@ class DetailPresentationLoader(
   fun initAbiInfo(
     scope: CoroutineScope,
     apkPreviewInfo: ApkPreviewInfo
-  ) = scope.launch(Dispatchers.IO) {
+  ) = scope.launch {
     val abiSet = apkPreviewInfo.abiSet
     abiSet.firstOrNull()?.let {
       featureState.emitAbiBundle(buildAppDetailAbi(it, abiSet))
@@ -212,17 +217,9 @@ class DetailPresentationLoader(
     )
   }
 
-  private fun formatSdkInfo(value: String, version: Int, showAndroidVersion: Boolean): String {
-    return if (showAndroidVersion) "$value (${AndroidVersions.simpleVersions[version]})" else value
-  }
-
-  private fun formatPackageSize(packageSize: AppDetailPackageSize): String {
-    val sizes = buildList {
-      add(packageSize.baseSize.sizeToString(context, showBytes = false))
-      packageSize.splitSizes.mapTo(this) { it.sizeToString(context, showBytes = false) }
-    }
-    if (sizes.size == 1) return sizes.single()
-    val totalSize = packageSize.totalSize.sizeToString(context, showBytes = false)
-    return sizes.joinToString(separator = " + ", prefix = "(", postfix = " = $totalSize)")
+  private fun formatSdkInfo(version: Int, showAndroidVersion: Boolean): String {
+    if (version <= 0) return "?"
+    val release = if (showAndroidVersion) AndroidVersions.simpleVersions[version] else null
+    return if (release.isNullOrBlank()) version.toString() else "$version ($release)"
   }
 }

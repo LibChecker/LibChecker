@@ -4,18 +4,10 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.Bundle
-import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.ApkAnalysisPackageResult
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.ApkPreviewResult
-import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.utils.Toasty
-import com.absinthe.libchecker.utils.UiUtils
-import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
-import com.absinthe.libchecker.utils.showToast
-import java.io.File
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -23,43 +15,24 @@ class ApkDetailActivity :
   BaseAppDetailActivity(),
   IDetailContainer {
 
-  private var tempFile: File? = null
-  private var loadingDialog: AlertDialog? = null
-
   override val apkAnalyticsMode: Boolean = true
-  override fun requirePackageName() = tempFile?.path
+  override fun requirePackageName() = loadedApkPath
   override fun getToolbar() = binding.toolbar
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     lifecycleScope.launch {
-      viewModel.apkAnalysisPackageResults.collect(::handleApkAnalysisPackageResult)
-    }
-    lifecycleScope.launch {
       viewModel.apkPreviewResults.collect(::handleApkPreviewResult)
     }
-    resolveIntent(intent)
+    restoreDetail(savedInstanceState)
   }
 
-  override fun onNewIntent(intent: Intent) {
-    super.onNewIntent(intent)
-    setIntent(intent)
-    Timber.d("onNewIntent: $intent")
-    resolveIntent(intent)
-  }
-
-  override fun onDestroy() {
-    dismissLoadingDialog()
-    super.onDestroy()
-  }
-
-  private fun resolveIntent(intent: Intent?) {
-    tempFile = null
+  override fun loadParentDetail() {
     intent?.let { i ->
       when {
         i.action == Intent.ACTION_SEND -> {
           IntentCompat.getParcelableExtra<Uri>(intent, Intent.EXTRA_STREAM)?.let { stream ->
-            initPackage(stream)
+            loadApkFile(stream)
           } ?: run {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let { url ->
               initAPKPreview(url)
@@ -70,7 +43,7 @@ class ApkDetailActivity :
         }
 
         i.data?.scheme == "content" -> {
-          initPackage(i.data!!)
+          loadApkFile(i.data!!)
         }
 
         else -> {
@@ -82,45 +55,10 @@ class ApkDetailActivity :
     }
   }
 
-  private fun initPackage(uri: Uri) {
-    showLoadingDialog()
-    viewModel.loadApkAnalysisPackage(requireAvailableCacheDir(), uri)
-  }
-
   private fun initAPKPreview(url: String) {
     Timber.d("initAPKPreview: $url")
     showLoadingDialog()
     viewModel.loadApkPreview(url)
-  }
-
-  private fun handleApkAnalysisPackageResult(loadResult: ApkAnalysisPackageResult) {
-    when (val result = loadResult.result) {
-      is PrepareApkAnalysisPackageUseCase.Result.Available -> {
-        tempFile = result.file
-        isPackageReady = true
-        dismissLoadingDialog()
-        onPackageInfoAvailable(result.packageInfo, null)
-      }
-
-      is PrepareApkAnalysisPackageUseCase.Result.InvalidPackage -> {
-        tempFile = result.file
-        dismissLoadingDialog()
-        showToast(R.string.toast_use_another_file_manager)
-        finish()
-      }
-
-      PrepareApkAnalysisPackageUseCase.Result.Unreadable -> {
-        dismissLoadingDialog()
-        showToast(R.string.toast_use_another_file_manager)
-        finish()
-      }
-
-      PrepareApkAnalysisPackageUseCase.Result.NotEnoughStorage -> {
-        dismissLoadingDialog()
-        showToast(R.string.toast_not_enough_storage_space)
-        finish()
-      }
-    }
   }
 
   private fun handleApkPreviewResult(loadResult: ApkPreviewResult) {
@@ -133,17 +71,5 @@ class ApkDetailActivity :
 
     onPackageInfoAvailable(PackageInfo(), null)
     dismissLoadingDialog()
-  }
-
-  private fun showLoadingDialog() {
-    dismissLoadingDialog()
-    loadingDialog = UiUtils.createLoadingDialog(this).also {
-      it.show()
-    }
-  }
-
-  private fun dismissLoadingDialog() {
-    loadingDialog?.dismiss()
-    loadingDialog = null
   }
 }

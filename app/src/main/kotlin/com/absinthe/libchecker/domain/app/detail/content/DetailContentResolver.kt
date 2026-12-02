@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
@@ -16,7 +17,6 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.constant.Constants.ERROR
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
@@ -40,12 +40,14 @@ import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SUPPORTS_16K
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
+import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.ParsedIntentFilter
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getArchiveSignatures
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getSignatures
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -312,9 +314,10 @@ class DetailContentResolver(
 
   suspend fun getComponentChips(
     packageInfo: PackageInfo,
-    isApk: Boolean
+    isApk: Boolean,
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   ): AppDetailComponentChips {
-    return getComponents(packageInfo, isApk).toChips(
+    return getComponents(packageInfo, isApk, unresolvedFlags).toChips(
       packageName = packageInfo.packageName,
       useIntentFilterRules = true
     )
@@ -329,7 +332,8 @@ class DetailContentResolver(
 
   private suspend fun getComponents(
     packageInfo: PackageInfo,
-    isApk: Boolean
+    isApk: Boolean,
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
   ): AppDetailComponents = coroutineScope {
     val intentFiltersDeferred = async(Dispatchers.IO) {
       packageInfo.applicationInfo?.sourceDir
@@ -343,10 +347,10 @@ class DetailContentResolver(
         .orEmpty()
     }
 
-    val services = packageInfo.getComponents(isApk, SERVICE)
-    val activities = packageInfo.getComponents(isApk, ACTIVITY)
-    val receivers = packageInfo.getComponents(isApk, RECEIVER)
-    val providers = packageInfo.getComponents(isApk, PROVIDER)
+    val services = packageInfo.getComponents(isApk, SERVICE, unresolvedFlags)
+    val activities = packageInfo.getComponents(isApk, ACTIVITY, unresolvedFlags)
+    val receivers = packageInfo.getComponents(isApk, RECEIVER, unresolvedFlags)
+    val providers = packageInfo.getComponents(isApk, PROVIDER, unresolvedFlags)
 
     AppDetailComponents(
       services = services,
@@ -368,7 +372,8 @@ class DetailContentResolver(
 
   private fun PackageInfo.getComponents(
     isApk: Boolean,
-    @LibType type: Int
+    @LibType type: Int,
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
   ): List<StatefulComponent> {
     val components = componentInfoList(type)
     val source = if (components?.isNotEmpty() == true || isApk) {
@@ -380,7 +385,13 @@ class DetailContentResolver(
         ?.componentInfoList(type)
     }
 
-    return PackageUtils.getComponentList(packageName, source, true)
+    return PackageUtils.getComponentList(
+      packageName,
+      source,
+      isSimpleName = true,
+      includeEnabledOverrides = !isApk,
+      unresolvedFlags = unresolvedFlags
+    )
   }
 
   private fun PackageInfo.componentInfoList(@LibType type: Int): Array<out ComponentInfo>? {
@@ -432,7 +443,7 @@ class DetailContentResolver(
 
       val source = when {
         !enabled -> DISABLED
-        exported -> EXPORTED
+        exported == true -> EXPORTED
         else -> null
       }
 
@@ -629,21 +640,18 @@ class DetailContentResolver(
   suspend fun getSignatureChips(
     packageInfo: PackageInfo,
     isApk: Boolean
-  ): List<LibStringItemChip> = withContext(Dispatchers.IO) {
+  ): AppDetailSignatures = withContext(Dispatchers.IO) {
     runCatching {
       @Suppress("InlinedApi", "DEPRECATION")
       val flags = PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
-      if (!isApk) {
+      val signatures = if (!isApk) {
         installedAppRepository.getPackageInfo(packageInfo.packageName, flags)
           ?.getSignatures(context)
-          ?: emptySequence()
       } else {
-        packageInfo.applicationInfo?.sourceDir
-          ?.let { PackageManagerCompat.getPackageArchiveInfo(it, flags) }
-          ?.getSignatures(context)
-          ?: emptySequence()
-      }.map { LibStringItemChip(it, null) }.toList()
-    }.onFailure { Timber.e(it) }.getOrDefault(emptyList())
+        packageInfo.getArchiveSignatures(context, flags)
+      }
+      AppDetailSignatures(signatures.orEmpty().map { LibStringItemChip(it, null) }.toList(), verificationUnavailable = signatures == null)
+    }.onFailure { Timber.e(it) }.getOrDefault(AppDetailSignatures(emptyList(), verificationUnavailable = true))
   }
 
   suspend fun getStaticLibraryChips(
@@ -740,3 +748,5 @@ data class AppDetailPermissionChips(
   val items: List<LibStringItemChip>,
   val hasLiveUpdateNotification: Boolean
 )
+
+data class AppDetailSignatures(val items: List<LibStringItemChip>, val verificationUnavailable: Boolean = false)

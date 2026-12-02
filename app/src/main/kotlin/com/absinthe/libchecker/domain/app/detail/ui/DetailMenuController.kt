@@ -6,6 +6,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.MenuProvider
@@ -18,6 +19,10 @@ class DetailMenuController(
   private val onQueryTextChanged: (String) -> Unit
 ) : MenuProvider,
   SearchView.OnQueryTextListener {
+
+  val backFromSearch = object : OnBackPressedCallback(false) {
+    override fun handleOnBackPressed() = collapseActionView()
+  }
 
   override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
     menuInflater.inflate(R.menu.common_search_menu, menu)
@@ -36,6 +41,17 @@ class DetailMenuController(
     menu.findItem(R.id.search).apply {
       setShowAsAction(MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW or MenuItem.SHOW_AS_ACTION_IF_ROOM)
       actionView = searchView
+      setOnActionExpandListener(object : MenuItem.OnActionExpandListener {
+        override fun onMenuItemActionExpand(item: MenuItem): Boolean {
+          backFromSearch.isEnabled = true
+          return true
+        }
+
+        override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+          backFromSearch.isEnabled = false
+          return true
+        }
+      })
     }
   }
 
@@ -53,10 +69,6 @@ class DetailMenuController(
   override fun onQueryTextChange(newText: String): Boolean {
     onQueryTextChanged(newText)
     return false
-  }
-
-  fun hasExpandedActionView(): Boolean {
-    return toolbar.hasExpandedActionView()
   }
 
   fun collapseActionView() {

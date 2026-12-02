@@ -11,6 +11,7 @@ abstract class CheckPackageOnResumingActivity<VB : ViewBinding> : BaseActivity<V
 
   abstract fun requirePackageName(): String?
   protected var isPackageReady: Boolean = false
+  protected open fun onRequiredPackageUnavailable() = finish()
 
   override fun onResume() {
     super.onResume()
@@ -18,7 +19,7 @@ abstract class CheckPackageOnResumingActivity<VB : ViewBinding> : BaseActivity<V
       requirePackageName()?.let { pkgName ->
         if (!checkRequiredPackageAvailability(pkgName)) {
           Timber.d("requirePackageName: $pkgName failed")
-          finish()
+          onRequiredPackageUnavailable()
         }
       }
     }

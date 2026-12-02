@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto"
+  android:id="@+id/bundle_up_button"
+  android:layout_width="wrap_content"
+  android:layout_height="wrap_content"
+  android:layout_gravity="start|center_vertical"
+  android:minHeight="48dp"
+  android:clickable="true"
+  android:focusable="true"
+  android:gravity="center_vertical"
+  android:orientation="horizontal"
+  android:paddingStart="12dp"
+  android:paddingEnd="16dp"
+  android:paddingVertical="4dp">
+
+  <androidx.appcompat.widget.AppCompatImageView
+    android:layout_width="20dp"
+    android:layout_height="20dp"
+    android:importantForAccessibility="no"
+    app:srcCompat="?attr/homeAsUpIndicator"
+    app:tint="?attr/colorOnSurface" />
+
+  <ImageView
+    android:id="@+id/bundle_up_icon"
+    android:layout_width="24dp"
+    android:layout_height="24dp"
+    android:layout_marginStart="8dp"
+    android:importantForAccessibility="no"
+    android:scaleType="fitCenter"
+    android:src="@drawable/ic_icon_blueprint" />
+
+  <com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
+    android:id="@+id/bundle_up_labels"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="8dp"
+    android:importantForAccessibility="noHideDescendants">
+
+    <TextView
+      android:id="@+id/bundle_up_label"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_gravity="start|center_vertical"
+      android:ellipsize="end"
+      android:importantForAccessibility="no"
+      android:includeFontPadding="false"
+      android:maxWidth="144dp"
+      android:maxLines="1"
+      android:textAppearance="?attr/textAppearanceLabelLarge"
+      android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+      android:id="@+id/bundle_up_split_label"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_gravity="start|center_vertical"
+      android:alpha="0"
+      android:ellipsize="middle"
+      android:importantForAccessibility="no"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:textAppearance="?attr/textAppearanceLabelSmall"
+      android:textColor="?attr/colorOnSurfaceVariant"
+      android:visibility="invisible" />
+
+  </com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView>
+
+</LinearLayout>

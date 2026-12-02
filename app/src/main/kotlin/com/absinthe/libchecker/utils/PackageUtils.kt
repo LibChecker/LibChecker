@@ -18,6 +18,7 @@ import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
+import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.utils.extensions.getPermissionsList
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
@@ -287,7 +288,9 @@ object PackageUtils {
   fun getComponentList(
     packageName: String,
     list: Array<out ComponentInfo>?,
-    isSimpleName: Boolean
+    isSimpleName: Boolean,
+    includeEnabledOverrides: Boolean = true,
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   ): List<StatefulComponent> {
     if (list.isNullOrEmpty()) {
       return emptyList()
@@ -298,10 +301,17 @@ object PackageUtils {
       } else {
         it.name.orEmpty()
       }
+      val flags = unresolvedFlags[it]
       StatefulComponent(
         name,
-        isComponentEnabled(it),
-        isComponentExported(it),
+        if (flags != null) {
+          flags.enabled ?: true
+        } else if (includeEnabledOverrides) {
+          isComponentEnabled(it)
+        } else {
+          it.enabled
+        },
+        if (flags != null) flags.exported else isComponentExported(it),
         it.processName.orEmpty().removePrefix(it.packageName)
       )
     }

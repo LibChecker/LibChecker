@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.constant.AbilityType
+import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.impl.AbilityAnalysisFragment
@@ -37,7 +38,8 @@ class DetailListInitializationInstrumentedTest {
         val state = ViewModelProvider(activity)[DetailViewModel::class.java].contentState
         state.resetAbilities()
         state.abilitiesMap[AbilityType.PAGE].value = emptyList()
-        listOf(state.nativeLibItems, state.staticLibItems, state.metaDataItems, state.permissionsItems, state.dexLibItems, state.signaturesLibItems, state.componentsMap[ACTIVITY])
+        state.signatures.value = AppDetailSignatures(emptyList(), verificationUnavailable = true)
+        listOf(state.nativeLibItems, state.staticLibItems, state.metaDataItems, state.permissionsItems, state.dexLibItems, state.componentsMap[ACTIVITY])
           .forEach { it.value = emptyList() }
       }
       listOf(
@@ -48,7 +50,7 @@ class DetailListInitializationInstrumentedTest {
         PermissionAnalysisFragment.newInstance("") to R.string.empty_list,
         ComponentsAnalysisFragment.newInstance("", ACTIVITY) to R.string.empty_list,
         DexAnalysisFragment.newInstance("") to R.string.uncharted_territory,
-        SignaturesAnalysisFragment.newInstance("") to R.string.uncharted_territory
+        SignaturesAnalysisFragment.newInstance("") to R.string.signature_verification_unavailable
       ).forEach { (fragment, message) ->
         instrumentation.runOnMainSync {
           activity.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()
