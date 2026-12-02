@@ -2,7 +2,10 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.graphics.Typeface
+import android.text.Selection
+import android.text.Spannable
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -80,7 +83,7 @@ class DetailsTitleView(
     versionInfoView = versionInfoView
   )
 
-  val extraInfoView = AppCompatTextView(context).apply {
+  val extraInfoView: AppCompatTextView = ExtraInfoTextView(context).apply {
     layoutParams = LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT,
       ViewGroup.LayoutParams.WRAP_CONTENT
@@ -216,5 +219,28 @@ class DetailsTitleView(
     versionInfoView.layout(appNameXOffset, packageNameView.bottom)
     extraInfoView.layout(appNameXOffset, versionInfoView.bottom)
     abiLabelsFlexLayout.layout(appNameXOffset, extraInfoView.bottom + abiLabelsFlexLayout.marginTop)
+  }
+}
+
+private class ExtraInfoTextView(context: Context) : AppCompatTextView(context) {
+  private var copiedOnLongPress = false
+
+  override fun performLongClick(): Boolean = super.performLongClick().also { copiedOnLongPress = it }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) copiedOnLongPress = false
+    if (event.actionMasked == MotionEvent.ACTION_UP && copiedOnLongPress && movementMethod != null) {
+      // A long press copies the text. End the link gesture without activating the size link.
+      val cancel = MotionEvent.obtain(event)
+      try {
+        cancel.action = MotionEvent.ACTION_CANCEL
+        super.onTouchEvent(cancel)
+      } finally {
+        cancel.recycle()
+      }
+      (text as? Spannable)?.let(Selection::removeSelection)
+      return true
+    }
+    return super.onTouchEvent(event)
   }
 }

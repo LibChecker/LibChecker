@@ -26,6 +26,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_INFO
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PROPS
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleSheetPosition
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInstallSourceBSDFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppPropBottomSheetDialogFragment
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
@@ -47,10 +48,8 @@ import com.google.android.material.badge.ExperimentalBadgeUtils
 
 object FeaturesDialog {
 
-  fun showSplitApksDialog(activity: FragmentActivity, packageInfo: PackageInfo) {
-    AppBundleBottomSheetDialogFragment()
-      .putArguments(EXTRA_PACKAGE_INFO to packageInfo)
-      .show(activity.supportFragmentManager, AppBundleBottomSheetDialogFragment::class.java.name)
+  internal fun showSplitApksDialog(activity: FragmentActivity, source: String?, position: AppBundleSheetPosition? = null) {
+    AppBundleBottomSheetDialogFragment.forPosition(position).showForSource(activity, source)
   }
 
   fun show(context: Context, spec: FeatureDialogSpec) {

@@ -1,6 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
+import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
+import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -9,6 +12,10 @@ class DetailPackageState {
     private set
   var isApkPreview = false
     private set
+  var archiveDisplayName: String? = null
+    private set
+  var unresolvedComponentFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
+  var archiveIdentity: ArchiveHeaderIdentity? = null
 
   lateinit var packageInfo: PackageInfo
     private set
@@ -21,22 +28,28 @@ class DetailPackageState {
     packageInfoStateFlow.value = packageInfo
   }
 
-  fun startApkMode() {
-    isApk = true
+  fun startInstalledMode() {
+    isApk = false
     isApkPreview = false
+    apkPreviewInfo = null
+    archiveDisplayName = null
+    unresolvedComponentFlags = emptyMap()
+    archiveIdentity = null
+  }
+
+  fun startApkMode(displayName: String? = null) {
+    startInstalledMode()
+    isApk = true
+    archiveDisplayName = displayName
   }
 
   fun startApkPreviewMode() {
-    isApk = false
+    startInstalledMode()
     isApkPreview = true
   }
 
-  fun clearApkPreviewInfo() {
-    apkPreviewInfo = null
-  }
-
   fun hasPackageInfo(): Boolean {
-    return this::packageInfo.isInitialized
+    return packageInfoStateFlow.value != null
   }
 
   fun packageName(): String {

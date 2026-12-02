@@ -6,6 +6,7 @@ import androidx.collection.ArrayMap;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import pxb.android.Res_value;
@@ -13,14 +14,56 @@ import pxb.android.axml.NodeVisitor;
 
 
 public class FullManifestReader {
+  private static final String ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android";
   private final String[] demands;
   public final ArrayMap<String, Object> properties = new ArrayMap<>();
   public final ArrayList<String> permissionList = new ArrayList<>();
-  public final ArrayList<String> services = new ArrayList<>();
-  public final ArrayList<String> activities = new ArrayList<>();
-  public final ArrayList<String> receivers = new ArrayList<>();
-  public final ArrayList<String> providers = new ArrayList<>();
-  public final ArrayMap<String, Object> metadata = new ArrayMap<>();
+  public final ArrayList<Component> declaredServices = new ArrayList<>();
+  public final ArrayList<Component> declaredActivities = new ArrayList<>();
+  public final ArrayList<Component> declaredReceivers = new ArrayList<>();
+  public final ArrayList<Component> declaredProviders = new ArrayList<>();
+  public final ArrayMap<String, MetadataValue> metadata = new ArrayMap<>();
+
+  public record MetadataValue(Res_value value, boolean resourceId) {}
+
+  // Without a resource table the remote preview can display literals and identify resource IDs.
+  public Map<String, Object> getPreviewMetadata() {
+    Map<String, Object> result = new ArrayMap<>();
+    for (Map.Entry<String, MetadataValue> entry : metadata.entrySet()) {
+      Res_value value = entry.getValue().value();
+      if (entry.getValue().resourceId()) {
+        result.put(entry.getKey(), (long) value.data);
+      } else if (value.type == Res_value.TYPE_REFERENCE) {
+        result.put(entry.getKey(), value.data);
+      } else {
+        result.put(entry.getKey(), value.toString());
+      }
+    }
+    return result;
+  }
+
+  public static class Component {
+    public String name;
+    public String process;
+    public String targetActivity;
+    public String authorities;
+    public int icon;
+    public Res_value enabled;
+    public Res_value exported;
+    public boolean hasIntentFilter;
+    public ArrayMap<String, MetadataValue> metadata;
+  }
+
+  public List<String> getServices() { return names(declaredServices); }
+  public List<String> getActivities() { return names(declaredActivities); }
+  public List<String> getReceivers() { return names(declaredReceivers); }
+  public List<String> getProviders() { return names(declaredProviders); }
+
+  private static List<String> names(List<Component> components) {
+    List<String> names = new ArrayList<>(components.size());
+    for (Component component : components) names.add(component.name);
+    return names;
+  }
 
   public FullManifestReader(File apk, String[] demands) {
     this.demands = demands;
@@ -128,11 +171,11 @@ public class FullManifestReader {
       public NodeVisitor child(String ns, String name) {
         NodeVisitor child = super.child(ns, name);
         return switch (name) {
-          case "service" -> new ComponentTagVisitor(child, services);
-          case "activity" -> new ComponentTagVisitor(child, activities);
-          case "receiver" -> new ComponentTagVisitor(child, receivers);
-          case "provider" -> new ComponentTagVisitor(child, providers);
-          case "meta-data" -> new MetadataTagVisitor(child);
+          case "service" -> new ComponentTagVisitor(child, declaredServices);
+          case "activity", "activity-alias" -> new ComponentTagVisitor(child, declaredActivities);
+          case "receiver" -> new ComponentTagVisitor(child, declaredReceivers);
+          case "provider" -> new ComponentTagVisitor(child, declaredProviders);
+          case "meta-data" -> ns == null ? new MetadataTagVisitor(child, metadata) : child;
           default -> child;
         };
       }
@@ -196,52 +239,78 @@ public class FullManifestReader {
       }
     }
 
-    private static class ComponentTagVisitor extends NodeVisitor {
-      public String name = null;
-      private final ArrayList<String> componentsList;
+    private class ComponentTagVisitor extends NodeVisitor {
+      private final Component component = new Component();
+      private final List<Component> components;
 
-      public ComponentTagVisitor(NodeVisitor child, ArrayList<String> componentsList) {
+      public ComponentTagVisitor(NodeVisitor child, List<Component> components) {
         super(child);
-        this.componentsList = componentsList;
+        this.components = components;
       }
 
       @Override
       public void attr(String ns, String name, int resourceId, String raw, Res_value value) {
-        if ("name".equals(name) && value.type == Res_value.TYPE_STRING) {
-          this.name = value.toString();
+        if ("name".equals(name) && value.type == Res_value.TYPE_STRING
+            && (ns == null || ANDROID_NAMESPACE.equals(ns))) {
+          component.name = value.toString();
+        } else if (ANDROID_NAMESPACE.equals(ns)) {
+          switch (name) {
+            case "enabled" -> component.enabled = value;
+            case "exported" -> component.exported = value;
+            case "icon" -> { if (value.type == Res_value.TYPE_REFERENCE) component.icon = value.data; }
+            case "process" -> { if (value.type == Res_value.TYPE_STRING) component.process = value.toString(); }
+            case "targetActivity" -> { if (value.type == Res_value.TYPE_STRING) component.targetActivity = value.toString(); }
+            case "authorities" -> { if (value.type == Res_value.TYPE_STRING) component.authorities = value.toString(); }
+          }
         }
         super.attr(ns, name, resourceId, raw, value);
       }
 
       @Override
-      public void end() {
-        if (name != null) {
-          componentsList.add(name);
+      public NodeVisitor child(String ns, String name) {
+        NodeVisitor child = super.child(ns, name);
+        if (ns != null) return child;
+        if ("meta-data".equals(name)) {
+          if (component.metadata == null) component.metadata = new ArrayMap<>();
+          return new MetadataTagVisitor(child, component.metadata);
         }
+        if (!"intent-filter".equals(name)) return child;
+        // Android keeps actionless service filters but drops them on activities and receivers.
+        if (components == declaredServices) component.hasIntentFilter = true;
+        return new NodeVisitor(child) {
+          @Override
+          public NodeVisitor child(String ns, String name) {
+            if (ns == null && "action".equals(name)) component.hasIntentFilter = true;
+            return super.child(ns, name);
+          }
+        };
+      }
+
+      @Override
+      public void end() {
+        if (component.name != null) components.add(component);
         super.end();
       }
     }
 
     private class MetadataTagVisitor extends NodeVisitor {
-      public String name = null;
-      public Object value = null;
-      public Long resource = null;
+      private final Map<String, MetadataValue> destination;
+      private String name;
+      private Res_value value;
+      private Res_value resource;
 
-      public MetadataTagVisitor(NodeVisitor child) {
+      public MetadataTagVisitor(NodeVisitor child, Map<String, MetadataValue> destination) {
         super(child);
+        this.destination = destination;
       }
 
       @Override
       public void attr(String ns, String name, int resourceId, String raw, Res_value value) {
-        if ("name".equals(name)) {
-          this.name = value.toString();
-        } else if ("resource".equals(name) && value.type == Res_value.TYPE_REFERENCE) {
-          this.resource = (long) value.data;
-        } else if ("value".equals(name)) {
-          if (value.type == Res_value.TYPE_REFERENCE) {
-            this.value = value.data;
-          } else {
-            this.value = value.toString();
+        if (ANDROID_NAMESPACE.equals(ns)) {
+          switch (name) {
+            case "name" -> { if (value.type == Res_value.TYPE_STRING) this.name = value.toString(); }
+            case "resource" -> { if (value.type == Res_value.TYPE_REFERENCE && value.data != 0) resource = value; }
+            case "value" -> this.value = value;
           }
         }
         super.attr(ns, name, resourceId, raw, value);
@@ -250,10 +319,10 @@ public class FullManifestReader {
       @Override
       public void end() {
         if (name != null) {
-          if (value != null) {
-            metadata.put(name, value);
-          } else if (resource != null) {
-            metadata.put(name, resource);
+          if (resource != null) {
+            destination.put(name, new MetadataValue(resource, true));
+          } else if (value != null) {
+            destination.put(name, new MetadataValue(value, false));
           }
         }
         super.end();

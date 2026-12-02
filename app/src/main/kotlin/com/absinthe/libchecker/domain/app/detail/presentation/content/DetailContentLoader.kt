@@ -13,13 +13,14 @@ import com.absinthe.libchecker.domain.app.detail.ui.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.UiUtils
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class DetailContentLoader(
@@ -53,22 +54,21 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.NATIVE_LIBS,
       scope = scope,
-      hasData = contentState.nativeLibItems.value != null
-    ) {
-      val abiBundle = featureState.abiBundleStateFlow.value
-        ?: featureState.abiBundleStateFlow.filterNotNull().first()
-      val nativeLibraries = traceDetailSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
-        contentResolver.getNativeLibraries(
-          packageInfo = packageState.packageInfo,
-          apkPreviewInfo = packageState.apkPreviewInfo,
-          isApk = packageState.isApk,
-          isApkPreview = packageState.isApkPreview,
-          abi = abiBundle.abi
-        )
+      hasData = contentState.nativeLibItems.value != null,
+      load = {
+        val abiBundle = featureState.abiBundleStateFlow.value
+          ?: featureState.abiBundleStateFlow.filterNotNull().first()
+        traceDetailSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
+          contentResolver.getNativeLibraries(
+            packageInfo = packageState.packageInfo,
+            apkPreviewInfo = packageState.apkPreviewInfo,
+            isApk = packageState.isApk,
+            isApkPreview = packageState.isApkPreview,
+            abi = abiBundle.abi
+          )
+        }
       }
-      if (!isActive) {
-        return@launchIfNeeded
-      }
+    ) { nativeLibraries ->
       contentState.emitNativeLibTabs(nativeLibraries.itemsByAbi)
       if (nativeLibraries.selectedAbiSupports16KbPageSize) {
         featureState.emitFeature(VersionedFeature(Features.Ext.ELF_PAGE_SIZE_16KB))
@@ -91,19 +91,19 @@ class DetailContentLoader(
       return
     }
     contentState.nativeLibItemsFor(tab)?.let {
-      nativeChipJob = scope.launch(Dispatchers.IO) {
-        val items = contentResolver.buildChipList(
-          packageInfo = packageState.packageInfo,
-          apkPreviewInfo = packageState.apkPreviewInfo,
-          isApkPreview = packageState.isApkPreview,
-          tab = tab,
-          items = it,
-          sortBySize = sortBySizeMode
-        )
-        if (isActive) {
-          contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
-          contentState.nativeLibItems.emit(items)
+      nativeChipJob = scope.launch {
+        val items = withContext(Dispatchers.IO) {
+          contentResolver.buildChipList(
+            packageInfo = packageState.packageInfo,
+            apkPreviewInfo = packageState.apkPreviewInfo,
+            isApkPreview = packageState.isApkPreview,
+            tab = tab,
+            items = it,
+            sortBySize = sortBySizeMode
+          )
         }
+        contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
+        contentState.nativeLibItems.emit(items)
       }
     }
   }
@@ -116,15 +116,15 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.STATIC_LIBS,
       scope = scope,
-      hasData = contentState.staticLibItems.value != null
-    ) {
-      contentState.staticLibItems.emit(
+      hasData = contentState.staticLibItems.value != null,
+      load = {
         contentResolver.getStaticLibraryChips(
           packageInfo = packageState.packageInfo,
           sortBySizeMode = sortBySizeMode
         )
-      )
-    }
+      },
+      publish = contentState.staticLibItems::emit
+    )
   }
 
   suspend fun loadStaticLibraryTabItems(
@@ -145,16 +145,16 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.METADATA,
       scope = scope,
-      hasData = contentState.metaDataItems.value != null
-    ) {
-      contentState.metaDataItems.emit(
+      hasData = contentState.metaDataItems.value != null,
+      load = {
         contentResolver.getMetadataChips(
           packageInfo = packageState.packageInfo,
           apkPreviewInfo = packageState.apkPreviewInfo,
           isApkPreview = packageState.isApkPreview
         )
-      )
-    }
+      },
+      publish = contentState.metaDataItems::emit
+    )
   }
 
   fun initPermissionData(
@@ -165,14 +165,16 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.PERMISSIONS,
       scope = scope,
-      hasData = contentState.permissionsItems.value != null
-    ) {
-      val permissions = contentResolver.getPermissionChips(
-        packageInfo = packageState.packageInfo,
-        apkPreviewInfo = packageState.apkPreviewInfo,
-        isApk = packageState.isApk,
-        isApkPreview = packageState.isApkPreview
-      )
+      hasData = contentState.permissionsItems.value != null,
+      load = {
+        contentResolver.getPermissionChips(
+          packageInfo = packageState.packageInfo,
+          apkPreviewInfo = packageState.apkPreviewInfo,
+          isApk = packageState.isApk,
+          isApkPreview = packageState.isApkPreview
+        )
+      }
+    ) { permissions ->
       contentState.permissionsItems.emit(permissions.items)
       if (permissions.hasLiveUpdateNotification) {
         featureState.emitFeature(VersionedFeature(Features.LIVE_UPDATE_NOTIFICATION))
@@ -188,15 +190,15 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.DEX,
       scope = scope,
-      hasData = contentState.dexLibItems.value != null
-    ) {
-      contentState.dexLibItems.emit(
+      hasData = contentState.dexLibItems.value != null,
+      load = {
         contentResolver.getDexChips(
           packageInfo = packageState.packageInfo,
           sortBySizeMode = sortBySizeMode
         )
-      )
-    }
+      },
+      publish = contentState.dexLibItems::emit
+    )
   }
 
   fun cancelInitDexDataJob() {
@@ -210,12 +212,12 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.SIGNATURES,
       scope = scope,
-      hasData = contentState.signaturesLibItems.value != null
-    ) {
-      contentState.signaturesLibItems.emit(
+      hasData = contentState.signatures.value != null,
+      load = {
         contentResolver.getSignatureChips(packageState.packageInfo, packageState.isApk)
-      )
-    }
+      },
+      publish = contentState.signatures::emit
+    )
   }
 
   fun initComponentsData(
@@ -225,41 +227,52 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.COMPONENTS,
       scope = scope,
-      hasData = contentState.hasComponentsData()
-    ) {
-      try {
-        val components = contentResolver.getComponentChips(
-          packageState.packageInfo,
-          packageState.isApk
-        )
-        contentState.emitComponents(components) { UiUtils.getRandomColor() }
-      } catch (e: Exception) {
-        Timber.e(e)
+      hasData = contentState.hasComponentsData(),
+      load = {
+        try {
+          contentResolver.getComponentChips(
+            packageState.packageInfo,
+            packageState.isApk,
+            packageState.unresolvedComponentFlags
+          )
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Timber.e(e)
+          null
+        }
       }
+    ) { components ->
+      if (components != null) contentState.emitComponents(components) { UiUtils.getRandomColor() }
     }
   }
 
   fun initComponentsDataInPreview(
     scope: CoroutineScope,
     packageState: DetailPackageState
-  ) = scope.launch(Dispatchers.IO) {
-    val previewInfo = packageState.apkPreviewInfo ?: return@launch
-    contentState.emitComponentItems(contentResolver.getComponentChips(previewInfo))
+  ) {
+    val previewInfo = packageState.apkPreviewInfo ?: return
+    loadJobsState.launchIfNeeded(
+      key = DetailLoadJobsState.Key.COMPONENTS,
+      scope = scope,
+      hasData = contentState.hasComponentsData(),
+      load = { contentResolver.getComponentChips(previewInfo) },
+      publish = contentState::emitComponentItems
+    )
   }
 
   fun initAbilities(
     scope: CoroutineScope,
     packageName: String
-  ) = scope.launch(Dispatchers.IO) {
+  ) {
     contentState.resetAbilities()
-
-    runCatching {
-      contentResolver.getAbilityChips(packageName)
-    }.onSuccess { abilityChips ->
-      contentState.emitAbilities(abilityChips)
-    }.onFailure {
-      Timber.e(it)
-    }
+    loadJobsState.launchIfNeeded(
+      key = DetailLoadJobsState.Key.ABILITIES,
+      scope = scope,
+      hasData = false,
+      load = { runCatching { contentResolver.getAbilityChips(packageName) }.onFailure { Timber.e(it) }.getOrDefault(emptyMap()) },
+      publish = contentState::emitAbilities
+    )
   }
 
   private fun isSortBySizeMode(): Boolean {

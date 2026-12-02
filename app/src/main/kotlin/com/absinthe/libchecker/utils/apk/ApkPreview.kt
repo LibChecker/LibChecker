@@ -124,7 +124,7 @@ class ApkPreview internal constructor(
       receivers = manifestReader.receivers,
       providers = manifestReader.providers,
       permissions = manifestReader.permissionList,
-      metadata = manifestReader.metadata
+      metadata = manifestReader.previewMetadata
     )
   }
 

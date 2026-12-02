@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DetailLoadJobsState {
   private val jobs = mutableMapOf<Key, Job>()
@@ -23,18 +24,23 @@ class DetailLoadJobsState {
     jobs.remove(key)
   }
 
-  fun launchIfNeeded(
+  fun <T> launchIfNeeded(
     key: Key,
     scope: CoroutineScope,
     hasData: Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    block: suspend CoroutineScope.() -> Unit
+    load: suspend () -> T,
+    publish: suspend (T) -> Unit
   ) {
     val currentJob = jobs[key]
     if (currentJob?.isActive == true || hasData) {
       return
     }
-    jobs[key] = scope.launch(dispatcher, block = block)
+    // Return to the owning scope before publishing. A reset cancels this handoff even
+    // when the background package reader itself cannot be interrupted.
+    jobs[key] = scope.launch {
+      publish(withContext(dispatcher) { load() })
+    }
   }
 
   enum class Key {
@@ -44,6 +50,7 @@ class DetailLoadJobsState {
     PERMISSIONS,
     DEX,
     SIGNATURES,
-    COMPONENTS
+    COMPONENTS,
+    ABILITIES
   }
 }

@@ -47,10 +47,9 @@ class DetailFeatureController(
     when (val action = item.action) {
       is AppDetailFeatureAction.Dialog -> FeaturesDialog.show(activity, action.toDialogSpec())
 
-      AppDetailFeatureAction.SplitApks -> FeaturesDialog.showSplitApksDialog(activity, packageInfo())
+      AppDetailFeatureAction.SplitApks -> FeaturesDialog.showSplitApksDialog(activity, viewModel.loadedPackageSource)
 
-      AppDetailFeatureAction.XposedModule -> XposedInfoDialogFragment.newInstance(packageInfo().packageName)
-        .show(activity.supportFragmentManager, XposedInfoDialogFragment::class.java.name)
+      AppDetailFeatureAction.XposedModule -> XposedInfoDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
 
       AppDetailFeatureAction.AppProp -> showAppPropDialog()
 

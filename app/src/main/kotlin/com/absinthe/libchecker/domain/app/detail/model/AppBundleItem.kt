@@ -1,11 +1,18 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
-import androidx.annotation.DrawableRes
+import java.io.File
+
+data class AppBundleDisplayData(
+  val items: List<AppBundleItem>,
+  val totalSizeText: String
+)
 
 data class AppBundleItem(
-  @DrawableRes val iconRes: Int,
   val nameText: String,
+  val kindText: String,
   val sizeText: String,
+  val fraction: Double,
+  val percentText: String,
   val contentDescription: String,
-  val size: Long
+  val sourceFile: File? = null
 )

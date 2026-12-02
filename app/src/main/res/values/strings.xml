@@ -161,6 +161,13 @@
   <!--  Detail  -->
   <string name="detail">Details</string>
   <string name="detail_label">View app details</string>
+  <string name="app_bundle_total_size">Total size</string>
+  <string name="bundle_navigate_up">Back to %1$s</string>
+  <string name="app_bundle_total_size_description">Total size, %1$s. View details</string>
+  <string name="app_bundle_base_apk">Base APK</string>
+  <string name="app_bundle_density_resources">Screen density resources</string>
+  <string name="app_bundle_language_resources">%1$s resources</string>
+  <string name="app_bundle_feature_split">Split APK</string>
   <string name="not_found">Not found</string>
   <string name="create_an_issue">Help us supplement the information</string>
   <string name="kotlin_details">Kotlin is an open source statically typed programming language that targets the JVM, Android, JavaScript, Wasm, and Native. It\'s developed by JetBrains. Kotlin is a modern but already mature programming language designed to make developers happier. It\'s concise, safe, interoperable with Java and other languages, and provides many ways to reuse code between multiple platforms for productive programming.</string>
@@ -203,6 +210,8 @@
   <string name="permission_not_granted">Not granted</string>
   <string name="signature_detail">Signature detail</string>
   <string name="signature_scheme_version">Signature scheme</string>
+  <string name="signature_verification_unavailable">Android could not verify the signing certificates for this APK.</string>
+  <string name="signature_no_certificates">No signing certificates found</string>
   <string name="signature_version">Version</string>
   <string name="signature_serial_number">Serial number</string>
   <string name="signature_issuer">Issuer</string>

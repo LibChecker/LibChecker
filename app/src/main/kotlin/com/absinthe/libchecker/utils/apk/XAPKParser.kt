@@ -38,9 +38,10 @@ class XAPKParser(private val file: File, private val flags: Int = 0) {
               ai.sourceDir = baseApkFile.path
               ai.publicSourceDir = baseApkFile.path
               ai.splitSourceDirs = apkFiles
-                .filter { file -> file.name.startsWith("split_config.") }
+                .filter { file -> file != baseApkFile }
                 .map { file -> file.path }
                 .toTypedArray()
+              ai.splitPublicSourceDirs = ai.splitSourceDirs
             }
           } ?: throw Exception("Failed to get PackageArchiveInfo")
       }

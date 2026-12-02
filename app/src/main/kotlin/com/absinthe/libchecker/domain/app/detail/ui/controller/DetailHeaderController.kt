@@ -12,7 +12,6 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
 import com.absinthe.libchecker.utils.Toasty
-import com.absinthe.libchecker.view.CollapsedToolbarView
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import kotlin.math.abs
@@ -30,7 +29,7 @@ class DetailHeaderController(
   private val supportActionBar: () -> ActionBar?,
   private val collapsingToolbar: CollapsingToolbarLayout,
   private val headerLayout: AppBarLayout,
-  private val collapsedToolbarView: CollapsedToolbarView,
+  private val updateToolbarCollapse: (Float) -> Unit,
   private val headerBinder: DetailHeaderBinder,
   private val viewModel: DetailViewModel,
   private val coroutineScope: CoroutineScope,
@@ -47,7 +46,7 @@ class DetailHeaderController(
     } else {
       0f
     }
-    collapsedToolbarView.updateCollapseFraction(collapseFraction)
+    updateToolbarCollapse(collapseFraction)
     headerLayout.isLifted = totalScrollRange > 0 && abs(verticalOffset) >= totalScrollRange
   }
 

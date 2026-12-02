@@ -1,82 +1,81 @@
 package com.absinthe.libchecker.domain.app.detail.content
 
 import android.content.Context
-import android.content.pm.PackageInfo
-import androidx.annotation.DrawableRes
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.detail.model.AppBundleDisplayData
 import com.absinthe.libchecker.domain.app.detail.model.AppBundleItem
 import com.absinthe.libchecker.domain.app.detail.model.buildDetailItemDescription
-import com.absinthe.libchecker.utils.FileUtils
-import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.domain.app.detail.packageinfo.AppDetailPackageFile
+import com.absinthe.libchecker.domain.app.detail.packageinfo.AppDetailPackageSize
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
 import com.absinthe.libchecker.utils.extensions.sizeToString
-import java.io.File
+import java.text.NumberFormat
+import java.util.IllformedLocaleException
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-private val localeCodes by lazy { Locale.getISOLanguages().toSet() }
-
-internal suspend fun getAppBundleSplitItems(
-  packageInfo: PackageInfo
-): List<AppBundleSplitItem> = withContext(Dispatchers.IO) {
-  PackageUtils.getSplitsSourceDir(packageInfo)
-    ?.map { split ->
-      val name = split.substringAfterLast(File.separator)
-      val middleName = name.removeSurrounding("split_config.", ".apk")
-      AppBundleSplitItem(
-        name = name,
-        size = FileUtils.getFileSize(split),
-        kind = when {
-          STRING_ABI_MAP.keys.any { arch -> middleName.contains(arch) } ->
-            AppBundleSplitKind.NativeLibs
-
-          middleName.endsWith("dpi") -> AppBundleSplitKind.Materials
-
-          localeCodes.contains(middleName) -> AppBundleSplitKind.Strings
-
-          else -> AppBundleSplitKind.Others
-        }
-      )
+internal fun buildAppBundleItemDisplayData(context: Context, packageSize: AppDetailPackageSize): AppBundleDisplayData {
+  val locale = context.resources.configuration.locales[0]
+  val percentFormat = NumberFormat.getPercentInstance(locale).apply {
+    minimumFractionDigits = 1
+    maximumFractionDigits = 1
+  }
+  val items = packageSize.files.map { file ->
+    val fraction = packageSize.fractionOfTotal(file)
+    val sizeText = file.size.sizeToString(context, showBytes = false)
+    val percentText = percentFormat.format(fraction)
+    val kindText = when (val kind = file.splitKind()) {
+      AppBundleSplitKind.Base -> context.getString(R.string.app_bundle_base_apk)
+      AppBundleSplitKind.NativeLibs -> context.getString(R.string.ref_category_native)
+      AppBundleSplitKind.Density -> context.getString(R.string.app_bundle_density_resources)
+      is AppBundleSplitKind.Language -> context.getString(R.string.app_bundle_language_resources, kind.locale.getDisplayName(locale))
+      AppBundleSplitKind.Other -> context.getString(R.string.app_bundle_feature_split)
     }
-    .orEmpty()
-}
-
-internal fun buildAppBundleItemDisplayData(
-  context: Context,
-  items: List<AppBundleSplitItem>
-): List<AppBundleItem> {
-  return items.map { item ->
-    val sizeText = item.size.sizeToString(context, showBytes = false)
     AppBundleItem(
-      iconRes = item.kind.toIconRes(),
-      nameText = item.name,
+      nameText = file.name,
+      kindText = kindText,
       sizeText = sizeText,
-      contentDescription = buildDetailItemDescription(item.name, sizeText),
-      size = item.size
+      fraction = fraction,
+      percentText = percentText,
+      contentDescription = buildDetailItemDescription(file.name, kindText, sizeText, percentText),
+      sourceFile = file.sourceFile
     )
   }
+  return AppBundleDisplayData(items, packageSize.totalSize.sizeToString(context, showBytes = false))
 }
 
-@DrawableRes
-private fun AppBundleSplitKind.toIconRes(): Int {
-  return when (this) {
-    AppBundleSplitKind.NativeLibs -> R.drawable.ic_logo
-    AppBundleSplitKind.Materials -> R.drawable.ic_outline_image
-    AppBundleSplitKind.Strings -> R.drawable.ic_translate
-    AppBundleSplitKind.Others -> R.drawable.ic_split
+internal sealed interface AppBundleSplitKind {
+  data object Base : AppBundleSplitKind
+  data object NativeLibs : AppBundleSplitKind
+  data object Density : AppBundleSplitKind
+  data class Language(val locale: Locale) : AppBundleSplitKind
+  data object Other : AppBundleSplitKind
+}
+
+private val knownLanguages by lazy {
+  Locale.getAvailableLocales().mapTo(mutableSetOf()) { it.language } + Locale.getISOLanguages()
+}
+private val densityQualifier = Regex("ldpi|mdpi|tvdpi|hdpi|xhdpi|xxhdpi|xxxhdpi|nodpi|anydpi|[0-9]+dpi")
+private val androidRegionQualifier = Regex("-r(?=[A-Z]{2}$|[0-9]{3}$)")
+
+internal fun AppDetailPackageFile.splitKind(): AppBundleSplitKind {
+  if (isBase) return AppBundleSplitKind.Base
+  val split = name.removeSuffix(".apk")
+  val qualifier = when {
+    split.startsWith("split_config.") -> split.removePrefix("split_config.")
+    split.startsWith("split_") && ".config." in split -> split.substringAfterLast(".config.")
+    else -> return AppBundleSplitKind.Other
   }
-}
-
-data class AppBundleSplitItem(
-  val name: String,
-  val size: Long,
-  val kind: AppBundleSplitKind
-)
-
-enum class AppBundleSplitKind {
-  NativeLibs,
-  Materials,
-  Strings,
-  Others
+  if (qualifier in STRING_ABI_MAP) return AppBundleSplitKind.NativeLibs
+  if (densityQualifier.matches(qualifier)) return AppBundleSplitKind.Density
+  val tag = qualifier.removePrefix("b+").replace('+', '-').replace('_', '-').replace(androidRegionQualifier, "-")
+  val locale = try {
+    Locale.Builder().setLanguageTag(tag).build()
+  } catch (_: IllformedLocaleException) {
+    return AppBundleSplitKind.Other
+  }
+  return if (locale.language.isNotEmpty() && locale.language in knownLanguages) {
+    AppBundleSplitKind.Language(locale)
+  } else {
+    AppBundleSplitKind.Other
+  }
 }

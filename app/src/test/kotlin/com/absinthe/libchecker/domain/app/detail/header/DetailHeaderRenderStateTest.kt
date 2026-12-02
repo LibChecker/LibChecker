@@ -15,6 +15,7 @@ class DetailHeaderRenderStateTest {
         minSdkInfo = "24",
         compileSdkInfo = "35",
         sizeInfo = "12 MB",
+        hasSplits = false,
         sharedUserId = null
       )
     )

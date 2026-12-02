@@ -20,13 +20,16 @@ import timber.log.Timber
 data class ParsedComponent(
   @LibType val type: Int,
   val className: String,
-  val intentFilters: List<ParsedIntentFilter>
+  val intentFilters: List<ParsedIntentFilter>,
+  val icon: Int = 0,
+  val targetActivity: String? = null
 )
 
 data class ParsedIntentFilter(
   val actions: List<String>,
   val categories: List<String>,
-  val dataSchemes: List<String>
+  val dataSchemes: List<String>,
+  val icon: Int = 0
 )
 
 object IntentFilterUtils {
@@ -41,21 +44,24 @@ object IntentFilterUtils {
   }
 
   private fun parseComponentsFromManifest(apkPath: String): List<ParsedComponent> {
-    val parsedComponents = mutableListOf<ParsedComponent>()
-    ZipFileCompat(File(apkPath)).use { zip ->
-      val entry = zip.getEntry(MANIFEST_ENTRY_NAME) ?: return emptyList()
-      val bytes = zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it, entry.size)) }
-      AxmlReader(bytes).accept(object : AxmlVisitor() {
-        override fun child(ns: String?, name: String?): NodeVisitor {
-          val child = super.child(ns, name)
-          return if (name == TAG_MANIFEST) {
-            ManifestTagVisitor(child, parsedComponents)
-          } else {
-            child
-          }
-        }
-      })
+    val bytes = ZipFileCompat(File(apkPath)).use { zip ->
+      val entry = zip.getEntry("AndroidManifest.xml") ?: return emptyList()
+      zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it, entry.size)) }
     }
+    return parseComponentsFromManifest(bytes).filter { it.intentFilters.isNotEmpty() }
+  }
+
+  internal fun parseComponentsFromManifest(bytes: ByteArray): List<ParsedComponent> {
+    val parsedComponents = mutableListOf<ParsedComponent>()
+    AxmlReader(bytes).accept(object : AxmlVisitor() {
+      override fun child(ns: String?, name: String?): NodeVisitor? {
+        return if (name == TAG_MANIFEST) {
+          ManifestTagVisitor(parsedComponents)
+        } else {
+          null
+        }
+      }
+    })
     return parsedComponents
   }
 
@@ -97,9 +103,8 @@ object IntentFilterUtils {
   }
 
   private class ManifestTagVisitor(
-    child: NodeVisitor,
     private val parsedComponents: MutableList<ParsedComponent>
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
     private var packageName = ""
 
     override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value?) {
@@ -109,67 +114,72 @@ object IntentFilterUtils {
       super.attr(ns, name, resourceId, raw, value)
     }
 
-    override fun child(ns: String?, name: String?): NodeVisitor {
-      val child = super.child(ns, name)
+    override fun child(ns: String?, name: String?): NodeVisitor? {
       return if (name == TAG_APPLICATION) {
-        ApplicationTagVisitor(child, parsedComponents) { packageName }
+        ApplicationTagVisitor(parsedComponents) { packageName }
       } else {
-        child
+        null
       }
     }
   }
 
   private class ApplicationTagVisitor(
-    child: NodeVisitor,
     private val parsedComponents: MutableList<ParsedComponent>,
     private val packageName: () -> String
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
 
-    override fun child(ns: String?, name: String?): NodeVisitor {
-      val child = super.child(ns, name)
+    override fun child(ns: String?, name: String?): NodeVisitor? {
       return when (name) {
-        TAG_SERVICE -> ComponentTagVisitor(child, SERVICE, parsedComponents, packageName)
-        TAG_ACTIVITY, TAG_ACTIVITY_ALIAS -> ComponentTagVisitor(child, ACTIVITY, parsedComponents, packageName)
-        TAG_RECEIVER -> ComponentTagVisitor(child, RECEIVER, parsedComponents, packageName)
-        TAG_PROVIDER -> ComponentTagVisitor(child, PROVIDER, parsedComponents, packageName)
-        else -> child
+        TAG_SERVICE -> ComponentTagVisitor(SERVICE, parsedComponents, packageName)
+        TAG_ACTIVITY, TAG_ACTIVITY_ALIAS -> ComponentTagVisitor(ACTIVITY, parsedComponents, packageName)
+        TAG_RECEIVER -> ComponentTagVisitor(RECEIVER, parsedComponents, packageName)
+        TAG_PROVIDER -> ComponentTagVisitor(PROVIDER, parsedComponents, packageName)
+        else -> null
       }
     }
   }
 
   private class ComponentTagVisitor(
-    child: NodeVisitor,
     @LibType private val type: Int,
     private val parsedComponents: MutableList<ParsedComponent>,
     private val packageName: () -> String
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
     private var className: String? = null
+    private var targetActivity: String? = null
+    private var icon = 0
     private val intentFilters = mutableListOf<ParsedIntentFilter>()
 
     override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value?) {
       if (name == ATTR_NAME) {
         className = value.asString(raw)
+      } else if (ns == ANDROID_NAMESPACE) {
+        when (name) {
+          "targetActivity" -> targetActivity = value.asString(raw)
+          "icon" -> if (value?.type == Res_value.TYPE_REFERENCE) icon = value.data
+        }
       }
       super.attr(ns, name, resourceId, raw, value)
     }
 
-    override fun child(ns: String?, name: String?): NodeVisitor {
-      val child = super.child(ns, name)
+    override fun child(ns: String?, name: String?): NodeVisitor? {
       return if (name == TAG_INTENT_FILTER) {
-        IntentFilterTagVisitor(child, intentFilters)
+        IntentFilterTagVisitor(intentFilters)
       } else {
-        child
+        null
       }
     }
 
     override fun end() {
       val normalizedClassName = normalizeClassName(packageName(), className)
-      if (normalizedClassName != null && intentFilters.isNotEmpty()) {
+      // An activity without filters can supply the icon of a launcher alias.
+      if (normalizedClassName != null && (intentFilters.isNotEmpty() || (type == ACTIVITY && icon != 0))) {
         parsedComponents.add(
           ParsedComponent(
             type = type,
             className = normalizedClassName,
-            intentFilters = intentFilters.toList()
+            intentFilters = intentFilters.toList(),
+            icon = icon,
+            targetActivity = normalizeClassName(packageName(), targetActivity)
           )
         )
       }
@@ -178,20 +188,24 @@ object IntentFilterUtils {
   }
 
   private class IntentFilterTagVisitor(
-    child: NodeVisitor,
     private val intentFilters: MutableList<ParsedIntentFilter>
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
     private val actions = mutableListOf<String>()
     private val categories = mutableListOf<String>()
     private val dataSchemes = mutableListOf<String>()
+    private var icon = 0
 
-    override fun child(ns: String?, name: String?): NodeVisitor {
-      val child = super.child(ns, name)
+    override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value?) {
+      if (ns == ANDROID_NAMESPACE && name == "icon" && value?.type == Res_value.TYPE_REFERENCE) icon = value.data
+      super.attr(ns, name, resourceId, raw, value)
+    }
+
+    override fun child(ns: String?, name: String?): NodeVisitor? {
       return when (name) {
-        TAG_ACTION -> NamedValueTagVisitor(child, actions)
-        TAG_CATEGORY -> NamedValueTagVisitor(child, categories)
-        TAG_DATA -> DataTagVisitor(child, dataSchemes)
-        else -> child
+        TAG_ACTION -> NamedValueTagVisitor(actions)
+        TAG_CATEGORY -> NamedValueTagVisitor(categories)
+        TAG_DATA -> DataTagVisitor(dataSchemes)
+        else -> null
       }
     }
 
@@ -200,7 +214,8 @@ object IntentFilterUtils {
         ParsedIntentFilter(
           actions = actions.toList(),
           categories = categories.toList(),
-          dataSchemes = dataSchemes.toList()
+          dataSchemes = dataSchemes.toList(),
+          icon = icon
         )
       )
       super.end()
@@ -208,9 +223,8 @@ object IntentFilterUtils {
   }
 
   private class NamedValueTagVisitor(
-    child: NodeVisitor,
     private val values: MutableList<String>
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
 
     override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value?) {
       if (name == ATTR_NAME) {
@@ -221,9 +235,8 @@ object IntentFilterUtils {
   }
 
   private class DataTagVisitor(
-    child: NodeVisitor,
     private val dataSchemes: MutableList<String>
-  ) : NodeVisitor(child) {
+  ) : NodeVisitor() {
 
     override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value?) {
       if (name == ATTR_SCHEME) {
@@ -288,7 +301,7 @@ object IntentFilterUtils {
     }
   }
 
-  private const val MANIFEST_ENTRY_NAME = "AndroidManifest.xml"
+  private const val ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android"
   private const val TAG_MANIFEST = "manifest"
   private const val TAG_APPLICATION = "application"
   private const val TAG_SERVICE = "service"

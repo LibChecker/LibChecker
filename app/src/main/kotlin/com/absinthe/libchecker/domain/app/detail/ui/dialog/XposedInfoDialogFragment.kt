@@ -1,25 +1,14 @@
 package com.absinthe.libchecker.domain.app.detail.ui.dialog
 
-import android.content.DialogInterface
-import androidx.fragment.app.FragmentManager
-import androidx.lifecycle.lifecycleScope
+import android.content.pm.PackageInfo
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.feature.xposedFeatureDialogSpec
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoAction
-import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.FeaturesDialog
 import com.absinthe.libchecker.domain.app.detail.ui.view.XposedInfoBottomSheetView
-import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.Toasty
-import com.absinthe.libchecker.utils.extensions.putArguments
-import kotlinx.coroutines.launch
-import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
-class XposedInfoDialogFragment : BaseBottomSheetViewDialogFragment<XposedInfoBottomSheetView>() {
-
-  private val viewModel: DetailViewModel by activityViewModel()
-  private val packageName by lazy { arguments?.getString(EXTRA_PACKAGE_NAME).orEmpty() }
+class XposedInfoDialogFragment : PackageFeatureDialogFragment<XposedInfoBottomSheetView>() {
 
   override fun initRootView(): XposedInfoBottomSheetView {
     return XposedInfoBottomSheetView(requireContext())
@@ -27,20 +16,22 @@ class XposedInfoDialogFragment : BaseBottomSheetViewDialogFragment<XposedInfoBot
 
   override fun init() {
     maxPeekHeightPercentage = 0.67f
-    lifecycleScope.launch {
-      val display = viewModel.getXposedInfoBottomSheetDisplay(packageName)
-      val context = context ?: return@launch
-      if (display == null) {
-        dismiss()
-        FeaturesDialog.show(context, xposedFeatureDialogSpec())
-        return@launch
-      }
-      root.bind(display) { action ->
+  }
+
+  override suspend fun bindPackage(packageInfo: PackageInfo): Boolean {
+    val display = viewModel.getXposedInfoBottomSheetDisplay(packageInfo)
+    if (display == null) {
+      FeaturesDialog.show(requireContext(), xposedFeatureDialogSpec())
+      return false
+    }
+    root.bind(display) { action ->
+      if (canActOnDisplayedPackage) {
         when (action) {
           is XposedInfoAction.OpenSettings -> openXposedSettings(action)
         }
       }
     }
+    return true
   }
 
   private fun openXposedSettings(action: XposedInfoAction.OpenSettings) {
@@ -54,25 +45,5 @@ class XposedInfoDialogFragment : BaseBottomSheetViewDialogFragment<XposedInfoBot
     }.onFailure {
       Toasty.showShort(activity, it.message.toString())
     }
-  }
-
-  override fun show(manager: FragmentManager, tag: String?) {
-    if (!isShowing) {
-      isShowing = true
-      super.show(manager, tag)
-    }
-  }
-
-  override fun onDismiss(dialog: DialogInterface) {
-    super.onDismiss(dialog)
-    isShowing = false
-  }
-
-  companion object {
-    fun newInstance(packageName: String): XposedInfoDialogFragment {
-      return XposedInfoDialogFragment().putArguments(EXTRA_PACKAGE_NAME to packageName)
-    }
-
-    var isShowing = false
   }
 }

@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.packageinfo
 
 import android.content.ContentResolver
-import android.content.pm.PackageInfo
 import android.net.Uri
 import com.absinthe.libchecker.constant.Constants
 import java.io.File
@@ -22,12 +21,20 @@ class PrepareApkAnalysisPackageUseCase(
   private val getArchivePackageInfo: GetArchivePackageInfoUseCase
 ) {
 
-  suspend operator fun invoke(cacheDir: File, uri: Uri): Result {
+  suspend operator fun invoke(cacheDir: File, uri: Uri, retained: Result.Available? = null): Result {
     var targetFile: File? = null
     var delivered = false
     try {
       val result = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
+        if (retained != null && retained.file.isFile) {
+          val app = retained.packageInfo.applicationInfo
+          if (app?.sourceDir?.let { File(it).isFile } == true && app.splitSourceDirs.orEmpty().all { File(it).isFile }) {
+            return@withContext retained
+          }
+          // The extracted base or splits can be evicted independently of the retained archive.
+          return@withContext readPackage(retained.file)
+        }
         // Keep the recognized APK filename, with a directory owned by this request.
         val directory = File(cacheDir, "apk-${UUID.randomUUID()}")
         if (!directory.mkdir()) {
@@ -47,8 +54,7 @@ class PrepareApkAnalysisPackageUseCase(
           }
         }
         currentCoroutineContext().ensureActive()
-        val packageInfo = getArchivePackageInfo(file)
-        if (packageInfo == null) Result.InvalidPackage(file) else Result.Available(file, packageInfo)
+        readPackage(file)
       }
       delivered = result.file != null
       return result
@@ -65,11 +71,18 @@ class PrepareApkAnalysisPackageUseCase(
     }
   }
 
+  private fun readPackage(file: File): Result {
+    val archive = getArchivePackageInfo.read(file)
+    return if (archive == null) Result.InvalidPackage(file) else Result.Available(file, archive)
+  }
+
   sealed interface Result {
     val file: File?
       get() = null
 
-    data class Available(override val file: File, val packageInfo: PackageInfo) : Result
+    data class Available(override val file: File, val archive: ArchivePackage) : Result {
+      val packageInfo get() = archive.packageInfo
+    }
     data class InvalidPackage(override val file: File) : Result
     data object Unreadable : Result
     data object NotEnoughStorage : Result

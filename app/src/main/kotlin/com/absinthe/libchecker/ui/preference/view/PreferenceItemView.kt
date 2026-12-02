@@ -11,7 +11,6 @@ import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
-import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
@@ -21,6 +20,9 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.ui.preference.model.PreferenceInlineControl
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemRenderState
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.lerp
+import com.absinthe.libchecker.view.app.SegmentedRowPressShape
+import com.absinthe.libchecker.view.app.SegmentedRowPressShape.Companion.EXPRESSIVE_INTERPOLATOR
 import com.google.android.material.badge.BadgeDrawable
 import com.google.android.material.badge.BadgeUtils
 import com.google.android.material.shape.MaterialShapeDrawable
@@ -52,14 +54,8 @@ class PreferenceItemView @JvmOverloads constructor(
   }
   private val inlineControl by inlineControlDelegate
   private var badge: BadgeDrawable? = null
-  private var shapeAnimator: ValueAnimator? = null
+  private var pressShape: SegmentedRowPressShape? = null
   private var inlineAnimator: ValueAnimator? = null
-  private var baseTopRadius = 0f
-  private var baseBottomRadius = 0f
-  private var currentTopRadius = 0f
-  private var currentBottomRadius = 0f
-  private var shapeReady = false
-  private var renderedPressed = false
   private var renderedExpanded: Boolean? = null
   private var renderedPreferenceKey: String? = null
 
@@ -71,19 +67,14 @@ class PreferenceItemView @JvmOverloads constructor(
 
   override fun drawableStateChanged() {
     super.drawableStateChanged()
-    if (!shapeReady || renderedPressed == isPressed) {
-      return
-    }
-    renderedPressed = isPressed
-    animateShape(isPressed)
+    pressShape?.setPressed(isPressed)
   }
 
   override fun onDetachedFromWindow() {
-    shapeAnimator?.cancel()
-    shapeAnimator = null
     inlineAnimator?.cancel()
     inlineAnimator = null
     super.onDetachedFromWindow()
+    pressShape?.finish()
   }
 
   fun bind(
@@ -128,27 +119,8 @@ class PreferenceItemView @JvmOverloads constructor(
     state: PreferenceItemRenderState,
     reset: Boolean
   ) {
-    val outerRadius = resources.getDimension(R.dimen.settings_preference_corner_radius)
-    val innerRadius = resources.getDimension(R.dimen.settings_preference_inner_corner_radius)
-    val newTopRadius = if (state.groupPosition.usesOuterTopCorners) outerRadius else innerRadius
-    val newBottomRadius = if (state.groupPosition.usesOuterBottomCorners) outerRadius else innerRadius
-    val baseShapeChanged =
-      newTopRadius != baseTopRadius || newBottomRadius != baseBottomRadius
-    baseTopRadius = newTopRadius
-    baseBottomRadius = newBottomRadius
-    if (reset || !shapeReady || baseShapeChanged) {
-      shapeAnimator?.cancel()
-      shapeAnimator = null
-      renderedPressed = isPressed
-      currentTopRadius = if (isPressed) outerRadius else baseTopRadius
-      currentBottomRadius = if (isPressed) outerRadius else baseBottomRadius
-      shapeReady = true
-      applyShape(currentTopRadius, currentBottomRadius)
-    } else if (shapeAnimator?.isRunning != true) {
-      currentTopRadius = if (isPressed) outerRadius else baseTopRadius
-      currentBottomRadius = if (isPressed) outerRadius else baseBottomRadius
-      applyShape(currentTopRadius, currentBottomRadius)
-    }
+    val shape = pressShape ?: SegmentedRowPressShape(this, shapeBackground).also { pressShape = it }
+    shape.bind(state.groupPosition.usesOuterTopCorners, state.groupPosition.usesOuterBottomCorners, isPressed, reset)
 
     updateLayoutParams<ViewGroup.MarginLayoutParams> {
       topMargin = if (state.groupPosition.usesOuterTopCorners) {
@@ -158,38 +130,6 @@ class PreferenceItemView @JvmOverloads constructor(
       }
       bottomMargin = 0
     }
-  }
-
-  private fun animateShape(pressed: Boolean) {
-    val pressedRadius = resources.getDimension(R.dimen.settings_preference_corner_radius)
-    val targetTopRadius = if (pressed) pressedRadius else baseTopRadius
-    val targetBottomRadius = if (pressed) pressedRadius else baseBottomRadius
-    val startTopRadius = currentTopRadius
-    val startBottomRadius = currentBottomRadius
-    shapeAnimator?.cancel()
-    shapeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-      duration = if (pressed) PRESS_SHAPE_DURATION_MS else RELEASE_SHAPE_DURATION_MS
-      interpolator = EXPRESSIVE_INTERPOLATOR
-      addUpdateListener { animator ->
-        val progress = animator.animatedValue as Float
-        currentTopRadius = lerp(startTopRadius, targetTopRadius, progress)
-        currentBottomRadius = lerp(startBottomRadius, targetBottomRadius, progress)
-        applyShape(currentTopRadius, currentBottomRadius)
-      }
-      start()
-    }
-  }
-
-  private fun applyShape(
-    topRadius: Float,
-    bottomRadius: Float
-  ) {
-    shapeBackground.shapeAppearanceModel = shapeBackground.shapeAppearanceModel.toBuilder()
-      .setTopLeftCornerSize(topRadius)
-      .setTopRightCornerSize(topRadius)
-      .setBottomLeftCornerSize(bottomRadius)
-      .setBottomRightCornerSize(bottomRadius)
-      .build()
   }
 
   private fun bindInlineControl(
@@ -351,19 +291,8 @@ class PreferenceItemView @JvmOverloads constructor(
     }.joinToString()
   }
 
-  private fun lerp(
-    start: Float,
-    end: Float,
-    progress: Float
-  ): Float {
-    return start + (end - start) * progress
-  }
-
   private companion object {
-    const val PRESS_SHAPE_DURATION_MS = 120L
-    const val RELEASE_SHAPE_DURATION_MS = 220L
     const val EXPAND_DURATION_MS = 280L
     const val COLLAPSE_DURATION_MS = 220L
-    val EXPRESSIVE_INTERPOLATOR = PathInterpolator(0.2f, 0f, 0f, 1f)
   }
 }

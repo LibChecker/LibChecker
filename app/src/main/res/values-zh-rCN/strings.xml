@@ -149,6 +149,13 @@
   <!--  Detail  -->
   <string name="detail">详情</string>
   <string name="detail_label">查看应用详情</string>
+  <string name="app_bundle_total_size">总体积</string>
+  <string name="bundle_navigate_up">返回%1$s</string>
+  <string name="app_bundle_total_size_description">总体积，%1$s。查看详情</string>
+  <string name="app_bundle_base_apk">基础包</string>
+  <string name="app_bundle_density_resources">屏幕密度资源</string>
+  <string name="app_bundle_language_resources">%1$s资源</string>
+  <string name="app_bundle_feature_split">拆分包</string>
   <string name="not_found">未找到</string>
   <string name="create_an_issue">协助我们来补充信息</string>
   <string name="kotlin_details">Kotlin 是由 JetBrains 开发的开源静态类型编程语言。Kotlin 简洁、安全、可与 Java 和其他语言互操作，并提供了许多在多个平台之间重用代码的方法，从而实现高效编程。Kotlin 适用于 JVM、Android、JavaScript、Wasm 和 Native，可用于任何类型的开发，包括服务器端、客户端 Web、Android 和多平台库。</string>
@@ -191,6 +198,8 @@
   <string name="permission_not_granted">未授予</string>
   <string name="signature_detail">签名详情</string>
   <string name="signature_scheme_version">签名方案</string>
+  <string name="signature_verification_unavailable">Android 无法验证此 APK 的签名证书。</string>
+  <string name="signature_no_certificates">未找到签名证书</string>
   <string name="signature_version">版本</string>
   <string name="signature_serial_number">序列号</string>
   <string name="signature_issuer">发行人</string>

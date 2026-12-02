@@ -25,11 +25,16 @@ class SignaturesAnalysisFragment : BaseDetailFragment<FragmentLibComponentBindin
   override val needShowLibDetailDialog = false
 
   override suspend fun getItems(): List<LibStringItemChip> {
-    return viewModel.contentState.signaturesLibItems.valueOrAwait()
+    return viewModel.contentState.signatures.valueOrAwait().items
   }
 
   override fun onItemsAvailable(items: List<LibStringItemChip>) {
-    showInitialItems(items, emptyMessage = R.string.uncharted_territory)
+    val message = if (viewModel.contentState.signatures.value?.verificationUnavailable == true) {
+      R.string.signature_verification_unavailable
+    } else {
+      R.string.signature_no_certificates
+    }
+    showInitialItems(items, emptyMessage = message)
   }
 
   override fun init() {
@@ -57,7 +62,7 @@ class SignaturesAnalysisFragment : BaseDetailFragment<FragmentLibComponentBindin
       }
     }.launchIn(lifecycleScope)
 
-    if (viewModel.packageInfoStateFlow.value != null && viewModel.contentState.signaturesLibItems.value == null) {
+    if (viewModel.packageInfoStateFlow.value != null && viewModel.contentState.signatures.value == null) {
       viewModel.initSignatures()
     }
   }

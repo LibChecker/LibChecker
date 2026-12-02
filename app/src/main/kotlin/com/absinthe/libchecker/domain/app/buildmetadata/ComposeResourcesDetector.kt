@@ -5,6 +5,7 @@ import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.PackageUtils.getSplitsSourceDir
+import com.absinthe.libchecker.utils.apk.isMatchingApkSet
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner.findDexClasses
 import com.absinthe.libchecker.utils.extensions.toClassDefType
@@ -54,19 +55,7 @@ object ComposeResourcesDetector {
       val bytes = zip.getInputStream(entry).use(ManifestReader::getBytesFromInputStream) ?: return false
       ManifestReader.getApkIdentity(bytes)
     }
-    val base = manifests.first()
-    if (packageName.isNullOrBlank() || base["package"] != packageName || base.containsKey("split")) return false
-    val splitNames = mutableSetOf<String>()
-    return manifests.all { manifest ->
-      manifest["package"] == packageName &&
-        listOf("versionCode", "versionCodeMajor").all { attribute ->
-          java.lang.Long.decode(manifest[attribute] ?: "0") ==
-            java.lang.Long.decode(base[attribute] ?: "0")
-        }
-    } && manifests.drop(1).all { manifest ->
-      val splitName = manifest["split"]
-      splitName.isNullOrBlank().not() && splitNames.add(splitName)
-    }
+    return manifests.isMatchingApkSet(packageName)
   }
 
   internal fun PackageInfo.hasComposeMultiplatformResources(apkZips: List<IZipFile>): Boolean {

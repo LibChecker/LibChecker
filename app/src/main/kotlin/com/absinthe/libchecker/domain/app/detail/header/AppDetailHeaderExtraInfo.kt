@@ -5,5 +5,6 @@ data class AppDetailHeaderExtraInfo(
   val minSdkInfo: String,
   val compileSdkInfo: String,
   val sizeInfo: String,
+  val hasSplits: Boolean,
   val sharedUserId: String?
 )

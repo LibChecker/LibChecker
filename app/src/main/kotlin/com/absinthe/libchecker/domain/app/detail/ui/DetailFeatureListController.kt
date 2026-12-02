@@ -80,7 +80,6 @@ class DetailFeatureListController(
         (it.parent as? ViewGroup)?.removeView(it)
       }
     }
-    featureListView = null
     adapter.setList(state.items)
   }
 

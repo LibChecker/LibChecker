@@ -29,8 +29,7 @@ import com.absinthe.libchecker.domain.app.detail.action.buildAppInstallSourceBot
 import com.absinthe.libchecker.domain.app.detail.action.buildOverlayDetailBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.action.buildXposedInfoBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.content.buildAppBundleItemDisplayData
-import com.absinthe.libchecker.domain.app.detail.content.getAppBundleSplitItems
-import com.absinthe.libchecker.domain.app.detail.model.AppBundleItem
+import com.absinthe.libchecker.domain.app.detail.model.AppBundleDisplayData
 import com.absinthe.libchecker.domain.app.detail.model.AppInfoBottomSheetState
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceRequesterAccess
@@ -41,24 +40,29 @@ import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailBottomSheetR
 import com.absinthe.libchecker.domain.app.detail.model.SignatureDetailItem
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailReferenceNavigation
+import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.detail.related.buildRelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 class DetailActionLoader(
   private val context: Context,
   private val installedAppRepository: InstalledAppRepository,
+  private val getAppDetailPackageSize: GetAppDetailPackageSizeUseCase,
   private val appInfoResolver: DetailAppInfoResolver,
   private val itemResolver: DetailItemResolver,
   private val extractNativeLibraryUseCase: ExtractNativeLibraryUseCase,
   private val prepareAppPackageShareActionUseCase: PrepareAppPackageShareActionUseCase,
   private val exportAppPackageShareFileUseCase: ExportAppPackageShareFileUseCase
 ) {
-  suspend fun getAppBundleItems(packageInfo: PackageInfo): List<AppBundleItem> {
-    return buildAppBundleItemDisplayData(context, getAppBundleSplitItems(packageInfo))
+  suspend fun getAppBundleItems(packageInfo: PackageInfo, packageState: DetailPackageState): AppBundleDisplayData {
+    val size = getAppDetailPackageSize(packageInfo, packageState.apkPreviewInfo, packageState.isApkPreview, isApk = packageState.isApk)
+    return withContext(Dispatchers.Default) { buildAppBundleItemDisplayData(context, size) }
   }
 
   suspend fun getAppInfoBottomSheetState(packageName: String?): AppInfoBottomSheetState.Content {
@@ -118,8 +122,8 @@ class DetailActionLoader(
     }
   }
 
-  suspend fun getXposedInfoBottomSheetDisplay(packageName: String): XposedInfoBottomSheetDisplay? {
-    return appInfoResolver.getXposedModuleInfo(packageName)
+  suspend fun getXposedInfoBottomSheetDisplay(packageInfo: PackageInfo, isApk: Boolean): XposedInfoBottomSheetDisplay? {
+    return appInfoResolver.getXposedModuleInfo(packageInfo, isApk)
       ?.let { buildXposedInfoBottomSheetDisplay(context, it) }
   }
 

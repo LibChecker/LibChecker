@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_DETAIL_BEAN
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_LC_ITEM
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
+import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LABEL
@@ -70,6 +71,9 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
           )
         }
       )
+    if (this is LibReferenceActivity) {
+      this.intent.getStringExtra(EXTRA_REFERENCE_ORIGIN)?.let { intent.putExtra(EXTRA_REFERENCE_ORIGIN, it) }
+    }
     runCatching {
       startActivity(intent)
     }.onFailure {
@@ -93,6 +97,9 @@ fun Activity.launchLibReferencePage(
         putStringArray(EXTRA_REF_LIST, refList)
       }
     )
+  if (this is AppDetailActivity) {
+    referenceOriginPackage?.let { intent.putExtra(EXTRA_REFERENCE_ORIGIN, it) }
+  }
   startActivity(intent)
 }
 

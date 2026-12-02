@@ -18,7 +18,8 @@ import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
 import com.absinthe.libchecker.domain.app.detail.feature.AppDetailFeatureItemData
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
-import com.absinthe.libchecker.domain.app.detail.model.AppBundleItem
+import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
+import com.absinthe.libchecker.domain.app.detail.model.AppBundleDisplayData
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceRequesterAccess
 import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
@@ -31,6 +32,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailCont
 import com.absinthe.libchecker.domain.app.detail.statistics.AnalyzeAppStatisticRulesUseCase
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticAnalysisState
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import com.absinthe.libchecker.domain.app.packageinfo.ArchivePackage
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
@@ -40,6 +42,7 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -114,9 +118,11 @@ class DetailViewModel(
   val onlineStatisticRulesAvailable: StateFlow<Boolean> =
     _onlineStatisticRulesAvailable.asStateFlow()
   private var packageLoadJob: Job? = null
-  private var apkAnalysisPackageJob: Job? = null
+  private var featureLoadJob: Job? = null
+  private var abiLoadJob: Job? = null
   private var apkAnalysisFile: File? = null
-  private var apkPreviewJob: Job? = null
+  private var bundleArchiveParent: BundleArchiveParent? = null
+  internal val apkAnalysisPath: String? get() = apkAnalysisFile?.path
   private var appInstallSourceDetailsJob: Job? = null
   private var appPackageShareActionJob: Job? = null
   private var appPackageShareExportJob: Job? = null
@@ -140,6 +146,20 @@ class DetailViewModel(
     get() = packageState.apkPreviewInfo
 
   val packageInfoStateFlow = packageState.packageInfoStateFlow
+  internal var requestedPackageSource: String? = null
+    private set
+
+  internal val loadedPackageSource: String?
+    get() = requestedPackageSource.takeIf { packageInfoStateFlow.value != null }
+
+  private fun beginPackageLoad(source: String?) {
+    packageLoadJob?.cancel()
+    featureLoadJob?.cancel()
+    abiLoadJob?.cancel()
+    clearApkAnalysisFile()
+    requestedPackageSource = source
+    packageInfoStateFlow.value = null
+  }
 
   fun packageName(): String = packageState.packageName()
 
@@ -152,7 +172,8 @@ class DetailViewModel(
   }
 
   fun loadAppDetailPackage(packageName: String) {
-    packageLoadJob?.cancel()
+    beginPackageLoad(packageName)
+    packageState.startInstalledMode()
     packageLoadJob = viewModelScope.launch {
       _packageLoadResults.emit(
         PackageLoadResult(
@@ -168,22 +189,37 @@ class DetailViewModel(
     val result: GetAppDetailPackageUseCase.Result
   )
 
-  fun loadApkAnalysisPackage(cacheDir: File, uri: Uri) {
-    apkAnalysisPackageJob?.cancel()
-    apkPreviewJob?.cancel()
-    clearApkAnalysisFile()
-    packageState.startApkMode()
-    packageState.clearApkPreviewInfo()
-    apkAnalysisPackageJob = viewModelScope.launch {
-      val result = detailPackageLoader.prepareApkAnalysisPackage(cacheDir, uri)
-      // Own the file before emitting, including when no Activity is collecting.
+  fun loadApkAnalysisPackage(cacheDir: File, uri: Uri, displayName: String? = null) {
+    val source = uri.toString()
+    val parent = bundleArchiveParent?.takeIf { it.source == source }
+    beginPackageLoad(source)
+    packageState.startApkMode(parent?.displayName ?: displayName)
+    packageLoadJob = viewModelScope.launch {
+      val result = detailPackageLoader.prepareApkAnalysisPackage(cacheDir, uri, parent?.prepared)
+      if (!isActive) {
+        if (result.file != parent?.prepared?.file) result.file?.deleteApkAnalysisCache()
+        return@launch
+      }
+      val reusedParent = parent != null && result.file == parent.prepared.file
+      if (parent != null) {
+        bundleArchiveParent = null
+        if (!reusedParent) parent.prepared.file.deleteApkAnalysisCache()
+      }
+      // Take ownership before the next suspension, even if no Activity is collecting.
       apkAnalysisFile = result.file
+      if (result is PrepareApkAnalysisPackageUseCase.Result.Available) {
+        val identity = parent?.identity?.takeIf { reusedParent } ?: detailPresentationLoader.loadArchiveIdentity(result.packageInfo)
+        ensureActive()
+        packageState.unresolvedComponentFlags = result.archive.unresolvedFlags
+        packageState.archiveIdentity = identity
+      }
       _apkAnalysisPackageResults.emit(ApkAnalysisPackageResult(result))
     }
   }
 
   override fun onCleared() {
     clearApkAnalysisFile()
+    discardBundleParent()
     super.onCleared()
   }
 
@@ -192,18 +228,43 @@ class DetailViewModel(
     apkAnalysisFile = null
   }
 
+  private data class BundleArchiveParent(
+    val source: String,
+    val prepared: PrepareApkAnalysisPackageUseCase.Result.Available,
+    val identity: ArchiveHeaderIdentity?,
+    val displayName: String?
+  )
+
+  internal fun retainBundleArchiveParent() {
+    if (!isApk || bundleArchiveParent != null) return
+    val info = packageInfoStateFlow.value ?: return
+    val source = loadedPackageSource ?: return
+    val file = apkAnalysisFile ?: return
+    bundleArchiveParent = BundleArchiveParent(
+      source = source,
+      prepared = PrepareApkAnalysisPackageUseCase.Result.Available(file, ArchivePackage(info, packageState.unresolvedComponentFlags)),
+      identity = packageState.archiveIdentity,
+      displayName = packageState.archiveDisplayName
+    )
+    // Transfer ownership so loading the child leaves the parent's prepared archive in place.
+    apkAnalysisFile = null
+  }
+
+  internal fun discardBundleParent() {
+    bundleArchiveParent?.prepared?.file?.deleteApkAnalysisCache()
+    bundleArchiveParent = null
+  }
+
   data class ApkAnalysisPackageResult(
     val result: PrepareApkAnalysisPackageUseCase.Result
   )
 
   fun loadApkPreview(url: String) {
-    apkPreviewJob?.cancel()
-    apkAnalysisPackageJob?.cancel()
-    clearApkAnalysisFile()
+    beginPackageLoad(null)
     packageState.startApkPreviewMode()
-    packageState.clearApkPreviewInfo()
-    apkPreviewJob = viewModelScope.launch {
+    packageLoadJob = viewModelScope.launch {
       val result = detailPackageLoader.getApkPreviewInfo(url)
+      ensureActive()
       result.getOrNull()?.let { packageState.apkPreviewInfo = it }
       _apkPreviewResults.emit(ApkPreviewResult(url, result))
     }
@@ -414,8 +475,8 @@ class DetailViewModel(
     )
   }
 
-  suspend fun getAppBundleItems(packageInfo: PackageInfo): List<AppBundleItem> {
-    return detailActionLoader.getAppBundleItems(packageInfo)
+  suspend fun getAppBundleItems(packageInfo: PackageInfo): AppBundleDisplayData {
+    return detailActionLoader.getAppBundleItems(packageInfo, packageState)
   }
 
   suspend fun getAppInfoBottomSheetState(packageName: String?) = detailActionLoader.getAppInfoBottomSheetState(packageName)
@@ -426,7 +487,7 @@ class DetailViewModel(
 
   suspend fun getAlternativeLaunchItems(packageName: String) = detailActionLoader.getAlternativeLaunchItems(packageName)
 
-  suspend fun getXposedInfoBottomSheetDisplay(packageName: String) = detailActionLoader.getXposedInfoBottomSheetDisplay(packageName)
+  suspend fun getXposedInfoBottomSheetDisplay(packageInfo: PackageInfo) = detailActionLoader.getXposedInfoBottomSheetDisplay(packageInfo, isApk)
 
   suspend fun getAppManifestProperties(
     packageInfo: PackageInfo?,
@@ -586,15 +647,19 @@ class DetailViewModel(
   }
 
   fun initFeatures(packageInfo: PackageInfo, features: Int) {
-    detailPresentationLoader.initFeatures(viewModelScope, packageState, packageInfo, features)
+    if (packageInfo !== packageInfoStateFlow.value) return
+    featureLoadJob?.cancel()
+    featureLoadJob = detailPresentationLoader.initFeatures(viewModelScope, isApk, packageInfo, features)
   }
 
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
-    detailPresentationLoader.initAbiInfo(viewModelScope, packageInfo, apkAnalyticsMode)
+    abiLoadJob?.cancel()
+    abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, packageInfo, apkAnalyticsMode)
   }
 
   fun initAbiInfo(apkPreviewInfo: ApkPreviewInfo) {
-    detailPresentationLoader.initAbiInfo(viewModelScope, apkPreviewInfo)
+    abiLoadJob?.cancel()
+    abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, apkPreviewInfo)
   }
 
   fun filterDetailItems(

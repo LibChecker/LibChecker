@@ -9,6 +9,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponentChips
+import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +24,7 @@ class DetailContentState {
   val metaDataItems: MutableStateFlow<List<LibStringItemChip>?> = MutableStateFlow(null)
   val permissionsItems: MutableStateFlow<List<LibStringItemChip>?> = MutableStateFlow(null)
   val dexLibItems: MutableStateFlow<List<LibStringItemChip>?> = MutableStateFlow(null)
-  val signaturesLibItems: MutableStateFlow<List<LibStringItemChip>?> = MutableStateFlow(null)
+  val signatures: MutableStateFlow<AppDetailSignatures?> = MutableStateFlow(null)
   val componentsMap = SparseArray<MutableStateFlow<List<LibStringItemChip>?>>().apply {
     put(SERVICE, MutableStateFlow(null))
     put(ACTIVITY, MutableStateFlow(null))
@@ -37,7 +38,7 @@ class DetailContentState {
 
   suspend fun refreshRuleLabels() {
     synchronized(nativeChipItemsByTab) { nativeChipItemsByTab.clear() }
-    val flows = listOf(nativeLibItems, staticLibItems, metaDataItems, permissionsItems, dexLibItems, signaturesLibItems) +
+    val flows = listOf(nativeLibItems, staticLibItems, metaDataItems, permissionsItems, dexLibItems) +
       (0 until componentsMap.size()).map { componentsMap.valueAt(it) }
     flows.forEach { flow ->
       val items = flow.value ?: return@forEach
@@ -60,7 +61,7 @@ class DetailContentState {
     metaDataItems.value = null
     permissionsItems.value = null
     dexLibItems.value = null
-    signaturesLibItems.value = null
+    signatures.value = null
     componentsMap.forEach { _, value -> value.value = null }
     abilitiesMap.forEach { _, value -> value.value = null }
     processesMap = emptyMap()
