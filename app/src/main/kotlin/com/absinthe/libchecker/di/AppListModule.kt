@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.di
 
-import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.data.app.AndroidAppListExportMetadata
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
 import com.absinthe.libchecker.data.app.AppDataSource
@@ -54,7 +53,7 @@ val appListModule = module {
   factory { ExportAppListUseCase(get(), get()) }
   factory { ExportAppListToUriUseCase(androidContext().contentResolver, get()) }
   factory { FilterAppListItemsUseCase(get()) }
-  factory { GetAppListContentUseCase(BuildConfig.APPLICATION_ID, get(), get(), get(), get()) }
+  factory { GetAppListContentUseCase(androidContext(), get(), get(), get(), get()) }
   factory { HandleAppListSearchCommandUseCase(get()) }
   factory { GetAppListPackageStatesUseCase(get()) }
   factory { BuildAppExportNativeLibrariesUseCase() }

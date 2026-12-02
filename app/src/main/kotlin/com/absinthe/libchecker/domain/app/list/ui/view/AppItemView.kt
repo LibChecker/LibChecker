@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.list.ui.view
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableString
@@ -15,8 +16,11 @@ import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isGone
 import androidx.core.view.marginStart
+import coil3.BitmapImage
 import coil3.dispose
+import coil3.imageLoader
 import coil3.load
+import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.placeholder
@@ -40,7 +44,6 @@ import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.material.card.MaterialCardView
-import me.zhanghai.android.appiconloader.AppIconLoader
 
 class AppItemView(
   context: Context,
@@ -115,9 +118,12 @@ class AppItemView(
     private val abiBadgeWidthRatio = 0.75f
     private val labelTopGap = 4.dp
 
+    private val iconPlaceholder = style.newIconPlaceholder(context)
+    private var boundIconKey: String? = null
+
     val icon = AppCompatImageView(context).apply {
       layoutParams = LayoutParams(style.iconSize, style.iconSize)
-      setImageDrawable(style.newIconPlaceholder(context))
+      setImageDrawable(iconPlaceholder)
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
       addView(this)
     }
@@ -186,22 +192,36 @@ class AppItemView(
     private var useDetachedAbiBadgeLayout = false
 
     fun resetIconToPlaceholder() {
+      boundIconKey = null
       icon.dispose()
-      icon.setImageDrawable(style.newIconPlaceholder(context))
+      icon.setImageDrawable(iconPlaceholder)
     }
 
-    fun setIconDisplay(display: AppListItemIconDisplay) {
-      val packageInfo = display.packageInfo
-      if (!display.usePackageIcon || packageInfo == null) {
-        icon.dispose()
-        icon.setImageDrawable(style.newIconPlaceholder(context))
+    fun setIconDisplay(display: AppListItemIconDisplay?) {
+      if (display == null) {
+        resetIconToPlaceholder()
         return
       }
-      icon.load(packageInfo) {
-        placeholderMemoryCacheKey(AppIconLoader.getIconKey(packageInfo, context))
-        placeholder(style.newIconPlaceholder(context))
-        error(style.newIconPlaceholder(context))
+      val key = display.key.forDisplay(context, style.iconSize)
+      if (boundIconKey == key) return
+      boundIconKey = key
+
+      val loader = context.imageLoader
+      val cached = loader.memoryCache?.get(MemoryCache.Key(key))?.image as? BitmapImage
+      if (cached != null && cached.width == style.iconSize && cached.height == style.iconSize) {
+        icon.dispose()
+        icon.setImageBitmap(cached.bitmap)
+        return
+      }
+
+      icon.setImageDrawable(iconPlaceholder)
+      icon.load(display.packageInfo, loader) {
+        memoryCacheKey(key)
+        size(style.iconSize)
+        placeholder(iconPlaceholder)
+        error(iconPlaceholder)
         crossfade(false)
+        listener(onError = { _, _ -> if (boundIconKey == key) boundIconKey = null })
       }
     }
 
@@ -332,37 +352,15 @@ class AppItemView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
       super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-      for (index in 0 until childCount) {
-        getChildAt(index).takeUnless { it === labelGroup }?.autoMeasure()
-      }
+      icon.autoMeasure()
+      val textWidth = (measuredWidth - paddingStart - paddingEnd - icon.measuredWidth - appName.marginStart).coerceAtLeast(0)
+      val textWidthSpec = textWidth.toAtMostMeasureSpec()
+      appName.measure(textWidthSpec, appName.defaultHeightMeasureSpec(this))
+      packageName.measure(textWidthSpec, packageName.defaultHeightMeasureSpec(this))
+      versionInfo.measure(textWidthSpec, versionInfo.defaultHeightMeasureSpec(this))
+      abiInfo.measure(textWidthSpec, abiInfo.defaultHeightMeasureSpec(this))
+      badge?.autoMeasure()
       measureAbiBadges()
-      val textWidth =
-        measuredWidth - paddingStart - paddingEnd - icon.measuredWidth - appName.marginStart
-
-      if (appName.measuredWidth > textWidth) {
-        appName.measure(
-          textWidth.toExactlyMeasureSpec(),
-          appName.defaultHeightMeasureSpec(this)
-        )
-      }
-      if (packageName.measuredWidth > textWidth) {
-        packageName.measure(
-          textWidth.toExactlyMeasureSpec(),
-          packageName.defaultHeightMeasureSpec(this)
-        )
-      }
-      if (versionInfo.measuredWidth > textWidth) {
-        versionInfo.measure(
-          textWidth.toExactlyMeasureSpec(),
-          versionInfo.defaultHeightMeasureSpec(this)
-        )
-      }
-      if (abiInfo.measuredWidth > textWidth) {
-        abiInfo.measure(
-          textWidth.toExactlyMeasureSpec(),
-          abiInfo.defaultHeightMeasureSpec(this)
-        )
-      }
       if (!labelGroup.isGone) {
         labelGroup.measure(
           textWidth.toExactlyMeasureSpec(),
@@ -490,7 +488,7 @@ class AppItemView(
       val newCount = labels.size
       for (index in 0 until minOf(existingCount, newCount)) {
         val child = getChildAt(index) as TextView
-        child.text = labels[index]
+        if (child.text != labels[index]) child.text = labels[index]
       }
       for (index in existingCount until newCount) {
         addView(createLabelView(labels[index]))
@@ -498,7 +496,6 @@ class AppItemView(
       if (existingCount > newCount) {
         removeViews(newCount, existingCount - newCount)
       }
-      requestLayout()
     }
 
     private fun createLabelView(label: String): View {
@@ -592,16 +589,19 @@ class AppItemView(
     val labelLargeTextAppearance: Int,
     val onSurfaceColor: Int,
     val onSurfaceVariantColor: Int,
-    private val iconPlaceholderState: Drawable.ConstantState?
+    private val iconPlaceholderState: Drawable.ConstantState?,
+    private val iconPlaceholderSource: AdaptiveIconDrawable?
   ) {
 
     fun newIconPlaceholder(context: Context): Drawable? {
-      return iconPlaceholderState?.newDrawable(context.resources)
-        ?: AppIconPlaceholder.newDrawable(context)
+      val original = iconPlaceholderState?.newDrawable(context.resources)
+        ?: return AppIconPlaceholder.newDrawable(context)
+      return iconPlaceholderSource?.let { SharedIconPlaceholder(original, it) } ?: original
     }
 
     companion object {
       fun create(context: Context): Style {
+        val placeholder = AppIconPlaceholder.newDrawable(context)
         return Style(
           cardPadding = context.getDimensionPixelSize(R.dimen.main_card_padding),
           horizontalPadding = context.getDimensionPixelSize(R.dimen.main_list_horizontal_padding),
@@ -625,7 +625,8 @@ class AppItemView(
           onSurfaceVariantColor = context.getColorByAttr(
             com.google.android.material.R.attr.colorOnSurfaceVariant
           ),
-          iconPlaceholderState = AppIconPlaceholder.newDrawable(context)?.constantState
+          iconPlaceholderState = placeholder?.constantState,
+          iconPlaceholderSource = SharedIconPlaceholder.prepareSource(placeholder)
         )
       }
     }

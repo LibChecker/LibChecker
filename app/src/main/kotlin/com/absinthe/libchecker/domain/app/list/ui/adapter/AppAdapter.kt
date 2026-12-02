@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.view.ViewGroup
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListItemDisplay
+import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.stableAppListItemIdForKey
@@ -86,6 +87,8 @@ class AppAdapter(
     }
   }
 
+  internal fun iconAt(position: Int): AppListItemIconDisplay? = data.getOrNull(position)?.let { renderState.iconFor(it.packageName) }
+
   fun notifyHighlightTextChanged() {
     if (data.isNotEmpty()) {
       notifyItemRangeChanged(0, data.size, HIGHLIGHT_TEXT_PAYLOAD)
@@ -117,7 +120,7 @@ class AppAdapter(
       label = item.label,
       packageName = item.packageName,
       viewState = viewState,
-      iconPackageInfo = renderState.iconPackageInfos[item.packageName] ?: viewState.packageInfo,
+      icon = renderState.iconFor(item.packageName),
       showMissingPackageStrikeThrough = viewState.isPackageMissing && cardMode != CardMode.DEMO,
       chips = renderState.itemChips[item.packageName].orEmpty()
     )

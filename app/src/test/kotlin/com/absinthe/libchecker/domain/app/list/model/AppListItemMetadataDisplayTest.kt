@@ -11,7 +11,7 @@ class AppListItemMetadataDisplayTest {
   @Test
   fun createsMetadataDisplayFromViewState() {
     val viewState = AppListItemViewState(
-      packageInfo = null,
+      icon = null,
       isPackageMissing = false,
       versionInfo = "2.5.5 (2759)",
       abiInfo = "arm64-v8a, Target: 37",
@@ -57,7 +57,7 @@ class AppListItemMetadataDisplayTest {
     packageBadge: AppListItemViewState.PackageBadge?
   ): AppListItemViewState {
     return AppListItemViewState(
-      packageInfo = null,
+      icon = null,
       isPackageMissing = false,
       versionInfo = "",
       abiInfo = "",
