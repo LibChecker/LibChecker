@@ -3,9 +3,12 @@ package com.absinthe.libchecker.domain.about.ui
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.SystemClock
+import android.util.DisplayMetrics
+import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
@@ -26,12 +29,17 @@ import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.settings.ui.SettingsContainerFragment
 import com.absinthe.libchecker.domain.settings.ui.SettingsFragment
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
+import com.absinthe.libchecker.view.app.WrappingRowLayout
+import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import com.mikepenz.aboutlibraries.Libs
+import com.mikepenz.aboutlibraries.entity.Library
+import com.mikepenz.aboutlibraries.entity.License
 import com.mikepenz.aboutlibraries.util.withJson
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,36 +152,79 @@ class AboutSettingsInstrumentedTest {
 
   @Test
   fun licenseRowsStayCompactAtLargeFontScaleAndScrollWithTheHeader() {
+    val apache = License(name = "Apache License 2.0", url = null, spdxId = "Apache-2.0", hash = "apache")
+    val namedLicense = License(name = "License with a long display name", url = null, hash = "named")
+    val multiple = Library(
+      uniqueId = "with-two-licenses",
+      name = "Long library name ".repeat(40),
+      artifactVersion = "Long version ".repeat(40),
+      description = null,
+      website = null,
+      developers = emptyList(),
+      organization = null,
+      scm = null,
+      licenses = setOf(apache, namedLicense)
+    )
+    val missing = multiple.copy(uniqueId = "without-licenses", licenses = emptySet())
+    val single = multiple.copy(uniqueId = "with-one-license", licenses = setOf(apache))
     launchSettings().use { scenario ->
       scenario.openAbout()
       scenario.await { ((it.settingsPage() as AboutFragment).binding.root.adapter?.itemCount ?: 0) > 1 }
       scenario.onActivity { activity ->
         val list = (activity.settingsPage() as AboutFragment).binding.root
         assertTrue(list.findViewHolderForAdapterPosition(0)?.itemView?.findViewById<View>(R.id.version) != null)
-        val configuration = Configuration(activity.resources.configuration).apply { fontScale = 2f }
-        val themed = ContextThemeWrapper(activity.createConfigurationContext(configuration), activity.theme)
-        val parent = RecyclerView(themed).apply { layoutManager = LinearLayoutManager(themed) }
-        val adapter = requireNotNull(list.adapter)
-
-        fun <H : RecyclerView.ViewHolder> bindFirstLicense(adapter: RecyclerView.Adapter<H>): View {
-          val holder = adapter.createViewHolder(parent, adapter.getItemViewType(1))
-          adapter.bindViewHolder(holder, 1)
-          return holder.itemView
+        val configuration = Configuration(activity.resources.configuration).apply {
+          fontScale = 2f
+          densityDpi = DisplayMetrics.DENSITY_MEDIUM
         }
-
-        val largeRow = bindFirstLicense(adapter)
+        val themed = ContextThemeWrapper(activity.createConfigurationContext(configuration), R.style.AppTheme).apply {
+          theme.applyStyle(R.style.ThemeOverlay, true)
+        }
+        val parent = RecyclerView(themed).apply { layoutManager = LinearLayoutManager(themed) }
+        val adapter = LicenseAdapter {}.apply { setList(listOf(multiple, missing, single)) }
+        parent.adapter = adapter
+        val holder = adapter.createViewHolder(parent, adapter.getItemViewType(0))
+        adapter.bindViewHolder(holder, 0)
+        val largeRow = holder.itemView
         assertEquals(2f, largeRow.resources.configuration.fontScale)
+        assertEquals(DisplayMetrics.DENSITY_MEDIUM, largeRow.resources.displayMetrics.densityDpi)
         val title = largeRow.findViewById<TextView>(android.R.id.title)
         val summary = largeRow.findViewById<TextView>(android.R.id.summary)
-        title.text = "Long library name ".repeat(40)
-        summary.text = "Version · Author · License ".repeat(40)
-        val width = (320 * themed.resources.displayMetrics.density).toInt()
-        largeRow.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        largeRow.layout(0, 0, width, largeRow.measuredHeight)
+        val licenses = largeRow.findViewById<WrappingRowLayout>(R.id.about_library_licenses)
+        largeRow.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        largeRow.layout(0, 0, largeRow.measuredWidth, largeRow.measuredHeight)
         assertEquals(1, title.lineCount)
         assertEquals(2, summary.lineCount)
         assertTrue(summary.layout.getEllipsisCount(1) > 0)
-        list.scrollToPosition(adapter.itemCount - 1)
+        val labels = licenses.children.map { it as TextView }.toList()
+        assertEquals(setOf("Apache-2.0", namedLicense.name), labels.map { it.text.toString() }.toSet())
+        assertTrue(licenses.top >= summary.bottom)
+        val expectedTextSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, themed.resources.displayMetrics)
+        labels.forEach { label ->
+          val name = label.text.toString()
+          assertEquals(expectedTextSize, label.textSize, 0.5f)
+          assertEquals(8, label.paddingStart)
+          assertEquals(8, label.paddingEnd)
+          assertEquals(2, label.paddingTop)
+          assertEquals(2, label.paddingBottom)
+          assertEquals(4, (label.layoutParams as ViewGroup.MarginLayoutParams).marginEnd)
+          assertFalse(summary.text.contains(name))
+          assertEquals(1, largeRow.contentDescription.toString().split(name).size - 1)
+          assertTrue(label.background is G2PillDrawable)
+          assertTrue(label.left >= 0 && label.right <= licenses.width)
+          assertTrue(label.bottom <= licenses.height)
+          assertTrue(label.lineCount > 0 && (0 until label.lineCount).all { label.layout.getEllipsisCount(it) == 0 })
+          assertEquals(name.length, label.layout.getLineEnd(label.lineCount - 1))
+        }
+        assertEquals(4, labels[1].top - labels[0].bottom)
+
+        adapter.bindViewHolder(holder, 1)
+        assertEquals(View.GONE, licenses.visibility)
+        assertFalse(largeRow.contentDescription.contains("Apache-2.0"))
+        adapter.bindViewHolder(holder, 2)
+        assertEquals(View.VISIBLE, licenses.visibility)
+        assertEquals("Apache-2.0", (licenses.children.single { it.visibility == View.VISIBLE } as TextView).text.toString())
+        list.scrollToPosition(requireNotNull(list.adapter).itemCount - 1)
       }
       scenario.await {
         val list = (it.settingsPage() as AboutFragment).binding.root

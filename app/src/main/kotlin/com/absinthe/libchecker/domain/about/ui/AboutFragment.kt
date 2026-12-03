@@ -3,7 +3,11 @@ package com.absinthe.libchecker.domain.about.ui
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -18,8 +22,14 @@ import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.ui.base.BaseFragment
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemRenderState
+import com.absinthe.libchecker.utils.extensions.dpToDimensionPixelSize
+import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.view.app.WrappingRowLayout
+import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
+import com.google.android.material.R as MaterialR
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
 import com.mikepenz.aboutlibraries.util.withJson
@@ -101,28 +111,37 @@ class AboutFragment : BaseFragment<FragmentAboutBinding>() {
   }
 }
 
-private class LicenseAdapter(
+internal class LicenseAdapter(
   private val openLibrary: (Library) -> Unit
 ) : BaseQuickAdapter<Library, BaseViewHolder>(R.layout.preference_m3e) {
-  override fun convert(holder: BaseViewHolder, item: Library) {
-    val authors = item.developers.mapNotNull { it.name }.filter(String::isNotBlank).joinToString(", ")
-      .ifBlank { item.organization?.name.orEmpty() }
-    val metadata = listOfNotNull(item.artifactVersion, authors, item.licenses.joinToString { it.spdxId ?: it.name })
-      .filter(String::isNotBlank).joinToString(" · ")
+  override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
+    val holder = super.onCreateDefViewHolder(parent, viewType)
     with(PreferenceM3eBinding.bind(holder.itemView)) {
       iconFrame.isVisible = false
       root.isFocusable = true
       title.maxLines = 1
       summary.maxLines = 2
       summary.ellipsize = TextUtils.TruncateAt.END
+      LayoutInflater.from(root.context).inflate(R.layout.layout_about_library_licenses, preferenceTextColumn)
+    }
+    return holder
+  }
+
+  override fun convert(holder: BaseViewHolder, item: Library) {
+    val authors = item.developers.mapNotNull { it.name }.filter(String::isNotBlank).joinToString(", ")
+      .ifBlank { item.organization?.name.orEmpty() }
+    val metadata = listOfNotNull(item.artifactVersion, authors).filter(String::isNotBlank).joinToString(" · ")
+    val licenses = item.licenses.map { it.spdxId?.takeIf(String::isNotBlank) ?: it.name }.filter(String::isNotBlank).distinct()
+    with(PreferenceM3eBinding.bind(holder.itemView)) {
       title.text = item.name
       summary.text = metadata
       summary.isVisible = metadata.isNotEmpty()
+      holder.getView<WrappingRowLayout>(R.id.about_library_licenses).bindLicenses(licenses)
       root.bind(
         PreferenceItemRenderState(
           preferenceKey = item.uniqueId,
           title = item.name,
-          summary = metadata,
+          summary = (listOf(metadata) + licenses).filter(String::isNotBlank).joinToString(", "),
           toggleChecked = null,
           showChevron = true,
           badgeDescription = null,
@@ -130,6 +149,30 @@ private class LicenseAdapter(
         )
       )
       root.setOnClickListener { openLibrary(item) }
+    }
+  }
+
+  private fun WrappingRowLayout.bindLicenses(licenses: List<String>) {
+    isVisible = licenses.isNotEmpty()
+    if (childCount > licenses.size) removeViews(licenses.size, childCount - licenses.size)
+    licenses.forEachIndexed { index, license ->
+      val label = getChildAt(index) as? TextView ?: AppCompatTextView(context).apply {
+        setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceLabelMedium))
+        setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSecondaryContainer))
+        background = G2PillDrawable(context.getColorByAttr(MaterialR.attr.colorSecondaryContainer))
+        val horizontalPadding = context.dpToDimensionPixelSize(8)
+        val verticalPadding = context.dpToDimensionPixelSize(2)
+        setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+        val spacing = context.dpToDimensionPixelSize(4)
+        addView(
+          this,
+          ViewGroup.MarginLayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            topMargin = spacing
+            marginEnd = spacing
+          }
+        )
+      }
+      label.text = license
     }
   }
 }
