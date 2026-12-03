@@ -42,6 +42,7 @@
       android:visibility="invisible" />
 
     <LinearLayout
+      android:id="@+id/preference_text_column"
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:layout_weight="1"

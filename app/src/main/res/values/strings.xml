@@ -115,7 +115,6 @@
   <string name="about_libraries">Open-source licenses</string>
   <string name="about_libraries_unavailable">Library information is unavailable</string>
   <string name="about_website">Website</string>
-  <string name="about_version">Version %1$s (%2$d)</string>
   <string name="about_acknowledgement">Acknowledgement</string>
   <string name="about_declaration">Declaration</string>
   <string name="about_privacy_policy">Privacy Policy</string>
