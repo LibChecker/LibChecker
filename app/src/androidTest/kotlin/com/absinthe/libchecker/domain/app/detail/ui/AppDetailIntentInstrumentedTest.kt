@@ -21,13 +21,16 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.ListView
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.SearchView
 import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.children
 import androidx.core.view.descendants
+import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -36,6 +39,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.view.inspector.WindowInspectorCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
@@ -44,16 +48,22 @@ import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
+import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppPropsAdapter
+import com.absinthe.libchecker.domain.app.detail.ui.adapter.FeatureAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.BundledFontsDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInformationDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleItemView
+import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
+import com.absinthe.libchecker.domain.app.detail.ui.view.FeatureLabelView
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
+import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
+import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.google.android.material.appbar.AppBarLayout
@@ -690,6 +700,334 @@ class AppDetailIntentInstrumentedTest {
   }
 
   @Test
+  fun appInformationNavigatesInPlaceRestoresLanguageCoverageAndClosesOnSourceSwitch() {
+    val maps = "com.google.android.apps.maps"
+    val target = if (instrumentation.targetContext.packageManager.getInstalledApplications(0).any { it.packageName == maps }) maps else second
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(target)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, target)
+      val sheet = openAppInformation(host)
+      lateinit var link: TextView
+      awaitUi("The properties list must show attributes and its documentation link") {
+        val root = sheet.requireView() as ViewGroup
+        val views = root.descendants
+        link = views.filterIsInstance<TextView>().firstOrNull { it.isShown && it.contentDescription == host.getString(R.string.lib_detail_app_props_tip) } ?: return@awaitUi false
+        link.layout != null && views.filterIsInstance<AppPropItemView>().any { it.isShown }
+      }
+      scenario.onActivity { assertTextCentered(link, sheet.requireView() as ViewGroup) }
+      val menu = openSectionMenu(sheet)
+      awaitUi("The popup must receive keyboard focus before pressing Back") { menu.hasWindowFocus() }
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      awaitUi("Back from the popup must keep the current page and sheet open") {
+        !menu.isShown && appInformation(host) === sheet && showsSection(sheet, R.string.lib_detail_app_props_title)
+      }
+      clickInformationSection(sheet, R.string.language_resources)
+      awaitUi("A real installed package must show measured coverage") { hasLocalizedCoverage(sheet) }
+      scenario.onActivity { assertOnlyDialog(host, sheet) }
+      scenario.recreate()
+      scenario.onActivity { host = it }
+      lateinit var restored: AppInformationDialogFragment
+      awaitUi("Recreation must restore the selected title and its coverage") {
+        restored = appInformation(host) ?: return@awaitUi false
+        showsSection(restored, R.string.language_resources) && hasLocalizedCoverage(restored)
+      }
+      clickInformationSection(restored, R.string.lib_detail_app_props_title)
+      clickInformationSection(restored, R.string.language_resources)
+      awaitUi("Returning to languages must reopen coverage in the same dialog") { hasLocalizedCoverage(restored) }
+      scenario.onActivity { assertOnlyDialog(it, restored) }
+      val next = if (target == second) first else second
+      scenario.onActivity { it.startActivity(detailIntent(next)) }
+      awaitPackage(scenario, next)
+      awaitUi("Old coverage must close when opening another app") { appInformation(host) == null }
+    }
+  }
+
+  @Test
+  fun bundledFontDetectionUpdatesTheAlreadyOpenSectionMenu() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, second)
+      val sheet = openAppInformation(host)
+      lateinit var model: DetailViewModel
+      scenario.onActivity {
+        model = ViewModelProvider(it)[DetailViewModel::class.java]
+        model.featureState.setBundledFonts(model.packageInfo, emptyList())
+      }
+      openSectionMenu(sheet, fontsAvailable = false)
+      scenario.onActivity {
+        val entry = BundledFontEntry(checkNotNull(model.packageInfo.applicationInfo).sourceDir, "assets/menu-test.ttf", 0)
+        model.featureState.setBundledFonts(model.packageInfo, listOf(entry))
+      }
+      awaitSectionMenu(sheet, fontsAvailable = true)
+      scenario.onActivity { model.featureState.setBundledFonts(model.packageInfo, emptyList()) }
+      awaitSectionMenu(sheet, fontsAvailable = false)
+    }
+  }
+
+  @Test
+  fun sharedStandaloneApkShowsItsLanguageResources() {
+    val context = instrumentation.targetContext
+    val intent = Intent(context, ApkDetailActivity::class.java)
+      .setAction(Intent.ACTION_SEND)
+      .setType("application/vnd.android.package-archive")
+      .putExtra(Intent.EXTRA_STREAM, Uri.fromFile(File(context.applicationInfo.sourceDir)))
+    ActivityScenario.launch<ApkDetailActivity>(intent).use { scenario ->
+      lateinit var host: ApkDetailActivity
+      scenario.onActivity { host = it }
+      val sheet = openAppInformation(host)
+      clickInformationSection(sheet, R.string.language_resources, fontsAvailable = false)
+      awaitUi("The standalone archive must show its default language and measured localized coverage") {
+        val defaultLabel = sheet.getString(R.string.language_default_strings)
+        val label = (sheet.requireView() as ViewGroup).descendants.filterIsInstance<TextView>()
+          .firstOrNull { it.id == R.id.language_name && it.text == defaultLabel && it.isShown } ?: return@awaitUi false
+        val tag = (label.parent as ViewGroup).findViewById<TextView>(R.id.language_tag)
+        tag.isShown && tag.text == "en-US" && hasLocalizedCoverage(sheet)
+      }
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      awaitUi("Back from a section must close the sheet and keep the archive open") {
+        appInformation(host) == null && !host.isFinishing
+      }
+    }
+  }
+
+  @Test
+  fun appInformationXmlBackReturnsToProperties() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitPackage(scenario, second)
+      val sheet = openAppInformation(host)
+      val behavior = (sheet.requireDialog() as BottomSheetDialog).behavior
+      scenario.onActivity { behavior.state = BottomSheetBehavior.STATE_EXPANDED }
+      awaitUi("Expand the sheet before scrolling to the XML property") {
+        behavior.state == BottomSheetBehavior.STATE_EXPANDED
+      }
+      fun propertyRow(key: String, scrollIntoView: Boolean = false): AppPropItemView? {
+        val visible = (sheet.view as ViewGroup).descendants.filterIsInstance<AppPropItemView>().firstOrNull { it.isShown } ?: return null
+        val list = visible.parent as RecyclerView
+        val holder = list.getChildViewHolder(visible)
+        val rows = holder.bindingAdapter as? AppPropsAdapter ?: return null
+        val index = rows.data.indexOfFirst { it.key == key }
+        if (index < 0) return null
+        val position = index + holder.absoluteAdapterPosition - holder.bindingAdapterPosition
+        val row = list.findViewHolderForAdapterPosition(position)?.itemView as? AppPropItemView
+        if (row?.getGlobalVisibleRect(Rect()) == true) return row
+        if (scrollIntoView) (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, 0)
+        return null
+      }
+      fun AppPropItemView.clickPreview() = descendants.filterIsInstance<ImageButton>().single { it.isShown && it.isClickable }.performClick()
+      fun hasExpandedLabel() = propertyRow("label", scrollIntoView = true)?.descendants?.filterIsInstance<TextView>()
+        ?.any { it.text == host.getString(R.string.app_name) } == true
+      awaitUi("The app label must have a preview") { propertyRow("label", scrollIntoView = true)?.clickPreview() == true }
+      awaitUi("The resolved app label must be displayed") { hasExpandedLabel() }
+      fun RecyclerView.distanceFromEnd(): Int? {
+        val last = findViewHolderForAdapterPosition(requireNotNull(adapter).itemCount - 1)?.itemView
+        return last?.let { it.bottom - (height - paddingBottom) }
+      }
+      scenario.onActivity {
+        val list = requireNotNull(propertyRow("label")).parent as RecyclerView
+        list.scrollToPosition(requireNotNull(list.adapter).itemCount - 1)
+      }
+      var xmlRowTop = 0
+      var propertiesListHeight = 0
+      awaitUi("The network security row must be visible with the scrolled list at its end") {
+        val row = propertyRow("networkSecurityConfig") ?: return@awaitUi false
+        val list = row.parent as RecyclerView
+        if (!list.canScrollVertically(-1) || list.distanceFromEnd() != 0) return@awaitUi false
+        xmlRowTop = row.top
+        propertiesListHeight = list.height
+        true
+      }
+      fun openXmlPreview() = awaitUi("The app's network security configuration must be available for preview") {
+        propertyRow("networkSecurityConfig")?.clickPreview() == true
+      }
+      fun assertReadingStateRestored(distanceFromEnd: Int = 0) {
+        awaitUi("Returning from XML must restore the network security row and the original distance from the end ($distanceFromEnd px)") {
+          val row = propertyRow("networkSecurityConfig") ?: return@awaitUi false
+          val list = row.parent as RecyclerView
+          appInformation(host) === sheet && showsSection(sheet, R.string.lib_detail_app_props_title) &&
+            list.height == propertiesListHeight && list.distanceFromEnd() == distanceFromEnd && row.top == xmlRowTop
+        }
+      }
+      fun awaitXmlPreview() = awaitUi("The XML must be visible below the selector once the panel fits its content") {
+        val selector = sectionSelector(sheet) ?: return@awaitUi false
+        val root = sheet.requireView() as ViewGroup
+        val xml = root.descendants.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.contains("network-security-config") }
+        val textBounds = Rect()
+        root.getChildAt(root.childCount - 1).bottom == root.height - root.paddingBottom &&
+          xml?.getGlobalVisibleRect(textBounds) == true && visibleBounds(selector).bottom <= textBounds.top
+      }
+      openXmlPreview()
+      awaitXmlPreview()
+      scenario.onActivity { assertOnlyDialog(host, sheet) }
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      assertReadingStateRestored()
+      openXmlPreview()
+      awaitXmlPreview()
+      clickInformationSection(sheet, R.string.lib_detail_app_props_title)
+      assertReadingStateRestored()
+      val nearEnd = 12.dp
+      scenario.onActivity {
+        val row = requireNotNull(propertyRow("networkSecurityConfig"))
+        val list = row.parent as RecyclerView
+        list.scrollBy(0, -nearEnd)
+        assertEquals(nearEnd, list.distanceFromEnd())
+        xmlRowTop = row.top
+      }
+      openXmlPreview()
+      awaitXmlPreview()
+      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      assertReadingStateRestored(nearEnd)
+      awaitUi("The label preview must remain expanded after returning from XML") { hasExpandedLabel() }
+    }
+  }
+
+  private fun appInformation(host: BaseAppDetailActivity) = host.supportFragmentManager.findFragmentByTag(AppInformationDialogFragment::class.java.name) as? AppInformationDialogFragment
+
+  private fun sectionSelector(sheet: AppInformationDialogFragment) = sheet.view?.findViewById<TextView>(R.id.app_information_section)
+
+  private fun hasLocalizedCoverage(sheet: AppInformationDialogFragment): Boolean {
+    val root = sheet.view as? ViewGroup ?: return false
+    return root.descendants.any { track ->
+      if (track.id != R.id.track || !track.isShown) return@any false
+      val row = track.parent as ViewGroup
+      row.findViewById<View>(R.id.language_tag).isShown && row.findViewById<TextView>(R.id.language_name).text != sheet.getString(R.string.language_default_strings)
+    }
+  }
+
+  private fun showsSection(sheet: AppInformationDialogFragment, title: Int): Boolean {
+    val selector = sectionSelector(sheet) ?: return false
+    return selector.isShown && selector.isLaidOut && !selector.isLayoutRequested && selector.layout != null && selector.text.toString() == sheet.getString(title)
+  }
+
+  private fun assertSectionAppearance(sheet: AppInformationDialogFragment, title: Int) = instrumentation.runOnMainSync {
+    val selector = requireNotNull(sectionSelector(sheet))
+    assertEquals(sheet.getString(title), selector.text.toString())
+    assertTrue("Section title must open its menu", selector.isClickable)
+    val (icon, _, arrow) = selector.compoundDrawablesRelative
+    requireNotNull(icon) { "Missing category icon for ${selector.text}" }
+    requireNotNull(arrow) { "Missing dropdown arrow for ${selector.text}" }
+    assertTrue("Empty category icon bounds for ${selector.text}: ${icon.bounds}", !icon.bounds.isEmpty)
+    assertEquals("Category icon and arrow widths for ${selector.text}", arrow.bounds.width(), icon.bounds.width())
+    assertEquals("Category icon and arrow heights for ${selector.text}", arrow.bounds.height(), icon.bounds.height())
+    assertTextCentered(selector, sheet.requireView() as ViewGroup)
+    val iconRes = when (title) {
+      R.string.lib_detail_app_props_title -> R.drawable.ic_app_prop
+      R.string.language_resources -> R.drawable.ic_language
+      R.string.string_bundled_fonts -> R.drawable.ic_feature_bundled_fonts
+      else -> error("Unknown section: ${selector.text}")
+    }
+    val actual = icon.toBitmap(icon.bounds.width(), icon.bounds.height())
+    val expected = requireNotNull(AppCompatResources.getDrawable(selector.context, iconRes)).toBitmap(actual.width, actual.height)
+    var overlap = 0
+    var union = 0
+    for (y in 0 until actual.height) {
+      for (x in 0 until actual.width) {
+        val actualInk = Color.alpha(actual.getPixel(x, y)) >= 128
+        val expectedInk = Color.alpha(expected.getPixel(x, y)) >= 128
+        if (actualInk && expectedInk) overlap++
+        if (actualInk || expectedInk) union++
+      }
+    }
+    // Hardware and software vector rendering can differ at antialiased edges.
+    assertTrue("Icon for ${selector.text}: $overlap / $union pixels overlap", union > 0 && overlap >= union * 0.9f)
+  }
+
+  private fun assertTextCentered(label: TextView, sheet: ViewGroup) {
+    val layout = requireNotNull(label.layout)
+    val bounds = Rect().also(label::getDrawingRect)
+    sheet.offsetDescendantRectToMyCoords(label, bounds)
+    val textOrigin = bounds.left + label.totalPaddingLeft
+    for (line in 0 until layout.lineCount) {
+      val lineCenter = textOrigin + (layout.getLineLeft(line) + layout.getLineRight(line)) / 2f
+      assertEquals("Center of '${label.text}' line $line: bounds=$bounds, left padding=${label.totalPaddingLeft}, layoutWidth=${layout.width}", sheet.width / 2f, lineCenter, 1f)
+    }
+  }
+
+  private fun openSectionMenu(sheet: AppInformationDialogFragment, fontsAvailable: Boolean? = null): ListView {
+    awaitUi("The section title must open its popup") {
+      sectionSelector(sheet)?.let { it.isShown && it.isEnabled && it.performClick() } == true
+    }
+    return awaitSectionMenu(sheet, fontsAvailable)
+  }
+
+  private fun awaitSectionMenu(sheet: AppInformationDialogFragment, fontsAvailable: Boolean?): ListView {
+    val basicTitles = listOf(R.string.lib_detail_app_props_title, R.string.language_resources).map(sheet::getString)
+    val allTitles = basicTitles + sheet.getString(R.string.string_bundled_fonts)
+    val expectedTitles = when (fontsAvailable) {
+      true -> listOf(allTitles)
+      false -> listOf(basicTitles)
+      null -> listOf(basicTitles, allTitles)
+    }
+    lateinit var menu: ListView
+    awaitUi("The popup must show the available sections in order (fonts=$fontsAvailable)") {
+      menu = WindowInspectorCompat.getGlobalWindowViews().asSequence().filterIsInstance<ViewGroup>()
+        .flatMap { it.descendants.filterIsInstance<ListView>() }
+        .firstOrNull { list ->
+          val labels = list.children.filterIsInstance<TextView>().map { it.text.toString() }.toList()
+          list.isShown && list.childCount == labels.size && labels in expectedTitles
+        } ?: return@awaitUi false
+      true
+    }
+    instrumentation.runOnMainSync {
+      val selected = requireNotNull(sectionSelector(sheet)).text.toString()
+      menu.children.forEach { row ->
+        val title = (row as TextView).text.toString()
+        val node = row.createAccessibilityNodeInfo()
+        assertTrue("Section $title must expose a checkable action", node.isCheckable)
+        assertEquals("Checked state of $title", selected == title, node.isChecked)
+      }
+    }
+    return menu
+  }
+
+  private fun clickInformationSection(sheet: AppInformationDialogFragment, title: Int, fontsAvailable: Boolean? = null) {
+    val menu = openSectionMenu(sheet, fontsAvailable)
+    instrumentation.runOnMainSync {
+      val label = menu.descendants.filterIsInstance<TextView>().single { it.text == sheet.getString(title) }
+      val index = menu.getPositionForView(label)
+      assertTrue(menu.performItemClick(menu.getChildAt(index - menu.firstVisiblePosition), index, menu.getItemIdAtPosition(index)))
+    }
+    awaitUi("Selecting a section must close the popup and update the title") { !menu.isShown && showsSection(sheet, title) }
+    assertSectionAppearance(sheet, title)
+  }
+
+  private fun assertOnlyDialog(host: BaseAppDetailActivity, sheet: AppInformationDialogFragment) {
+    assertEquals(listOf(sheet), host.supportFragmentManager.fragments.filterIsInstance<DialogFragment>().filter { it.dialog?.isShowing == true })
+    assertTrue(sheet.childFragmentManager.fragments.filterIsInstance<DialogFragment>().none { it.dialog?.isShowing == true })
+  }
+
+  private fun openAppInformation(host: BaseAppDetailActivity): AppInformationDialogFragment {
+    val title = host.getString(R.string.app_information)
+    awaitUi("App information must be the only entry for properties, languages and fonts") {
+      val buttons = (host.window.decorView as ViewGroup).descendants.filterIsInstance<FeatureLabelView>()
+      val firstButton = buttons.firstOrNull() ?: return@awaitUi false
+      val rail = firstButton.parent as RecyclerView
+      val adapter = rail.getChildViewHolder(firstButton).bindingAdapter as? FeatureAdapter ?: return@awaitUi false
+      if (ViewModelProvider(host)[DetailViewModel::class.java].featureState.isLoading.value) return@awaitUi false
+      val titles = adapter.data.map { it.titleRes }
+      assertFalse(titles.any { it == R.string.lib_detail_app_props_title || it == R.string.language_resources || it == R.string.string_bundled_fonts })
+      val button = buttons.firstOrNull { it.contentDescription == title && it.isShown }
+      if (button != null) {
+        assertEquals(1, titles.count { it == R.string.app_information })
+        return@awaitUi button.performClick()
+      }
+      val position = titles.indexOf(R.string.app_information)
+      if (position >= 0) rail.scrollToPosition(position)
+      false
+    }
+    lateinit var sheet: AppInformationDialogFragment
+    awaitUi("The sheet must show its bound properties title") {
+      sheet = appInformation(host) ?: return@awaitUi false
+      showsSection(sheet, R.string.lib_detail_app_props_title)
+    }
+    assertSectionAppearance(sheet, R.string.lib_detail_app_props_title)
+    return sheet
+  }
+
+  @Test
   fun bundledFontsSheetRestoresItsPreviewAndClosesOnPackageSwitch() {
     val maps = "com.google.android.apps.maps"
     val fontPath = "assets/ProductSans-Regular.ttf"
@@ -697,10 +1035,8 @@ class AppDetailIntentInstrumentedTest {
     assumeTrue("Requires Maps with its Product Sans font", source != null && ZipFile(source).use { it.getEntry(fontPath) != null })
     ActivityScenario.launch<AppDetailActivity>(detailIntent(maps)).use { scenario ->
       lateinit var host: AppDetailActivity
-      val tag = BundledFontsDialogFragment::class.java.name
-      fun sheet() = host.supportFragmentManager.findFragmentByTag(tag) as? BundledFontsDialogFragment
       fun hasPreview(): Boolean {
-        val root = sheet()?.view as? ViewGroup ?: return false
+        val root = appInformation(host)?.view as? ViewGroup ?: return false
         val path = root.descendants.filterIsInstance<TextView>().firstOrNull { it.isShown && it.text.toString() == fontPath } ?: return false
         val row = (path.parent as ViewGroup).children.filterIsInstance<TextView>().map { it.text.toString() }.toList()
         val weight = java.text.NumberFormat.getIntegerInstance(host.resources.configuration.locales[0]).format(400)
@@ -708,16 +1044,25 @@ class AppDetailIntentInstrumentedTest {
       }
       scenario.onActivity { host = it }
       awaitPackage(scenario, maps)
-      scenario.onActivity {
-        BundledFontsDialogFragment().showForSource(it, ViewModelProvider(it)[DetailViewModel::class.java].loadedPackageSource)
-      }
+      val sheet = openAppInformation(host)
+      clickInformationSection(sheet, R.string.string_bundled_fonts, fontsAvailable = true)
       awaitUi("A bundled face must render its Latin sample") { hasPreview() }
+      scenario.onActivity { assertOnlyDialog(host, sheet) }
       scenario.recreate()
       scenario.onActivity { host = it }
-      awaitUi("The restored sheet must render the font sample again") { hasPreview() }
+      awaitUi("The restored sheet must render the font sample after the scan") {
+        hasPreview() && !ViewModelProvider(host)[DetailViewModel::class.java].featureState.isLoading.value
+      }
+      scenario.onActivity {
+        val model = ViewModelProvider(it)[DetailViewModel::class.java]
+        model.featureState.setBundledFonts(model.packageInfo, emptyList())
+      }
+      awaitUi("A font page with no detected faces must return to properties") {
+        appInformation(host)?.let { showsSection(it, R.string.lib_detail_app_props_title) } == true
+      }
       scenario.onActivity { it.startActivity(detailIntent(second)) }
       awaitPackage(scenario, second)
-      awaitUi("The previous font sheet must close when opening LibChecker") { sheet() == null }
+      awaitUi("The previous font sheet must close when opening LibChecker") { appInformation(host) == null }
     }
   }
 

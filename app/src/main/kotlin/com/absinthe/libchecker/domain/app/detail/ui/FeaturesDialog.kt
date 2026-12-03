@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.content.Context
-import android.content.pm.PackageInfo
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.text.Html
@@ -23,13 +22,10 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.detail.feature.FeatureDialogSpec
 import com.absinthe.libchecker.domain.app.detail.feature.FeatureDialogTitleLabel
-import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_INFO
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
-import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PROPS
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleSheetPosition
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInstallSourceBSDFragment
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppPropBottomSheetDialogFragment
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.UiUtils
@@ -37,7 +33,6 @@ import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libchecker.utils.extensions.putArguments
-import com.absinthe.libchecker.utils.toJson
 import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.google.android.material.badge.BadgeDrawable
 import com.google.android.material.badge.BadgeUtils
@@ -111,20 +106,6 @@ object FeaturesDialog {
       is FeatureDialogTitleLabel.Resource -> context.getString(res)
       is FeatureDialogTitleLabel.Text -> value
     }
-  }
-
-  fun showAppPropDialog(activity: FragmentActivity, packageInfo: PackageInfo?) {
-    val pi = packageInfo ?: return
-
-    AppPropBottomSheetDialogFragment()
-      .putArguments(EXTRA_PACKAGE_INFO to pi)
-      .show(activity.supportFragmentManager, AppPropBottomSheetDialogFragment::class.java.name)
-  }
-
-  fun showAppPropDialog(activity: FragmentActivity, props: Map<String, String>) {
-    AppPropBottomSheetDialogFragment()
-      .putArguments(EXTRA_PROPS to props.toJson())
-      .show(activity.supportFragmentManager, AppPropBottomSheetDialogFragment::class.java.name)
   }
 
   @RequiresApi(Build.VERSION_CODES.R)

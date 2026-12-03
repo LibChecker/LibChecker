@@ -74,17 +74,11 @@ class BuildAppDetailFeatureItemUseCase {
         action = AppDetailFeatureAction.AppFunction(feature.appFunctions)
       )
 
-      Features.Ext.BUNDLED_FONTS -> AppDetailFeatureItemData(
-        icon = resourceIcon(R.drawable.ic_feature_bundled_fonts),
-        titleRes = R.string.string_bundled_fonts,
-        action = AppDetailFeatureAction.BundledFonts
-      )
-
       Features.Ext.APPLICATION_PROP -> AppDetailFeatureItemData(
-        icon = resourceIcon(R.drawable.ic_app_prop),
-        titleRes = R.string.lib_detail_app_props_title,
-        action = AppDetailFeatureAction.AppProp,
-        position = request.currentFeatureCount.coerceAtMost(PRIORITY_APP_PROP)
+        icon = resourceIcon(R.drawable.ic_app_information),
+        titleRes = R.string.app_information,
+        action = AppDetailFeatureAction.AppInformation,
+        position = 0
       )
 
       Features.Ext.APPLICATION_INSTALL_SOURCE -> buildInstallSourceItem(request)
@@ -138,7 +132,6 @@ class BuildAppDetailFeatureItemUseCase {
   }
 
   private companion object {
-    const val PRIORITY_APP_PROP = 0
     const val PRIORITY_APP_INSTALL_SOURCE = 1
     const val PRIORITY_16_KB_PAGE_SIZE = 2
     const val PRIORITY_16_KB_PAGE_SIZE_COMPAT = 3
@@ -183,8 +176,7 @@ sealed interface AppDetailFeatureAction {
   data class ComposeMultiplatformResources(val version: String?) : Dialog
   data object LiveUpdateNotification : Dialog
   data class AppFunction(val functions: List<AppFunctionInfo>) : Dialog
-  data object BundledFonts : AppDetailFeatureAction
-  data object AppProp : AppDetailFeatureAction
+  data object AppInformation : AppDetailFeatureAction
   data object InstallSource : AppDetailFeatureAction
   data object ElfPageSize16Kb : Dialog
   data object ElfPageSize16KbCompat : Dialog

@@ -8,19 +8,16 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreview
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.apk.font.FontCategory
 import com.absinthe.libchecker.utils.apk.font.FontFaceMetadata
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
-import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.divider.MaterialDividerItemDecoration
@@ -30,31 +27,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class BundledFontsBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
-  private val list = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    setPadding(0, 0, 0, 12.dp)
-    itemAnimator = null
-  }
-
+internal class BundledFontsContentView(context: Context) : AppInformationListView(context) {
   init {
-    setPadding(16.dp, 12.dp, 16.dp, 0)
-    header.title.setText(R.string.string_bundled_fonts)
-    ViewCompat.setAccessibilityHeading(header.title, true)
-    addFullWidthList(list)
-    list.addItemDecoration(
+    addItemDecoration(
       MaterialDividerItemDecoration(context, RecyclerView.VERTICAL).apply {
         dividerColor = MaterialColors.compositeARGBWithAlpha(dividerColor, 0x99)
-        dividerInsetStart = list.paddingStart
-        dividerInsetEnd = list.paddingEnd
+        dividerInsetStart = paddingStart
+        dividerInsetEnd = paddingEnd
         isLastItemDecorated = false
       }
     )
   }
 
   internal fun bind(entries: List<BundledFontEntry>, scope: CoroutineScope, load: suspend (BundledFontEntry) -> BundledFontPreview) {
-    list.adapter = BindOnlyAdapter(
+    adapter = BindOnlyAdapter(
       { FontRow(it, scope, load) },
       FontRow::bind
     ).apply { setList(entries) }

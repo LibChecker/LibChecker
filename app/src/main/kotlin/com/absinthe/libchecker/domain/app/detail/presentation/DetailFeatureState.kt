@@ -9,8 +9,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 class DetailFeatureState {
   private val _featuresFlow = MutableSharedFlow<VersionedFeature>()
@@ -27,7 +26,9 @@ class DetailFeatureState {
 
   private val bundledFonts = MutableStateFlow<Pair<PackageInfo, List<BundledFontEntry>>?>(null)
 
-  suspend fun awaitBundledFonts(packageInfo: PackageInfo): List<BundledFontEntry> = bundledFonts.filterNotNull().first { it.first === packageInfo }.second
+  fun bundledFontsFor(packageInfo: PackageInfo) = bundledFonts.map { result ->
+    result?.takeIf { it.first === packageInfo }?.second
+  }
 
   fun setBundledFonts(packageInfo: PackageInfo, fonts: List<BundledFontEntry>) {
     bundledFonts.value = packageInfo to fonts

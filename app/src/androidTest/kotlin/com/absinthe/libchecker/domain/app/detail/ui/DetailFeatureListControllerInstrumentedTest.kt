@@ -48,7 +48,7 @@ class DetailFeatureListControllerInstrumentedTest {
         loading = list.children.filterIsInstance<ToolbarConnectionLoadingView>().single()
         repeat(20) {
           controller.addItem(
-            DetailFeatureItem(FeatureItem(R.string.detail_label, FeatureItemIcon.Resource(R.drawable.ic_yes), AppDetailFeatureAction.AppProp))
+            DetailFeatureItem(FeatureItem(R.string.detail_label, FeatureItemIcon.Resource(R.drawable.ic_yes), AppDetailFeatureAction.AppInformation))
           )
         }
       }

@@ -4,9 +4,28 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BuildAppDetailFeatureItemUseCaseTest {
+
+  @Test
+  fun bundledFontsDoNotAddASecondEntryBesideAppInformation() {
+    val build = BuildAppDetailFeatureItemUseCase()
+    val request = AppDetailFeatureItemRequest(
+      feature = VersionedFeature(Features.Ext.APPLICATION_PROP),
+      currentFeatureCount = 3,
+      apkAnalyticsMode = true,
+      canShowInstallSource = false,
+      canShowAppIcons = false,
+      appIcons = emptyList()
+    )
+    val item = requireNotNull(build(request))
+    assertEquals(AppDetailFeatureAction.AppInformation, item.action)
+    assertEquals(R.string.app_information, item.titleRes)
+    assertEquals(0, item.position)
+    assertNull(build(request.copy(feature = VersionedFeature(Features.Ext.BUNDLED_FONTS))))
+  }
 
   @Test
   fun r8OnlyFeatureHasR8LabelAndDialogEntry() {

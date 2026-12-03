@@ -171,7 +171,20 @@
   <!--  Detail  -->
   <string name="detail">Details</string>
   <string name="detail_label">View app details</string>
+  <string name="app_information">App information</string>
+  <string name="app_info_preview_unavailable">Open the full APK to inspect these resources</string>
   <string name="string_bundled_fonts">Bundled fonts</string>
+  <string name="language_resources">Language resources</string>
+  <string name="packaged_string_coverage">Packaged string coverage</string>
+  <string name="language_default_strings">Default strings</string>
+  <string name="language_coverage_scope">Coverage counts app and library strings that have at least one language-specific version in these APKs</string>
+  <string name="language_untranslatable_count">Default-only strings · %1$s</string>
+  <string name="language_resources_unavailable">Resources unavailable</string>
+  <string name="language_resources_empty">No language-specific resources or declared languages found</string>
+  <string name="language_resources_partial">Analysis incomplete. Some resources could not be read; coverage is unknown</string>
+  <string name="language_declarations_partial">Could not read all declared languages</string>
+  <string name="language_no_default_strings">No default strings have a language-specific entry to compare</string>
+  <string name="language_coverage_counts">%1$s of %2$s strings included in coverage</string>
   <string name="bundled_font_preview_unavailable">Preview unavailable</string>
   <string name="bundled_font_weight">Weight %1$s</string>
   <string name="bundled_font_weight_unknown">Unknown weight</string>

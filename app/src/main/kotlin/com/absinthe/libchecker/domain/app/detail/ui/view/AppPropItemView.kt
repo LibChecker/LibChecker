@@ -20,6 +20,7 @@ class AppPropItemView(context: Context) : TextColumnRowView(context) {
   private val resourcePreview = ResourcePreviewButton(context)
 
   init {
+    setPadding(2.dp, 4.dp, 2.dp, 4.dp)
     setTrailingView(resourcePreview, touchTargetSize = 48.dp)
   }
 

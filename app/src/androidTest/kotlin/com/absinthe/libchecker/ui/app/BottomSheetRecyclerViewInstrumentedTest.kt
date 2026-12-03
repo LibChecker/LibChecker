@@ -16,7 +16,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.ui.view.AlternativeLaunchBSDView
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleBottomSheetView
-import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropsBottomSheetView
+import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropsContentView
 import com.absinthe.libchecker.domain.app.detail.ui.view.ELFInfoBottomSheetView
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
 import com.absinthe.libchecker.domain.app.detail.ui.view.SignatureDetailBottomSheetView
@@ -171,7 +171,7 @@ class BottomSheetRecyclerViewInstrumentedTest {
       val hosts = listOf(
         AlternativeLaunchBSDView(context),
         AppBundleBottomSheetView(context) {},
-        AppPropsBottomSheetView(context) {},
+        AppPropsContentView(context) {},
         ELFInfoBottomSheetView(context),
         LibDetailBottomSheetView(context),
         SignatureDetailBottomSheetView(context),
