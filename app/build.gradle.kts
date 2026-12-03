@@ -126,6 +126,8 @@ setupAppModule {
   dependenciesInfo.includeInApk = false
 }
 
+registerDistributionApks()
+
 androidComponents {
   onVariants { variant ->
     variant.outputs.forEach { output ->

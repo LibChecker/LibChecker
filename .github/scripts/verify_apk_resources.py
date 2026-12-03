@@ -24,7 +24,7 @@ def without_redundant_rasters(dump, min_sdk):
     for line in block.splitlines():
       raster = re.fullmatch(
         r'\s+\((?:ldpi|mdpi|tvdpi|hdpi|xhdpi|xxhdpi|xxxhdpi)(?:-v(\d+))?\) '
-        r'\(file\) (res/\S+\.png) type=PNG', line,
+        r'\(file\) (res/\S+\.(?:png|webp))(?: type=PNG)?', line,
       )
       if covered and raster and int(raster[1] or 1) <= min_sdk:
         removed.add(raster[2])

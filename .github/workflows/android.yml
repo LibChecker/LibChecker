@@ -57,11 +57,13 @@ jobs:
           - flavor: foss
             assemble_task: app:assembleFossRelease
             artifact_name: Foss
-            apk_path: app/build/outputs/apk/foss/release
+            distribution_task: app:distributeFossRelease
+            apk_path: app/build/outputs/distribution/fossRelease
           - flavor: market
             assemble_task: app:assembleMarketRelease
             artifact_name: Market
-            apk_path: app/build/outputs/apk/market/release
+            distribution_task: app:distributeMarketRelease
+            apk_path: app/build/outputs/distribution/marketRelease
 
     steps:
       - uses: actions/checkout@v7
@@ -97,7 +99,7 @@ jobs:
         if: steps.version-check.outputs.is_dev == 'false'
         run: ./gradlew --non-interactive clean
       - name: Build with Gradle
-        run: ./gradlew --non-interactive ${{ matrix.assemble_task }}
+        run: ./gradlew --non-interactive ${{ github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker' && matrix.distribution_task || matrix.assemble_task }}
       - name: Upload R8 configuration analyzer report
         if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
