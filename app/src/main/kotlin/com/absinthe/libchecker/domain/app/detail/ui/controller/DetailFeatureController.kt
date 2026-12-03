@@ -13,17 +13,15 @@ import com.absinthe.libchecker.domain.app.detail.model.FeatureItem
 import com.absinthe.libchecker.domain.app.detail.model.FeatureItemIcon
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.FeaturesDialog
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.BundledFontsDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInformationDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 
 class DetailFeatureController(
   private val activity: FragmentActivity,
   private val viewModel: DetailViewModel,
   private val packageInfo: () -> PackageInfo,
-  private val apkPreviewInfo: () -> ApkPreviewInfo?,
   private val apkAnalyticsMode: () -> Boolean,
   private val appIcons: () -> List<AppIconItem>,
   private val appIconDrawables: (List<AppIconItem>) -> List<Drawable>
@@ -52,9 +50,7 @@ class DetailFeatureController(
 
       AppDetailFeatureAction.XposedModule -> XposedInfoDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
 
-      AppDetailFeatureAction.BundledFonts -> BundledFontsDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
-
-      AppDetailFeatureAction.AppProp -> showAppPropDialog()
+      AppDetailFeatureAction.AppInformation -> AppInformationDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
 
       AppDetailFeatureAction.InstallSource -> if (OsUtils.atLeastR()) {
         FeaturesDialog.showAppInstallSourceDialog(activity, packageInfo().packageName)
@@ -79,14 +75,5 @@ class DetailFeatureController(
       icon = icon,
       action = itemData.action
     )
-  }
-
-  private fun showAppPropDialog() {
-    val previewInfo = apkPreviewInfo()
-    if (previewInfo != null) {
-      FeaturesDialog.showAppPropDialog(activity, previewInfo.appProps)
-    } else {
-      FeaturesDialog.showAppPropDialog(activity, packageInfo())
-    }
   }
 }

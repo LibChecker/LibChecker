@@ -8,7 +8,6 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.R
@@ -43,13 +42,13 @@ class BundledFontsBottomSheetInstrumentedTest {
     val next = CompletableDeferred<BundledFontPreview>()
     var showIcons = true
     var iconLoads = 0
-    lateinit var sheet: BundledFontsBottomSheetView
+    lateinit var sheet: BundledFontsContentView
     lateinit var sample: TextView
 
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
         val config = Configuration(activity.resources.configuration).apply { fontScale = 2f }
-        sheet = BundledFontsBottomSheetView(ContextThemeWrapper(activity.createConfigurationContext(config), activity.theme))
+        sheet = BundledFontsContentView(ContextThemeWrapper(activity.createConfigurationContext(config), activity.theme))
         activity.setContentView(FrameLayout(activity).apply { addView(sheet, FrameLayout.LayoutParams(320.dp, WRAP_CONTENT)) })
         sheet.bind(listOf(entry), activity.lifecycleScope) {
           if (showIcons) {
@@ -83,7 +82,7 @@ class BundledFontsBottomSheetInstrumentedTest {
         assertEquals(icons.sample, sample.text.toString())
         assertEquals(1, iconLoads)
         showIcons = false
-        requireNotNull(sheet.descendants.filterIsInstance<RecyclerView>().single().adapter).notifyItemChanged(0)
+        requireNotNull(sheet.adapter).notifyItemChanged(0)
       }
       assertTrue(reloading.await(5, TimeUnit.SECONDS))
       scenario.onActivity { activity ->
@@ -110,11 +109,11 @@ class BundledFontsBottomSheetInstrumentedTest {
     val started = CountDownLatch(1)
     val cancelled = CountDownLatch(1)
     val rebound = CountDownLatch(2)
-    lateinit var sheet: BundledFontsBottomSheetView
+    lateinit var sheet: BundledFontsContentView
 
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
-        sheet = BundledFontsBottomSheetView(activity)
+        sheet = BundledFontsContentView(activity)
         activity.setContentView(sheet)
         sheet.bind(listOf(first, pending), activity.lifecycleScope) { entry ->
           if (entry == pending) {

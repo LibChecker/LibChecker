@@ -50,6 +50,7 @@ public class ManifestReader {
     if (bytes == null || bytes.length > MAX_MANIFEST_BYTES) {
       throw new IOException("Invalid manifest size");
     }
+    BinaryXmlBoundsKt.validateBinaryXml(bytes);
     Map<String, String> identity = new ArrayMap<>();
     new AxmlReader(bytes).accept(new AxmlVisitor() {
       private boolean visitedRoot;

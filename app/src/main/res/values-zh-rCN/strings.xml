@@ -149,7 +149,20 @@
   <!--  Detail  -->
   <string name="detail">详情</string>
   <string name="detail_label">查看应用详情</string>
+  <string name="app_information">应用信息</string>
+  <string name="app_info_preview_unavailable">打开完整 APK 后即可查看这些资源</string>
   <string name="string_bundled_fonts">内置字体</string>
+  <string name="language_resources">语言资源</string>
+  <string name="packaged_string_coverage">包内字符串覆盖率</string>
+  <string name="language_default_strings">默认字符串</string>
+  <string name="language_coverage_scope">覆盖率仅统计当前 APK 中至少有一个语言版本的字符串，包括依赖库资源</string>
+  <string name="language_untranslatable_count">仅有默认值的字符串 · %1$s 项</string>
+  <string name="language_resources_unavailable">资源不可用</string>
+  <string name="language_resources_empty">未发现带语言限定的资源，也没有已声明的语言</string>
+  <string name="language_resources_partial">分析不完整：部分资源无法读取，无法计算覆盖率</string>
+  <string name="language_declarations_partial">未能读取完整的语言声明</string>
+  <string name="language_no_default_strings">没有提供语言版本的默认字符串可用于比较</string>
+  <string name="language_coverage_counts">参与统计的 %2$s 个字符串中已覆盖 %1$s 个。</string>
   <string name="bundled_font_preview_unavailable">无法预览</string>
   <string name="bundled_font_weight">字重 %1$s</string>
   <string name="bundled_font_weight_unknown">字重未知</string>

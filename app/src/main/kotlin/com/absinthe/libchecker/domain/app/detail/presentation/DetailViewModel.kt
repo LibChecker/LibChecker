@@ -38,6 +38,9 @@ import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageCoverage
+import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageScanner
+import com.absinthe.libchecker.utils.extensions.sha256
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,7 +156,7 @@ class DetailViewModel(
   internal val loadedPackageSource: String?
     get() = requestedPackageSource.takeIf { packageInfoStateFlow.value != null }
 
-  private fun beginPackageLoad(source: String?) {
+  private fun beginPackageLoad(source: String) {
     packageLoadJob?.cancel()
     featureLoadJob?.cancel()
     abiLoadJob?.cancel()
@@ -260,7 +264,8 @@ class DetailViewModel(
   )
 
   fun loadApkPreview(url: String) {
-    beginPackageLoad(null)
+    // Preserve preview identity across recreation without saving a potentially signed URL in fragment arguments.
+    beginPackageLoad("preview:${url.toByteArray().sha256()}")
     packageState.startApkPreviewMode()
     packageLoadJob = viewModelScope.launch {
       val result = detailPackageLoader.getApkPreviewInfo(url)
@@ -489,11 +494,9 @@ class DetailViewModel(
 
   suspend fun getXposedInfoBottomSheetDisplay(packageInfo: PackageInfo) = detailActionLoader.getXposedInfoBottomSheetDisplay(packageInfo, isApk)
 
-  suspend fun getAppManifestProperties(
-    packageInfo: PackageInfo?,
-    properties: Map<String, String>?
-  ): List<AppPropItem> {
-    return detailActionLoader.getAppManifestProperties(packageInfo, properties)
+  suspend fun getAppManifestProperties(packageInfo: PackageInfo): List<AppPropItem> {
+    val properties = apkPreviewInfo?.appProps
+    return detailActionLoader.getAppManifestProperties(packageInfo.takeIf { properties == null }, properties)
   }
 
   suspend fun isInstalledAppComparisonAvailable(packageName: String): Boolean {
@@ -652,7 +655,14 @@ class DetailViewModel(
     featureLoadJob = detailPresentationLoader.initFeatures(viewModelScope, isApk, packageInfo, features)
   }
 
-  suspend fun awaitBundledFonts(packageInfo: PackageInfo) = featureState.awaitBundledFonts(packageInfo)
+  internal fun bundledFontsFor(packageInfo: PackageInfo) = if (isApkPreview) flowOf(emptyList()) else featureState.bundledFontsFor(packageInfo)
+
+  internal suspend fun loadLanguageResources(packageInfo: PackageInfo): PackagedLanguageCoverage {
+    val archive = isApk
+    return withContext(Dispatchers.IO) {
+      PackagedLanguageScanner.scan(packageInfo, archive) { ensureActive() }
+    }
+  }
 
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
     abiLoadJob?.cancel()

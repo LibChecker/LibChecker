@@ -2,7 +2,7 @@ package com.absinthe.libchecker.utils.apk.font
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
-import com.absinthe.libchecker.utils.manifest.ManifestReader
+import com.absinthe.libchecker.utils.apk.readApkIdentity
 import java.io.DataInputStream
 import java.io.IOException
 
@@ -14,7 +14,7 @@ internal class BundledFontScanner(
   baseZip: IZipFile,
   private val checkCancelled: () -> Unit
 ) {
-  private val baseIdentity by lazy(LazyThreadSafetyMode.NONE) { baseZip.readIdentity() }
+  private val baseIdentity by lazy(LazyThreadSafetyMode.NONE) { baseZip.readApkIdentity() }
   private val splitNames = mutableSetOf<String>()
   private val fonts = findFonts(basePath, baseZip, MAX_FACES).toMutableList()
   val entries: List<BundledFontEntry> get() = fonts
@@ -22,7 +22,7 @@ internal class BundledFontScanner(
   fun scanSplit(path: String, zip: IZipFile) {
     val splitFonts = findFonts(path, zip, MAX_FACES - fonts.size)
     if (splitFonts.isEmpty()) return
-    val split = zip.readIdentity()
+    val split = zip.readApkIdentity()
     if (listOf(baseIdentity, split).isMatchingApkSet(packageName) && splitNames.add(split.getValue("split"))) {
       fonts.addAll(splitFonts)
     }
@@ -47,12 +47,6 @@ internal class BundledFontScanner(
       names.add(name)
       repeat(count) { add(BundledFontEntry(path, name, it)) }
     }
-  }
-
-  private fun IZipFile.readIdentity(): Map<String, String> {
-    val manifest = getEntry("AndroidManifest.xml") ?: return emptyMap()
-    val bytes = getInputStream(manifest).use { ManifestReader.getBytesFromInputStream(it, manifest.size) } ?: return emptyMap()
-    return ManifestReader.getApkIdentity(bytes)
   }
 
   private companion object {

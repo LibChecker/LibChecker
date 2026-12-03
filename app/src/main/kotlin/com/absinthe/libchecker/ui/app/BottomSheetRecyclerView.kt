@@ -5,7 +5,7 @@ import android.util.AttributeSet
 import androidx.recyclerview.widget.LinearLayoutManager
 import rikka.widget.borderview.BorderRecyclerView
 
-class BottomSheetRecyclerView : BorderRecyclerView {
+open class BottomSheetRecyclerView : BorderRecyclerView {
 
   constructor(context: Context) : super(context)
   constructor(context: Context, attrs: AttributeSet?) : super(context, attrs)

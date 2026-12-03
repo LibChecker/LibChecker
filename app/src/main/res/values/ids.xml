@@ -11,4 +11,5 @@
   <item name="in_app_update_chip_stable" type="id" />
   <item name="in_app_update_chip_ci" type="id" />
   <item name="lib_reference_display_mode" type="id" />
+  <item name="app_information_section" type="id" />
 </resources>

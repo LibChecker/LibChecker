@@ -100,7 +100,6 @@ abstract class BaseAppDetailActivity :
       activity = this,
       viewModel = viewModel,
       packageInfo = { viewModel.packageInfo },
-      apkPreviewInfo = { viewModel.apkPreviewInfo },
       apkAnalyticsMode = { apkAnalyticsMode },
       appIcons = { viewModel.featureState.appIcons },
       appIconDrawables = appIconDrawableBuilder::build
