@@ -8,6 +8,21 @@ and toolchain. Save the baseline outside the repository before editing:
   -x :app:uploadCrashlyticsMappingFileMarketRelease
 ```
 
+Published APKs use the release signing configuration and SDK Build Tools
+`zipalign -P 16 -z 4` before the final signature. Build both distribution
+directories locally with:
+
+```sh
+./gradlew :app:distributeFossRelease :app:distributeMarketRelease \
+  -x :app:uploadCrashlyticsMappingFileMarketRelease
+```
+
+The tasks assemble each release, recompress a separate copy, sign and verify it,
+and copy the APK metadata and baseline profiles into
+`app/build/outputs/distribution/{fossRelease,marketRelease}/`.
+Use ordinary `assemble` for development. The normal and round launcher icons
+use adaptive XML on every supported Android version (API 26+).
+
 Check that resource shrinking preserves resource IDs, configurations, values,
 and bundled data with:
 
