@@ -26,8 +26,8 @@
   <string name="chart_statistics_added">已添加</string>
   <string name="chart_statistics_available">可添加</string>
   <string name="chart_statistics_loading_online">正在加载在线统计项…</string>
-  <string name="chart_statistics_online_error">无法加载在线统计项，已显示下载的内容。</string>
-  <string name="chart_statistics_no_available">没有更多可添加的统计项。</string>
+  <string name="chart_statistics_online_error">无法加载在线统计项，已显示下载的内容</string>
+  <string name="chart_statistics_no_available">没有更多可添加的统计项</string>
   <string name="chart_statistics_source_builtin">内置</string>
   <string name="chart_statistics_source_online">在线</string>
   <string name="chart_statistics_drag">拖动排序</string>
@@ -97,7 +97,7 @@
   <string name="settings_github_token_dialog_message">令牌只用于 GitHub 官方 API 请求，并以系统密钥加密后保存在本机；不会被任何其他途径获取到。</string>
   <string name="settings_github_token_dialog_hint">个人访问令牌</string>
   <string name="settings_github_token_clear">清除</string>
-  <string name="about_info">本应用用来查看设备上的应用使用到的第三方库的情况。</string>
+  <string name="about_info">本应用用来查看设备上的应用使用到的第三方库的情况</string>
   <string name="resource_declaration">应用中的部分素材来自：</string>
   <string name="library_declaration">LibChecker 中的所有标记库信息均来自其所属的 SDK 的开发文档或代码仓库，如果信息有有误，请联系：absinthe@absinthe.life</string>
   <!--  Settings  -->
@@ -210,7 +210,7 @@
   <string name="permission_not_granted">未授予</string>
   <string name="signature_detail">签名详情</string>
   <string name="signature_scheme_version">签名方案</string>
-  <string name="signature_verification_unavailable">Android 无法验证此 APK 的签名证书。</string>
+  <string name="signature_verification_unavailable">Android 无法验证此 APK 的签名证书</string>
   <string name="signature_no_certificates">未找到签名证书</string>
   <string name="signature_version">版本</string>
   <string name="signature_serial_number">序列号</string>
@@ -314,7 +314,7 @@
   </plurals>
   <string name="snapshot_preinstalled_app">预置应用</string>
   <string name="snapshot_generate_text_report">生成文字报告</string>
-  <string name="snapshot_scheme_tip"><![CDATA[提示: 现在您可以通过<br><b>%s</b><br>在后台生成快照。]]></string>
+  <string name="snapshot_scheme_tip"><![CDATA[提示: 现在您可以通过<br><b>%s</b><br>在后台生成快照]]></string>
   <string name="snapshot_build_id">Build ID</string>
   <string name="snapshot_build_security_patch">安全补丁</string>
   <plurals name="snapshot_contribution_updates_count">
