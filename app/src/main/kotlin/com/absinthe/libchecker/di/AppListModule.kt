@@ -10,6 +10,7 @@ import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.data.app.WorkerFeatureInitializationRepository
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
+import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
 import com.absinthe.libchecker.domain.app.list.export.AppListExportMetadata
 import com.absinthe.libchecker.domain.app.list.export.BuildAppExportNativeLibrariesUseCase
@@ -53,7 +54,7 @@ val appListModule = module {
   factory { ExportAppListUseCase(get(), get()) }
   factory { ExportAppListToUriUseCase(androidContext().contentResolver, get()) }
   factory { FilterAppListItemsUseCase(get()) }
-  factory { GetAppListContentUseCase(androidContext(), get(), get(), get(), get()) }
+  factory { GetAppListContentUseCase(androidContext(), get(), get(), get()) }
   factory { HandleAppListSearchCommandUseCase(get()) }
   factory { GetAppListPackageStatesUseCase(get()) }
   factory { BuildAppExportNativeLibrariesUseCase() }
@@ -64,6 +65,7 @@ val appListModule = module {
   factory { BuildAppListUpdatePlanUseCase() }
   factory { ClearApkCacheUseCase(androidContext()) }
   factory { CheckRequiredPackageAvailabilityUseCase(get()) }
+  factory { GetAppLightColorUseCase(androidContext().packageManager) }
   factory { GetRandomAppIconUseCase(androidContext().packageManager, get()) }
   factory { InitializePendingAppFeaturesUseCase(get(), get()) }
 

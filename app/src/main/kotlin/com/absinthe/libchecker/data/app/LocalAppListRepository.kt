@@ -11,6 +11,8 @@ class LocalAppListRepository(
 
   override val items: Flow<List<LCItem>> = dao.getItemsFlow()
 
+  override suspend fun hasItems(): Boolean = dao.hasItems()
+
   override suspend fun getItems(): List<LCItem> {
     return dao.getItems()
   }
@@ -27,16 +29,12 @@ class LocalAppListRepository(
     dao.deleteAllItems()
   }
 
-  override suspend fun insertItem(item: LCItem) {
-    dao.insert(item)
+  override suspend fun upsertItem(item: LCItem) {
+    dao.upsert(item)
   }
 
   override suspend fun insertItems(items: List<LCItem>) {
     dao.insert(items)
-  }
-
-  override suspend fun updateItem(item: LCItem) {
-    dao.update(item)
   }
 
   override suspend fun updateItems(items: List<LCItem>) {

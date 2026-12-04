@@ -15,6 +15,7 @@ import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.view.app.FloatingBottomNavigationView
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
@@ -166,21 +167,35 @@ internal class HomeImeAnimationController(
     }
   }
 
+  val keyboardBottomInset: Int
+    get() = currentInsets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+
+  fun visibleBottom(view: View): Int {
+    val insets = currentInsets ?: ViewCompat.getRootWindowInsets(root) ?: return view.height
+    return visibleBottom(view, insets, navigation is BottomNavigationView && navigation.isShown)
+  }
+
+  private fun visibleBottom(view: View, insets: WindowInsetsCompat, includeNavigation: Boolean): Int {
+    bounds.setEmpty()
+    root.offsetDescendantRectToMyCoords(view, bounds)
+    val top = bounds.top
+    val inset = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()).bottom
+    var bottom = root.height - inset
+    if (includeNavigation) {
+      bounds.setEmpty()
+      root.offsetDescendantRectToMyCoords(navigation, bounds)
+      val gap = if (miniActive) 16 * density else 0f
+      bottom = minOf(bottom, (bounds.top + navigation.translationY - gap).roundToInt())
+    }
+    return (bottom - top).coerceIn(0, view.height)
+  }
+
   private fun updateList(view: View, insets: WindowInsetsCompat) {
     val registration = lists[view] ?: return
     if (!registration.owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !view.isShown || !view.isAttachedToWindow || view.height == 0) return
-    bounds.setEmpty()
-    root.offsetDescendantRectToMyCoords(view, bounds)
-    val bottomInRoot = bounds.top + view.height
     val systemBottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
-    val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
     val footer = if (view.getTag(R.id.adapter_bottom_padding_id) == true) (96 * density).roundToInt() else 0
-    var obstruction = (bottomInRoot - root.height + maxOf(systemBottom, imeBottom)).coerceAtLeast(0)
-    if (miniActive) {
-      bounds.setEmpty()
-      root.offsetDescendantRectToMyCoords(navigation, bounds)
-      obstruction = maxOf(obstruction, (bottomInRoot - bounds.top - navigation.translationY + 16 * density).roundToInt())
-    }
+    val obstruction = view.height - visibleBottom(view, insets, miniActive)
     val bottom = registration.padding + maxOf(systemBottom + footer, obstruction)
     if (view.paddingBottom != bottom) view.updatePadding(bottom = bottom)
   }

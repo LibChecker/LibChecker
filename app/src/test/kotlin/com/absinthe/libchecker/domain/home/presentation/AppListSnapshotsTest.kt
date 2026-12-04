@@ -1,0 +1,90 @@
+package com.absinthe.libchecker.domain.home.presentation
+
+import com.absinthe.libchecker.database.entity.LCItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class AppListSnapshotsTest {
+  private val scope = CoroutineScope(Dispatchers.Unconfined)
+  private val app = LCItem("one", "One", "1", 1, 1, 1, false, 0, -1, 35, 0)
+  private val room = MutableStateFlow(listOf(app))
+  private val snapshots = AppListSnapshots(room, scope)
+  private val displayed = mutableListOf<List<LCItem>>()
+
+  init {
+    snapshots.displayItems.onEach { displayed.add(it.items) }.launchIn(scope)
+  }
+
+  @After
+  fun close() {
+    scope.cancel()
+  }
+
+  @Test
+  fun overlappingWritesPublishOnlyTheFinalRows() {
+    snapshots.beginWrite()
+    room.value = emptyList()
+    snapshots.beginWrite()
+    snapshots.endWrite(changed = true)
+    room.value = listOf(app.copy(label = "Updated"))
+    assertEquals(listOf(listOf(app)), displayed)
+    snapshots.endWrite(changed = false)
+    assertEquals(listOf(listOf(app), room.value), displayed)
+  }
+
+  @Test
+  fun replacementRefreshesPackageStateOnceEvenWithIdenticalRows() {
+    snapshots.beginWrite()
+    snapshots.endWrite(changed = true)
+    snapshots.beginWrite()
+    snapshots.endWrite(changed = false)
+    assertEquals(listOf(listOf(app), listOf(app)), displayed)
+  }
+
+  @Test
+  fun featureWritesReachLoadingWithoutRebuildingRows() {
+    val loadingRows = mutableListOf<List<LCItem>>()
+    snapshots.items.onEach { loadingRows.add(it) }.launchIn(scope)
+    assertEquals(1, room.subscriptionCount.value)
+    room.value = listOf(app.copy(features = 42))
+    assertEquals(room.value, loadingRows.last())
+    assertEquals(room.value, snapshots.latest?.items)
+    assertEquals(42, snapshots.currentItem(app).features)
+    assertEquals(1, displayed.size)
+    room.value = listOf(app.copy(installedTime = 2))
+    assertEquals(room.value, displayed.last())
+  }
+
+  @Test
+  fun failedReloadKeepsSearchDataEvenWhenRoomRepeatsTheSameRows() {
+    snapshots.beginWrite()
+    snapshots.endWrite(changed = false)
+    assertEquals(listOf(listOf(app)), displayed)
+    assertEquals(listOf(app), snapshots.latest?.items)
+  }
+
+  @Test
+  fun pendingAdapterDiffDoesNotMixFeaturesAcrossVersions() {
+    room.value = listOf(app.copy(versionCode = 2, features = 42))
+    assertEquals(app, snapshots.currentItem(app))
+  }
+
+  @Test
+  fun canceledWriteStillReconcilesCommittedRowsAndRejectsStaleReplay() {
+    snapshots.beginWrite()
+    val recreated = mutableListOf<List<LCItem>>()
+    snapshots.displayItems.onEach { recreated.add(it.items) }.launchIn(scope)
+    assertEquals(0, recreated.size)
+    room.value = emptyList()
+    snapshots.endWrite(changed = false)
+    assertEquals(listOf(room.value), recreated)
+    assertEquals(room.value, displayed.last())
+  }
+}

@@ -19,10 +19,7 @@ class SyncAppListChangesUseCase(
   private val appListItemFactory: AppListItemFactory
 ) {
 
-  suspend operator fun invoke(
-    request: Request,
-    currentItems: List<LCItem>
-  ): Result {
+  suspend operator fun invoke(request: Request): Result {
     Timber.d("Request change: START")
     val timeRecorder = TimeRecorder()
     timeRecorder.start()
@@ -30,7 +27,7 @@ class SyncAppListChangesUseCase(
     return try {
       when (request) {
         is Request.ApplyPackageChanges -> syncChangedPackages(request.changes)
-        Request.RefreshAll -> refreshAll(currentItems)
+        Request.RefreshAll -> refreshAll(appListRepository.getItems())
       }
     } finally {
       timeRecorder.end()
@@ -46,26 +43,16 @@ class SyncAppListChangesUseCase(
       }
 
       when (currentState) {
-        is PackageChangeState.Added -> {
-          val packageInfo = installedAppRepository.getPackageInfo(currentState.packageName) ?: continue
-          runCatching {
-            appListRepository.insertItem(appListItemFactory.create(packageInfo, true))
-          }.onSuccess {
-            changed = true
-          }.onFailure { e ->
-            Timber.e(e, "requestChange: ${currentState.packageName}")
-          }
-        }
-
         is PackageChangeState.Removed -> {
           appListRepository.deleteItemByPackageName(currentState.packageName)
           changed = true
         }
 
-        is PackageChangeState.Replaced -> {
+        is PackageChangeState.Added, is PackageChangeState.Replaced -> {
           val packageInfo = installedAppRepository.getPackageInfo(currentState.packageName) ?: continue
           runCatching {
-            appListRepository.updateItem(appListItemFactory.create(packageInfo, true))
+            // A reinstall or immediate upgrade can collapse into a single event.
+            appListRepository.upsertItem(appListItemFactory.create(packageInfo, true))
           }.onSuccess {
             changed = true
           }.onFailure { e ->

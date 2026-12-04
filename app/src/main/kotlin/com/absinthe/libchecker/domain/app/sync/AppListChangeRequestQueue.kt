@@ -1,77 +1,47 @@
 package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
-import java.util.concurrent.atomic.AtomicInteger
 
 internal class AppListChangeRequestQueue {
+  private val pending = linkedMapOf<String, PackageChangeState>()
+  private var generation = 0
+  private var deferred: ChangeRequest? = null
 
-  private val pendingChangedPackages = ArrayDeque<PackageChangeState>()
-  private val pendingChangedPackagesLock = Any()
-  private val generation = AtomicInteger()
-
-  fun start(packageChangeState: PackageChangeState?): ChangeRequest {
-    packageChangeState?.let(::addPendingChangedPackage)
-    return ChangeRequest(
-      forceUpdate = packageChangeState == null,
-      generation = generation.incrementAndGet()
+  @Synchronized
+  fun start(change: PackageChangeState?, defer: Boolean): ChangeRequest? {
+    if (change != null) pending[change.packageName] = change
+    val request = ChangeRequest(
+      forceUpdate = change == null || deferred?.forceUpdate == true,
+      generation = ++generation
     )
+    deferred = if (defer) request else null
+    return if (defer) null else request
   }
 
-  fun isCurrent(request: ChangeRequest): Boolean {
-    return generation.get() == request.generation
+  @Synchronized
+  fun takeDeferred(): ChangeRequest? {
+    val request = deferred
+    deferred = null
+    return request
   }
 
-  fun buildSyncRequest(request: ChangeRequest): SyncAppListChangesUseCase.Request {
+  @Synchronized
+  fun isCurrent(request: ChangeRequest): Boolean = generation == request.generation
+
+  @Synchronized
+  fun buildSyncRequest(request: ChangeRequest): SyncAppListChangesUseCase.Request? {
+    if (!isCurrent(request)) return null
     return if (request.forceUpdate) {
       SyncAppListChangesUseCase.Request.RefreshAll
     } else {
-      SyncAppListChangesUseCase.Request.ApplyPackageChanges(snapshotPendingChangedPackages())
+      SyncAppListChangesUseCase.Request.ApplyPackageChanges(pending.values.toList())
     }
   }
 
-  fun consumeSyncedRequest(
-    request: ChangeRequest,
-    syncRequest: SyncAppListChangesUseCase.Request
-  ) {
-    if (!isCurrent(request)) {
-      return
-    }
-
-    when (syncRequest) {
-      is SyncAppListChangesUseCase.Request.ApplyPackageChanges -> {
-        removePendingChangedPackages(syncRequest.changes.size)
-      }
-
-      SyncAppListChangesUseCase.Request.RefreshAll -> {
-        clearPendingChangedPackages()
-      }
-    }
-  }
-
-  private fun addPendingChangedPackage(packageChangeState: PackageChangeState) {
-    synchronized(pendingChangedPackagesLock) {
-      pendingChangedPackages.add(packageChangeState)
-    }
-  }
-
-  private fun snapshotPendingChangedPackages(): List<PackageChangeState> {
-    return synchronized(pendingChangedPackagesLock) {
-      pendingChangedPackages.toList()
-    }
-  }
-
-  private fun removePendingChangedPackages(count: Int) {
-    synchronized(pendingChangedPackagesLock) {
-      repeat(count.coerceAtMost(pendingChangedPackages.size)) {
-        pendingChangedPackages.removeFirst()
-      }
-    }
-  }
-
-  private fun clearPendingChangedPackages() {
-    synchronized(pendingChangedPackagesLock) {
-      pendingChangedPackages.clear()
-    }
+  @Synchronized
+  fun consumeSyncedRequest(request: ChangeRequest) {
+    // Every enqueue advances the generation under the same lock.
+    if (isCurrent(request)) pending.clear()
   }
 
   class ChangeRequest internal constructor(

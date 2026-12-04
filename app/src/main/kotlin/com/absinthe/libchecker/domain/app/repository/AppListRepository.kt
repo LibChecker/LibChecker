@@ -7,6 +7,8 @@ interface AppListRepository {
 
   val items: Flow<List<LCItem>>
 
+  suspend fun hasItems(): Boolean
+
   suspend fun getItems(): List<LCItem>
 
   suspend fun getItem(packageName: String): LCItem?
@@ -15,11 +17,9 @@ interface AppListRepository {
 
   suspend fun clearItems()
 
-  suspend fun insertItem(item: LCItem)
+  suspend fun upsertItem(item: LCItem)
 
   suspend fun insertItems(items: List<LCItem>)
-
-  suspend fun updateItem(item: LCItem)
 
   suspend fun updateItems(items: List<LCItem>)
 

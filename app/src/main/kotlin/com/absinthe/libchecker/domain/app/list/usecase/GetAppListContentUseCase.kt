@@ -4,17 +4,14 @@ import android.content.Context
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_FILTER_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_CONTENT
-import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
-import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 
 class GetAppListContentUseCase(
   private val context: Context,
-  private val appListRepository: AppListRepository,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val filterAppListItemsUseCase: FilterAppListItemsUseCase,
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase
@@ -22,9 +19,7 @@ class GetAppListContentUseCase(
 
   suspend operator fun invoke(request: Request): Result {
     return traceAppListSuspendSection(TRACE_APP_LIST_GET_CONTENT) {
-      val dbItems = traceAppListSuspendSection(TRACE_APP_LIST_GET_ITEMS) {
-        appListRepository.getItems()
-      }
+      val dbItems = request.items
       if (isOnlySelfApp(dbItems)) {
         return@traceAppListSuspendSection Result.OnlySelf
       }
@@ -72,15 +67,12 @@ class GetAppListContentUseCase(
     }
   }
 
-  suspend fun isOnlySelfAppInDatabase(): Boolean {
-    return isOnlySelfApp(appListRepository.getItems())
-  }
-
   private fun isOnlySelfApp(items: Collection<LCItem>): Boolean {
     return items.size == 1 && items.first().packageName == context.packageName
   }
 
   data class Request(
+    val items: List<LCItem>,
     val keyword: String,
     val isCurrentProcess64Bit: Boolean,
     val initialItemViewStateCount: Int = INITIAL_ITEM_VIEW_STATE_COUNT
