@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
 import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -22,13 +23,14 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.STATUS_INIT_END
 import com.absinthe.libchecker.annotation.STATUS_NOT_START
 import com.absinthe.libchecker.annotation.STATUS_START_INIT
-import com.absinthe.libchecker.annotation.STATUS_START_REQUEST_CHANGE
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.databinding.FragmentAppListBinding
+import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_APPLY_UPDATE_MAIN
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES
@@ -38,6 +40,7 @@ import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
+import com.absinthe.libchecker.domain.home.presentation.AppListSnapshots
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.ui.INavViewContainer
@@ -52,6 +55,7 @@ import com.absinthe.libchecker.ui.base.ListScreenChrome
 import com.absinthe.libchecker.ui.base.shouldHandleListSearchQueryChange
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
+import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
@@ -95,9 +99,18 @@ class AppListFragment :
   private val installMarkers: InstallMarkerStore by inject()
   private val isFirstLaunch get() = !installMarkers.isMarked(Marker.APP_LIST_INITIALIZED)
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
+  private val getAppLightColor: GetAppLightColorUseCase by inject()
+  private var displayedPackages: Set<String>? = null
+  private var lightJob: Job? = null
   private val appAdapter = AppAdapter().apply { setHasStableIds(true) }
-  private val particleItemAnimator = ParticleRemoveItemAnimator()
+  private val particleItemAnimator = ParticleRemoveItemAnimator().apply {
+    supportsChangeAnimations = false
+  }
   private var appListRenderState = AppListRenderState()
+  private var appliedRowState = AppListRenderState()
+  private var appliedRevision: Long? = null
+  private var pendingHighlightRefresh = false
+  private var pendingReturnTop = false
   private var updateItemsJob: Job? = null
   private var itemViewStatesJob: Job? = null
   private var itemViewStatesGeneration = 0
@@ -121,7 +134,7 @@ class AppListFragment :
           return@setOnItemClickListener
         }
         suppressImeOnNextSearchRestore = menu?.findItem(R.id.search)?.isActionViewExpanded == true
-        activity?.launchDetailPage(it.getItem(position))
+        activity?.launchDetailPage(homeViewModel.currentAppItem(it.getItem(position)))
       }
       it.stateView =
         EmptyListView(context).apply {
@@ -137,7 +150,8 @@ class AppListFragment :
       list.apply {
         adapter = appAdapter
         installRecentVisitDrag(this) { row, position, touch ->
-          val item = appAdapter.data.getOrNull(position) ?: return@installRecentVisitDrag false
+          val rowItem = appAdapter.data.getOrNull(position) ?: return@installRecentVisitDrag false
+          val item = homeViewModel.currentAppItem(rowItem)
           val icon = (row as? AppItemView)?.container?.icon?.drawable ?: return@installRecentVisitDrag false
           (activity as? MainActivity)?.pinListItem(row, touch, RecentVisitItem(RecentVisit(item.packageName), item.label, icon, item)) == true
         }
@@ -230,6 +244,11 @@ class AppListFragment :
   }
 
   override fun onDestroyView() {
+    appliedRevision = null
+    pendingHighlightRefresh = false
+    pendingReturnTop = false
+    itemViewStatesGeneration++
+    displayedPackages = null
     binding.list.adapter = null
     super.onDestroyView()
   }
@@ -350,15 +369,7 @@ class AppListFragment :
               onDisplayOptionsChanged = homeViewModel::setAppListDisplayOptions
             )
             setOnDismissListener { advancedDiff ->
-              val shouldReturnTopAfterUpdate =
-                shouldReturnAppListTopAfterAdvancedMenuChange(advancedDiff)
-              val dismissPlan = homeViewModel.onAppListAdvancedMenuDismissed(
-                displayOptionsDiff = advancedDiff,
-                itemDisplayOptionsDiff = 0
-              )
-              if (dismissPlan.shouldRefreshItems) {
-                updateItems(shouldReturnTopAfterUpdate = shouldReturnTopAfterUpdate)
-              }
+              homeViewModel.onAppListAdvancedMenuDismissed(advancedDiff)
               advancedMenuBSDFragment = null
             }
           }.also { bsd ->
@@ -379,6 +390,7 @@ class AppListFragment :
     if (visible) {
       appAdapter.setSpaceFooterView()
     } else {
+      clearListLight()
       resetScrollbarNavigationReveal?.invoke()
     }
   }
@@ -403,8 +415,12 @@ class AppListFragment :
     homeViewModel.apply {
       effect.onEach {
         when (it) {
-          HomeViewModel.Effect.PackageListLoadFailed -> {
+          is HomeViewModel.Effect.PackageListLoadFailed -> {
             flip(VF_LIST)
+            if (it.initializing) {
+              restoreListMenu()
+              updateItems()
+            }
             context?.showToast(R.string.package_list_load_failed)
           }
 
@@ -419,9 +435,7 @@ class AppListFragment :
             binding.initView.setProgress(it.progress, true)
           }
 
-          is HomeViewModel.Effect.PackageChanged -> {
-            homeViewModel.requestChange(it.packageChangeState)
-          }
+          is HomeViewModel.Effect.PackageChanged -> Unit
 
           is HomeViewModel.Effect.UpdateAppListStatus -> {
             Timber.d("AppList status updates to ${it.status}")
@@ -431,18 +445,7 @@ class AppListFragment :
                 flip(VF_INIT)
               }
 
-              STATUS_INIT_END -> {
-                if (isFirstLaunch) {
-                  if (homeViewModel.isOnlySelfAppInDatabase()) {
-                    Timber.d("Only the app itself")
-                    flip(VF_REJECT)
-                  } else {
-                    installMarkers.mark(Marker.APP_LIST_INITIALIZED)
-                  }
-                }
-                removeMenuProviderPreservingSearch()
-                activity?.addMenuProvider(this@AppListFragment, viewLifecycleOwner, Lifecycle.State.RESUMED)
-              }
+              STATUS_INIT_END -> restoreListMenu()
 
               STATUS_NOT_START -> {
                 if (HarmonyOsUtil.isHarmonyOs() && !installMarkers.isMarked(Marker.HARMONY_INITIALIZED)) {
@@ -452,19 +455,12 @@ class AppListFragment :
               }
             }
           }
-
-          is HomeViewModel.Effect.RefreshList -> {
-            updateItems()
-          }
         }
       }.launchIn(viewScope)
-      displayItemsFlow.onEach {
-        if (it.isEmpty() || (isFirstLaunch && !hasInitializedItems)) {
+      displayItemsFlow.onEach { latest ->
+        if (latest.items.isEmpty() || (isFirstLaunch && !hasInitializedItems && !appListInitialized)) {
           initApps()
-        } else if (
-          appListStatus != STATUS_START_INIT &&
-          appListStatus != STATUS_START_REQUEST_CHANGE
-        ) {
+        } else {
           updateItems()
           if (isFirstRequestChange) {
             isFirstRequestChange = false
@@ -474,11 +470,14 @@ class AppListFragment :
       }.launchIn(viewScope)
     }
 
-    homeViewModel.appListDisplayOptionsChanges.onEach {
-      if (isListReady) {
-        updateItems()
-      }
+    homeViewModel.appListDisplayOptionsChanges.onEach { diff ->
+      updateItems(shouldReturnTopAfterUpdate = shouldReturnAppListTopAfterAdvancedMenuChange(diff))
     }.launchIn(viewScope)
+  }
+
+  private fun restoreListMenu() {
+    removeMenuProviderPreservingSearch()
+    activity?.addMenuProvider(this, viewLifecycleOwner, Lifecycle.State.RESUMED)
   }
 
   private fun removeMenuProviderPreservingSearch() {
@@ -490,40 +489,48 @@ class AppListFragment :
     highlightRefresh: Boolean = false,
     shouldReturnTopAfterUpdate: Boolean = false
   ) {
+    pendingHighlightRefresh = pendingHighlightRefresh || highlightRefresh
+    pendingReturnTop = pendingReturnTop || shouldReturnTopAfterUpdate
+    if (homeViewModel.appListStatus == STATUS_START_INIT) return
+    val latest = homeViewModel.latestSnapshot ?: return
+    if (latest.items.isEmpty()) return
     val generation = ++itemViewStatesGeneration
-    val shouldDebounce = highlightRefresh || isListReady || appAdapter.data.isNotEmpty()
     itemViewStatesJob?.cancel()
     updateItemsJob?.cancel()
     updateItemsJob = updateItemsImpl(
-      highlightRefresh = highlightRefresh,
-      shouldReturnTopAfterUpdate = shouldReturnTopAfterUpdate,
-      generation = generation,
-      shouldDebounce = shouldDebounce
+      latest = latest,
+      debounceSearch = highlightRefresh,
+      highlightRefresh = pendingHighlightRefresh,
+      generation = generation
     )
   }
 
   private fun updateItemsImpl(
-    highlightRefresh: Boolean = false,
-    shouldReturnTopAfterUpdate: Boolean = false,
-    generation: Int,
-    shouldDebounce: Boolean
-  ) = lifecycleScope.launch(Dispatchers.IO) {
-    if (shouldDebounce) {
-      delay(APP_LIST_UPDATE_DEBOUNCE_MS)
-    }
+    latest: AppListSnapshots.Snapshot,
+    debounceSearch: Boolean,
+    highlightRefresh: Boolean,
+    generation: Int
+  ) = viewLifecycleOwner.lifecycleScope.launch {
+    if (debounceSearch) delay(APP_LIST_UPDATE_DEBOUNCE_MS)
     Timber.d("updateItemsImpl")
-    val currentItems = withContext(Dispatchers.Main) {
-      appAdapter.data.toList()
+    val currentItems = appAdapter.data.toList()
+    // A newer diff can supersede a submitted state before its rows were rebound.
+    val previousState = appliedRowState
+    val previousPackages = displayedPackages ?: currentItems.mapTo(mutableSetOf()) { it.packageName }
+    val syncChanged = appliedRevision != null && appliedRevision != latest.revision
+    val update = withContext(Dispatchers.IO) {
+      homeViewModel.buildAppListUpdate(
+        items = latest.items,
+        syncChanged = syncChanged,
+        isCurrentProcess64Bit = android.os.Process.is64Bit(),
+        currentItems = currentItems,
+        highlightRefresh = highlightRefresh
+      )
     }
-    val update = homeViewModel.buildAppListUpdate(
-      isCurrentProcess64Bit = android.os.Process.is64Bit(),
-      currentItems = currentItems,
-      highlightRefresh = highlightRefresh
-    )
     val updatePlan = when (update) {
       HomeViewModel.AppListUpdate.OnlySelf -> {
         Timber.d("updateItemsImpl: only the app itself")
-        if (homeViewModel.appListStatus == STATUS_NOT_START) {
+        if (homeViewModel.appListStatus != STATUS_START_INIT) {
           installMarkers.clear(Marker.APP_LIST_INITIALIZED)
           flip(VF_REJECT)
         }
@@ -533,66 +540,118 @@ class AppListFragment :
       is HomeViewModel.AppListUpdate.Content -> update.plan
     }
 
-    if (!isActive) {
-      return@launch
+    val initial = updatePlan.content.renderState
+    val initialItemViewStateCount = initial.itemViewStates.size
+    val items = updatePlan.content.items
+    val (renderState, changedRows) = withContext(Dispatchers.Default) {
+      val pending = items.asSequence().drop(initialItemViewStateCount).map { it.packageName }
+      initial.retainPendingRows(previousState, pending) to previousState.changedRows(
+        items,
+        0 until initialItemViewStateCount,
+        initial.itemViewStates,
+        previousPackages
+      )
     }
-    withContext(Dispatchers.Main) {
-      if (generation != itemViewStatesGeneration) {
-        return@withContext
-      }
-      traceAppListSection(TRACE_APP_LIST_APPLY_UPDATE_MAIN) {
-        appAdapter.apply {
-          particleItemAnimator.prepareParticleRemovals(updatePlan.particleRemovalItemIds)
-          bindAppListRenderState(updatePlan.content.renderState)
-          homeViewModel.onAppListUpdatePlanApplied(updatePlan)
+    if (generation != itemViewStatesGeneration) return@launch
+    if (isFirstLaunch && homeViewModel.appListInitialized) {
+      installMarkers.mark(Marker.APP_LIST_INITIALIZED)
+    }
+    traceAppListSection(TRACE_APP_LIST_APPLY_UPDATE_MAIN) {
+      appAdapter.apply {
+        val packages = updatePlan.content.backingPackageNames
+        val previous = displayedPackages
+        val first = updatePlan.content.items.firstOrNull()?.packageName
+        val light = if (previous != null && isResumed && GlobalValues.isBlurDesign) {
+          pendingListLight(first?.takeUnless { it in previous }, updatePlan.removedPositions)
+        } else {
+          null
+        }
+        particleItemAnimator.prepareParticleRemovals(updatePlan.particleRemovalItemIds)
+        bindAppListRenderState(renderState)
 
-          setDiffNewData(updatePlan.content.items.toMutableList()) {
-            if (isDetached || !isBindingInitialized()) {
-              return@setDiffNewData
-            }
-            flip(VF_LIST)
-            isListReady = true
-            onSearchResultsApplied(updatePlan.content.renderState.highlightText, updatePlan.content.items.isEmpty())
-            val initialItemViewStateCount = updatePlan.content.renderState.itemViewStates.size
-            val notifyRangeCount = if (currentItems.isEmpty()) {
-              0
-            } else {
-              initialItemViewStateCount.coerceAtMost(data.size)
-            }
-            val deferRangeRefresh = binding.list.hasPendingAdapterUpdates()
-            if (!deferRangeRefresh) {
-              if (notifyRangeCount > 0) {
-                notifyItemRangeChanged(0, notifyRangeCount)
-              }
-              if (highlightRefresh) {
-                notifyHighlightTextChanged()
-              }
-            }
-            binding.list.doOnNextLayout {
-              if (deferRangeRefresh) {
-                if (notifyRangeCount > 0) {
-                  notifyItemRangeChanged(0, notifyRangeCount)
-                }
-                if (highlightRefresh) {
-                  notifyHighlightTextChanged()
-                }
-              }
-              updateRemainingItemViewStates(
-                items = updatePlan.content.items,
-                initialItemViewStateCount = initialItemViewStateCount,
-                packageStateSnapshot = updatePlan.content.packageStateSnapshot,
-                updateGeneration = generation
-              )
-            }
+        setDiffNewData(updatePlan.content.items.toMutableList()) {
+          if (generation != itemViewStatesGeneration || isDetached || !isBindingInitialized()) {
+            return@setDiffNewData
+          }
+          appliedRevision = latest.revision
+          displayedPackages = packages
+          flip(VF_LIST)
+          isListReady = true
+          onSearchResultsApplied(updatePlan.content.renderState.highlightText, updatePlan.content.items.isEmpty())
+          fun finishUpdate() {
+            if (generation != itemViewStatesGeneration) return
+            changedRows.forEach { notifyItemChanged(it) }
+            if (highlightRefresh) notifyHighlightTextChanged()
+            pendingHighlightRefresh = false
+            appliedRowState = renderState
+            updateRemainingItemViewStates(
+              items = updatePlan.content.items,
+              initialItemViewStateCount = initialItemViewStateCount,
+              packageStateSnapshot = updatePlan.content.packageStateSnapshot,
+              updateGeneration = generation
+            )
+          }
+          if (binding.list.hasPendingAdapterUpdates()) {
+            binding.list.doOnNextLayout { finishUpdate() }
+          } else {
+            finishUpdate()
+          }
 
-            setSpaceFooterView()
-            if (shouldReturnTopAfterUpdate || updatePlan.shouldReturnTopAfterRequestChange) {
-              returnTopOfList()
-            }
+          setSpaceFooterView()
+          val returningToTop = pendingReturnTop || updatePlan.shouldReturnTopAfterRequestChange
+          pendingReturnTop = false
+          if (returningToTop) {
+            returnTopOfList()
+          }
+          if (light != null && (!returningToTop || light == AppListLight.Removal.BOTTOM)) {
+            showListLight(light)
           }
         }
       }
     }
+  }
+
+  private fun pendingListLight(addedFirst: String?, removedPositions: List<Int>): AppListLight? {
+    val list = binding.list
+    if (!list.isShown || (addedFirst == null && removedPositions.isEmpty())) return null
+    // Read the old layout before the diff shifts adapter positions. Rows behind the
+    // translucent app bar are outside the readable viewport.
+    val bottom = (activity as? MainActivity)?.appListVisibleBottom(list) ?: list.height
+    val visible = list.children
+      .filter { it.bottom > list.paddingTop && it.top < bottom }
+      .map { list.getChildAdapterPosition(it) }
+      .filter { it in appAdapter.data.indices }
+      .toList()
+    if (visible.isEmpty()) return null
+    return appListLight(addedFirst, list.canScrollVertically(-1), removedPositions, visible.min()..visible.max())
+  }
+
+  private fun showListLight(light: AppListLight) {
+    if (!isResumed || !isFragmentVisible()) return
+    val host = activity as? MainActivity ?: return
+    lightJob?.cancel()
+    lightJob = viewLifecycleOwner.lifecycleScope.launch {
+      val color = when (light) {
+        is AppListLight.Install -> {
+          val accent = getAppLightColor(light.packageName)
+          if (!binding.list.canScrollVertically(-1) || appAdapter.data.firstOrNull()?.packageName != light.packageName) {
+            return@launch
+          }
+          accent ?: host.getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
+        }
+
+        is AppListLight.Removal -> 0xFFFF555E.toInt()
+      }
+      if (GlobalValues.isBlurDesign && isResumed && isFragmentVisible()) {
+        host.showAppListLight(color, light == AppListLight.Removal.BOTTOM)
+      }
+    }
+  }
+
+  private fun clearListLight() {
+    lightJob?.cancel()
+    lightJob = null
+    (activity as? MainActivity)?.clearAppListLight()
   }
 
   private fun updateRemainingItemViewStates(
@@ -611,6 +670,7 @@ class AppListFragment :
     }
 
     val generation = itemViewStatesGeneration
+    val previous = appListRenderState
     val remainingItems = items.subList(initialItemViewStateCount, items.size)
     itemViewStatesJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
       val itemViewStates = traceAppListSuspendSection(TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES) {
@@ -619,6 +679,8 @@ class AppListFragment :
       if (!isActive) {
         return@launch
       }
+      val changedRows = previous.changedRows(items, initialItemViewStateCount until items.size, itemViewStates)
+      val merged = previous.mergeItemViewStates(itemViewStates)
       withContext(Dispatchers.Main) {
         if (
           generation != itemViewStatesGeneration ||
@@ -628,11 +690,9 @@ class AppListFragment :
         ) {
           return@withContext
         }
-        bindAppListRenderState(appListRenderState.mergeItemViewStates(itemViewStates))
-        val changedStart = initialItemViewStateCount.coerceAtMost(appAdapter.data.size)
-        if (changedStart < appAdapter.data.size) {
-          appAdapter.notifyItemRangeChanged(changedStart, appAdapter.data.size - changedStart)
-        }
+        bindAppListRenderState(merged)
+        changedRows.forEach { appAdapter.notifyItemChanged(it) }
+        appliedRowState = merged
       }
     }
   }
@@ -674,6 +734,8 @@ class AppListFragment :
   }
 
   private fun initApps() {
+    itemViewStatesGeneration++
+    updateItemsJob?.cancel()
     hasInitializedItems = true
     flip(VF_INIT)
     activity?.let {
@@ -699,4 +761,21 @@ internal fun shouldReturnAppListTopAfterSearch(
 
 internal fun shouldReturnAppListTopAfterAdvancedMenuChange(displayOptionsDiff: Int): Boolean {
   return displayOptionsDiff and APP_LIST_FILTER_AND_SORT_OPTIONS != 0
+}
+
+internal sealed interface AppListLight {
+  data class Install(val packageName: String) : AppListLight
+  enum class Removal : AppListLight { TOP, BOTTOM }
+}
+
+internal fun appListLight(
+  addedFirst: String?,
+  scrolled: Boolean,
+  removedPositions: List<Int>,
+  visible: IntRange
+): AppListLight? = when {
+  addedFirst != null && scrolled -> AppListLight.Install(addedFirst)
+  removedPositions.any { it < visible.first } -> AppListLight.Removal.TOP
+  removedPositions.any { it > visible.last } -> AppListLight.Removal.BOTTOM
+  else -> null
 }

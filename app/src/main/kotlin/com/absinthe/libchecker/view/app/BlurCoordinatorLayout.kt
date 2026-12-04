@@ -113,6 +113,37 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
       ?: 0x33000000
   }
 
+  private var edgeLight: EdgeLight? = null
+  private var edgeLightLayer: View? = null
+
+  internal fun showEdgeLight(color: Int, bottom: Boolean, keyboardInset: () -> Int) {
+    if (!blurEnabled || !ValueAnimator.areAnimatorsEnabled()) return
+    clearEdgeLight()
+    // Invalidate only this child's display list while the blurred backdrop is stationary.
+    val layer = edgeLightLayer ?: object : View(context) {
+      private val bar = this@BlurCoordinatorLayout.findViewById<View>(R.id.appbar)
+
+      override fun onDraw(canvas: Canvas) {
+        edgeLight?.draw(canvas, width, height, bar?.bottom ?: 0)
+      }
+    }.also {
+      it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+      edgeLightLayer = it
+      addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+    layer.visibility = VISIBLE
+    val light = EdgeLight(color, bottom, keyboardInset)
+    edgeLight = light
+    light.start(layer) {
+      edgeLight = null
+      layer.visibility = INVISIBLE
+    }
+  }
+
+  internal fun clearEdgeLight() {
+    edgeLight?.cancel()
+  }
+
   var blurEnabled: Boolean = false
     private set
 
@@ -125,6 +156,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
 
     blurAnimator?.cancel()
     if (!enabled) {
+      clearEdgeLight()
       updateBarScrollFlags(blurActive = false)
     }
     if (enabled && !blurEnabled) {
@@ -252,7 +284,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
       node.setRenderEffect(null)
       val recordCanvas = node.beginRecording(node.width, node.height)
       recordCanvas.drawColor(opaqueBackdropColor(contentBackgroundColor))
-      drawCapturedContent(recordCanvas, contentView)
+      drawVisibleChild(recordCanvas, contentView)
       node.endRecording()
       canvas.drawRenderNode(node)
       node
@@ -278,6 +310,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
       }
     }
 
+    edgeLightLayer?.let { drawVisibleChild(canvas, it) }
     appbar?.let { drawChild(canvas, it, drawingTime) }
     navigation?.let {
       val floatingBottom = it is BottomNavigationView && floatingNavProgress > 0f
@@ -298,7 +331,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
    * Use the normal child drawing path so Android can reuse its display list and refresh dirty
    * descendants, while applying scroll, matrix, alpha and animation properties consistently.
    */
-  private fun drawCapturedContent(canvas: Canvas, child: View) {
+  private fun drawVisibleChild(canvas: Canvas, child: View) {
     if (child.visibility == VISIBLE || child.animation != null) {
       super.drawChild(canvas, child, drawingTime)
     }
@@ -306,7 +339,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
 
   public override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
     val isManagedChild =
-      child.id == contentViewId || child.id == R.id.appbar || child.id == R.id.nav_view
+      child === edgeLightLayer || child.id == contentViewId || child.id == R.id.appbar || child.id == R.id.nav_view
     if (suppressManagedChildDraw && isManagedChild) {
       return false
     }
@@ -747,6 +780,7 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
   }
 
   override fun onDetachedFromWindow() {
+    clearEdgeLight()
     super.onDetachedFromWindow()
     blurAnimator?.cancel()
     blurAnimator = null

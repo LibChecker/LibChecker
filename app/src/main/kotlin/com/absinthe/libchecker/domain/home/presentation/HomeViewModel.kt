@@ -36,8 +36,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class HomeViewModel(
@@ -55,9 +55,11 @@ class HomeViewModel(
   observeAppListLoadingUseCase: ObserveAppListLoadingUseCase
 ) : ViewModel() {
 
-  val dbItemsFlow: Flow<List<LCItem>> = appListRepository.items
-  val displayItemsFlow: Flow<List<LCItem>> =
-    appListRepository.items.distinctUntilChanged(::areAppListItemsEquivalent)
+  private val snapshots = AppListSnapshots(appListRepository.items, viewModelScope)
+  internal val displayItemsFlow = snapshots.displayItems
+  internal val latestSnapshot get() = snapshots.latest
+  internal fun currentAppItem(row: LCItem) = snapshots.currentItem(row)
+
   val packageChanges = installedAppRepository.packageChanges
   val appListDisplayOptionsChanges = appListSettingsRepository.displayOptionsChanges
 
@@ -66,13 +68,13 @@ class HomeViewModel(
 
   private val _isRequestChangeRunning = MutableStateFlow(false)
   private val isRequestChangeRunning = _isRequestChangeRunning.asStateFlow()
-  val toolbarLoading: Flow<Boolean> = observeAppListLoadingUseCase(isRequestChangeRunning, dbItemsFlow)
+  val toolbarLoading: Flow<Boolean> = observeAppListLoadingUseCase(isRequestChangeRunning, snapshots.items)
 
   var appListStatus: Int = STATUS_NOT_START
 
   private var toolbarSearchMenuState = ToolbarSearchMenuState()
   private var pendingPackagesPermissionCheck = false
-  private var pendingReturnTopAfterRequestChange = false
+
   private var hasUserScrolledAppList = false
   private var appListSearchKeyword: String = ""
   private var workerBinder: IWorkerService? = null
@@ -90,14 +92,8 @@ class HomeViewModel(
     }
   }
 
-  private fun refreshList() {
-    pendingReturnTopAfterRequestChange = true
-    setEffect {
-      Effect.RefreshList()
-    }
-  }
-
   fun packageChanged(packageChangeState: PackageChangeState) {
+    requestChange(packageChangeState)
     setEffect {
       Effect.PackageChanged(packageChangeState)
     }
@@ -152,12 +148,15 @@ class HomeViewModel(
   }
 
   suspend fun buildAppListUpdate(
+    items: List<LCItem>,
+    syncChanged: Boolean,
     isCurrentProcess64Bit: Boolean,
     currentItems: List<LCItem>,
     highlightRefresh: Boolean
   ): AppListUpdate {
     val content = getAppListContentUseCase(
       GetAppListContentUseCase.Request(
+        items = items,
         keyword = appListSearchKeyword,
         isCurrentProcess64Bit = isCurrentProcess64Bit
       )
@@ -171,7 +170,7 @@ class HomeViewModel(
             BuildAppListUpdatePlanUseCase.Request(
               currentItems = currentItems,
               content = content,
-              pendingReturnTopAfterRequestChange = pendingReturnTopAfterRequestChange,
+              syncChanged = syncChanged,
               highlightRefresh = highlightRefresh,
               hasUserScrolledList = hasUserScrolledAppList
             )
@@ -179,10 +178,6 @@ class HomeViewModel(
         )
       }
     }
-  }
-
-  suspend fun isOnlySelfAppInDatabase(): Boolean {
-    return getAppListContentUseCase.isOnlySelfAppInDatabase()
   }
 
   suspend fun buildAppListItemViewStates(
@@ -203,14 +198,7 @@ class HomeViewModel(
   }
 
   fun onAppListViewCreated() {
-    pendingReturnTopAfterRequestChange = false
     hasUserScrolledAppList = false
-  }
-
-  fun onAppListUpdatePlanApplied(plan: BuildAppListUpdatePlanUseCase.Plan) {
-    if (plan.shouldClearPendingReturnTopAfterRequestChange) {
-      pendingReturnTopAfterRequestChange = false
-    }
   }
 
   fun setPackagesPermissionCheckPending(pending: Boolean) {
@@ -257,19 +245,17 @@ class HomeViewModel(
     return options
   }
 
-  fun onAppListAdvancedMenuDismissed(
-    displayOptionsDiff: Int,
-    itemDisplayOptionsDiff: Int
-  ): AppListAdvancedMenuDismissPlan {
+  fun onAppListAdvancedMenuDismissed(displayOptionsDiff: Int) {
     if (displayOptionsDiff > 0) {
       viewModelScope.launch {
         appListSettingsRepository.notifyDisplayOptionsChanged(displayOptionsDiff)
       }
     }
-    return AppListAdvancedMenuDismissPlan(
-      shouldRefreshItems = displayOptionsDiff > 0 || itemDisplayOptionsDiff > 0
-    )
   }
+
+  @Volatile
+  var appListInitialized = false
+    private set
 
   private var initJob: Job? = null
 
@@ -277,29 +263,37 @@ class HomeViewModel(
     if (initJob?.isActive == true) {
       return
     }
-    initJob = viewModelScope.launch(Dispatchers.IO) {
+    appListInitialized = false
+    initJob = viewModelScope.launch {
+      snapshots.beginWrite()
       try {
-        initItemsImpl()
+        appListInitialized = initItemsImpl()
       } finally {
+        snapshots.endWrite(appListInitialized)
         initJob = null
+      }
+      appListChangeRequestQueue.takeDeferred()?.let { request ->
+        startChange(request, showLoadingFeedback = false)
       }
     }
   }
 
-  private suspend fun initItemsImpl() {
+  private suspend fun initItemsImpl(): Boolean {
     updateAppListStatus(STATUS_START_INIT)
     try {
-      if (!initializeAppListUseCase(::updateInitProgress)) return
+      val initialized = withContext(Dispatchers.IO) { initializeAppListUseCase(::updateInitProgress) }
+      if (!initialized) return false
     } catch (e: PackageListLoadException) {
       Timber.w(e)
       updateAppListStatus(STATUS_NOT_START)
-      setEffect { Effect.PackageListLoadFailed }
-      return
+      setEffect { Effect.PackageListLoadFailed(initializing = true) }
+      return false
     }
     updateAppListStatus(STATUS_INIT_END)
 
     updateAppListStatus(STATUS_NOT_START)
     requestFeatureInitialization()
+    return true
   }
 
   private var requestChangeJob: Job? = null
@@ -309,14 +303,17 @@ class HomeViewModel(
     showLoadingFeedback: Boolean = false
   ) {
     viewModelScope.launch {
-      if (appListStatus == STATUS_START_INIT) {
-        Timber.d("Request change canceled: STATUS_START_INIT")
-        return@launch
-      }
-      val changeRequest = appListChangeRequestQueue.start(packageChangeState)
-      requestChangeJob?.cancel()
-      requestChangeJob = requestChangeImpl(changeRequest, showLoadingFeedback)
+      val request = appListChangeRequestQueue.start(
+        change = packageChangeState,
+        defer = initJob?.isActive == true || appListStatus == STATUS_START_INIT
+      ) ?: return@launch
+      startChange(request, showLoadingFeedback)
     }
+  }
+
+  private fun startChange(request: AppListChangeRequestQueue.ChangeRequest, showLoadingFeedback: Boolean) {
+    requestChangeJob?.cancel()
+    requestChangeJob = requestChangeImpl(request, showLoadingFeedback)
   }
 
   private fun requestChangeImpl(
@@ -327,8 +324,7 @@ class HomeViewModel(
     if (showLoadingFeedback) {
       _isRequestChangeRunning.value = true
     }
-    val dbItems = appListRepository.getItems()
-    if (dbItems.isEmpty()) {
+    if (!appListRepository.hasItems()) {
       if (appListChangeRequestQueue.isCurrent(changeRequest)) {
         _isRequestChangeRunning.value = false
         updateAppListStatus(STATUS_NOT_START)
@@ -340,25 +336,26 @@ class HomeViewModel(
     _isRequestChangeRunning.value = true
     updateAppListStatus(STATUS_START_REQUEST_CHANGE)
 
+    snapshots.beginWrite()
+    var changed = false
     try {
-      val syncRequest = appListChangeRequestQueue.buildSyncRequest(changeRequest)
+      val syncRequest = appListChangeRequestQueue.buildSyncRequest(changeRequest) ?: return@launch
 
-      val syncResult = syncAppListChangesUseCase(syncRequest, dbItems)
+      val syncResult = syncAppListChangesUseCase(syncRequest)
       if (syncResult == SyncAppListChangesUseCase.Result.Canceled) {
         return@launch
       }
 
-      appListChangeRequestQueue.consumeSyncedRequest(changeRequest, syncRequest)
+      appListChangeRequestQueue.consumeSyncedRequest(changeRequest)
 
-      if (syncResult == SyncAppListChangesUseCase.Result.Changed) {
-        refreshList()
-      }
+      changed = syncResult == SyncAppListChangesUseCase.Result.Changed
 
       updateAppListStatus(STATUS_START_REQUEST_CHANGE_END)
     } catch (e: PackageListLoadException) {
       Timber.w(e)
-      setEffect { Effect.PackageListLoadFailed }
+      setEffect { Effect.PackageListLoadFailed(initializing = false) }
     } finally {
+      snapshots.endWrite(changed)
       if (appListChangeRequestQueue.isCurrent(changeRequest)) {
         if (showLoadingFeedback) {
           delayManualRefreshLoadingFeedback(loadingStartedAt)
@@ -428,22 +425,17 @@ class HomeViewModel(
   }
 
   sealed class Effect {
-    data object PackageListLoadFailed : Effect()
+    data class PackageListLoadFailed(val initializing: Boolean) : Effect()
     data class ReloadApps(val obj: Any? = null) : Effect()
     data class UpdateInitProgress(val progress: Int) : Effect()
     data class UpdateAppListStatus(val status: Int) : Effect()
     data class PackageChanged(val packageChangeState: PackageChangeState) : Effect()
-    data class RefreshList(val obj: Any? = null) : Effect()
   }
 
   data class AppListAdvancedMenuState(
     val displayOptions: Int,
     val itemDisplayOptions: Int,
     val colorfulRuleIcon: Boolean
-  )
-
-  data class AppListAdvancedMenuDismissPlan(
-    val shouldRefreshItems: Boolean
   )
 
   data class ToolbarSearchMenuState(
@@ -487,20 +479,6 @@ class HomeViewModel(
 
   fun clearMenuState() {
     toolbarSearchMenuState = ToolbarSearchMenuState()
-  }
-}
-
-private fun areAppListItemsEquivalent(old: List<LCItem>, new: List<LCItem>): Boolean {
-  return old.size == new.size && old.zip(new).all { (oldItem, newItem) ->
-    oldItem.packageName == newItem.packageName &&
-      oldItem.label == newItem.label &&
-      oldItem.versionName == newItem.versionName &&
-      oldItem.versionCode == newItem.versionCode &&
-      oldItem.lastUpdatedTime == newItem.lastUpdatedTime &&
-      oldItem.isSystem == newItem.isSystem &&
-      oldItem.abi == newItem.abi &&
-      oldItem.targetApi == newItem.targetApi &&
-      oldItem.variant == newItem.variant
   }
 }
 

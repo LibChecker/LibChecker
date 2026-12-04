@@ -9,15 +9,14 @@ class BuildAppListUpdatePlanUseCase {
 
   operator fun invoke(request: Request): Plan {
     return traceAppListSection(TRACE_APP_LIST_BUILD_UPDATE_PLAN) {
+      val removedPositions = request.currentItems.indices.filter {
+        request.currentItems[it].packageName !in request.content.backingPackageNames
+      }
       Plan(
         content = request.content,
-        particleRemovalItemIds = buildParticleRemovalItemIds(
-          currentItems = request.currentItems,
-          backingPackageNames = request.content.backingPackageNames
-        ),
-        shouldClearPendingReturnTopAfterRequestChange = request.pendingReturnTopAfterRequestChange &&
-          !request.highlightRefresh,
-        shouldReturnTopAfterRequestChange = request.pendingReturnTopAfterRequestChange &&
+        removedPositions = removedPositions,
+        particleRemovalItemIds = removedPositions.map { stableAppListItemIdForKey(request.currentItems[it].packageName) },
+        shouldReturnTopAfterRequestChange = request.syncChanged &&
           !request.highlightRefresh &&
           !request.hasUserScrolledList &&
           request.currentItems.isNotEmpty()
@@ -25,30 +24,18 @@ class BuildAppListUpdatePlanUseCase {
     }
   }
 
-  private fun buildParticleRemovalItemIds(
-    currentItems: List<LCItem>,
-    backingPackageNames: Set<String>
-  ): List<Long> {
-    // Only apps that disappeared from the backing database get the particle effect.
-    // Newly added apps go through RecyclerView's normal add path instead.
-    return currentItems.asSequence()
-      .filter { it.packageName !in backingPackageNames }
-      .map { stableAppListItemIdForKey(it.packageName) }
-      .toList()
-  }
-
   data class Request(
     val currentItems: List<LCItem>,
     val content: GetAppListContentUseCase.Result.Content,
-    val pendingReturnTopAfterRequestChange: Boolean,
+    val syncChanged: Boolean,
     val highlightRefresh: Boolean,
     val hasUserScrolledList: Boolean
   )
 
   data class Plan(
     val content: GetAppListContentUseCase.Result.Content,
+    val removedPositions: List<Int>,
     val particleRemovalItemIds: List<Long>,
-    val shouldClearPendingReturnTopAfterRequestChange: Boolean,
     val shouldReturnTopAfterRequestChange: Boolean
   )
 }

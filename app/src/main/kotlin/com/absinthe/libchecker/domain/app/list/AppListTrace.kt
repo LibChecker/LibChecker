@@ -8,7 +8,6 @@ internal const val TRACE_APP_LIST_CREATE_ITEM_VIEW_STATES = "LC AppList createIt
 internal const val TRACE_APP_LIST_FILTER_ITEMS = "LC AppList filterItems"
 internal const val TRACE_APP_LIST_GET_APPLICATION_MAP = "LC AppList getApplicationMap"
 internal const val TRACE_APP_LIST_GET_CONTENT = "LC AppList getContent"
-internal const val TRACE_APP_LIST_GET_ITEMS = "LC AppList getItems"
 internal const val TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES = "LC AppList initialItemViewStates"
 internal const val TRACE_APP_LIST_ITEM_VIEW_STATES = "LC AppList itemViewStates"
 internal const val TRACE_APP_LIST_PACKAGE_STATES = "LC AppList packageStates"

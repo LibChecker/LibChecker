@@ -621,6 +621,16 @@ class MainActivity :
     imeController?.refresh()
   }
 
+  internal fun appListVisibleBottom(list: View): Int = imeController?.visibleBottom(list) ?: list.height
+
+  internal fun showAppListLight(color: Int, bottom: Boolean) {
+    if (OsUtils.atLeastT()) blurContainer?.showEdgeLight(color, bottom) { imeController?.keyboardBottomInset ?: 0 }
+  }
+
+  internal fun clearAppListLight() {
+    if (OsUtils.atLeastT()) blurContainer?.clearEdgeLight()
+  }
+
   private fun installBlurContainer(): BlurCoordinatorLayout? {
     if (!OsUtils.atLeastT()) return null
     return blurContainer ?: BlurCoordinatorLayout(this).also { container ->
@@ -1228,7 +1238,7 @@ class MainActivity :
 
       effect.onEach {
         when (it) {
-          HomeViewModel.Effect.PackageListLoadFailed -> {
+          is HomeViewModel.Effect.PackageListLoadFailed -> {
             doOnMainThreadIdle { showNavigationView() }
           }
 

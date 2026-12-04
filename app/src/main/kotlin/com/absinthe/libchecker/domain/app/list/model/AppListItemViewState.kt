@@ -23,6 +23,12 @@ data class AppListItemViewState(
   val packageBadge: PackageBadge?
 ) {
 
+  internal fun hasSameDisplay(other: AppListItemViewState): Boolean {
+    if (icon?.key != other.icon?.key) return false
+    // PackageInfo instances can differ for the same rendered icon.
+    return if (icon == other.icon) this == other else copy(icon = other.icon) == other
+  }
+
   enum class PackageBadge {
     Harmony,
     Frozen
@@ -54,8 +60,8 @@ data class AppListItemViewState(
         icon = AppListItemIconDisplay.create(context, item.packageName, packageState.packageInfo),
         isPackageMissing = packageState.packageInfo == null && item.packageName != Constants.EXAMPLE_PACKAGE,
         versionInfo = "${item.versionName} (${item.versionCode})",
-        abiInfo = abiInfo,
-        accessibilityAbiInfo = accessibilityAbiInfo,
+        abiInfo = abiInfo.toString(),
+        accessibilityAbiInfo = accessibilityAbiInfo.toString(),
         useDetachedAbiBadges = shouldUseDetachedAbiBadges(options),
         abiBadgeRes = getAbiBadgeResource(abi),
         largeAbiBadgeRes = getLargeAbiBadgeResource(abi),

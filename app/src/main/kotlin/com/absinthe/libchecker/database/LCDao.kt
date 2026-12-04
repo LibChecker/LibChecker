@@ -25,6 +25,9 @@ interface LCDao {
   @Query("SELECT * from item_table ORDER BY label ASC")
   fun getItemsFlow(): Flow<List<LCItem>>
 
+  @Query("SELECT EXISTS(SELECT 1 FROM item_table)")
+  suspend fun hasItems(): Boolean
+
   @Query("SELECT * from item_table ORDER BY label ASC")
   suspend fun getItems(): List<LCItem>
 
@@ -34,14 +37,11 @@ interface LCDao {
   @Query("SELECT * from item_table WHERE packageName = :packageName")
   suspend fun getItem(packageName: String): LCItem?
 
-  @Insert(onConflict = OnConflictStrategy.IGNORE)
-  suspend fun insert(item: LCItem)
+  @Upsert
+  suspend fun upsert(item: LCItem)
 
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insert(list: List<LCItem>)
-
-  @Update
-  suspend fun update(item: LCItem)
 
   @Update
   suspend fun updateLCItems(items: List<LCItem>)

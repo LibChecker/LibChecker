@@ -235,6 +235,11 @@ class HomeImeNavigationInstrumentedTest {
             val root = it.window.decorView
             val imeBottom = ViewCompat.getRootWindowInsets(root)!!.getInsets(WindowInsetsCompat.Type.ime()).bottom
             assertTrue("Navigation remains above IME", position[1] + nav.height <= root.height - imeBottom + 2)
+            val navTop = position[1]
+            list.getLocationOnScreen(position)
+            val visibleBottom = it.appListVisibleBottom(list)
+            assertTrue("The readable list ends above the keyboard and navigation", position[1] + visibleBottom <= navTop)
+            assertTrue("The keyboard leaves readable rows", visibleBottom > list.paddingTop)
             assertTrue("List padding follows intermediate IME frames: $paddings", paddings.distinct().size > 2)
             paddings.clear()
             nav.findViewById<View>(R.id.navigation_settings).performClick()

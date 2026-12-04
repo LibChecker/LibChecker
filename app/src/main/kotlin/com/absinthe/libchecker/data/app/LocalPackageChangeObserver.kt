@@ -9,11 +9,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -24,7 +24,8 @@ class LocalPackageChangeObserver {
 
   private var coroutineScope: CoroutineScope? = null
   private var onPackageChanged: ((PackageChangeState) -> Unit)? = null
-  private val pendingIntents = ArrayDeque<PendingPackageIntent>()
+  private val pendingChanges = linkedMapOf<String, PackageChangeState>()
+  private var dispatchJob: Job? = null
 
   private val packageReceiver by lazy {
     object : BroadcastReceiver() {
@@ -33,26 +34,22 @@ class LocalPackageChangeObserver {
         Timber.d("package receiver received: ${intent.action}, data: ${intent.data}")
 
         val packageName = intent.data?.encodedSchemeSpecificPart.orEmpty()
-        val action = intent.action ?: return
-        if (packageName.isBlank()) {
-          return
-        }
+        val change = packageChangeFromBroadcast(
+          intent.action,
+          packageName,
+          intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+        ) ?: return
+        pendingChanges[packageName] = change
+        if (dispatchJob?.isActive == true) return
 
-        pendingIntents.add(PendingPackageIntent(action, packageName))
-
-        coroutineScope?.launch {
-          delay(1000)
-
-          while (pendingIntents.isNotEmpty() && isActive) {
-            val currentIntent = pendingIntents.removeFirst()
-            val currentPackageName = currentIntent.packageName
-
-            if (pendingIntents.none { it.packageName == currentPackageName }) {
-              generatePackageChangeState(currentIntent)?.let { state ->
-                onPackageChanged?.invoke(state)
-                _packageChanges.emit(state)
-              }
-            }
+        // Bound the wait from the first event even during a continuous batch.
+        dispatchJob = coroutineScope?.launch {
+          delay(PACKAGE_BATCH_WINDOW_MS)
+          while (pendingChanges.isNotEmpty()) {
+            val state = pendingChanges.values.first()
+            pendingChanges.remove(state.packageName)
+            onPackageChanged?.invoke(state)
+            _packageChanges.emit(state)
           }
         }
       }
@@ -85,24 +82,26 @@ class LocalPackageChangeObserver {
   }
 
   fun stop(owner: LifecycleOwner) {
+    dispatchJob?.cancel()
+    dispatchJob = null
+    pendingChanges.clear()
     coroutineScope = null
     onPackageChanged = null
     runCatching {
       (owner as? Context)?.unregisterReceiver(packageReceiver)
     }
   }
+}
 
-  private fun generatePackageChangeState(intent: PendingPackageIntent): PackageChangeState? {
-    return when (intent.action) {
-      Intent.ACTION_PACKAGE_ADDED -> PackageChangeState.Added(intent.packageName)
-      Intent.ACTION_PACKAGE_REMOVED -> PackageChangeState.Removed(intent.packageName)
-      Intent.ACTION_PACKAGE_REPLACED -> PackageChangeState.Replaced(intent.packageName)
-      else -> null
-    }
+private const val PACKAGE_BATCH_WINDOW_MS = 120L
+
+internal fun packageChangeFromBroadcast(action: String?, packageName: String, replacing: Boolean): PackageChangeState? {
+  if (packageName.isBlank()) return null
+  // During an upgrade Android sends REMOVED and ADDED before the final REPLACED.
+  return when (action) {
+    Intent.ACTION_PACKAGE_ADDED -> if (replacing) null else PackageChangeState.Added(packageName)
+    Intent.ACTION_PACKAGE_REMOVED -> if (replacing) null else PackageChangeState.Removed(packageName)
+    Intent.ACTION_PACKAGE_REPLACED -> PackageChangeState.Replaced(packageName)
+    else -> null
   }
-
-  private data class PendingPackageIntent(
-    val action: String,
-    val packageName: String
-  )
 }
