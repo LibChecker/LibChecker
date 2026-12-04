@@ -37,7 +37,7 @@ val snapshotListModule = module {
   factory { BuildSnapshotItemDisplayDataUseCase(androidContext()) }
   factory { BuildSnapshotListUpdatePlanUseCase(get(), get(), get()) }
   factory { GetSnapshotPackageIconSourcesUseCase(get()) }
-  factory { BuildSnapshotSystemPropDisplayDataUseCase(androidContext(), get()) }
+  factory { BuildSnapshotSystemPropDisplayDataUseCase(get()) }
   factory {
     val snapshotRepository = get<SnapshotRepository>()
     BuildSnapshotTimeNodeListDataUseCase(
@@ -75,6 +75,7 @@ val snapshotListModule = module {
 
   viewModel {
     SnapshotViewModel(
+      savedState = get(),
       snapshotListWorkflow = get()
     )
   }

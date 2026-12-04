@@ -28,6 +28,7 @@ val statisticsReferenceModule = module {
 
   viewModel {
     LibReferenceViewModel(
+      savedState = get(),
       appListRepository = get(),
       buildAppListItemViewStatesUseCase = get(),
       getLibReferenceAppsUseCase = get(),

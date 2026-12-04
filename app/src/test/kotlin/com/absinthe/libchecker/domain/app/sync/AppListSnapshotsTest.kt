@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.home.presentation
+package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
 import kotlinx.coroutines.CoroutineScope

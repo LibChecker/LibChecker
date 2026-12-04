@@ -2,7 +2,9 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -11,14 +13,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
+import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
+import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
+import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.google.android.material.navigation.NavigationBarView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.androidx.viewmodel.ext.android.getViewModel
 
 @RunWith(AndroidJUnit4::class)
 class AppearanceSettingsNavigationInstrumentedTest {
@@ -80,7 +91,93 @@ class AppearanceSettingsNavigationInstrumentedTest {
       }
       scenario.onActivity { it.findViewById<NavigationBarView>(R.id.nav_view).selectedItemId = R.id.navigation_settings }
       scenario.await { it.currentSettings() is SettingsFragment && it.currentSettings()?.isResumed == true }
-      scenario.onActivity { assertNull(it.settingsContainer().subpageTitleRes) }
+      scenario.onActivity { assertNull(it.binding.toolbar.navigationIcon) }
+    }
+  }
+
+  @Test
+  fun rapidSelectionSurvivesRecreationAndDoubleTapTargetsOnlyTheActiveList() {
+    val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+      .setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+    ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+      scenario.await { it.currentSettings() is SettingsFragment }
+      scenario.onActivity { activity ->
+        val nav = activity.binding.navView as NavigationBarView
+        nav.selectedItemId = R.id.navigation_classify
+        nav.selectedItemId = R.id.navigation_snapshot
+        nav.selectedItemId = R.id.navigation_app_list
+      }
+      fun activeList(activity: MainActivity) = (
+        activity.supportFragmentManager.fragments
+          .singleOrNull { it.isResumed } as? AppListFragment
+        )?.binding?.list
+
+      scenario.await { activeList(it)?.isShown == true && it.binding.viewpager.alpha == 1f }
+      scenario.recreate()
+      scenario.await { activeList(it)?.canScrollVertically(1) == true }
+      scenario.onActivity { activity ->
+        val nav = activity.binding.navView as NavigationBarView
+        assertEquals(R.id.navigation_app_list, nav.selectedItemId)
+        requireNotNull(activeList(activity)).scrollBy(0, 800)
+      }
+      scenario.await { activeList(it)?.canScrollVertically(-1) == true }
+      scenario.onActivity { activity ->
+        val nav = activity.binding.navView as NavigationBarView
+        repeat(2) { nav.selectedItemId = R.id.navigation_app_list }
+      }
+      scenario.await { activeList(it)?.canScrollVertically(-1) == false }
+    }
+  }
+
+  @Test
+  fun samePageIntentInterruptingExitRestoresCheckedItem() {
+    val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+      .setAction(Constants.ACTION_APP_LIST)
+    ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+      scenario.await { it.supportFragmentManager.fragments.any { page -> page is AppListFragment && page.isResumed } }
+      scenario.onActivity { activity ->
+        val nav = activity.binding.navView as NavigationBarView
+        nav.selectedItemId = R.id.navigation_classify
+        assertEquals(R.id.navigation_classify, nav.selectedItemId)
+        InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, Intent(activity.intent))
+        assertEquals(0, activity.binding.viewpager.currentItem)
+        assertEquals(R.id.navigation_app_list, nav.selectedItemId)
+        assertEquals(1f, activity.binding.viewpager.alpha, 0f)
+      }
+    }
+  }
+
+  @Test
+  fun doubleTapKeepsEmptySearchVisibleDuringRefresh() {
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      scenario.await { it.binding.toolbar.menu.findItem(R.id.search)?.isVisible == true }
+      val query = "lc_no_matching_result_7d529"
+      scenario.onActivity { activity ->
+        val search = activity.binding.toolbar.menu.findItem(R.id.search)
+        search.expandActionView()
+        (search.actionView as SearchView).setQuery(query, false)
+      }
+      fun page(activity: MainActivity) = activity.supportFragmentManager.fragments.filterIsInstance<AppListFragment>().single()
+      scenario.await { activity ->
+        val state = activity.getViewModel<AppListViewModel>().uiState.value as? AppListUiState.Content
+        state?.rows?.highlightText == query && state.items.isEmpty() && page(activity).binding.list.isShown
+      }
+      val refreshed = CountDownLatch(1)
+      scenario.onActivity { activity ->
+        val coordinator = activity.getViewModel<AppListSyncCoordinator>()
+        activity.lifecycleScope.launch {
+          coordinator.effect.first { it == AppListSyncCoordinator.Effect.Idle }
+          refreshed.countDown()
+        }
+        val nav = activity.binding.navView as NavigationBarView
+        repeat(2) { nav.selectedItemId = R.id.navigation_app_list }
+      }
+      scenario.onActivity { assertTrue("Refresh hid the empty search result", page(it).binding.list.isShown) }
+      assertTrue("Refresh did not finish", refreshed.await(30, TimeUnit.SECONDS))
+      scenario.onActivity { activity ->
+        assertTrue(page(activity).binding.list.isShown)
+        assertEquals(query, activity.getViewModel<AppListViewModel>().searchQuery.value)
+      }
     }
   }
 
@@ -100,6 +197,6 @@ class AppearanceSettingsNavigationInstrumentedTest {
       if (ready) return
       SystemClock.sleep(16)
     } while (SystemClock.uptimeMillis() < deadline)
-    throw AssertionError("Settings screen did not reach the expected state")
+    throw AssertionError("Home screen did not reach the expected state")
   }
 }

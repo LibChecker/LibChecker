@@ -1,6 +1,12 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui.adapter
 
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListContent
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderState
+import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
+import com.absinthe.libchecker.domain.snapshot.list.ui.snapshotRowChanges
+import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffItemIdFor
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
@@ -12,6 +18,26 @@ class SnapshotDiffUtilTest {
     val newItem = snapshotDiffItem("[{\"name\":\"base/classes.dex\",\"size\":2}]")
 
     assertFalse(SnapshotDiffUtil().areContentsTheSame(oldItem, newItem))
+  }
+
+  @Test
+  fun onlyCommittedRemovalsAnimateAndOnlyRetainedRowsNeedHighlightUpdates() {
+    val first = snapshotDiffItem("[]")
+    val second = first.copy(packageName = "other")
+    fun state(items: List<SnapshotDiffItem>, query: String = "") = SnapshotUiState(
+      timestamp = 1L,
+      rows = SnapshotListContent(items, SnapshotListRenderState(highlightText = query), hideUnchanged = false)
+    )
+    val before = state(listOf(first, second))
+    val deleted = state(listOf(first.copy(deleted = true), second))
+    assertEquals(listOf(stableSnapshotDiffItemIdFor(first)), snapshotRowChanges(before, deleted).removals)
+    assertEquals(emptyList<Long>(), snapshotRowChanges(null, deleted).removals)
+    assertEquals(emptyList<Long>(), snapshotRowChanges(deleted, deleted).removals)
+    assertEquals(emptyList<Long>(), snapshotRowChanges(before, deleted.copy(timestamp = 2L)).removals)
+
+    val filtered = state(listOf(second), "other")
+    assertEquals(emptyList<Long>(), snapshotRowChanges(before, filtered).removals)
+    assertEquals(listOf(0), snapshotRowChanges(before, filtered).rebind)
   }
 
   private fun snapshotDiffItem(dexInfo: String): SnapshotDiffItem {

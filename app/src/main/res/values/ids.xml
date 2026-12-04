@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <item name="viewpager_tab_click" type="id" />
-
   <item name="sort_by_name" type="id" />
   <item name="sort_by_time" type="id" />
   <item name="sort_by_target_version" type="id" />

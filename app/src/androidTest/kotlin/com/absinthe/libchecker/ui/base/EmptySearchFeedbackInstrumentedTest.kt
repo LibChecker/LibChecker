@@ -15,6 +15,33 @@ import org.junit.Test
 
 class EmptySearchFeedbackInstrumentedTest {
   @Test
+  fun restoringAndReplacingMenusOnlyForwardsEditsFromTheActiveSearch() {
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val page = activity.supportFragmentManager.findFragmentByTag("f0") as BaseListControllerFragment<*>
+        val edits = mutableListOf<String>()
+        val delegate = ListSearchDelegate(page) { edits.add(it) }
+        fun restore(): SearchView {
+          val toolbar = Toolbar(activity).apply { inflateMenu(R.menu.app_list_menu) }
+          delegate.bind(toolbar.menu, "retained", toolbarExpanded = true, ready = true, suppressIme = false)
+          assertTrue(delegate.expanded)
+          return toolbar.menu.findItem(R.id.search).actionView as SearchView
+        }
+
+        val old = restore()
+        val current = restore()
+        assertEquals("retained", current.query.toString())
+        old.setQuery("stale", false)
+        current.setQuery("edited", false)
+        current.setQuery("", false)
+        delegate.unbind()
+        current.setQuery("detached", false)
+        assertEquals(listOf("edited", ""), edits)
+      }
+    }
+  }
+
+  @Test
   fun emptySearchShakesOnlyTheIconAndClearingRestoresItOnAllHomeLists() {
     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
       for (destination in listOf(R.id.navigation_app_list, R.id.navigation_classify, R.id.navigation_snapshot)) {

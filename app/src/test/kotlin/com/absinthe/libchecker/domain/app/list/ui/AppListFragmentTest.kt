@@ -1,11 +1,8 @@
 package com.absinthe.libchecker.domain.app.list.ui
 
-import androidx.lifecycle.Lifecycle
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
-import com.absinthe.libchecker.ui.base.InitialListSearchState
-import com.absinthe.libchecker.ui.base.initialListSearchState
-import com.absinthe.libchecker.ui.base.shouldHandleListSearchQueryChange
+import com.absinthe.libchecker.domain.app.list.presentation.AppListLight
+import com.absinthe.libchecker.domain.app.list.presentation.appListLight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +22,15 @@ class AppListFragmentTest {
     assertEquals(AppListLight.Removal.TOP, appListLight(null, true, listOf(3), 4..9))
     assertEquals(AppListLight.Removal.BOTTOM, appListLight(null, false, listOf(6), 0..5))
     assertEquals(null, appListLight(null, true, listOf(4, 9), 4..9))
+  }
+
+  @Test
+  fun `returning to top only signals removals below the viewport`() {
+    assertFalse(AppListLight.Install("new").shouldPlay(returningToTop = true))
+    assertFalse(AppListLight.Removal.TOP.shouldPlay(returningToTop = true))
+    assertTrue(AppListLight.Removal.BOTTOM.shouldPlay(returningToTop = true))
+    assertTrue(AppListLight.Install("new").shouldPlay(returningToTop = false))
+    assertEquals(null, appListLight("new", true, listOf(0), IntRange.EMPTY))
   }
 
   @Test
@@ -61,85 +67,5 @@ class AppListFragmentTest {
   fun `advanced presentation changes preserve app list position`() {
     assertFalse(shouldReturnAppListTopAfterAdvancedMenuChange(AdvancedOptions.SHOW_TARGET_API))
     assertFalse(shouldReturnAppListTopAfterAdvancedMenuChange(0))
-  }
-
-  @Test
-  fun `restores retained query and expands search after returning to list`() {
-    assertEquals(
-      InitialListSearchState(
-        query = "aida",
-        shouldExpand = true
-      ),
-      initialListSearchState(
-        retainedQuery = "aida",
-        toolbarState = HomeViewModel.ToolbarSearchMenuState()
-      )
-    )
-  }
-
-  @Test
-  fun `retained query remains authoritative over stale toolbar query`() {
-    assertEquals(
-      InitialListSearchState(
-        query = "chrome",
-        shouldExpand = true
-      ),
-      initialListSearchState(
-        retainedQuery = "chrome",
-        toolbarState = HomeViewModel.ToolbarSearchMenuState(
-          isExpanded = true,
-          query = "aida"
-        )
-      )
-    )
-  }
-
-  @Test
-  fun `restores empty expanded search without replaying toolbar query`() {
-    assertEquals(
-      InitialListSearchState(
-        query = "",
-        shouldExpand = true
-      ),
-      initialListSearchState(
-        retainedQuery = "",
-        toolbarState = HomeViewModel.ToolbarSearchMenuState(
-          isExpanded = true,
-          query = "aida"
-        )
-      )
-    )
-  }
-
-  @Test
-  fun `returning from detail suppresses the IME only when search is restored expanded`() {
-    assertTrue(
-      shouldSuppressImeAfterSearchRestore(
-        suppressImeOnNextSearchRestore = true,
-        shouldExpand = true
-      )
-    )
-    assertFalse(
-      shouldSuppressImeAfterSearchRestore(
-        suppressImeOnNextSearchRestore = false,
-        shouldExpand = true
-      )
-    )
-    assertFalse(
-      shouldSuppressImeAfterSearchRestore(
-        suppressImeOnNextSearchRestore = true,
-        shouldExpand = false
-      )
-    )
-  }
-
-  @Test
-  fun `handles search changes while app list is resumed`() {
-    assertTrue(shouldHandleListSearchQueryChange(Lifecycle.State.RESUMED))
-  }
-
-  @Test
-  fun `ignores search clearing when app list menu is paused`() {
-    assertFalse(shouldHandleListSearchQueryChange(Lifecycle.State.STARTED))
   }
 }

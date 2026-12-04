@@ -6,6 +6,7 @@ import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreviewSession
+import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.utils.SPUtils
@@ -19,5 +20,6 @@ val appModule = module {
   single<LCDatabase> { LCDatabase.getDatabase() }
   single<LCDao> { get<LCDatabase>().lcDao() }
   single<RecentVisitsRepository> { LocalRecentVisitsRepository { SPUtils.sp } }
+  viewModel { HomeViewModel(get(), get()) }
   viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get()) }
 }

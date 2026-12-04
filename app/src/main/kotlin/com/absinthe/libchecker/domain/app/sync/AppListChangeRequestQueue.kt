@@ -4,16 +4,15 @@ import com.absinthe.libchecker.domain.app.model.PackageChangeState
 
 internal class AppListChangeRequestQueue {
   private val pending = linkedMapOf<String, PackageChangeState>()
+  private var refreshAll = false
   private var generation = 0
   private var deferred: ChangeRequest? = null
 
   @Synchronized
   fun start(change: PackageChangeState?, defer: Boolean): ChangeRequest? {
     if (change != null) pending[change.packageName] = change
-    val request = ChangeRequest(
-      forceUpdate = change == null || deferred?.forceUpdate == true,
-      generation = ++generation
-    )
+    if (change == null) refreshAll = true
+    val request = ChangeRequest(++generation)
     deferred = if (defer) request else null
     return if (defer) null else request
   }
@@ -29,23 +28,23 @@ internal class AppListChangeRequestQueue {
   fun isCurrent(request: ChangeRequest): Boolean = generation == request.generation
 
   @Synchronized
-  fun buildSyncRequest(request: ChangeRequest): SyncAppListChangesUseCase.Request? {
-    if (!isCurrent(request)) return null
-    return if (request.forceUpdate) {
-      SyncAppListChangesUseCase.Request.RefreshAll
-    } else {
-      SyncAppListChangesUseCase.Request.ApplyPackageChanges(pending.values.toList())
+  fun buildSyncRequests(request: ChangeRequest): List<SyncAppListChangesUseCase.Request> {
+    if (!isCurrent(request)) return emptyList()
+    return buildList {
+      // A same-version replacement can be invisible to the full scan's version comparison.
+      if (pending.isNotEmpty()) add(SyncAppListChangesUseCase.Request.ApplyPackageChanges(pending.values.toList()))
+      if (refreshAll) add(SyncAppListChangesUseCase.Request.RefreshAll)
     }
   }
 
   @Synchronized
   fun consumeSyncedRequest(request: ChangeRequest) {
     // Every enqueue advances the generation under the same lock.
-    if (isCurrent(request)) pending.clear()
+    if (isCurrent(request)) {
+      pending.clear()
+      refreshAll = false
+    }
   }
 
-  class ChangeRequest internal constructor(
-    val forceUpdate: Boolean,
-    val generation: Int
-  )
+  class ChangeRequest internal constructor(val generation: Int)
 }

@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.di
 
+import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.app.AndroidAppListExportMetadata
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
 import com.absinthe.libchecker.data.app.AppDataSource
@@ -17,6 +18,7 @@ import com.absinthe.libchecker.domain.app.list.export.BuildAppExportNativeLibrar
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListToUriUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
+import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
@@ -32,8 +34,8 @@ import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
+import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase
-import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -70,19 +72,29 @@ val appListModule = module {
   factory { InitializePendingAppFeaturesUseCase(get(), get()) }
 
   viewModel {
-    HomeViewModel(
-      installedAppRepository = get(),
-      appListRepository = get(),
-      initializeAppListUseCase = get(),
-      syncAppListChangesUseCase = get(),
-      exportAppListToUriUseCase = get(),
+    val apps = get<AppListRepository>()
+    val markers = get<InstallMarkerStore>()
+    val initialize = get<InitializeAppListUseCase>()
+    val sync = get<SyncAppListChangesUseCase>()
+    AppListSyncCoordinator(
+      items = apps.items,
+      changes = get<InstalledAppRepository>().packageChanges,
+      hasItems = apps::hasItems,
+      initialize = initialize::invoke,
+      sync = sync::invoke,
+      clearInitializationMarker = { markers.clear(InstallMarkerStore.Marker.APP_LIST_INITIALIZED) },
+      observeLoading = get()
+    )
+  }
+
+  viewModel {
+    AppListViewModel(
+      savedState = get(),
+      export = get<ExportAppListToUriUseCase>()::invoke,
       getAppListContentUseCase = get(),
       buildAppListItemViewStatesUseCase = get(),
-      buildAppListUpdatePlanUseCase = get(),
       handleAppListSearchCommandUseCase = get(),
-      appListSettingsRepository = get(),
-      clearApkCacheUseCase = get(),
-      observeAppListLoadingUseCase = get()
+      appListSettingsRepository = get()
     )
   }
 }

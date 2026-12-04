@@ -25,7 +25,6 @@ import android.widget.TextView
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.view.ContextThemeWrapper
-import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.core.view.marginBottom
 import androidx.core.view.marginTop
@@ -34,7 +33,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentSnapshotBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
-import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
+import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.INavViewContainer
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.ComparisonActivity
@@ -49,6 +48,7 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotDashboardDispl
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardDescription
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardTimestampDescription
+import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotDashboardView
@@ -58,17 +58,14 @@ import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetDi
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.services.OnShootListener
 import com.absinthe.libchecker.services.ShootService
-import com.absinthe.libchecker.ui.animator.ParticleRemoveItemAnimator
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
 import com.absinthe.libchecker.ui.base.ListScreenChrome
-import com.absinthe.libchecker.ui.base.shouldHandleListSearchQueryChange
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
-import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
@@ -98,20 +95,16 @@ internal fun resolveSnapshotDisplayedChild(
   return if (isListReady && !isComparingActive) VF_LIST else VF_LOADING
 }
 
-class SnapshotFragment :
-  BaseListControllerFragment<FragmentSnapshotBinding>(),
-  SearchView.OnQueryTextListener {
+class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentSnapshotBinding.inflate(inflater)
 
+  private val appSync: AppListSyncCoordinator by activityViewModel()
   private val viewModel: SnapshotViewModel by activityViewModel()
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
   private val payloadRepository: SnapshotDetailPayloadRepository by inject()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
-  private val adapter by lazy(LazyThreadSafetyMode.NONE) {
-    SnapshotAdapter(buildSnapshotItemDisplayData)
-  }
-  private val particleItemAnimator = ParticleRemoveItemAnimator()
+  private var renderer: SnapshotListRenderer? = null
 
   private val shootListener = object : OnShootListener.Stub() {
     override fun onShootFailed() {
@@ -128,10 +121,9 @@ class SnapshotFragment :
 
     override fun onProgressUpdated(progress: Int) {
       lifecycleScope.launch(Dispatchers.Main) {
+        if (!isBindingInitialized()) return@launch
         flip(VF_LOADING)
-        runCatching {
-          binding.loading.setProgress(progress, true)
-        }
+        binding.loading.setProgress(progress, true)
       }
     }
   }
@@ -139,6 +131,7 @@ class SnapshotFragment :
     SnapshotShootServiceController(shootListener)
   }
   private lateinit var requestPermissionLauncher: ActivityResultLauncher<String>
+  private var saveItem: MenuItem? = null
   private var advancedMenuBSDFragment: SnapshotMenuBSDFragment? = null
 
   override fun init() {
@@ -156,9 +149,8 @@ class SnapshotFragment :
         }
       }
 
-    var dashboardTimestampText: CharSequence = ""
-    var dashboardAppsCountText: CharSequence = ""
-    var dashboardSystemProps: List<SnapshotSystemPropDisplayData> = emptyList()
+    val adapter = SnapshotAdapter(buildSnapshotItemDisplayData)
+    val scope = viewLifecycleOwner.lifecycleScope
     fun changeTimeNode(manage: Boolean = false) {
       viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
         val timeStampList = viewModel.getTimeStamps()
@@ -208,12 +200,12 @@ class SnapshotFragment :
     childFragmentManager.setFragmentResultListener(SnapshotActionsSheet.RESULT_KEY, viewLifecycleOwner) { _, result ->
       result.getString(SnapshotActionsSheet.ACTION)?.let { handleDashboardAction(SnapshotDashboardAction.valueOf(it)) }
     }
-    fun renderDashboard() {
+    fun renderDashboard(state: SnapshotUiState) {
       dashboard.bind(
         data = buildDashboardDisplayData(
-          timestampText = dashboardTimestampText,
-          appsCountText = dashboardAppsCountText,
-          systemProps = dashboardSystemProps
+          timestampText = if (state.timestamp == 0L) getString(R.string.snapshot_none) else viewModel.getFormatDateString(state.timestamp),
+          appsCountText = state.count?.let { String.format(Locale.getDefault(), "%d / %d", it.snapshotCount, it.appCount) }.orEmpty(),
+          systemProps = state.displaySystemProps(resources)
         ),
         onOpenActions = {
           val manager = childFragmentManager
@@ -225,7 +217,7 @@ class SnapshotFragment :
         onChangeTimestamp = { changeTimeNode() }
       )
     }
-    renderDashboard()
+    renderDashboard(viewModel.uiState.value)
 
     val emptyView = SnapshotEmptyView(context).apply {
       layoutParams = FrameLayout.LayoutParams(
@@ -295,10 +287,22 @@ class SnapshotFragment :
       }
     }
 
+    val listRenderer = SnapshotListRenderer(adapter, scope, ::renderDashboard) { rows ->
+      isListReady = true
+      if (viewModel.shouldAutoCompareSnapshot()) flip(VF_LIST)
+      searchDelegate.onSearchResultsApplied(rows.renderState.highlightText, rows.items.isEmpty())
+      scope.launch {
+        delay(250)
+        if (isResumed && !binding.list.canScrollVertically(-1)) {
+          (activity as? INavViewContainer)?.showNavigationView()
+        }
+      }
+    }
+    renderer = listRenderer
     binding.apply {
       list.apply {
-        adapter = this@SnapshotFragment.adapter
-        itemAnimator = particleItemAnimator
+        this.adapter = adapter
+        itemAnimator = listRenderer.animator
         wireListScreenChrome(this)
         layoutManager = createListScreenLayoutManager(resources.configuration)
 
@@ -320,70 +324,22 @@ class SnapshotFragment :
           flip(VF_LOADING)
           viewModel.refreshSelectedSnapshot()
         }
-      }.launchIn(lifecycleScope)
-      snapshotDiffItemsUpdates.onEach {
-        updateItems()
-
-        lifecycleScope.launch(Dispatchers.IO) {
-          delay(250)
-
-          doOnMainThreadIdle {
-            if (listControllerHost?.isCurrentListController(this@SnapshotFragment) == true &&
-              !binding.list.canScrollVertically(-1)
-            ) {
-              (activity as? INavViewContainer)?.showNavigationView()
-            }
-          }
-        }
-      }.launchIn(lifecycleScope)
+      }.launchIn(scope)
+      uiState.onEach { state ->
+        if (state.comparing) flip(VF_LOADING)
+        listRenderer.render(state)
+      }.launchIn(scope)
       comparingProgress.onEach {
         binding.loading.setProgress(it, it != 1)
-      }.launchIn(lifecycleScope)
+      }.launchIn(scope)
     }
-    homeViewModel.effect.onEach {
-      when (it) {
-        is HomeViewModel.Effect.PackageChanged -> {
-          if (allowRefreshing) {
-            viewModel.handlePackageChanged(it.packageChangeState)
-          }
-        }
-
-        else -> {}
-      }
-    }.launchIn(lifecycleScope)
+    appSync.packageChanges.onEach { change ->
+      if (viewModel.shouldAutoCompareSnapshot()) viewModel.handlePackageChanged(change)
+    }.launchIn(viewLifecycleOwner.lifecycleScope)
     viewModel.effect.onEach {
-      when (it) {
-        SnapshotViewModel.Effect.PackageListLoadFailed -> {
-          flip(VF_LIST)
-          Toasty.showShort(context, R.string.package_list_load_failed)
-        }
-
-        is SnapshotViewModel.Effect.DashboardCountChange -> {
-          dashboardAppsCountText = String.format(Locale.getDefault(), "%d / %d", it.snapshotCount, it.appCount)
-          renderDashboard()
-        }
-
-        is SnapshotViewModel.Effect.TimeStampChange -> {
-          if (it.timestamp != 0L) {
-            dashboardTimestampText = viewModel.getFormatDateString(it.timestamp)
-            renderDashboard()
-            updateSystemProps(it.timestamp) { props ->
-              dashboardSystemProps = props
-              renderDashboard()
-            }
-          } else {
-            dashboardTimestampText = getString(R.string.snapshot_none)
-            dashboardAppsCountText = ""
-            dashboardSystemProps = emptyList()
-            renderDashboard()
-            viewModel.clearSnapshotDiffItems()
-            flip(VF_LIST)
-          }
-        }
-      }
-    }.launchIn(lifecycleScope)
-
-    viewModel.showCurrentSnapshot()
+      flip(VF_LIST)
+      Toasty.showShort(context, R.string.package_list_load_failed)
+    }.launchIn(scope)
   }
 
   override fun onAttach(context: Context) {
@@ -399,9 +355,10 @@ class SnapshotFragment :
 
   override fun onResume() {
     super.onResume()
+    renderer?.adapter?.setSpaceFooterView()
     val context = context ?: return
 
-    if (!shootServiceController.isStarted && isFragmentVisible()) {
+    if (!shootServiceController.isStarted) {
       shootServiceController.startAndBind(context)
     }
 
@@ -432,6 +389,11 @@ class SnapshotFragment :
   }
 
   override fun onDestroyView() {
+    binding.list.adapter = null
+    binding.list.itemAnimator = null
+    renderer = null
+    isListReady = false
+    saveItem = null
     super.onDestroyView()
     context?.applicationContext?.let {
       shootServiceController.release(it)
@@ -445,19 +407,8 @@ class SnapshotFragment :
 
   override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
     menuInflater.inflate(R.menu.snapshot_menu, menu)
-    this.menu = menu.apply {
-      findItem(R.id.save)?.isVisible = binding.vfContainer.displayedChild == VF_LIST
-    }
-    val context = context ?: return
-    ListScreenChrome.installSearchMenuItem(
-      menuItem = menu.findItem(R.id.search),
-      context = context,
-      queryHint = getText(R.string.search_hint),
-      retainedQuery = viewModel.getSnapshotSearchKeyword(),
-      toolbarState = homeViewModel.getToolbarSearchMenuState(),
-      listener = this,
-      isListReady = isListReady
-    )
+    saveItem = menu.findItem(R.id.save).apply { isVisible = binding.vfContainer.displayedChild == VF_LIST }
+    bindSearch(menu, viewModel.searchQuery.value)
   }
 
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
@@ -520,7 +471,7 @@ class SnapshotFragment :
         advancedMenuBSDFragment = SnapshotMenuBSDFragment().apply {
           setOnDismissListener { optionsDiff ->
             if (optionsDiff > 0) {
-              updateItems(highlightRefresh = true)
+              viewModel.refreshRows()
             }
             advancedMenuBSDFragment = null
           }
@@ -592,14 +543,6 @@ class SnapshotFragment :
       }
   }
 
-  override fun onVisibilityChanged(visible: Boolean) {
-    super.onVisibilityChanged(visible)
-    onListScreenVisibilityChanged(visible, binding.list)
-    if (visible) {
-      adapter.setSpaceFooterView()
-    }
-  }
-
   private fun flip(child: Int) {
     if (isDetached || !isBindingInitialized()) {
       return
@@ -609,77 +552,24 @@ class SnapshotFragment :
       return
     }
     if (child == VF_LOADING) {
-      menu?.findItem(R.id.save)?.isVisible = false
-      menu?.findItem(R.id.search)?.isVisible = false
+      saveItem?.isVisible = false
+      searchDelegate.setVisible(false)
     } else {
       binding.list.scrollToPosition(0)
-      menu?.findItem(R.id.save)?.isVisible = true
-      menu?.findItem(R.id.search)?.isVisible = true
+      saveItem?.isVisible = true
+      searchDelegate.setVisible(true)
     }
 
     binding.vfContainer.displayedChild = child
   }
 
-  override fun getSuitableLayoutManager() = binding.list.layoutManager
-
-  override fun onReturnTop() {
-    if (!animateReturnTop(binding.list)) {
-      flip(VF_LOADING)
-      viewModel.compareDiff(viewModel.selectedSnapshotTimestamp)
-    }
+  override fun refreshAtTop() {
+    flip(VF_LOADING)
+    viewModel.compareDiff(viewModel.selectedSnapshotTimestamp)
   }
 
-  override fun onQueryTextSubmit(query: String?): Boolean {
-    return false
-  }
-
-  override fun onQueryTextChange(newText: String?): Boolean {
-    if (!shouldHandleListSearchQueryChange(viewLifecycleOwnerLiveData.value?.lifecycle?.currentState)) {
-      return false
-    }
-    val keyword = newText.orEmpty()
-    if (viewModel.updateSnapshotSearchKeyword(keyword)) {
-      updateItems(highlightRefresh = true)
-    }
-    return false
-  }
-
-  private fun updateItems(highlightRefresh: Boolean = false) = lifecycleScope.launch(Dispatchers.Main) {
-    val updatePlan = viewModel.buildSnapshotListUpdatePlan(
-      currentItems = adapter.data,
-      highlightRefresh = highlightRefresh
-    )
-    particleItemAnimator.prepareParticleRemovals(updatePlan.particleRemovalItemIds)
-
-    adapter.bind(updatePlan.renderState)
-    adapter.setDiffNewData(updatePlan.items.toMutableList()) {
-      if (isDetached || !isBindingInitialized()) {
-        return@setDiffNewData
-      }
-      isListReady = true
-      flip(VF_LIST)
-      onSearchResultsApplied(updatePlan.renderState.highlightText, updatePlan.items.isEmpty())
-      adapter.setSpaceFooterView()
-
-      if (highlightRefresh) {
-        // noinspection NotifyDataSetChanged
-        adapter.notifyDataSetChanged()
-      }
-    }
-  }
-
-  private fun updateSystemProps(
-    timestamp: Long,
-    onSystemPropsReady: (List<SnapshotSystemPropDisplayData>) -> Unit
-  ) {
-    lifecycleScope.launch(Dispatchers.IO) {
-      val displayedSystemProps = viewModel.getSystemPropDisplayData(timestamp)
-      launch(Dispatchers.Main) {
-        if (timestamp == viewModel.currentTimeStamp) {
-          onSystemPropsReady(displayedSystemProps)
-        }
-      }
-    }
+  override fun onListQueryChanged(query: String) {
+    viewModel.updateSnapshotSearchKeyword(query)
   }
 
   private fun buildDashboardDisplayData(

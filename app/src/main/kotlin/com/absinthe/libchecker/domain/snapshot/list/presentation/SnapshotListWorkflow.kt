@@ -17,7 +17,7 @@ import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUs
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCount
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotCapturePlan
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisplayData
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropChange
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotCapturePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
@@ -62,8 +62,6 @@ class SnapshotListWorkflow(
   val currentSnapshotCount: Flow<Int> = repository.currentSnapshotCount
 
   private var snapshotDiffItems: List<SnapshotDiffItem> = emptyList()
-  private val pendingParticleRemovePackageNames = linkedSetOf<String>()
-  private var snapshotSearchKeyword: String = ""
 
   val selectedSnapshotTimestamp: Long
     get() = snapshotSelection.getCurrentTimestamp()
@@ -190,36 +188,10 @@ class SnapshotListWorkflow(
     return computeSnapshotContributionsUseCase(timeStamps)
   }
 
-  fun updateSnapshotSearchKeyword(keyword: String): Boolean {
-    if (snapshotSearchKeyword == keyword) {
-      return false
-    }
-    snapshotSearchKeyword = keyword
-    return true
-  }
+  // Mutations replace the list, so a background filter can safely keep this snapshot.
+  internal suspend fun buildRows(query: String) = buildSnapshotListUpdatePlanUseCase(snapshotDiffItems, query)
 
-  fun getSnapshotSearchKeyword(): String {
-    return snapshotSearchKeyword
-  }
-
-  suspend fun buildSnapshotListUpdatePlan(
-    currentItems: List<SnapshotDiffItem>,
-    highlightRefresh: Boolean
-  ): BuildSnapshotListUpdatePlanUseCase.Plan {
-    val plan = buildSnapshotListUpdatePlanUseCase(
-      BuildSnapshotListUpdatePlanUseCase.Request(
-        currentItems = currentItems,
-        sourceItems = snapshotDiffItems,
-        searchKeyword = snapshotSearchKeyword,
-        pendingRemovePackageNames = pendingParticleRemovePackageNames.toSet(),
-        highlightRefresh = highlightRefresh
-      )
-    )
-    pendingParticleRemovePackageNames.removeAll(plan.consumedRemovePackageNames)
-    return plan
-  }
-
-  suspend fun getSystemPropDisplayData(timestamp: Long): List<SnapshotSystemPropDisplayData> {
+  suspend fun getSystemPropDisplayData(timestamp: Long): List<SnapshotSystemPropChange> {
     return buildSnapshotSystemPropDisplayDataUseCase(timestamp)
   }
 
@@ -256,9 +228,6 @@ class SnapshotListWorkflow(
     item: SnapshotDiffItem
   ): List<SnapshotDiffItem> {
     snapshotDiffItems = snapshotDiffItems.filterNot { it.packageName == item.packageName } + item
-    if (item.deleted) {
-      pendingParticleRemovePackageNames += item.packageName
-    }
     return snapshotDiffItems
   }
 
@@ -266,7 +235,6 @@ class SnapshotListWorkflow(
     packageName: String
   ): List<SnapshotDiffItem> {
     snapshotDiffItems = snapshotDiffItems.filterNot { it.packageName == packageName }
-    pendingParticleRemovePackageNames += packageName
     return snapshotDiffItems
   }
 }

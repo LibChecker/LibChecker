@@ -21,7 +21,8 @@ class AppAdapter(
   private val cardMode: CardMode = CardMode.NORMAL
 ) : HighlightAdapter<LCItem>(AppListDiffUtil()) {
 
-  private var renderState = AppListRenderState()
+  internal var renderState = AppListRenderState()
+    private set
   private val pendingItemViewStateCache = mutableMapOf<String, AppListItemViewState>()
   private var itemViewStyle: AppItemView.Style? = null
 

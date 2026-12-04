@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.net.toUri
-import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -17,7 +16,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
-import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
+import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.dp
@@ -27,11 +26,12 @@ import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 class SettingsFragment : BaseSettingsFragment() {
   override val preferencesResource = R.xml.settings
-  private val homeViewModel: HomeViewModel by activityViewModels()
+  private val appSync: AppListSyncCoordinator by activityViewModel()
 
   override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
     super.onCreatePreferences(savedInstanceState, rootKey)
@@ -75,7 +75,7 @@ class SettingsFragment : BaseSettingsFragment() {
         .setTitle(R.string.dialog_title_reload_apps)
         .setMessage(R.string.dialog_subtitle_reload_apps)
         .setPositiveButton(android.R.string.ok) { _, _ ->
-          homeViewModel.reloadApps()
+          appSync.reloadApps()
           recordPreferenceEvent(Constants.PREF_RELOAD_APPS)
         }
         .setNegativeButton(android.R.string.cancel, null)

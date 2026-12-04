@@ -263,7 +263,7 @@ class RecentVisitsInstrumentedTest {
         instrumentation.runOnMainSync {
           activity.findViewById<View>(if (libraries) R.id.navigation_classify else R.id.navigation_app_list).performClick()
         }
-        assertTrue(waitUntil { activity.field("isPageTransitionRunning") == false })
+        assertTrue(waitUntil { activity.binding.viewpager.run { currentItem == (if (libraries) 1 else 0) && alpha == 1f && translationX == 0f } })
         assertTrue(waitUntil { activity.window.decorView.visibleList()?.childCount?.let { it > 1 } == true })
         SystemClock.sleep(1000)
         val listBounds = Rect()
@@ -277,7 +277,7 @@ class RecentVisitsInstrumentedTest {
           SystemClock.sleep(16)
         }
         SystemClock.sleep(850)
-        assertFalse((activity.field("recentVisitsPopup") as? RecentVisitsPopup)?.isShowing == true)
+        assertFalse(activity.recentVisitsPopup?.isShowing == true)
         injectPointer(scrollDown, MotionEvent.ACTION_UP, scrollX, scrollY - 160f)
         instrumentation.runOnMainSync {
           val list = checkNotNull(activity.window.decorView.visibleList())
@@ -305,8 +305,8 @@ class RecentVisitsInstrumentedTest {
           }
           pointer(MotionEvent.ACTION_DOWN, fromX, fromY)
           SystemClock.sleep(500)
-          assertFalse((activity.field("recentVisitsPopup") as? RecentVisitsPopup)?.isShowing == true)
-          assertTrue("Long hold did not open the shortcuts popup", waitUntil { (activity.field("recentVisitsPopup") as? RecentVisitsPopup)?.isShowing == true })
+          assertFalse(activity.recentVisitsPopup?.isShowing == true)
+          assertTrue("Long hold did not open the shortcuts popup", waitUntil { activity.recentVisitsPopup?.isShowing == true })
           val popup = checkNotNull(activity.popup())
           assertEquals(libraries, popup.libraries)
           val item = popup.field("draggedItem") as RecentVisitItem
@@ -364,7 +364,7 @@ class RecentVisitsInstrumentedTest {
         instrumentation.uiAutomation.injectInputEvent(this, true)
         recycle()
       }
-      instrumentation.runOnMainSync { (activity.field("recentVisitsPopup") as? RecentVisitsPopup)?.dismissImmediately() }
+      instrumentation.runOnMainSync { activity.recentVisitsPopup?.dismissImmediately() }
       runBlocking {
         for (libraries in listOf(false, true)) {
           (repository.pinned(libraries) + repository.recent(libraries)).forEach { repository.remove(it) }
@@ -497,11 +497,23 @@ class RecentVisitsInstrumentedTest {
       assertTrue(waitUntil { !checkNotNull(popup).isShowing })
       // A PixelCopy callback arriving after dismissal must not restart the animation.
       SystemClock.sleep(250)
-      instrumentation.runOnMainSync { assertEquals(0f, checkNotNull(popup).field("progress")) }
+      instrumentation.runOnMainSync {
+        assertEquals(0f, checkNotNull(popup).field("progress"))
+        activity.findViewById<View>(R.id.navigation_app_list).performLongClick()
+        popup = activity.popup()
+        assertTrue(checkNotNull(popup).isShowing)
+        activity.finish()
+      }
+      assertTrue(
+        "Leaving home must dismiss and release the popup",
+        waitUntil {
+          activity.recentVisitsPopup == null && !checkNotNull(popup).isShowing
+        }
+      )
     } finally {
       instrumentation.runOnMainSync {
         popup?.dismissImmediately()
-        activity.finish()
+        if (!activity.isFinishing) activity.finish()
       }
       instrumentation.removeMonitor(monitor)
     }
@@ -519,7 +531,7 @@ class RecentVisitsInstrumentedTest {
     return false
   }
 
-  private fun MainActivity.popup() = field("recentVisitsPopup") as RecentVisitsPopup
+  private fun MainActivity.popup() = checkNotNull(recentVisitsPopup)
 
   private fun checkResizeTransition(popup: RecentVisitsPopup) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()

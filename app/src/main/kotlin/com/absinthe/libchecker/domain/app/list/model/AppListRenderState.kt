@@ -24,7 +24,8 @@ data class AppListRenderState(
       // DiffUtil binds inserted rows with their initial state and owns their animation.
       if (existingPackages != null && name !in existingPackages) return@filter false
       val next = updated[name] ?: return@filter false
-      itemViewStates[name]?.hasSameDisplay(next) != true
+      val previous = itemViewStates[name]
+      previous !== next && previous?.hasSameDisplay(next) != true
     }
   }
 
