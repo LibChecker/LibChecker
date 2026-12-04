@@ -15,7 +15,6 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.home.ui.MainActivity
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitsPopup
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,7 +31,6 @@ class RecentVisitFrameTimingTest {
       Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     )
     val activity = instrumentation.waitForMonitorWithTimeout(monitor, 10_000L) as MainActivity
-    val popupField = MainActivity::class.java.getDeclaredField("recentVisitsPopup").apply { isAccessible = true }
     val frames = mutableListOf<Long>()
     val callback = object : Choreographer.FrameCallback {
       override fun doFrame(frameTimeNanos: Long) {
@@ -76,7 +74,7 @@ class RecentVisitFrameTimingTest {
           val showDeadline = SystemClock.uptimeMillis() + 5_000L
           while (!showing && SystemClock.uptimeMillis() < showDeadline) {
             instrumentation.runOnMainSync {
-              showing = (popupField.get(activity) as? RecentVisitsPopup)?.isShowing == true
+              showing = activity.recentVisitsPopup?.isShowing == true
             }
             if (!showing) SystemClock.sleep(16)
           }
@@ -87,7 +85,7 @@ class RecentVisitFrameTimingTest {
         instrumentation.runOnMainSync {
           Trace.endAsyncSection("ShortcutHold$index", index)
           Choreographer.getInstance().removeFrameCallback(callback)
-          assertTrue((popupField.get(activity) as? RecentVisitsPopup)?.isShowing == true)
+          assertTrue(activity.recentVisitsPopup?.isShowing == true)
           val intervals = frames.zipWithNext { a, b -> a to (b - a) / 1_000_000.0 }
             .filter { (time, _) -> time >= start + (holdMs - 100) * 1_000_000 }
             .map { it.second }
@@ -96,14 +94,14 @@ class RecentVisitFrameTimingTest {
         pointer(MotionEvent.ACTION_UP, down, bounds.centerX().toFloat(), bounds.centerY().toFloat())
         SystemClock.sleep(700)
         instrumentation.runOnMainSync {
-          assertTrue("Released drag left the popup open", (popupField.get(activity) as? RecentVisitsPopup)?.isShowing != true)
+          assertTrue("Released drag left the popup open", activity.recentVisitsPopup?.isShowing != true)
         }
       }
     } finally {
       pointer(MotionEvent.ACTION_CANCEL, SystemClock.uptimeMillis(), 0f, 0f)
       instrumentation.runOnMainSync {
         Choreographer.getInstance().removeFrameCallback(callback)
-        (popupField.get(activity) as? RecentVisitsPopup)?.dismissImmediately()
+        activity.recentVisitsPopup?.dismissImmediately()
         activity.finish()
       }
       instrumentation.removeMonitor(monitor)

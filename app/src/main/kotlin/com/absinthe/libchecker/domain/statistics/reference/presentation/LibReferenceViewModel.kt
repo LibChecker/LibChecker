@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.reference.presentation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.ACTION
@@ -22,6 +23,8 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.BuildLibRefer
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.LibReferenceDetailDialogRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,10 +36,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class LibReferenceViewModel(
+  private val savedState: SavedStateHandle,
   appListRepository: AppListRepository,
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase,
   private val getLibReferenceAppsUseCase: GetLibReferenceAppsUseCase,
@@ -48,19 +53,24 @@ class LibReferenceViewModel(
   private val _libRefListFlow = MutableSharedFlow<List<LCItem>>()
   val libRefListFlow = _libRefListFlow.asSharedFlow()
   private val dbItemsFlow: Flow<List<LCItem>> = appListRepository.items
-  private val _loadingState = MutableStateFlow<LibReferenceLoadingState>(LibReferenceLoadingState.Preparing)
-  val loadingState = _loadingState.asStateFlow()
+  private val state = MutableStateFlow(
+    LibReferenceUiState(libReferenceSettingsRepository.treemapEnabled, libReferenceSettingsRepository.colorfulRuleIcon)
+  )
+  internal val uiState = state.asStateFlow()
   private val libReferenceComputationController =
-    libReferenceComputationControllerFactory.create(viewModelScope) { _loadingState.value = it }
-  val libReference = combine(libReferenceComputationController.libReference, GlobalValues.ruleLanguage) { references, _ ->
-    references?.map { reference ->
-      val rule = reference.rule ?: return@map reference
-      reference.copy(rule = RulesRepository.getRule(rule.libName, rule.libType, true))
+    libReferenceComputationControllerFactory.create(viewModelScope) { loading ->
+      state.update {
+        if (loading == LibReferenceLoadingState.Failed) {
+          it.copy(loading = loading, searching = false, rows = null)
+        } else {
+          it.copy(loading = loading)
+        }
+      }
     }
-  }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+  private var sourceRows: List<LibReference>? = null
+  private val references = libReferenceComputationController.libReference
   val thresholdChanges: Flow<Int> = libReferenceSettingsRepository.thresholdChanges
   val showSystemAppsChanges: Flow<Unit> = libReferenceSettingsRepository.showSystemAppsChanges
-  val colorfulRuleIconChanges: Flow<Boolean> = libReferenceSettingsRepository.colorfulRuleIconChanges
 
   var pinchHintShown: Boolean
     get() = libReferenceSettingsRepository.pinchHintShown
@@ -69,23 +79,43 @@ class LibReferenceViewModel(
     }
 
   var treemapEnabled: Boolean
-    get() = libReferenceSettingsRepository.treemapEnabled
+    get() = state.value.treemap
     set(value) {
       libReferenceSettingsRepository.treemapEnabled = value
+      state.update { it.copy(treemap = value) }
     }
 
   val colorfulRuleIcon: Boolean
-    get() = libReferenceSettingsRepository.colorfulRuleIcon
-
-  private val savedRefList: List<LibReference>?
-    get() = libReferenceComputationController.savedRefList
+    get() = state.value.colorfulRuleIcon
 
   private var hasRequestedInitialCompute = false
   private var deferredReferenceWork: DeferredReferenceWork? = null
   private var deferredReferenceWorkNeedsLoading = false
-  private var searchQuery: String = ""
+  val searchQuery = savedState.getStateFlow("query", "")
   private var searchLabels = LibReferenceSearchLabels()
-  private var searchableReferences: List<LibReference>? = null
+  private val easterEgg = MutableSharedFlow<Unit>()
+  val showEasterEgg = easterEgg.asSharedFlow()
+  private var filterJob: Job? = null
+
+  init {
+    viewModelScope.launch {
+      libReferenceSettingsRepository.colorfulRuleIconChanges.collect { enabled ->
+        state.update { it.copy(colorfulRuleIcon = enabled) }
+      }
+    }
+    viewModelScope.launch {
+      // A null emission starts a scan, not an empty result. Silent scans keep the visible snapshot searchable.
+      combine(references, GlobalValues.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
+        if (rows !== references.value) return@collect
+        sourceRows = rows.map { reference ->
+          val rule = reference.rule ?: return@map reference
+          reference.copy(rule = RulesRepository.getRule(rule.libName, rule.libType, true))
+        }
+        state.update { current -> current.copy(loading = null) }
+        filterReferences(fromEdit = false)
+      }
+    }
+  }
 
   private var savedThreshold: Int
     get() = libReferenceComputationController.savedThreshold
@@ -103,9 +133,7 @@ class LibReferenceViewModel(
       deferReferenceWork(DeferredReferenceWork.COMPUTE, needShowLoading)
       return null
     }
-    hasRequestedInitialCompute = true
-    libReferenceComputationController.compute()
-    return ReferenceWorkPlan(shouldShowLoading = needShowLoading)
+    return startReferenceWork(DeferredReferenceWork.COMPUTE, needShowLoading)
   }
 
   fun requestMatchRules(
@@ -116,27 +144,31 @@ class LibReferenceViewModel(
       deferReferenceWork(DeferredReferenceWork.MATCH, needShowLoading)
       return null
     }
-    hasRequestedInitialCompute = true
-    matchRules()
-    return ReferenceWorkPlan(shouldShowLoading = needShowLoading)
+    return startReferenceWork(DeferredReferenceWork.MATCH, needShowLoading)
   }
 
   fun onReferencePageVisible(hasDisplayedReferences: Boolean): ReferenceWorkPlan? {
     if (!hasRequestedInitialCompute && !hasDisplayedReferences) {
-      hasRequestedInitialCompute = true
-      libReferenceComputationController.compute()
-      return ReferenceWorkPlan(shouldShowLoading = true)
+      return startReferenceWork(DeferredReferenceWork.COMPUTE, true)
     }
 
     val work = deferredReferenceWork ?: return null
     val needShowLoading = deferredReferenceWorkNeedsLoading || !hasDisplayedReferences
     deferredReferenceWork = null
     deferredReferenceWorkNeedsLoading = false
-    hasRequestedInitialCompute = true
+    return startReferenceWork(work, needShowLoading)
+  }
 
+  private fun startReferenceWork(work: DeferredReferenceWork, needShowLoading: Boolean): ReferenceWorkPlan {
+    hasRequestedInitialCompute = true
+    if (needShowLoading || state.value.loading == LibReferenceLoadingState.Failed) {
+      filterJob?.cancel()
+      sourceRows = null
+      state.update { it.copy(searching = false, rows = null) }
+    }
     when (work) {
       DeferredReferenceWork.COMPUTE -> libReferenceComputationController.compute()
-      DeferredReferenceWork.MATCH -> matchRules()
+      DeferredReferenceWork.MATCH -> libReferenceComputationController.match()
     }
     return ReferenceWorkPlan(shouldShowLoading = needShowLoading)
   }
@@ -225,52 +257,42 @@ class LibReferenceViewModel(
     return resolveReferenceIcon(name, type, RulesRepository.getRule(name, type, true))
   }
 
-  fun onSearchQueryChanged(
-    query: String,
-    labels: LibReferenceSearchLabels
-  ): SearchQueryChange {
-    if (searchQuery == query && searchLabels == labels) {
-      return SearchQueryChange(shouldRefreshItems = false)
-    }
-    searchQuery = query
+  fun setSearchLabels(labels: LibReferenceSearchLabels) {
+    if (searchLabels == labels) return
     searchLabels = labels
-    return SearchQueryChange(shouldRefreshItems = true)
+    if (searchQuery.value.isNotEmpty()) filterReferences(fromEdit = false)
   }
 
-  fun getSearchQuery(): String {
-    return searchQuery
+  fun onSearchQueryChanged(query: String) {
+    if (query == searchQuery.value) return
+    savedState["query"] = query
+    if (query.equals(EASTER_EGG_QUERY, ignoreCase = true)) {
+      viewModelScope.launch { easterEgg.emit(Unit) }
+    }
+    filterReferences(fromEdit = true)
   }
 
-  suspend fun buildCurrentSearchResult(): SearchResult? {
-    val references = searchableReferences ?: savedRefList ?: return null
-    return buildSearchResult(references)
-  }
-
-  suspend fun onReferenceListChanged(references: List<LibReference>): SearchResult {
-    searchableReferences = references
-    return buildSearchResult(references)
-  }
-
-  private suspend fun buildSearchResult(references: List<LibReference>): SearchResult {
-    val query = searchQuery
-    val filteredReferences = withContext(Dispatchers.Default) {
-      if (query.isEmpty()) {
-        references
+  private fun filterReferences(fromEdit: Boolean) {
+    filterJob?.cancel()
+    state.update { it.copy(searching = false, rows = null) }
+    val source = sourceRows ?: return
+    val query = searchQuery.value
+    val labels = searchLabels
+    filterJob = viewModelScope.launch {
+      if (fromEdit && query.isNotEmpty()) delay(160)
+      if (fromEdit) state.update { it.copy(searching = it.loading != LibReferenceLoadingState.Failed) }
+      val rows = if (query.isEmpty()) {
+        source
       } else {
-        references.filter {
-          it.matchesSearchQuery(query, searchLabels)
+        withContext(Dispatchers.Default) {
+          source.filter { it.matchesSearchQuery(query, labels) }
         }
       }
+      val result = LibReferenceUiState.Rows(query, rows)
+      state.update {
+        if (it.loading == LibReferenceLoadingState.Failed) it else it.copy(searching = false, rows = result)
+      }
     }
-    return SearchResult(
-      query = query,
-      references = filteredReferences,
-      shouldShowEasterEgg = query.equals(EASTER_EGG_QUERY, ignoreCase = true)
-    )
-  }
-
-  private fun matchRules() {
-    libReferenceComputationController.match()
   }
 
   private fun deferReferenceWork(work: DeferredReferenceWork, needShowLoading: Boolean) {
@@ -303,16 +325,6 @@ class LibReferenceViewModel(
 
   data class ReferenceWorkPlan(
     val shouldShowLoading: Boolean
-  )
-
-  data class SearchQueryChange(
-    val shouldRefreshItems: Boolean
-  )
-
-  data class SearchResult(
-    val query: String,
-    val references: List<LibReference>,
-    val shouldShowEasterEgg: Boolean
   )
 
   private enum class DeferredReferenceWork {

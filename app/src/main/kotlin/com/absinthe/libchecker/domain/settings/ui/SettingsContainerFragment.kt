@@ -8,24 +8,30 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentTransaction
 import androidx.fragment.app.commit
 import androidx.fragment.app.commitNow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.about.ui.AboutFragment
-import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.home.presentation.HomeDestination
+import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
+import com.absinthe.libchecker.domain.home.presentation.SettingsSubpage
+import kotlinx.coroutines.launch
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 internal const val APPEARANCE_PREFERENCE_KEY = "appearance"
 
 class SettingsContainerFragment : Fragment(R.layout.fragment_settings_container) {
+  private val home: HomeViewModel by activityViewModel()
   private val backStackListener = FragmentManager.OnBackStackChangedListener { updateNavigation() }
 
   private val currentPage get() = childFragmentManager.findFragmentById(R.id.settings_content)
 
-  val isAboutPage get() = currentPage is AboutFragment
-
-  val subpageTitleRes: Int?
+  private val subpage
     get() = when (currentPage) {
-      is AppearanceSettingsFragment -> R.string.pref_group_appearance
-      is AboutFragment -> R.string.settings_about
+      is AppearanceSettingsFragment -> SettingsSubpage.APPEARANCE
+      is AboutFragment -> SettingsSubpage.ABOUT
       else -> null
     }
 
@@ -39,6 +45,13 @@ class SettingsContainerFragment : Fragment(R.layout.fragment_settings_container)
     super.onViewCreated(view, savedInstanceState)
     requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backCallback)
     childFragmentManager.addOnBackStackChangedListener(backStackListener)
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        home.navigation.collect { state ->
+          if (state.destination != HomeDestination.SETTINGS) closeSubpage()
+        }
+      }
+    }
     if (savedInstanceState == null) {
       childFragmentManager.commitNow {
         replace(R.id.settings_content, SettingsFragment::class.java, null)
@@ -55,7 +68,7 @@ class SettingsContainerFragment : Fragment(R.layout.fragment_settings_container)
   }
 
   private fun openSubpage(destination: Class<out Fragment>, key: String) {
-    if (childFragmentManager.isStateSaved || subpageTitleRes != null) return
+    if (childFragmentManager.isStateSaved || subpage != null) return
     childFragmentManager.commit {
       setReorderingAllowed(true)
       setTransition(FragmentTransaction.TRANSIT_FRAGMENT_MATCH_ACTIVITY_OPEN)
@@ -64,7 +77,7 @@ class SettingsContainerFragment : Fragment(R.layout.fragment_settings_container)
     }
   }
 
-  fun closeSubpage() {
+  private fun closeSubpage() {
     if (!childFragmentManager.isStateSaved && childFragmentManager.backStackEntryCount > 0) {
       childFragmentManager.popBackStackImmediate()
     }
@@ -86,7 +99,7 @@ class SettingsContainerFragment : Fragment(R.layout.fragment_settings_container)
   }
 
   private fun updateNavigation() {
-    backCallback.isEnabled = isResumed && subpageTitleRes != null
-    (activity as? MainActivity)?.updateSettingsNavigation()
+    backCallback.isEnabled = isResumed && subpage != null
+    home.showSettingsSubpage(subpage)
   }
 }

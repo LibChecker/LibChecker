@@ -1,11 +1,25 @@
 package com.absinthe.libchecker.domain.app.list.ui
 
 import android.os.SystemClock
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.utils.extensions.getVersionCode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,9 +27,82 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.androidx.viewmodel.ext.android.getViewModel
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class AppListFlipLifecycleInstrumentedTest {
+  @Test
+  fun reloadScansInstalledPackagesWithoutAnAppPageSubscriber() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val target = InstrumentationRegistry.getArguments().getString("targetPackage", context.packageName)
+    val koin = GlobalContext.get()
+    val installed = koin.get<InstalledAppRepository>()
+    val store = ViewModelStore()
+    try {
+      withContext(Dispatchers.Main) {
+        // Read real packages, but never clear the device's app database for a reload test.
+        val coordinator = AppListSyncCoordinator(
+          items = emptyFlow(),
+          changes = emptyFlow(),
+          hasItems = { true },
+          initialize = { installed.getApplicationList(true).any { it.packageName == target } },
+          sync = { error("Reload must not fall back to incremental sync") },
+          clearInitializationMarker = {},
+          observeLoading = koin.get()
+        )
+        store.put("reload", coordinator)
+        coordinator.reloadApps()
+        withTimeout(30_000) { coordinator.initProgress.first { it == null } }
+        assertTrue("Full scan did not find $target", coordinator.appListInitialized)
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun homeRecreationKeepsTheWriterAndCanRefreshInstalledApps() {
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      lateinit var original: AppListSyncCoordinator
+      val ready = CountDownLatch(1)
+      scenario.onActivity { activity ->
+        original = activity.getViewModel()
+        activity.lifecycleScope.launch {
+          original.displayItemsFlow.first { it.items.isNotEmpty() }
+          ready.countDown()
+        }
+      }
+      assertTrue("No installed app snapshot", ready.await(60, TimeUnit.SECONDS))
+      scenario.recreate()
+      val refreshed = CountDownLatch(1)
+      var failed = false
+      scenario.onActivity { activity ->
+        val retained = activity.getViewModel<AppListSyncCoordinator>()
+        assertSame(original, retained)
+        activity.lifecycleScope.launch {
+          failed = retained.effect.first {
+            it == AppListSyncCoordinator.Effect.Idle || it is AppListSyncCoordinator.Effect.PackageListLoadFailed
+          } is AppListSyncCoordinator.Effect.PackageListLoadFailed
+          refreshed.countDown()
+        }
+        retained.requestChange(showLoadingFeedback = true)
+      }
+      assertTrue("Refresh did not finish after recreation", refreshed.await(60, TimeUnit.SECONDS))
+      assertFalse("Package refresh failed", failed)
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      val target = InstrumentationRegistry.getArguments().getString("targetPackage", context.packageName)
+
+      @Suppress("DEPRECATION")
+      val installed = context.packageManager.getPackageInfo(target, 0)
+      scenario.onActivity {
+        val row = checkNotNull(original.latestSnapshot).items.single { it.packageName == target }
+        assertEquals(installed.getVersionCode(), row.versionCode)
+        assertEquals(installed.lastUpdateTime, row.lastUpdatedTime)
+      }
+    }
+  }
+
   @Test
   fun recreatingViewReusesStableAdapterWithoutRetainingOldList() {
     ActivityScenario.launch(MainActivity::class.java).use { scenario ->

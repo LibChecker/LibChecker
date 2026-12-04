@@ -2,12 +2,17 @@ package com.absinthe.libchecker.domain.snapshot.list.presentation
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
@@ -15,27 +20,31 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotListDisplayOptions
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemWithInstalledAppUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
+import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotListRenderer
+import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
+import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotSystemPropDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.lang.reflect.Proxy
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -50,38 +59,199 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class SnapshotComparisonBaselineInstrumentedTest {
   @Test
+  fun delayedDiffOnlyPresentsTheLatestSearchAndDashboard() = runBlocking {
+    val model = Fixture().viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
+      awaitComparison(model)
+      withTimeout(5_000) {
+        withContext(Dispatchers.Main) {
+          val pending = CompletableDeferred<Runnable>()
+          val host = object : RecyclerView(InstrumentationRegistry.getInstrumentation().targetContext) {
+            var defer = false
+            override fun isComputingLayout() = defer
+            override fun post(action: Runnable) = if (defer) pending.complete(action) else super.post(action)
+          }
+          val adapter = SnapshotAdapter(GlobalContext.get().get())
+          host.adapter = adapter
+          val presented = mutableListOf<String>()
+          val dashboards = mutableListOf<SnapshotUiState>()
+          val done = CompletableDeferred<Unit>()
+          val renderer = SnapshotListRenderer(adapter, this, { dashboards.add(it) }) {
+            presented.add(it.renderState.highlightText)
+            done.complete(Unit)
+          }
+          host.defer = true
+          renderer.render(model.uiState.value)
+          val commit = pending.await()
+          model.updateSnapshotSearchKeyword("no-such-package")
+          val filtered = model.uiState.first { it.rows?.renderState?.highlightText == "no-such-package" }
+          renderer.render(filtered)
+          host.defer = false
+          commit.run()
+          done.await()
+          assertEquals(listOf("no-such-package"), presented)
+          assertEquals(listOf(filtered), dashboards)
+          assertEquals(0, adapter.items.size)
+          renderer.render(filtered.copy(count = null))
+          assertEquals(1, presented.size)
+          host.adapter = null
+        }
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun removalDuringComparisonIsAppliedToTheNewBaseline() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    val writing = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    fixture.beforeCacheWrite = {
+      writing.complete(Unit)
+      check(release.await(5, TimeUnit.SECONDS))
+    }
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(2L) }
+      withTimeout(5_000) { writing.await() }
+      fixture.removed = true
+      withContext(Dispatchers.Main) { model.handlePackageChanged(PackageChangeState.Removed("com.example.baseline")) }
+      release.countDown()
+      val result = withTimeout(5_000) {
+        model.uiState.first { it.rows?.items?.singleOrNull()?.deleted == true }
+      }
+      assertEquals(2L, result.timestamp)
+      assertEquals(2L, checkNotNull(result.rows).items.single().versionCodeDiff.old)
+    } finally {
+      release.countDown()
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun restoredQueryAndRapidEditsPublishOnlyTheMatchingBaselineRows() = runBlocking {
+    val saved = SavedStateHandle(mapOf("query" to "no-such-package"))
+    val model = Fixture().viewModel(saved)
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
+      awaitComparison(model)
+      assertEquals(emptyList<Any>(), checkNotNull(model.uiState.value.rows).items)
+      withContext(Dispatchers.Main) {
+        model.updateSnapshotSearchKeyword("another-miss")
+        model.updateSnapshotSearchKeyword("")
+      }
+      val restored = withTimeout(5_000) {
+        model.uiState.first { it.rows?.renderState?.highlightText == "" }
+      }
+      assertEquals(1L, restored.timestamp)
+      assertEquals(1L, checkNotNull(restored.rows).items.single().versionCodeDiff.old)
+      assertEquals("", saved.get<String>("query"))
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun deletingDisplayedBaselineDoesNotLoseReplacementAlreadyBeingCompared() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    val started = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
+      awaitComparison(model)
+      fixture.beforeCacheWrite = {
+        started.complete(Unit)
+        check(release.await(5, TimeUnit.SECONDS))
+      }
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(2L) }
+      withTimeout(5_000) { started.await() }
+      model.deleteSnapshotTimeStamp(1L)
+      release.countDown()
+      awaitComparison(model)
+      assertEquals(2L, model.uiState.value.timestamp)
+      assertEquals(2L, checkNotNull(model.uiState.value.rows).items.single().versionCodeDiff.old)
+    } finally {
+      release.countDown()
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun deletingBaselineSelectsRemainingSnapshotThenClearsTheLastOne() = runBlocking {
+    val model = Fixture().viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
+      awaitComparison(model)
+      model.deleteSnapshotTimeStamp(1L)
+      awaitComparison(model)
+      assertEquals(2L, model.uiState.value.timestamp)
+      model.deleteSnapshotTimeStamp(2L)
+      awaitComparison(model)
+      assertEquals(0L, model.uiState.value.timestamp)
+      assertEquals(emptyList<Any>(), checkNotNull(model.uiState.value.rows).items)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun retainedSystemChangesUseTheCurrentLanguageForTextAndAccessibility() = runBlocking {
+    val fixture = Fixture()
+    fixture.systemProps = """{"ro.build.version.security_patch":"old"}"""
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
+      val state = withTimeout(5_000) { model.uiState.first { it.systemProps.isNotEmpty() } }
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      val labels = listOf(Locale.US, Locale.SIMPLIFIED_CHINESE).map { locale ->
+        val resources = context.createConfigurationContext(Configuration().apply { setLocale(locale) }).resources
+        val prop = state.displaySystemProps(resources).single()
+        val expected = resources.getString(R.string.snapshot_build_security_patch)
+        assertEquals(expected, prop.label)
+        assertEquals("$expected, old → new", prop.description)
+        prop.label
+      }
+      assertEquals(2, labels.distinct().size)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
   fun failedBaselineSwitchKeepsDisplayedBaselineAndRowsTogether() = runBlocking {
     val fixture = Fixture()
     val viewModel = fixture.viewModel()
     val store = ViewModelStore().apply { put("snapshot", viewModel) }
-    val displayedTimestamp = AtomicLong()
-    val effects = launch(Dispatchers.Main.immediate) {
-      viewModel.effect.collect {
-        if (it is SnapshotViewModel.Effect.TimeStampChange) displayedTimestamp.set(it.timestamp)
-      }
-    }
     try {
       withContext(Dispatchers.Main) { viewModel.refreshSnapshotTimestamp(1L) }
       awaitComparison(viewModel)
-      assertEquals(1L, viewModel.buildSnapshotListUpdatePlan(emptyList(), false).items.single().versionCodeDiff.old)
+      assertEquals(1L, checkNotNull(viewModel.uiState.value.rows).items.single().versionCodeDiff.old)
 
       fixture.failScan = true
       withContext(Dispatchers.Main) { viewModel.refreshSnapshotTimestamp(2L, shouldClearDiff = true) }
       awaitComparison(viewModel)
       assertEquals(1L, viewModel.currentTimeStamp)
-      assertEquals(1L, displayedTimestamp.get())
+      assertEquals(1L, viewModel.uiState.value.timestamp)
       assertEquals(1L, viewModel.selectedSnapshotTimestamp)
-      assertEquals(1L, viewModel.buildSnapshotListUpdatePlan(emptyList(), false).items.single().versionCodeDiff.old)
+      assertEquals(1L, checkNotNull(viewModel.uiState.value.rows).items.single().versionCodeDiff.old)
 
       fixture.failScan = false
       withContext(Dispatchers.Main) { viewModel.refreshSnapshotTimestamp(2L) }
       awaitComparison(viewModel)
       assertEquals(2L, viewModel.currentTimeStamp)
-      assertEquals(2L, displayedTimestamp.get())
+      assertEquals(2L, viewModel.uiState.value.timestamp)
       assertEquals(2L, viewModel.selectedSnapshotTimestamp)
-      assertEquals(2L, viewModel.buildSnapshotListUpdatePlan(emptyList(), false).items.single().versionCodeDiff.old)
+      assertEquals(2L, checkNotNull(viewModel.uiState.value.rows).items.single().versionCodeDiff.old)
     } finally {
-      effects.cancelAndJoin()
       withContext(Dispatchers.Main) { store.clear() }
     }
   }
@@ -107,13 +277,13 @@ class SnapshotComparisonBaselineInstrumentedTest {
       awaitComparison(viewModel)
       assertEquals(0L, viewModel.currentTimeStamp)
       assertEquals(2L, viewModel.selectedSnapshotTimestamp)
-      assertEquals(emptyList<Any>(), viewModel.buildSnapshotListUpdatePlan(emptyList(), false).items)
+      assertEquals(emptyList<Any>(), checkNotNull(viewModel.uiState.value.rows).items)
 
       fixture.failScan = false
       withContext(Dispatchers.Main) { viewModel.refreshSelectedSnapshot() }
       awaitComparison(viewModel)
       assertEquals(2L, viewModel.currentTimeStamp)
-      assertEquals(2L, viewModel.buildSnapshotListUpdatePlan(emptyList(), false).items.single().versionCodeDiff.old)
+      assertEquals(2L, checkNotNull(viewModel.uiState.value.rows).items.single().versionCodeDiff.old)
     } finally {
       withContext(Dispatchers.Main) { store.clear() }
     }
@@ -161,12 +331,16 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
   private suspend fun awaitComparison(viewModel: SnapshotViewModel) = withTimeout(5_000) {
     while (viewModel.isComparingActive()) delay(10)
+    viewModel.uiState.first { !it.comparing && it.rows != null }
   }
 
   private class Fixture {
     @Volatile var failScan = false
 
+    @Volatile var removed = false
+
     @Volatile var beforeCacheWrite: (() -> Unit)? = null
+    var systemProps: String? = null
     private var timeStamps = listOf(1L, 2L)
     private val selection = SnapshotSelection(object : SnapshotSelectionRepository {
       override var currentTimestamp = 1L
@@ -189,11 +363,15 @@ class SnapshotComparisonBaselineInstrumentedTest {
       when (method) {
         "getCurrentSnapshotCount" -> emptyFlow<Int>()
 
+        "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
+
         "getSnapshots" -> if (args[0] as Long in timeStamps) {
           listOf(previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long))
         } else {
           emptyList<SnapshotItem>()
         }
+
+        "getTimeStamp" -> TimeStampItem(args[0] as Long, null, systemProps)
 
         "getTimeStamps" -> timeStamps.map { TimeStampItem(it, null, null) }
 
@@ -226,10 +404,10 @@ class SnapshotComparisonBaselineInstrumentedTest {
       when (method) {
         "getApplicationMap" -> {
           if (failScan) throw PackageListLoadException(IllegalStateException("scan failed"))
-          mapOf(packageInfo.packageName to packageInfo)
+          if (removed) emptyMap() else mapOf(packageInfo.packageName to packageInfo)
         }
 
-        "getApplicationCount" -> 1
+        "getApplicationCount" -> if (removed) 0 else 1
 
         "getApexPackageNames" -> emptySet<String>()
 
@@ -244,6 +422,9 @@ class SnapshotComparisonBaselineInstrumentedTest {
       }
     }
     private val compareItems = CompareSnapshotItemsUseCase()
+    private val factory = object : SnapshotItemFactory {
+      override fun create(packageManager: PackageManager, packageInfo: PackageInfo) = current
+    }
     val compare = CompareSnapshotDiffsUseCase(
       repository,
       CompareTrackedSnapshotListsUseCase(repository, CompareSnapshotListsUseCase(compareItems)),
@@ -251,22 +432,27 @@ class SnapshotComparisonBaselineInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
         repository,
         installed,
-        object : SnapshotItemFactory {
-          override fun create(packageManager: PackageManager, packageInfo: PackageInfo) = current
-        },
+        factory,
         compareItems
       )
     )
 
-    fun viewModel(): SnapshotViewModel {
+    fun viewModel(saved: SavedStateHandle = SavedStateHandle()): SnapshotViewModel {
       val koin = GlobalContext.get()
       val iconSources = GetSnapshotPackageIconSourcesUseCase(installed)
       return SnapshotViewModel(
+        saved,
         SnapshotListWorkflow(
           repository = repository,
           appListRepository = koin.get(),
           compareSnapshotDiffs = compare,
-          compareSnapshotItemWithInstalledApp = koin.get(),
+          compareSnapshotItemWithInstalledApp = CompareSnapshotItemWithInstalledAppUseCase(
+            InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
+            repository,
+            installed,
+            factory,
+            compareItems
+          ),
           compareSnapshotItems = compareItems,
           snapshotDashboardCounter = SnapshotDashboardCounter(repository, installed),
           snapshotDetailSectionBuilder = koin.get(),
@@ -274,7 +460,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
           buildSnapshotCapturePlanUseCase = koin.get(),
           getSnapshotPackageIconSourcesUseCase = iconSources,
           buildSnapshotListUpdatePlanUseCase = BuildSnapshotListUpdatePlanUseCase(iconSources, installed, settings),
-          buildSnapshotSystemPropDisplayDataUseCase = koin.get(),
+          buildSnapshotSystemPropDisplayDataUseCase = BuildSnapshotSystemPropDisplayDataUseCase(repository) { mapOf("ro.build.version.security_patch" to "new") },
           buildSnapshotTimeNodeListDataUseCase = koin.get(),
           deleteSnapshotTimeStampUseCase = DeleteSnapshotTimeStampUseCase(repository, selection),
           formatSnapshotTimestampUseCase = koin.get(),

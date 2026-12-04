@@ -26,7 +26,7 @@ class ComponentsAnalysisFragment :
   }
 
   override fun onItemsAvailable(items: List<LibStringItemChip>) {
-    if (isFragmentVisible()) {
+    if (isResumed) {
       refreshProcessFilterData()
     }
     if (items.isNotEmpty()) {
@@ -39,9 +39,9 @@ class ComponentsAnalysisFragment :
     initializeList()
   }
 
-  override fun onVisibilityChanged(visible: Boolean) {
-    super.onVisibilityChanged(visible)
-    if (visible && viewModel.contentState.componentsMap[type]?.value == null && viewModel.packageInfoStateFlow.value != null) {
+  override fun onResume() {
+    super.onResume()
+    if (viewModel.contentState.componentsMap[type]?.value == null && viewModel.packageInfoStateFlow.value != null) {
       viewModel.initComponentsData()
     }
   }

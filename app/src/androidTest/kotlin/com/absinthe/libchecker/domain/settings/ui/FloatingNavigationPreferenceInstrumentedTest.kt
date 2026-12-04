@@ -4,7 +4,6 @@ import android.app.Instrumentation
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -27,6 +26,7 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.navigation.NavigationBarView
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
@@ -87,14 +87,17 @@ class FloatingNavigationPreferenceInstrumentedTest {
     val path = Path().apply {
       setG2Shape(0f, 0f, 320f, 64f, 32f, cornerSmoothing = FLOATING_NAV_CORNER_SMOOTHING)
     }
-    val measure = PathMeasure(path, true)
-    val position = FloatArray(2)
-    assertEquals((512 + Math.PI * 64).toFloat(), measure.length, 0.2f)
-    for (angle in listOf(Math.PI / 4, Math.PI / 2, Math.PI * 3 / 4)) {
-      assertTrue(measure.getPosTan((256 + 32 * angle).toFloat(), position, null))
-      assertEquals((288 + 32 * kotlin.math.sin(angle)).toFloat(), position[0], 0.2f)
-      assertEquals((32 - 32 * kotlin.math.cos(angle)).toFloat(), position[1], 0.2f)
+    // PathMeasure uses a platform-dependent flattening tolerance. Sample both caps explicitly.
+    val points = path.approximate(0.01f)
+    var perimeter = 0.0
+    for (i in points.indices step 3) {
+      val x = points[i + 1]
+      val y = points[i + 2]
+      val centerX = x.coerceIn(32f, 288f)
+      assertEquals(32f, hypot(x - centerX, y - 32f), 0.2f)
+      if (i > 0) perimeter += hypot(x - points[i - 2], y - points[i - 1])
     }
+    assertEquals(512 + Math.PI * 64, perimeter, 0.2)
   }
 
   @Test

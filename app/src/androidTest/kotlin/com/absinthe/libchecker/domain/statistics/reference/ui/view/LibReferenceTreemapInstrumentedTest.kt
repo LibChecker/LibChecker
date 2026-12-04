@@ -419,7 +419,7 @@ class LibReferenceTreemapInstrumentedTest {
       scenario.recreate()
       awaitReady { it.binding.treemap.isShown && it.binding.treemap.height > 0 }
       scenario.onActivity { activity ->
-        assertFalse(checkNotNull(findReference(activity.supportFragmentManager)).isAllowRefreshing())
+        assertTrue(checkNotNull(findReference(activity.supportFragmentManager)).isResumed)
       }
       val originalMode = AppCompatDelegate.getDefaultNightMode()
       try {
@@ -586,8 +586,7 @@ class LibReferenceTreemapInstrumentedTest {
       }
       instrumentation.waitForIdleSync()
       instrumentation.runOnMainSync {
-        assertFalse(fragment.isAllowRefreshing())
-        assertEquals(null, fragment.getSuitableLayoutManager())
+        assertFalse(fragment.binding.list.isShown)
         val tree = fragment.binding.treemap
         val treeLocation = IntArray(2)
         val chromeLocation = IntArray(2)
@@ -598,10 +597,14 @@ class LibReferenceTreemapInstrumentedTest {
         val nav = activity.findViewById<View>(R.id.nav_view)
         nav.getLocationOnScreen(chromeLocation)
         if (nav.width > nav.height) assertTrue("Tree ends above navigation", treeLocation[1] + tree.height <= chromeLocation[1])
-        fragment.onQueryTextChange("libchecker-no-such-reference-917263")
+        val item = activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar).menu.findItem(R.id.search)
+        (item.actionView as androidx.appcompat.widget.SearchView).setQuery("libchecker-no-such-reference-917263", false)
       }
       awaitState { fragment.binding.treemapEmpty.isShown }
-      instrumentation.runOnMainSync { fragment.onQueryTextChange("") }
+      instrumentation.runOnMainSync {
+        val item = activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar).menu.findItem(R.id.search)
+        (item.actionView as androidx.appcompat.widget.SearchView).setQuery("", false)
+      }
       awaitState { fragment.binding.treemap.isShown && !fragment.binding.treemapEmpty.isShown }
       // Search intentionally resets the data set. Verify position retention on a pure mode switch.
       toggle(false)
@@ -616,7 +619,7 @@ class LibReferenceTreemapInstrumentedTest {
       toggle(false)
       instrumentation.runOnMainSync {
         assertEquals(position, (fragment.binding.list.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition())
-        assertTrue(fragment.isAllowRefreshing())
+        assertTrue(fragment.binding.list.isShown)
       }
     } finally {
       instrumentation.runOnMainSync { activity.finish() }

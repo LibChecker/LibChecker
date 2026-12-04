@@ -3,6 +3,8 @@ package com.absinthe.libchecker.domain.statistics.reference.ui
 import android.content.Context
 import android.os.SystemClock
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,19 +13,29 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
 import com.google.android.material.navigation.NavigationBarView
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class LibReferenceCommitLifecycleInstrumentedTest {
@@ -52,6 +64,90 @@ class LibReferenceCommitLifecycleInstrumentedTest {
         }.exceptionOrNull()
       }
       assertNull("Page visibility must not access a destroyed view: $failure", failure)
+    }
+  }
+
+  @Test
+  fun restoredSearchTracksTheLatestReferencesWithoutAView() = runBlocking {
+    val store = ViewModelStore()
+    try {
+      withTimeout(5_000) {
+        withContext(Dispatchers.Main) {
+          val saved = SavedStateHandle(mapOf("query" to "alpha"))
+          val model = with(GlobalContext.get()) {
+            LibReferenceViewModel(saved, get(), get(), get(), get(), get(), get())
+          }
+          store.put("references", model)
+          val controller = checkNotNull(field(model, "libReferenceComputationController"))
+
+          @Suppress("UNCHECKED_CAST")
+          val source = field(controller, "_libReference") as MutableStateFlow<List<LibReference>?>
+          source.value = listOf(reference("alpha"), reference("beta"))
+          val restored = model.uiState.first { it.rows != null }
+          assertEquals("alpha", checkNotNull(restored.rows).references.single().libName)
+
+          model.onSearchQueryChanged("missing")
+          model.onSearchQueryChanged("beta")
+          source.value = listOf(reference("beta-new"), reference("alpha"))
+          val updated = model.uiState.first { it.rows?.references?.singleOrNull()?.libName == "beta-new" }
+          assertEquals("beta", checkNotNull(updated.rows).query)
+          assertEquals("beta", saved.get<String>("query"))
+        }
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun silentScanKeepsSearchableRowsUntilReplacementArrives() = runBlocking {
+    val store = ViewModelStore()
+    try {
+      withTimeout(5_000) {
+        withContext(Dispatchers.Main.immediate) {
+          val model = with(GlobalContext.get()) {
+            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), get(), get(), get())
+          }
+          store.put("references", model)
+          val controller = checkNotNull(field(model, "libReferenceComputationController"))
+
+          @Suppress("UNCHECKED_CAST")
+          val source = field(controller, "_libReference") as MutableStateFlow<List<LibReference>?>
+
+          @Suppress("UNCHECKED_CAST")
+          val progress = field(controller, "updateLoadingState") as (LibReferenceLoadingState) -> Unit
+          val original = listOf(reference("alpha"), reference("beta"))
+          source.value = original
+          model.uiState.first { it.rows?.references == original }
+          progress(LibReferenceLoadingState.Preparing)
+          source.value = null
+          model.onSearchQueryChanged("beta")
+          val filtered = model.uiState.first { it.rows?.query == "beta" }
+          assertEquals(listOf(original.last()), filtered.rows?.references)
+          progress(LibReferenceLoadingState.Scanning(50))
+          assertTrue(model.uiState.value.rows === filtered.rows)
+          model.onSearchQueryChanged("")
+          model.uiState.first { it.rows?.references == original }
+
+          var events = 0
+          val collector = launch(start = CoroutineStart.UNDISPATCHED) { model.showEasterEgg.collect { events++ } }
+          model.onSearchQueryChanged("Easter Egg")
+          val replacement = reference("Easter Egg-new")
+          source.value = listOf(replacement, reference("beta-new"))
+          model.uiState.first { it.rows?.references == listOf(replacement) }
+          assertNull(model.uiState.value.loading)
+          assertEquals(1, events)
+          collector.cancel()
+
+          source.value = null
+          progress(LibReferenceLoadingState.Failed)
+          model.onSearchQueryChanged("")
+          assertNull(model.uiState.value.rows)
+          assertEquals(LibReferenceLoadingState.Failed, model.uiState.value.loading)
+        }
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
     }
   }
 
@@ -91,7 +187,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
         references.value = updatedReferences
       }
       val submissionDeadline = SystemClock.uptimeMillis() + 10_000
-      while ((model.libReference.value != updatedReferences || commits.isEmpty()) &&
+      while ((model.uiState.value.rows?.references != updatedReferences || commits.isEmpty()) &&
         SystemClock.uptimeMillis() < submissionDeadline
       ) {
         SystemClock.sleep(10)

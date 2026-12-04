@@ -100,6 +100,12 @@ only for new changes, failures, or unresolved concerns.
 
 Important `:app` boundaries:
 
+- Home navigation chrome renders `HomeNavigationState`. Let ViewPager2 own
+  page restoration and RESUMED activation, and the settings child back stack
+  own subpages. Do not dispatch synthetic visibility or use pager fragment tags.
+  Keep list sync in `AppListSyncCoordinator`, page state in page ViewModels,
+  and adapter commits, search widgets and animations scoped to the view.
+
 - User-facing flows live in focused `domain/<product>/` vertical slices. Keep
   presentation state, UI, models, use cases, and repository contracts with the
   owning product; do not recreate the removed `features/*` structure.

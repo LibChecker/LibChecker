@@ -1,15 +1,14 @@
 package com.absinthe.libchecker.domain.snapshot.list.usecase
 
-import android.content.Context
 import android.os.Build
+import androidx.annotation.StringRes
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
-import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotSystemPropDisplayData
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropChange
 import com.absinthe.libchecker.utils.fromJson
 
 class BuildSnapshotSystemPropDisplayDataUseCase(
-  private val context: Context,
   private val repository: SnapshotRepository,
   private val currentSystemProps: () -> Map<String, String> = ::getCurrentSystemProps
 ) {
@@ -26,19 +25,12 @@ class BuildSnapshotSystemPropDisplayDataUseCase(
       val current = currentProps[prop.key] ?: return@forEach
       if (previous != current) {
         add(
-          buildSnapshotSystemPropDisplayData(
-            label = getSystemPropLabel(prop),
+          SnapshotSystemPropChange(
+            labelRes = prop.labelRes,
             displayValue = "$previous $ARROW $current"
           )
         )
       }
-    }
-  }
-
-  private fun getSystemPropLabel(prop: SnapshotSystemProp): String {
-    return when (prop) {
-      SnapshotSystemProp.BUILD_ID -> context.getString(R.string.snapshot_build_id)
-      SnapshotSystemProp.SECURITY_PATCH -> context.getString(R.string.snapshot_build_security_patch)
     }
   }
 
@@ -52,7 +44,7 @@ private fun getCurrentSystemProps() = mapOf(
   Constants.SystemProps.RO_BUILD_VERSION_SECURITY_PATCH to Build.VERSION.SECURITY_PATCH
 )
 
-private enum class SnapshotSystemProp(val key: String) {
-  BUILD_ID(Constants.SystemProps.RO_BUILD_ID),
-  SECURITY_PATCH(Constants.SystemProps.RO_BUILD_VERSION_SECURITY_PATCH)
+private enum class SnapshotSystemProp(val key: String, @StringRes val labelRes: Int) {
+  BUILD_ID(Constants.SystemProps.RO_BUILD_ID, R.string.snapshot_build_id),
+  SECURITY_PATCH(Constants.SystemProps.RO_BUILD_VERSION_SECURITY_PATCH, R.string.snapshot_build_security_patch)
 }

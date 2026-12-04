@@ -229,11 +229,9 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
     super.onDestroyView()
   }
 
-  override fun onVisibilityChanged(visible: Boolean) {
-    super.onVisibilityChanged(visible)
-    if (visible) {
-      refreshProcessFilterData()
-    }
+  override fun onResume() {
+    super.onResume()
+    refreshProcessFilterData()
   }
 
   protected fun refreshProcessFilterData() {

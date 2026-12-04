@@ -17,7 +17,7 @@ class AppListChangeRequestQueueTest {
     assertNull(queue.start(removed, defer = true))
 
     val request = checkNotNull(queue.takeDeferred())
-    val sync = queue.buildSyncRequest(request) as SyncAppListChangesUseCase.Request.ApplyPackageChanges
+    val sync = queue.buildSyncRequests(request).single() as SyncAppListChangesUseCase.Request.ApplyPackageChanges
     assertEquals(setOf(removed, added), sync.changes.toSet())
     assertEquals(2, sync.changes.size)
     assertNull(queue.takeDeferred())
@@ -29,9 +29,10 @@ class AppListChangeRequestQueueTest {
     val added = PackageChangeState.Added("new")
     val next = checkNotNull(queue.start(added, defer = false))
     queue.consumeSyncedRequest(previous)
-    assertNull(queue.buildSyncRequest(previous))
-    val sync = queue.buildSyncRequest(next) as SyncAppListChangesUseCase.Request.ApplyPackageChanges
+    assertEquals(emptyList<SyncAppListChangesUseCase.Request>(), queue.buildSyncRequests(previous))
+    val sync = queue.buildSyncRequests(next).first() as SyncAppListChangesUseCase.Request.ApplyPackageChanges
     assertEquals(listOf(added), sync.changes)
+    assertEquals(SyncAppListChangesUseCase.Request.RefreshAll, queue.buildSyncRequests(next).last())
   }
 
   @Test
@@ -39,6 +40,6 @@ class AppListChangeRequestQueueTest {
     queue.start(null, defer = true)
     queue.start(PackageChangeState.Added("new"), defer = true)
     val request = checkNotNull(queue.takeDeferred())
-    assertEquals(SyncAppListChangesUseCase.Request.RefreshAll, queue.buildSyncRequest(request))
+    assertEquals(SyncAppListChangesUseCase.Request.RefreshAll, queue.buildSyncRequests(request).last())
   }
 }

@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.list.presentation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.database.entity.LCItem
@@ -10,9 +11,7 @@ import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotCapturePlan
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
-import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotPackageChangeProcessor
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
@@ -30,12 +29,17 @@ import timber.log.Timber
 const val CURRENT_SNAPSHOT = -1L
 
 class SnapshotViewModel(
+  private val savedState: SavedStateHandle,
   private val snapshotListWorkflow: SnapshotListWorkflow
 ) : ViewModel() {
 
   val allSnapshots = snapshotListWorkflow.currentSnapshotCount
-  private val _snapshotDiffItemsUpdates: MutableSharedFlow<Unit> = MutableSharedFlow()
-  val snapshotDiffItemsUpdates = _snapshotDiffItemsUpdates.asSharedFlow()
+  private val state = MutableStateFlow(SnapshotUiState())
+  internal val uiState = state.asStateFlow()
+  val searchQuery = savedState.getStateFlow("query", "")
+  private var rowsJob: Job? = null
+  private var dashboardJob: Job? = null
+  private var dashboardDirty = false
   val snapshotDetailContentFlow: MutableSharedFlow<List<SnapshotDetailSection>> = MutableSharedFlow()
 
   private val _effect: MutableSharedFlow<Effect> = MutableSharedFlow()
@@ -45,6 +49,7 @@ class SnapshotViewModel(
 
   private var snapshotAutoCompareEnabled = true
   private var compareDiffJob: Job? = null
+  private var comparisonBaseline = 0L
   private val packageChangeProcessor = SnapshotPackageChangeProcessor(::processPackageChange)
 
   val selectedSnapshotTimestamp: Long
@@ -53,7 +58,7 @@ class SnapshotViewModel(
   var currentTimeStamp: Long = selectedSnapshotTimestamp
     private set
 
-  fun isComparingActive(): Boolean = compareDiffJob == null || compareDiffJob?.isActive == true
+  fun isComparingActive(): Boolean = state.value.comparing || state.value.rows == null
 
   fun shouldAutoCompareSnapshot(): Boolean = snapshotAutoCompareEnabled
 
@@ -67,7 +72,7 @@ class SnapshotViewModel(
 
   fun onSnapshotCaptureFailed() {
     snapshotAutoCompareEnabled = true
-    setEffect { Effect.PackageListLoadFailed }
+    reportLoadFailure()
   }
 
   fun onSnapshotCaptureFinished(timestamp: Long) {
@@ -81,6 +86,10 @@ class SnapshotViewModel(
     shouldClearDiff: Boolean = false
   ) {
     compareDiffJob?.cancel()
+    comparisonBaseline = preTimeStamp
+    dashboardJob?.cancel()
+    rowsJob?.cancel()
+    state.value = state.value.copy(comparing = true)
     compareDiffJob = viewModelScope.launch {
       val diffItems = try {
         withContext(Dispatchers.IO) {
@@ -102,20 +111,18 @@ class SnapshotViewModel(
           setSelectedSnapshotTimestamp(previousTimestamp)
         } else {
           currentTimeStamp = 0L
-          clearSnapshotDiffItems()
+          snapshotListWorkflow.clearSnapshotDiffItems()
         }
-        showCurrentSnapshot()
-        setEffect { Effect.PackageListLoadFailed }
+        finishComparison()
+        reportLoadFailure()
         return@launch
       }
       if (diffItems != null) {
         snapshotListWorkflow.applyDiffItems(diffItems)
         currentTimeStamp = preTimeStamp
         setSelectedSnapshotTimestamp(preTimeStamp)
-        showCurrentSnapshot()
-        getDashboardCount(preTimeStamp, true)
-        emitSnapshotDiffItemsUpdate()
       }
+      finishComparison()
     }
   }
 
@@ -145,31 +152,6 @@ class SnapshotViewModel(
 
   suspend fun enableSnapshotAutoRemoveAndRetainLatest(threshold: Int): List<TimeStampItem> {
     return snapshotListWorkflow.enableSnapshotAutoRemoveAndRetainLatest(threshold)
-  }
-
-  suspend fun compareItemDiff(
-    timeStamp: Long = currentTimeStamp,
-    packageName: String
-  ) {
-    val diffItem = try {
-      snapshotListWorkflow.compareItemDiff(timeStamp, packageName)
-    } catch (e: PackageListLoadException) {
-      Timber.w(e)
-      setEffect { Effect.PackageListLoadFailed }
-      return
-    }
-
-    withContext(Dispatchers.Main.immediate) {
-      if (timeStamp != currentTimeStamp) {
-        return@withContext
-      }
-      if (diffItem == null) {
-        snapshotListWorkflow.applyDiffItemRemove(packageName)
-      } else {
-        snapshotListWorkflow.applyDiffItemChange(diffItem)
-      }
-      emitSnapshotDiffItemsUpdate()
-    }
   }
 
   suspend fun getPackageSnapshotDiff(
@@ -229,40 +211,77 @@ class SnapshotViewModel(
     return snapshotListWorkflow.computeSnapshotContributions(timeStamps)
   }
 
-  fun updateSnapshotSearchKeyword(keyword: String): Boolean {
-    return snapshotListWorkflow.updateSnapshotSearchKeyword(keyword)
+  fun updateSnapshotSearchKeyword(keyword: String) {
+    if (searchQuery.value == keyword) return
+    savedState["query"] = keyword
+    refreshRows()
   }
 
-  fun getSnapshotSearchKeyword(): String {
-    return snapshotListWorkflow.getSnapshotSearchKeyword()
+  private fun finishComparison() {
+    dashboardDirty = true
+    buildRows()
   }
 
-  suspend fun buildSnapshotListUpdatePlan(
-    currentItems: List<SnapshotDiffItem>,
-    highlightRefresh: Boolean
-  ): BuildSnapshotListUpdatePlanUseCase.Plan {
-    return snapshotListWorkflow.buildSnapshotListUpdatePlan(
-      currentItems = currentItems,
-      highlightRefresh = highlightRefresh
-    )
+  fun refreshRows() {
+    if (compareDiffJob?.isActive != true) buildRows()
   }
 
-  suspend fun getSystemPropDisplayData(timestamp: Long): List<SnapshotSystemPropDisplayData> {
-    return snapshotListWorkflow.getSystemPropDisplayData(timestamp)
+  private fun buildRows() {
+    rowsJob?.cancel()
+    rowsJob = viewModelScope.launch {
+      val timestamp = currentTimeStamp
+      val rows = snapshotListWorkflow.buildRows(searchQuery.value)
+      ensureActive()
+      val previous = state.value.takeIf { it.timestamp == timestamp } ?: SnapshotUiState(timestamp)
+      state.value = previous.copy(rows = rows, comparing = false)
+      if (dashboardDirty) {
+        dashboardDirty = false
+        refreshDashboard(timestamp)
+      }
+    }
   }
 
-  suspend fun clearSnapshotDiffItems() {
-    snapshotListWorkflow.clearSnapshotDiffItems()
-    emitSnapshotDiffItemsUpdate()
+  private fun refreshDashboard(timestamp: Long) {
+    dashboardJob?.cancel()
+    if (timestamp == 0L) return
+    dashboardJob = viewModelScope.launch {
+      if (state.value.systemProps.isEmpty()) {
+        val props = withContext(Dispatchers.IO) { snapshotListWorkflow.getSystemPropDisplayData(timestamp) }
+        state.value = state.value.copy(systemProps = props)
+      }
+      try {
+        val count = withContext(Dispatchers.IO) { snapshotListWorkflow.getDashboardCount(timestamp) }
+        state.value = state.value.copy(count = count)
+      } catch (e: PackageListLoadException) {
+        Timber.w(e)
+        reportLoadFailure()
+      }
+    }
   }
 
   suspend fun deleteSnapshotTimeStamp(timestamp: Long): List<TimeStampItem> {
     val result = snapshotListWorkflow.deleteSnapshotTimeStamp(timestamp)
     withContext(Dispatchers.Main.immediate) {
-      if (timestamp == currentTimeStamp) {
+      // An older comparison can finish and reselect the deleted baseline before this callback.
+      if (selectedSnapshotTimestamp == timestamp) setSelectedSnapshotTimestamp(result.selectedTimestamp)
+      val replacement = selectedSnapshotTimestamp
+      if (state.value.rows == null && !state.value.comparing) {
+        currentTimeStamp = replacement
+        return@withContext
+      }
+      val pending = comparisonBaseline.takeIf { compareDiffJob?.isActive == true }
+      if (timestamp != currentTimeStamp && timestamp != pending) return@withContext
+
+      // Room may already have started comparing the replacement before deletion returns.
+      if (replacement != 0L) {
+        if (pending != replacement) compareDiff(replacement)
+      } else {
+        compareDiffJob?.cancel()
+        dashboardJob?.cancel()
+        state.value = SnapshotUiState(comparing = true)
         currentTimeStamp = 0L
-        clearSnapshotDiffItems()
-        showCurrentSnapshot()
+        snapshotListWorkflow.clearSnapshotDiffItems()
+        finishComparison()
       }
     }
     return result.remainingTimeStamps
@@ -274,12 +293,6 @@ class SnapshotViewModel(
 
   fun consumeTrackItemsChanged(): Boolean {
     return snapshotListWorkflow.consumeTrackItemsChanged()
-  }
-
-  fun showCurrentSnapshot() {
-    setEffect {
-      Effect.TimeStampChange(currentTimeStamp)
-    }
   }
 
   fun refreshSelectedSnapshot(shouldClearDiff: Boolean = false) {
@@ -294,33 +307,39 @@ class SnapshotViewModel(
     compareDiff(timestamp, shouldClearDiff = shouldClearDiff)
   }
 
-  fun getDashboardCount(timestamp: Long, isLeft: Boolean) = viewModelScope.launch(Dispatchers.IO) {
-    emitDashboardCount(timestamp, isLeft)
-  }
-
   override fun onCleared() {
     super.onCleared()
     packageChangeProcessor.cancel()
   }
 
   private suspend fun processPackageChange(packageChangeState: PackageChangeState) {
-    compareItemDiff(packageName = packageChangeState.packageName)
-    emitDashboardCount(currentTimeStamp, true)
-  }
-
-  private suspend fun emitDashboardCount(timestamp: Long, isLeft: Boolean) {
-    val count = try {
-      snapshotListWorkflow.getDashboardCount(timestamp)
-    } catch (e: PackageListLoadException) {
-      Timber.w(e)
-      setEffect { Effect.PackageListLoadFailed }
-      return
-    }
     withContext(Dispatchers.Main.immediate) {
-      if (timestamp == currentTimeStamp) {
-        setEffect {
-          Effect.DashboardCountChange(count.snapshotCount, count.appCount, isLeft)
+      // A full comparison replaces every row. Apply queued package changes to its winning baseline.
+      while (true) {
+        val comparison = compareDiffJob
+        comparison?.join()
+        if (comparison !== compareDiffJob) continue
+        val timestamp = currentTimeStamp
+        if (timestamp == 0L) return@withContext
+        val item = try {
+          withContext(Dispatchers.IO) {
+            snapshotListWorkflow.compareItemDiff(timestamp, packageChangeState.packageName)
+          }
+        } catch (e: PackageListLoadException) {
+          if (comparison !== compareDiffJob) continue
+          Timber.w(e)
+          reportLoadFailure()
+          return@withContext
         }
+        if (comparison !== compareDiffJob || timestamp != currentTimeStamp) continue
+        if (item == null) {
+          snapshotListWorkflow.applyDiffItemRemove(packageChangeState.packageName)
+        } else {
+          snapshotListWorkflow.applyDiffItemChange(item)
+        }
+        dashboardDirty = true
+        refreshRows()
+        return@withContext
       }
     }
   }
@@ -329,25 +348,11 @@ class SnapshotViewModel(
     snapshotListWorkflow.setSelectedSnapshotTimestamp(timestamp)
   }
 
-  private fun setEffect(builder: () -> Effect) {
-    val newEffect = builder()
-    viewModelScope.launch {
-      _effect.emit(newEffect)
-    }
-  }
-
-  private suspend fun emitSnapshotDiffItemsUpdate() {
-    _snapshotDiffItemsUpdates.emit(Unit)
+  private fun reportLoadFailure() {
+    viewModelScope.launch { _effect.emit(Effect.PackageListLoadFailed) }
   }
 
   sealed class Effect {
     data object PackageListLoadFailed : Effect()
-    data class DashboardCountChange(
-      val snapshotCount: Int,
-      val appCount: Int,
-      val isLeft: Boolean
-    ) : Effect()
-
-    data class TimeStampChange(val timestamp: Long) : Effect()
   }
 }
