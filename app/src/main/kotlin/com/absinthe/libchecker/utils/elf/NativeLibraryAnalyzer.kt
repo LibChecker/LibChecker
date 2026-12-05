@@ -767,7 +767,7 @@ object NativeLibraryAnalyzer {
     return runCatching {
       val demands = if (openedZip != null) {
         val entry = openedZip.getEntry("AndroidManifest.xml") ?: return@runCatching false
-        val bytes = openedZip.getInputStream(entry).use(ManifestReader::getBytesFromInputStream)
+        val bytes = openedZip.getInputStream(entry).use { ManifestReader.getBytesFromInputStream(it, entry.size) }
           ?: return@runCatching false
         ManifestReader.getManifestProperties(bytes, arrayOf("pageSizeCompat"))
       } else {

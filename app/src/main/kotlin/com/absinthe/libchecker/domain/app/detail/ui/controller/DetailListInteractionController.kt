@@ -1,78 +1,46 @@
 package com.absinthe.libchecker.domain.app.detail.ui.controller
 
-import com.absinthe.libchecker.domain.app.detail.model.LocatedCount
+import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.domain.app.detail.model.ProcessBarRenderState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
-import com.absinthe.libchecker.domain.app.detail.ui.DetailFragmentManager
 import com.absinthe.libchecker.domain.app.detail.ui.DetailProcessBarController
-import com.absinthe.libchecker.domain.app.detail.ui.MODE_SORT_BY_LIB
-import com.absinthe.libchecker.domain.app.detail.ui.MODE_SORT_BY_SIZE
-import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
-import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
-import kotlinx.coroutines.CoroutineScope
 
 class DetailListInteractionController(
   private val viewModel: DetailViewModel,
-  private val detailFragmentManager: DetailFragmentManager,
-  private val appDetailSettingsRepository: AppDetailSettingsRepository,
-  private val selectedType: () -> Int?,
   private val processBarController: DetailProcessBarController,
-  private val coroutineScope: CoroutineScope,
+  private val notGrantedLabel: String,
+  private val notGrantedColor: Int,
+  private val onProcessActionVisible: (Boolean) -> Unit,
   private val onCurrentItemsCountChanged: (Int) -> Unit
 ) {
+  private var displayedCount: Int? = null
 
-  fun onSearchTextChanged(newText: String) {
-    viewModel.filterState.queriedText = newText
-    detailFragmentManager.deliverFilterItems(newText, null, coroutineScope)
-  }
+  fun onSearchTextChanged(newText: String) = viewModel.filters.search(newText)
 
-  fun onProcessFilterChanged(process: String?) {
-    viewModel.filterState.queriedProcess = process
-    detailFragmentManager.deliverFilterItems(null, process, coroutineScope)
-  }
+  fun onProcessFilterChanged(process: String?) = viewModel.filters.select(viewModel.tabs.state.value.selectedType ?: NATIVE, process)
 
-  fun onItemsCountChanged(live: LocatedCount) {
-    if (detailFragmentManager.currentItemsCount != live.count && selectedType() == live.locate) {
-      updateCurrentItemsCount(live.count)
+  fun toggleProcessMode() = viewModel.filters.toggleProcessMode()
+
+  fun toggleSortMode() = viewModel.filters.toggleSortMode()
+
+  fun render() {
+    val type = viewModel.tabs.state.value.selectedType ?: NATIVE
+    val count = viewModel.filters.itemCounts.value[type] ?: 0
+    if (displayedCount != count) {
+      displayedCount = count
+      onCurrentItemsCountChanged(count)
     }
-  }
-
-  fun onDetailTabSelected(type: Int) {
-    val count = viewModel.filterState.itemsCountList[type]
-    if (detailFragmentManager.currentItemsCount != count) {
-      updateCurrentItemsCount(count)
-    }
-    detailFragmentManager.selectedPosition = type
-  }
-
-  fun toggleProcessMode() {
-    val processMode = !appDetailSettingsRepository.processMode
-    appDetailSettingsRepository.setProcessMode(processMode)
-    detailFragmentManager.deliverProcessMode(processMode)
-
-    if (!processMode) {
-      processBarController.clearSelection()
-    }
-    processBarController.refreshVisibility()
-    if (!processMode) {
-      doOnMainThreadIdle {
-        viewModel.filterState.queriedProcess = null
-        detailFragmentManager.deliverFilterItems(null, null, coroutineScope)
-      }
-    }
-  }
-
-  fun toggleSortMode() {
-    val sortMode = if (appDetailSettingsRepository.sortMode == MODE_SORT_BY_LIB) {
-      MODE_SORT_BY_SIZE
-    } else {
-      MODE_SORT_BY_LIB
-    }
-    appDetailSettingsRepository.setSortMode(sortMode)
-    detailFragmentManager.sortAll(coroutineScope)
-  }
-
-  private fun updateCurrentItemsCount(count: Int) {
-    onCurrentItemsCountChanged(count)
-    detailFragmentManager.currentItemsCount = count
+    val filter = viewModel.filters.state.value.forTab(type)
+    val data = viewModel.buildProcessFilterData(type, notGrantedLabel, notGrantedColor)
+    onProcessActionVisible(data.processToolIconVisible)
+    processBarController.render(
+      ProcessBarRenderState.create(
+        processColors = data.processMap,
+        selectedProcess = if (filter.onlyNotGranted) notGrantedLabel else filter.process,
+        processMode = filter.processMode,
+        hasNonGrantedPermissions = type == PERMISSION && data.processMap.isNotEmpty()
+      )
+    )
   }
 }

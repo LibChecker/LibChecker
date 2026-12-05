@@ -7,7 +7,9 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailTabSpecBuilder
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 
 class DetailPackageContentController(
@@ -15,10 +17,7 @@ class DetailPackageContentController(
   private val coroutineScope: CoroutineScope,
   private val tabSpecBuilder: DetailTabSpecBuilder,
   private val tabController: DetailTabController,
-  private val currentUiGeneration: () -> Int,
-  private val staticLibraryTitle: () -> CharSequence,
-  private val onStaticTabsResolved: () -> Unit,
-  private val onPostPackageInfoAvailable: () -> Unit
+  private val staticLibraryTitle: () -> CharSequence
 ) {
 
   fun bind(
@@ -32,40 +31,20 @@ class DetailPackageContentController(
       isHarmonyMode = isHarmonyMode,
       isApkPreview = viewModel.isApkPreview
     )
+    viewModel.tabs.bind(packageName, tabSpec.types, isHarmonyMode)
     tabController.setup(
       packageName = packageName,
-      isHarmonyMode = isHarmonyMode,
+      session = uiGeneration,
       tabSpec = tabSpec
     )
 
-    insertStaticLibraryTabIfAvailable(packageName, uiGeneration)
+    coroutineScope.launch {
+      viewModel.tabs.state.takeWhile { it.session == uiGeneration }
+        .map { it.selectedType to (it.hasStatic == true) }
+        .distinctUntilChanged()
+        .collect { (type, hasStatic) -> tabController.render(type, hasStatic, staticLibraryTitle) }
+    }
     initFeatureItems(packageInfo, extraBean?.features ?: -1, uiGeneration)
-    when {
-      isHarmonyMode -> viewModel.initAbilities(packageName)
-      viewModel.isApkPreview -> viewModel.initComponentsDataInPreview()
-    }
-    // Detect Live Update notification
-    viewModel.initPermissionData()
-    // Keep the legacy hook after the current UI-thread work queue.
-    coroutineScope.launch {
-      delay(1L)
-      if (uiGeneration == currentUiGeneration()) onPostPackageInfoAvailable()
-    }
-  }
-
-  private fun insertStaticLibraryTabIfAvailable(
-    packageName: String,
-    uiGeneration: Int
-  ) {
-    coroutineScope.launch {
-      val staticLibItems = viewModel.loadStaticLibraryTabItems(packageName)
-      if (uiGeneration != currentUiGeneration()) return@launch
-      if (staticLibItems.isNotEmpty()) {
-        viewModel.emitStaticLibItems(staticLibItems)
-        tabController.insertStaticLibraryTab(staticLibraryTitle())
-      }
-      onStaticTabsResolved()
-    }
   }
 
   private fun initFeatureItems(
@@ -77,7 +56,7 @@ class DetailPackageContentController(
       viewModel.emitFeature(VersionedFeature(Features.Ext.APPLICATION_PROP))
     } else {
       viewModel.setFeatureLoading(true)
-      if (uiGeneration == currentUiGeneration()) {
+      if (uiGeneration == viewModel.tabs.session) {
         viewModel.initFeatures(packageInfo, featureMask)
       }
     }

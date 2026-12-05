@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class DetailContentState {
   private var nativeLibItemsByTab: Map<String, List<LibStringItem>> = emptyMap()
@@ -31,10 +32,15 @@ class DetailContentState {
     put(RECEIVER, MutableStateFlow(null))
     put(PROVIDER, MutableStateFlow(null))
   }
-  val abilitiesMap = SparseArray<MutableStateFlow<List<LibStringItemChip>?>>()
+  val abilitiesMap = SparseArray<MutableStateFlow<List<LibStringItemChip>?>>().apply {
+    put(AbilityType.PAGE, MutableStateFlow(null))
+    put(AbilityType.SERVICE, MutableStateFlow(null))
+    put(AbilityType.WEB, MutableStateFlow(null))
+    put(AbilityType.DATA, MutableStateFlow(null))
+  }
 
-  var processesMap: Map<String, Int> = emptyMap()
-    private set
+  private val processes = MutableStateFlow<Map<String, Int>>(emptyMap())
+  val processesMap = processes.asStateFlow()
 
   suspend fun refreshRuleLabels() {
     synchronized(nativeChipItemsByTab) { nativeChipItemsByTab.clear() }
@@ -64,7 +70,7 @@ class DetailContentState {
     signatures.value = null
     componentsMap.forEach { _, value -> value.value = null }
     abilitiesMap.forEach { _, value -> value.value = null }
-    processesMap = emptyMap()
+    processes.value = emptyMap()
   }
 
   suspend fun emitNativeLibTabs(itemsByTab: Map<String, List<LibStringItem>>) {
@@ -102,7 +108,7 @@ class DetailContentState {
     components: AppDetailComponentChips,
     processColor: () -> Int
   ) {
-    processesMap = components.processNames.associateWith { processColor() }
+    processes.value = components.processNames.associateWith { processColor() }
     emitComponentItems(components)
   }
 
@@ -113,16 +119,9 @@ class DetailContentState {
     componentsMap[PROVIDER]?.emit(components.providers)
   }
 
-  fun resetAbilities() {
-    abilitiesMap.put(AbilityType.PAGE, MutableStateFlow(null))
-    abilitiesMap.put(AbilityType.SERVICE, MutableStateFlow(null))
-    abilitiesMap.put(AbilityType.WEB, MutableStateFlow(null))
-    abilitiesMap.put(AbilityType.DATA, MutableStateFlow(null))
-  }
-
-  suspend fun emitAbilities(abilityChips: Map<Int, List<LibStringItemChip>>) {
-    abilityChips.forEach { (type, items) ->
-      abilitiesMap[type]?.emit(items)
+  fun emitAbilities(abilityChips: Map<Int, List<LibStringItemChip>>) {
+    abilitiesMap.forEach { type, items ->
+      items.value = abilityChips[type].orEmpty()
     }
   }
 

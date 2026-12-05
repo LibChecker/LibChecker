@@ -6,19 +6,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.annotation.PERMISSION
-import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.domain.app.detail.ui.DetailTabSpec
-import com.absinthe.libchecker.domain.app.detail.ui.impl.AbilityAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.ComponentsAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.MetaDataAnalysisFragment
+import com.absinthe.libchecker.domain.app.detail.ui.impl.DetailListFragment
 import com.absinthe.libchecker.domain.app.detail.ui.impl.NativeAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.PermissionAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.SignaturesAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.StaticAnalysisFragment
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 
@@ -26,7 +18,7 @@ class DetailTabController(
   private val activity: FragmentActivity,
   private val viewPager: ViewPager2,
   private val tabLayout: TabLayout,
-  private val onTabSelected: (Int) -> Unit,
+  private val onTabSelected: (Int, Int) -> Unit,
   private val onProcessTooltipTextChanged: (Int) -> Unit
 ) {
 
@@ -34,15 +26,11 @@ class DetailTabController(
   private var tabLayoutMediator: TabLayoutMediator? = null
   private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
 
-  val types: List<Int>
-    get() = state.types
-
-  val selectedType: Int?
-    get() = state.itemAt(tabLayout.selectedTabPosition)?.type
+  private var updatingTabs = false
 
   fun setup(
     packageName: String,
-    isHarmonyMode: Boolean,
+    session: Int,
     tabSpec: DetailTabSpec
   ) {
     reset()
@@ -54,11 +42,13 @@ class DetailTabController(
       }
 
       override fun createFragment(position: Int): Fragment {
-        return createFragment(
-          packageName = packageName,
-          isHarmonyMode = isHarmonyMode,
-          type = state.itemAt(position)?.type ?: NATIVE
-        )
+        val tab = state.items[position]
+        val page = if (tab.type == NATIVE) {
+          NativeAnalysisFragment.newInstance(packageName)
+        } else {
+          DetailListFragment.newInstance(packageName, tab.type, tab.ability)
+        }
+        return page.also { it.pagerSession = session }
       }
 
       override fun getItemId(position: Int): Long {
@@ -76,32 +66,38 @@ class DetailTabController(
       }
     }.also { viewPager.registerOnPageChangeCallback(it) }
 
-    tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-      override fun onTabSelected(tab: TabLayout.Tab) {
-        val type = state.itemAt(tab.position)?.type ?: return
-        onTabSelected(type)
-      }
-
-      override fun onTabUnselected(tab: TabLayout.Tab?) {}
-
-      override fun onTabReselected(tab: TabLayout.Tab?) {}
-    })
-
     tabLayoutMediator =
       TabLayoutMediator(tabLayout, viewPager, true, true) { tab, position ->
         tab.text = state.itemAt(position)?.title
       }.also { it.attach() }
+
+    tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+      override fun onTabSelected(tab: TabLayout.Tab) {
+        if (updatingTabs) return
+        val type = state.itemAt(tab.position)?.type ?: return
+        onTabSelected(session, type)
+      }
+
+      override fun onTabUnselected(tab: TabLayout.Tab?) {}
+
+      override fun onTabReselected(tab: TabLayout.Tab) = onTabSelected(tab)
+    })
   }
 
-  fun insertStaticLibraryTab(title: CharSequence): Boolean {
-    val newState = state.withStaticLibraryTab(title)
-    if (newState == state) {
-      return false
+  fun render(selectedType: Int?, hasStatic: Boolean, staticTitle: () -> CharSequence) {
+    // The mediator temporarily selects by position while rebuilding tabs after insertion.
+    updatingTabs = true
+    try {
+      if (hasStatic && STATIC !in state.types) {
+        state = state.withStaticLibraryTab(staticTitle())
+        viewPager.adapter?.notifyItemInserted(state.types.indexOf(STATIC))
+      }
+      val position = state.types.indexOf(selectedType)
+      if (position >= 0 && viewPager.currentItem != position) viewPager.setCurrentItem(position, false)
+      if (position >= 0 && tabLayout.selectedTabPosition != position) tabLayout.getTabAt(position)?.select()
+    } finally {
+      updatingTabs = false
     }
-    val insertionPosition = newState.items.indexOfFirst { it.type == STATIC }
-    state = newState
-    viewPager.adapter?.notifyItemInserted(insertionPosition)
-    return true
   }
 
   fun reset() {
@@ -121,32 +117,6 @@ class DetailTabController(
       R.string.menu_split
     } else {
       R.string.menu_process
-    }
-  }
-
-  private fun createFragment(
-    packageName: String,
-    isHarmonyMode: Boolean,
-    type: Int
-  ): Fragment {
-    return when (type) {
-      NATIVE -> NativeAnalysisFragment.newInstance(packageName)
-
-      STATIC -> StaticAnalysisFragment.newInstance(packageName)
-
-      PERMISSION -> PermissionAnalysisFragment.newInstance(packageName)
-
-      METADATA -> MetaDataAnalysisFragment.newInstance(packageName)
-
-      // DEX -> DexAnalysisFragment.newInstance(packageName)
-
-      SIGNATURES -> SignaturesAnalysisFragment.newInstance(packageName)
-
-      else -> if (!isHarmonyMode) {
-        ComponentsAnalysisFragment.newInstance(packageName, type)
-      } else {
-        AbilityAnalysisFragment.newInstance(type)
-      }
     }
   }
 }

@@ -5,13 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.libchecker.annotation.PERMISSION
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.withOption
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabelData
 import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
-import com.absinthe.libchecker.domain.app.detail.action.AppLaunchAction
 import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareAction
 import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareFile
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
@@ -26,7 +23,7 @@ import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.buildComponentMenuState
-import com.absinthe.libchecker.domain.app.detail.navigation.DetailReferenceNavigation
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageUseCase
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.statistics.AnalyzeAppStatisticRulesUseCase
@@ -52,8 +49,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -62,8 +57,8 @@ import timber.log.Timber
 
 class DetailViewModel(
   private val detailActionLoader: DetailActionLoader,
-  private val detailContentLoader: DetailContentLoader,
-  private val detailFilterController: DetailFilterController,
+  detailContentLoader: DetailContentLoader,
+  val filters: DetailFilterController,
   private val detailPresentationLoader: DetailPresentationLoader,
   private val detailPackageLoader: DetailPackageLoader,
   private val appListSettingsRepository: AppListSettingsRepository,
@@ -84,15 +79,10 @@ class DetailViewModel(
     _itemDisplayOptions.value = options
   }
 
-  val contentState = detailContentLoader.contentState
+  internal val contentState = detailContentLoader.contentState
 
-  init {
-    viewModelScope.launch {
-      GlobalValues.ruleLanguage.drop(1).collectLatest { detailContentLoader.refreshRuleLabels() }
-    }
-  }
   val featureState = detailPresentationLoader.featureState
-  val filterState = detailFilterController.filterState
+  val tabs = DetailTabsStateHolder(viewModelScope, detailContentLoader, detailPackageLoader.packageState, featureState, filters)
   private val _packageLoadResults = MutableSharedFlow<PackageLoadResult>()
   val packageLoadResults: SharedFlow<PackageLoadResult> = _packageLoadResults.asSharedFlow()
   private val _apkAnalysisPackageResults = MutableSharedFlow<ApkAnalysisPackageResult>()
@@ -160,6 +150,7 @@ class DetailViewModel(
     packageLoadJob?.cancel()
     featureLoadJob?.cancel()
     abiLoadJob?.cancel()
+    tabs.reset()
     clearApkAnalysisFile()
     requestedPackageSource = source
     packageInfoStateFlow.value = null
@@ -503,14 +494,6 @@ class DetailViewModel(
     return detailPackageLoader.isInstalledAppComparisonAvailable(packageName)
   }
 
-  suspend fun loadStaticLibraryTabItems(packageName: String): List<LibStringItemChip> {
-    return detailContentLoader.loadStaticLibraryTabItems(packageState, packageName)
-  }
-
-  suspend fun emitStaticLibItems(items: List<LibStringItemChip>) {
-    contentState.staticLibItems.emit(items)
-  }
-
   suspend fun loadInstalledAppComparisonPackage(packageName: String): PackageInfo? {
     return detailPackageLoader.loadInstalledAppComparisonPackage(packageName)
   }
@@ -522,53 +505,14 @@ class DetailViewModel(
     return detailPackageLoader.buildPackageComparisonSnapshotItem(basePackage, analysisPackage)
   }
 
-  fun reset() {
+  fun reset(restored: DetailFilterState? = null, abi: String? = null, navigation: DetailTabNavigation = DetailTabNavigation()) {
     Timber.d("reset")
     appStatisticAnalysisJob?.cancel()
     appStatisticAnalysisJob = null
     _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
-    detailContentLoader.reset()
-    filterState.reset()
+    tabs.reset(restored, abi, navigation)
     featureState.reset()
   }
-
-  fun initSoAnalysisData() {
-    detailContentLoader.initSoAnalysisData(viewModelScope, featureState, packageState)
-  }
-
-  fun loadSoAnalysisData(tab: String) {
-    detailContentLoader.loadSoAnalysisData(viewModelScope, packageState, tab)
-  }
-
-  fun initStaticData() {
-    detailContentLoader.initStaticData(viewModelScope, packageState)
-  }
-
-  fun initMetaDataData() {
-    detailContentLoader.initMetaDataData(viewModelScope, packageState)
-  }
-
-  fun initPermissionData() {
-    detailContentLoader.initPermissionData(viewModelScope, featureState, packageState)
-  }
-
-  fun initDexData() {
-    detailContentLoader.initDexData(viewModelScope, packageState)
-  }
-
-  fun cancelInitDexDataJob() {
-    detailContentLoader.cancelInitDexDataJob()
-  }
-
-  fun initSignatures() {
-    detailContentLoader.initSignatures(viewModelScope, packageState)
-  }
-
-  fun initComponentsData() {
-    detailContentLoader.initComponentsData(viewModelScope, packageState)
-  }
-
-  fun initComponentsDataInPreview() = detailContentLoader.initComponentsDataInPreview(viewModelScope, packageState)
 
   suspend fun getLibraryDetailDialogHeader(
     libName: String,
@@ -594,10 +538,6 @@ class DetailViewModel(
 
   suspend fun getPermissionDetail(permissionName: String) = detailActionLoader.getPermissionDetail(permissionName)
 
-  fun initAbilities(packageName: String) {
-    detailContentLoader.initAbilities(viewModelScope, packageName)
-  }
-
   fun emitFeature(feature: VersionedFeature) {
     viewModelScope.launch {
       featureState.emitFeature(feature)
@@ -622,30 +562,14 @@ class DetailViewModel(
   fun buildDetailItemLongClickActions(
     item: LibStringItemChip,
     packageName: String,
-    @LibType detailType: Int,
-    canReference: Boolean
+    @LibType detailType: Int
   ): DetailItemLongClickActions {
     return detailActionLoader.buildDetailItemLongClickActions(
       item = item,
       packageName = packageName,
       detailType = detailType,
-      canReference = canReference,
       isApk = isApk,
       isApkPreview = isApkPreview
-    )
-  }
-
-  fun buildDetailReferenceNavigation(
-    packageName: String?,
-    refName: String?,
-    @LibType refType: Int,
-    visibleTypes: List<Int>
-  ): DetailReferenceNavigation? {
-    return detailActionLoader.buildDetailReferenceNavigation(
-      packageName = packageName,
-      refName = refName,
-      refType = refType,
-      visibleTypes = visibleTypes
     )
   }
 
@@ -674,60 +598,15 @@ class DetailViewModel(
     abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, apkPreviewInfo)
   }
 
-  fun filterDetailItems(
-    items: List<LibStringItemChip>,
-    searchWords: String?,
-    process: String?
-  ): List<LibStringItemChip> {
-    return detailFilterController.filterDetailItems(items, searchWords, process)
-  }
-
-  fun filterPermissionDetailItems(
-    items: List<LibStringItemChip>,
-    searchWords: String?,
-    process: String?
-  ): List<LibStringItemChip> {
-    return detailFilterController.filterPermissionDetailItems(items, searchWords, process)
-  }
-
-  fun sortDetailItems(items: List<LibStringItemChip>, @LibType type: Int): List<LibStringItemChip> {
-    return detailFilterController.sortDetailItems(items, type)
-  }
-
-  suspend fun filterAndSortDetailItems(
-    items: List<LibStringItemChip>,
-    searchWords: String?,
-    process: String?,
-    @LibType type: Int
-  ): List<LibStringItemChip> = withContext(Dispatchers.Default) {
-    val filteredItems = if (type == PERMISSION) {
-      detailFilterController.filterPermissionDetailItems(items, searchWords, process)
-    } else {
-      detailFilterController.filterDetailItems(items, searchWords, process)
-    }
-    detailFilterController.sortDetailItems(filteredItems, type)
-  }
-
-  suspend fun sortDetailItemsForDisplay(
-    items: List<LibStringItemChip>,
-    @LibType type: Int
-  ): List<LibStringItemChip> = withContext(Dispatchers.Default) {
-    detailFilterController.sortDetailItems(items, type)
-  }
-
   fun buildProcessFilterData(
     @LibType type: Int,
     permissionNotGrantedLabel: String,
     permissionNotGrantedColor: Int
-  ) = detailFilterController.buildProcessFilterData(
+  ) = filters.buildProcessFilterData(
     type = type,
-    componentProcessesMap = contentState.processesMap,
-    permissionItems = contentState.permissionsItems.value,
+    componentProcessesMap = contentState.processesMap.value,
+    hasDeniedPermissions = tabs.state.value.hasDeniedPermissions,
     permissionNotGrantedLabel = permissionNotGrantedLabel,
     permissionNotGrantedColor = permissionNotGrantedColor
   )
-
-  fun hasNonGrantedPermissions(@LibType type: Int): Boolean {
-    return detailFilterController.hasNonGrantedPermissions(type, contentState.permissionsItems.value)
-  }
 }

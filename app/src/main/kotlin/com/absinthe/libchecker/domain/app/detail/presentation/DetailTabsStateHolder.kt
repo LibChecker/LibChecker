@@ -1,0 +1,275 @@
+package com.absinthe.libchecker.domain.app.detail.presentation
+
+import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.DEX
+import com.absinthe.libchecker.annotation.METADATA
+import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.annotation.SIGNATURES
+import com.absinthe.libchecker.annotation.STATIC
+import com.absinthe.libchecker.annotation.isComponentType
+import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
+import com.absinthe.libchecker.constant.GlobalValues
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailLocationRequest
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
+import com.absinthe.libchecker.domain.app.detail.navigation.STATIC_LIBRARY_POSITION
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState.Key
+import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
+import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class DetailTabsUiState(
+  val session: Int = 0,
+  val types: List<Int> = emptyList(),
+  val navigation: DetailTabNavigation = DetailTabNavigation(),
+  val hasDeniedPermissions: Boolean = false,
+  val hasStatic: Boolean? = null,
+  val abis: List<String> = emptyList(),
+  val selectedAbi: String? = null
+) {
+  // A requested static tab may not exist yet. Chrome follows the visible page.
+  val selectedType get() = navigation.selectedType?.takeIf { it in types } ?: types.firstOrNull()
+}
+
+class DetailTabUiState internal constructor(
+  val rows: List<LibStringItemChip>,
+  val filter: DetailFilterState,
+  val colors: Map<String, Int>,
+  val status: Status,
+  val emptyMessage: Int,
+  val isCurrent: () -> Boolean
+) {
+  enum class Status { LOADING, READY, FAILED }
+  val ready get() = status == Status.READY
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class DetailTabsStateHolder(
+  private val scope: CoroutineScope,
+  private val loader: DetailContentLoader,
+  private val pkg: DetailPackageState,
+  private val features: DetailFeatureState,
+  private val filters: DetailFilterController
+) {
+  private val content = loader.contentState
+  private val mutableState = MutableStateFlow(DetailTabsUiState())
+  val state = mutableState.asStateFlow()
+  val session get() = state.value.session
+
+  // Scroll changes are view bookkeeping, not new list projections.
+  internal val anchors = mutableMapOf<Int, DetailScrollAnchor>()
+  private var nativeRowsRequested = false
+  private var observations: Job? = null
+  private val pages = mutableMapOf<Pair<Key, Int>, DetailTabUiState>()
+
+  fun reset(restored: DetailFilterState? = null, abi: String? = null, navigation: DetailTabNavigation = DetailTabNavigation()) {
+    observations?.cancel()
+    mutableState.value = DetailTabsUiState(session + 1, selectedAbi = abi, navigation = navigation)
+    nativeRowsRequested = false
+    anchors.clear()
+    pages.clear()
+    loader.reset()
+    filters.reset(restored)
+  }
+
+  fun bind(packageName: String, types: List<Int>, harmony: Boolean) {
+    mutableState.update { it.copy(types = types, navigation = it.navigation.resolve(types, staticPending = true)) }
+    observations?.cancel()
+    observations = scope.launch {
+      // Start the shared read on selection, without waiting for the pager to resume the view.
+      if (!harmony) {
+        launch {
+          state.first { it.selectedType?.let(::isComponentType) == true }
+          ensureLoaded(Key.COMPONENTS)
+        }
+      }
+      launch { GlobalValues.ruleLanguage.drop(1).collectLatest { loader.refreshRuleLabels() } }
+      launch {
+        val present = combine(content.staticLibItems, loader.failures) { items, errors ->
+          items?.isNotEmpty() ?: false.takeIf { Key.STATIC_LIBS in errors }
+        }.filterNotNull().first()
+        mutableState.update { current ->
+          val available = if (present) types.toMutableList().apply { add(STATIC_LIBRARY_POSITION.coerceAtMost(size), STATIC) } else types
+          current.copy(types = available, hasStatic = present, navigation = current.navigation.resolve(available, staticPending = false))
+        }
+      }
+      launch {
+        val tabs = content.nativeLibTabs.filterNotNull().first().toList()
+        val abi = features.abiBundleStateFlow.value?.abi
+        val preferred = state.value.selectedAbi?.takeIf { it in tabs }
+          ?: abi?.let { ABI_STRING_MAP[it % MULTI_ARCH] }?.takeIf { it in tabs }
+          ?: tabs.firstOrNull()
+        mutableState.update { it.copy(abis = tabs, selectedAbi = null) }
+        if (preferred != null) selectAbi(preferred)
+      }
+      // Permissions are already loaded for the header. Prepare their first projection before the pager lays out.
+      if (PERMISSION in types) {
+        launch { page(PERMISSION, ability = false, owner = session).first { it.status != DetailTabUiState.Status.LOADING } }
+      }
+      launch {
+        content.permissionsItems.filterNotNull().collect { items ->
+          val denied = items.any { it.item.size == 0L }
+          mutableState.update { it.copy(hasDeniedPermissions = denied) }
+          if (filters.state.value.onlyNotGranted && !denied) filters.select(PERMISSION, null)
+        }
+      }
+    }
+    loader.probeStatic(scope, pkg, packageName)
+    if (harmony) loader.initAbilities(scope, packageName)
+    // Both ELF alignment and Live Update feed the header even when another page opens first.
+    loader.initSoAnalysisData(scope, features, pkg)
+    loader.initPermissionData(scope, features, pkg)
+  }
+
+  fun select(type: Int) = navigate(type) { it.select(type) }
+
+  fun locate(type: Int, name: String) = navigate(type) { it.locate(type, name) }
+
+  private fun navigate(type: Int, change: (DetailTabNavigation) -> DetailTabNavigation) {
+    mutableState.update { current ->
+      // Before binding, queue by type. Discovery resolves unavailable destinations.
+      if (current.types.isEmpty() || type in current.types || (type == STATIC && current.hasStatic == null)) {
+        current.copy(navigation = change(current.navigation))
+      } else {
+        current
+      }
+    }
+  }
+
+  fun location(type: Int, owner: Int) = state.takeWhile { it.session == owner }.map {
+    val nav = it.navigation
+    nav.pending.takeIf { nav.selectedType == type } to nav.highlights[type]
+  }.distinctUntilChanged()
+
+  fun completeLocation(owner: Int, type: Int, request: DetailLocationRequest, found: Boolean): Boolean {
+    val current = state.value
+    if (current.session != owner) return false
+    val next = current.navigation.complete(type, request, found)
+    return next !== current.navigation && mutableState.compareAndSet(current, current.copy(navigation = next))
+  }
+
+  fun selectAbi(tab: String) {
+    if (tab !in state.value.abis || tab == state.value.selectedAbi) return
+    if (nativeRowsRequested) loader.loadSoAnalysisData(scope, pkg, tab)
+    mutableState.update { it.copy(selectedAbi = tab) }
+  }
+
+  internal fun initialPermissionPage(): DetailTabUiState? = pages[Key.PERMISSIONS to PERMISSION]?.takeIf { it.isCurrent() }
+
+  // Only resumed pages keep collecting. Cache at most one projection per page in this session.
+  fun page(type: Int, ability: Boolean, owner: Int): Flow<DetailTabUiState> {
+    // Harmony abilities reuse Android component type numbers.
+    val (key, items) = when {
+      ability -> Key.ABILITIES to content.abilitiesMap[type]
+      type == NATIVE -> Key.NATIVE_LIBS to content.nativeLibItems
+      type == STATIC -> Key.STATIC_LIBS to content.staticLibItems
+      type == METADATA -> Key.METADATA to content.metaDataItems
+      type == PERMISSION -> Key.PERMISSIONS to content.permissionsItems
+      type == SIGNATURES -> Key.SIGNATURES to null
+      type == DEX -> Key.DEX to content.dexLibItems
+      else -> Key.COMPONENTS to content.componentsMap[type]
+    }
+    val id = key to type
+    val source = items ?: content.signatures
+    fun failed() = key in loader.failures.value || (type == NATIVE && Key.NATIVE_CHIPS in loader.failures.value)
+    fun currentFilter() = filters.state.value.forTab(type)
+    return state.map { it.session }.distinctUntilChanged().transformLatest { current ->
+      if (current != owner) return@transformLatest
+      ensureLoaded(key)
+      combine(source, filters.state.map { it.forTab(type) }.distinctUntilChanged(), loader.failures) { _, _, _ -> Unit }
+        .collectLatest {
+          if (owner != session) return@collectLatest
+          val cached = pages[id]
+          if (cached != null && cached.isCurrent()) {
+            emit(cached)
+            return@collectLatest
+          }
+          val raw = source.value
+          val signatures = if (key == Key.SIGNATURES) content.signatures.value else null
+          val input = items?.value ?: signatures?.items
+          val filter = currentFilter()
+          val error = failed()
+          val colors = if (key == Key.COMPONENTS) content.processesMap.value else emptyMap()
+          if (input != null && key == Key.COMPONENTS && filter.process != null && filter.process !in colors) {
+            filters.select(type, null)
+            return@collectLatest
+          }
+          val rows = project(input.orEmpty(), type, filter)
+          val status = when {
+            error -> DetailTabUiState.Status.FAILED
+            input == null -> DetailTabUiState.Status.LOADING
+            else -> DetailTabUiState.Status.READY
+          }
+          val message = when {
+            error -> R.string.detail_tab_load_failed
+            input == null -> R.string.loading
+            input.isNotEmpty() -> R.string.empty_list
+            type == DEX -> R.string.uncharted_territory
+            signatures?.verificationUnavailable == true -> R.string.signature_verification_unavailable
+            signatures != null -> R.string.signature_no_certificates
+            else -> R.string.empty_list
+          }
+          val page = DetailTabUiState(rows, filter, colors, status, message) {
+            owner == session && raw === source.value && filter == currentFilter() && error == failed()
+          }
+          if (page.isCurrent()) {
+            pages[id] = page
+            filters.updateCount(type, rows.size)
+            emit(page)
+          }
+        }
+    }
+  }
+
+  private fun ensureLoaded(key: Key) {
+    if (!pkg.hasPackageInfo()) return
+    when (key) {
+      Key.NATIVE_LIBS -> ensureNativeRows()
+      Key.METADATA -> loader.initMetaDataData(scope, pkg)
+      Key.DEX -> loader.initDexData(scope, pkg)
+      Key.SIGNATURES -> loader.initSignatures(scope, pkg)
+      Key.COMPONENTS -> if (pkg.isApkPreview) loader.initComponentsDataInPreview(scope, pkg) else loader.initComponentsData(scope, pkg)
+      else -> Unit // Static, permissions and Harmony are session loads.
+    }
+  }
+
+  private fun ensureNativeRows() {
+    if (Key.NATIVE_LIBS in loader.failures.value) loader.initSoAnalysisData(scope, features, pkg)
+    if (nativeRowsRequested && Key.NATIVE_CHIPS !in loader.failures.value) return
+    nativeRowsRequested = true
+    val current = state.value
+    current.selectedAbi?.takeIf { it in current.abis }?.let { loader.loadSoAnalysisData(scope, pkg, it) }
+  }
+
+  private suspend fun project(input: List<LibStringItemChip>, type: Int, filter: DetailFilterState): List<LibStringItemChip> {
+    if (input.isEmpty()) return emptyList()
+    return withContext(Dispatchers.Default) {
+      if (type == NATIVE) {
+        traceDetailSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(input, type, filter) }
+      } else {
+        filters.filterAndSort(input, type, filter)
+      }
+    }
+  }
+}

@@ -49,7 +49,7 @@ class PermissionDetailDialogFragment : BaseBottomSheetViewDialogFragment<Permiss
           notFound = exception is PackageManager.NameNotFoundException
         )
       }
-      root.bind(state)
+      if (this@PermissionDetailDialogFragment.view === view) root.bind(state)
     }
   }
 

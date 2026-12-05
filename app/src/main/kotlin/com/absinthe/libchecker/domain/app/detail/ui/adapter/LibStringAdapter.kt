@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.ui.adapter
 
 import android.graphics.Color
 import android.graphics.drawable.TransitionDrawable
+import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import androidx.core.graphics.drawable.toDrawable
 import com.absinthe.libchecker.annotation.LibType
@@ -35,9 +36,12 @@ private const val HIGHLIGHT_TRANSITION_DURATION = 250
 
 class LibStringAdapter(
   @LibType private val type: Int,
+  // Broad component filters and reorders cost more to diff than to rebind the visible rows.
+  internal val componentPage: Boolean = false,
   private val onAction: ((LibStringAction) -> Unit)? = null
-) : HighlightAdapter<LibStringItemChip>(LibStringDiffUtil()) {
+) : HighlightAdapter<LibStringItemChip>(if (componentPage) null else LibStringDiffUtil()) {
 
+  private val titleContext by lazy { ContextThemeWrapper(context, com.absinthe.libchecker.R.style.TextView_SansSerifMedium) }
   private var renderState = LibStringRenderState()
   private val fallbackProcessColors = mutableMapOf<String, Int>()
   private val metadataPreviews = mutableMapOf<MetadataPreviewKey, AppResourcePreview>()
@@ -70,7 +74,7 @@ class LibStringAdapter(
       NATIVE -> NativeLibItemView(context)
       METADATA -> MetadataLibItemView(context)
       STATIC -> StaticLibItemView(context)
-      else -> ComponentLibItemView(context)
+      else -> ComponentLibItemView(context, titleContext)
     }
     itemView.setBackgroundResource(context.getResourceIdByAttr(android.R.attr.selectableItemBackground))
     return createBaseViewHolder(itemView)

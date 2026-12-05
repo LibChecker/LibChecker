@@ -5,7 +5,6 @@ import android.content.pm.PackageInfo
 import android.net.Uri
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
-import com.absinthe.libchecker.annotation.ALL
 import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
@@ -39,7 +38,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailBottomSheetResult
 import com.absinthe.libchecker.domain.app.detail.model.SignatureDetailItem
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoBottomSheetDisplay
-import com.absinthe.libchecker.domain.app.detail.navigation.DetailReferenceNavigation
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.detail.related.buildRelatedAppDisplayData
@@ -226,7 +224,6 @@ class DetailActionLoader(
     item: LibStringItemChip,
     packageName: String,
     @LibType detailType: Int,
-    canReference: Boolean,
     isApk: Boolean,
     isApkPreview: Boolean
   ): DetailItemLongClickActions {
@@ -244,7 +241,7 @@ class DetailActionLoader(
         ruleIcon = item.rule?.iconRes ?: com.absinthe.lc.rulesbundle.R.drawable.ic_sdk_placeholder
       )
     }
-    val reference = if (!canReference || componentName.startsWith(".")) {
+    val reference = if (componentName.startsWith(".")) {
       null
     } else {
       DetailItemReferenceAction(
@@ -261,7 +258,7 @@ class DetailActionLoader(
       elfExtractAvailable = detailType == NATIVE && !isApkPreview,
       elfInfo = elfInfo,
       reference = reference,
-      integrationsAvailable = !isApk && !isApkPreview,
+      integrationsAvailable = isComponentType(detailType) && !isApk && !isApkPreview,
       providerPermissionAvailable = detailType == PERMISSION && !isApkPreview
     )
   }
@@ -278,33 +275,5 @@ class DetailActionLoader(
         SignatureDetailItem(line, "")
       }
     }.toList()
-  }
-
-  fun buildDetailReferenceNavigation(
-    packageName: String?,
-    refName: String?,
-    @LibType refType: Int,
-    visibleTypes: List<Int>
-  ): DetailReferenceNavigation? {
-    packageName ?: return null
-    refName ?: return null
-    if (refType == ALL) {
-      return null
-    }
-
-    val tabPosition = visibleTypes.indexOf(refType)
-    if (tabPosition < 0) {
-      return null
-    }
-
-    return DetailReferenceNavigation(
-      type = refType,
-      tabPosition = tabPosition,
-      targetName = if (isComponentType(refType)) {
-        refName.removePrefix(packageName)
-      } else {
-        refName
-      }
-    )
   }
 }

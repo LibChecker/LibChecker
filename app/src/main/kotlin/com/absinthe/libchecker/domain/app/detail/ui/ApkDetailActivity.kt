@@ -11,20 +11,26 @@ import com.absinthe.libchecker.utils.Toasty
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-class ApkDetailActivity :
-  BaseAppDetailActivity(),
-  IDetailContainer {
+class ApkDetailActivity : BaseAppDetailActivity() {
 
   override val apkAnalyticsMode: Boolean = true
   override fun requirePackageName() = loadedApkPath
-  override fun getToolbar() = binding.toolbar
 
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+  override fun fallbackSource(): String? {
+    val uri = if (intent.action == Intent.ACTION_SEND) IntentCompat.getParcelableExtra<Uri>(intent, Intent.EXTRA_STREAM) else intent.data
+    return uri?.takeIf { it.scheme == "content" }?.toString()
+  }
+
+  internal override fun prepareLaunch(fallback: String?): Boolean {
+    val uri = fallback?.let(Uri::parse) ?: return true
+    if (uri.scheme == "content") setIntent(Intent(Intent.ACTION_VIEW, uri))
+    return true
+  }
+
+  override fun onDetailCreated(savedInstanceState: Bundle?) {
     lifecycleScope.launch {
       viewModel.apkPreviewResults.collect(::handleApkPreviewResult)
     }
-    restoreDetail(savedInstanceState)
   }
 
   override fun loadParentDetail() {

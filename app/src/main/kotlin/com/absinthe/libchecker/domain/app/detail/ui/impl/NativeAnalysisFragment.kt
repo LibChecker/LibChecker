@@ -3,48 +3,26 @@ package com.absinthe.libchecker.domain.app.detail.ui.impl
 import android.view.LayoutInflater
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.databinding.FragmentLibNativeBinding
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
-import com.absinthe.libchecker.domain.app.detail.ui.Referable
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.base.EXTRA_TYPE
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.google.android.material.tabs.TabLayout
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-class NativeAnalysisFragment :
-  BaseDetailFragment<FragmentLibNativeBinding>(),
-  Referable {
+class NativeAnalysisFragment : BaseDetailFragment<FragmentLibNativeBinding>() {
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentLibNativeBinding.inflate(inflater)
 
   override fun getRecyclerView() = binding.list
-  override val needShowLibDetailDialog = true
-  override val autoLoadItems = false
-
-  override suspend fun getItems(): List<LibStringItemChip> {
-    return viewModel.contentState.nativeLibItems.valueOrAwait()
-  }
-
-  override fun onItemsAvailable(items: List<LibStringItemChip>) {
-    setItems(items)
-  }
-
   override fun init() {
-    initializeList()
+    super.init()
     binding.apply {
       tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
         override fun onTabSelected(tab: TabLayout.Tab) {
-          viewModel.loadSoAnalysisData(tab.text.toString())
+          if (session == viewModel.tabs.session) viewModel.tabs.selectAbi(tab.text.toString())
         }
 
         override fun onTabUnselected(tab: TabLayout.Tab?) {}
@@ -52,45 +30,19 @@ class NativeAnalysisFragment :
       })
     }
 
-    viewModel.packageInfoStateFlow.onEach {
-      if (it != null) {
-        viewModel.initSoAnalysisData()
-      }
-    }.launchIn(lifecycleScope)
-    viewModel.contentState.nativeLibTabs.onEach {
-      binding.tabLayout.removeAllTabs()
-      it?.forEach { title ->
-        binding.tabLayout.addTab(binding.tabLayout.newTab().setText(title), false)
-      }
-      binding.tabLayout.isVisible = binding.tabLayout.tabCount > 1
-      lifecycleScope.launch {
-        val abi = viewModel.featureState.abiBundleStateFlow.valueOrAwait().abi
-        selectTabByAbi(abi)
-      }
-    }.launchIn(lifecycleScope)
-    viewModel.contentState.nativeLibItems.onEach {
-      if (it != null) {
-        setItems(it)
-      }
-    }.launchIn(lifecycleScope)
-
-    if (viewModel.packageInfoStateFlow.value != null && viewModel.contentState.nativeLibItems.value == null) {
-      viewModel.initSoAnalysisData()
-    }
-  }
-
-  private fun setItems(list: List<LibStringItemChip>) {
-    if (list.isEmpty()) {
-      emptyView.text.text = getString(R.string.empty_list)
-    } else {
-      lifecycleScope.launch {
-        traceDetailSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) {
-          setItemsWithFilter(list, viewModel.filterState.queriedText, viewModel.filterState.queriedProcess)
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewModel.tabs.state.collect { state ->
+        if (state.session != session) return@collect
+        val layout = binding.tabLayout
+        if ((0 until layout.tabCount).map { layout.getTabAt(it)?.text } != state.abis) {
+          layout.removeAllTabs()
+          state.abis.forEach { layout.addTab(layout.newTab().setText(it), false) }
         }
+        layout.isVisible = state.abis.size > 1
+        val index = state.abis.indexOf(state.selectedAbi)
+        if (index >= 0 && index != layout.selectedTabPosition) layout.getTabAt(index)?.select()
       }
     }
-
-    markListReady(list.size)
   }
 
   companion object {
@@ -99,15 +51,6 @@ class NativeAnalysisFragment :
         EXTRA_PACKAGE_NAME to packageName,
         EXTRA_TYPE to NATIVE
       )
-    }
-  }
-
-  private fun selectTabByAbi(abi: Int) {
-    (0..binding.tabLayout.tabCount).forEach {
-      val tab = binding.tabLayout.getTabAt(it)
-      if (tab?.text == ABI_STRING_MAP[abi % MULTI_ARCH]) {
-        tab?.select()
-      }
     }
   }
 }

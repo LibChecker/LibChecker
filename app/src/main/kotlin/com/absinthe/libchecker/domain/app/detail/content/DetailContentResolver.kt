@@ -347,16 +347,18 @@ class DetailContentResolver(
         .orEmpty()
     }
 
-    val services = packageInfo.getComponents(isApk, SERVICE, unresolvedFlags)
-    val activities = packageInfo.getComponents(isApk, ACTIVITY, unresolvedFlags)
-    val receivers = packageInfo.getComponents(isApk, RECEIVER, unresolvedFlags)
-    val providers = packageInfo.getComponents(isApk, PROVIDER, unresolvedFlags)
+    // Each group performs independent per-component Binder reads. Keep the four narrow queries.
+    fun read(type: Int) = async(Dispatchers.IO) { packageInfo.getComponents(isApk, type, unresolvedFlags) }
+    val services = read(SERVICE)
+    val activities = read(ACTIVITY)
+    val receivers = read(RECEIVER)
+    val providers = read(PROVIDER)
 
     AppDetailComponents(
-      services = services,
-      activities = activities,
-      receivers = receivers,
-      providers = providers,
+      services = services.await(),
+      activities = activities.await(),
+      receivers = receivers.await(),
+      providers = providers.await(),
       intentFiltersByClassName = intentFiltersDeferred.await()
     )
   }

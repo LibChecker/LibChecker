@@ -112,6 +112,7 @@ class AppDetailIntentInstrumentedTest {
       scenario.onActivity {
         installedName = it.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString()
         assertFalse(it.findViewById<View>(R.id.bundle_up_button)?.isShown == true)
+        ViewModelProvider(it)[DetailViewModel::class.java].filters.search("INTERNET")
         it.openBundleMember(base, AppBundleOwner(second, parentName, parentIcon))
       }
       awaitUi("The selected file and its package must appear alongside the parent’s Up button") {
@@ -199,7 +200,10 @@ class AppDetailIntentInstrumentedTest {
       }
       awaitPackage(scenario, second)
       awaitUi("Returning from the split must retain the parent's Permissions tab") { isSelectedTab(host, R.string.ref_category_perm) }
-      scenario.onActivity { assertSame(host, it) }
+      scenario.onActivity {
+        assertSame(host, it)
+        assertEquals("INTERNET", (it.getToolbar().menu.findItem(R.id.search).actionView as SearchView).query.toString())
+      }
     }
     assertTrue(base.isFile)
   }
@@ -371,6 +375,7 @@ class AppDetailIntentInstrumentedTest {
       scenario.onActivity {
         val bundleOwner = requireNotNull(it.appBundleOwner)
         ownerLabel = bundleOwner.label
+        model.filters.search("parent")
         it.openBundleMember(file, bundleOwner)
       }
       repeat(3) {
@@ -379,7 +384,10 @@ class AppDetailIntentInstrumentedTest {
             host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == file.name && pages().any { it.isResumed }
         }
         lateinit var memberPages: List<BaseDetailFragment<*>>
-        scenario.onActivity { memberPages = pages() }
+        scenario.onActivity {
+          memberPages = pages()
+          model.filters.search("member")
+        }
         selectReferencedApp(host, first)
         awaitUi("Selecting the next app must resume the original detail with only that app's pages") {
           val currentPages = pages()
@@ -401,9 +409,14 @@ class AppDetailIntentInstrumentedTest {
             host.findViewById<TextView>(R.id.bundle_up_label)?.text.toString() == ownerLabel &&
             host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == file.name
         }
+        scenario.onActivity {
+          assertEquals("member", model.filters.state.value.query)
+          it.getToolbar().collapseActionView()
+        }
       }
       scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
       awaitReturnedDetail(host, ownerName)
+      scenario.onActivity { assertEquals("parent", model.filters.state.value.query) }
     }
   }
 
@@ -429,15 +442,33 @@ class AppDetailIntentInstrumentedTest {
       awaitPackage(scenario, second)
       lateinit var host: AppDetailActivity
       scenario.onActivity { host = it }
+      scenario.onActivity {
+        val item = it.getToolbar().menu.findItem(R.id.search)
+        item.expandActionView()
+        (item.actionView as SearchView).setQuery("INTERNET", false)
+      }
       selectReferencedApp(host, first)
+      awaitUi("The destination must consume its own reference without inheriting the source search") {
+        val model = ViewModelProvider(host)[DetailViewModel::class.java]
+        model.filters.state.value.query.isEmpty() && model.tabs.state.value.navigation.highlights[PERMISSION] == "android.permission.INTERNET"
+      }
       selectReferencedApp(host, "android")
       scenario.recreate()
       scenario.onActivity { host = it }
       awaitPackage(scenario, "android")
       scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
       awaitReturnedDetail(host, first)
-      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      scenario.onActivity {
+        val navigation = ViewModelProvider(it)[DetailViewModel::class.java].tabs.state.value.navigation
+        assertEquals("android.permission.INTERNET", navigation.highlights[PERMISSION])
+        assertNull(navigation.pending)
+        it.onBackPressedDispatcher.onBackPressed()
+      }
       awaitReturnedDetail(host, second)
+      scenario.onActivity {
+        assertTrue(it.getToolbar().hasExpandedActionView())
+        assertEquals("INTERNET", (it.getToolbar().menu.findItem(R.id.search).actionView as SearchView).query.toString())
+      }
     }
   }
 

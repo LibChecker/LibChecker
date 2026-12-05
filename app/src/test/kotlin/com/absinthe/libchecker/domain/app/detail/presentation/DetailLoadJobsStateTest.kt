@@ -12,6 +12,25 @@ import org.junit.Test
 
 class DetailLoadJobsStateTest {
   @Test
+  fun sharedComponentReadRunsOnceAndFailureCanBeRetried() = runBlocking {
+    val key = DetailLoadJobsState.Key.COMPONENTS
+    val failed = mutableListOf<DetailLoadJobsState.Key>()
+    val jobs = DetailLoadJobsState { type, _ -> failed.add(type) }
+    val results = mutableListOf<String>()
+    repeat(4) {
+      jobs.launchIfNeeded<String>(key, this, false, load = { error("unavailable") }) { results.add(it) }
+    }
+    jobs.awaitCurrentLoads()
+    assertEquals(listOf(key), failed)
+    assertTrue(results.isEmpty())
+    assertEquals(setOf(key), jobs.failures.value)
+    jobs.launchIfNeeded(key, this, false, load = { "retry" }) { results.add(it) }
+    jobs.awaitCurrentLoads()
+    assertEquals(listOf("retry"), results)
+    assertTrue(jobs.failures.value.isEmpty())
+  }
+
+  @Test
   fun lateParentReadCannotOverwriteTheChildResult() = runBlocking {
     val jobs = DetailLoadJobsState()
     val started = CompletableDeferred<Unit>()

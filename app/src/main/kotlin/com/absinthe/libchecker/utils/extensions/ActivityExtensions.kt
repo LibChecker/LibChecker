@@ -16,10 +16,10 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
-import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_DETAIL_BEAN
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_LC_ITEM
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
+import com.absinthe.libchecker.domain.app.detail.navigation.putDetailExtra
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LABEL
@@ -57,20 +57,10 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
       )
   } else {
     val intent = Intent(this, AppDetailActivity::class.java)
-      .putExtras(
-        Bundle().apply {
-          putString(EXTRA_PACKAGE_NAME, item.packageName)
-          putString(EXTRA_REF_NAME, refName)
-          putInt(EXTRA_REF_TYPE, refType)
-          putParcelable(
-            EXTRA_DETAIL_BEAN,
-            DetailExtraBean(
-              item.features,
-              item.variant
-            )
-          )
-        }
-      )
+      .putExtra(EXTRA_PACKAGE_NAME, item.packageName)
+      .putExtra(EXTRA_REF_NAME, refName)
+      .putExtra(EXTRA_REF_TYPE, refType)
+      .putDetailExtra(DetailExtraBean(item.features, item.variant))
     if (this is LibReferenceActivity) {
       this.intent.getStringExtra(EXTRA_REFERENCE_ORIGIN)?.let { intent.putExtra(EXTRA_REFERENCE_ORIGIN, it) }
     }

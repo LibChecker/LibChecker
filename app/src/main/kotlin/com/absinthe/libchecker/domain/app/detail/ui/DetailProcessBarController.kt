@@ -7,42 +7,12 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.ProcessBarView
 
 class DetailProcessBarController(
   private val container: ViewGroup,
-  private val processMode: () -> Boolean,
-  private val hasNonGrantedPermissions: () -> Boolean?,
   private val onProcessFilterChanged: (String?) -> Unit
 ) {
   private var processBarView: ProcessBarView? = null
-  private var processColors: Map<String, Int> = emptyMap()
-  private var selectedProcess: String? = null
   private var renderState = ProcessBarRenderState()
 
-  fun setData(processMap: Map<String, Int>) {
-    processColors = processMap
-    if (processMap.isEmpty()) {
-      selectedProcess = null
-    }
-    render()
-  }
-
-  fun refreshVisibility() {
-    render()
-  }
-
-  fun clearSelection() {
-    if (selectedProcess == null) {
-      return
-    }
-    selectedProcess = null
-    render()
-  }
-
-  private fun render() {
-    val state = ProcessBarRenderState.create(
-      processColors = processColors,
-      selectedProcess = selectedProcess,
-      processMode = processMode(),
-      hasNonGrantedPermissions = hasNonGrantedPermissions()
-    )
+  fun render(state: ProcessBarRenderState) {
     if (state == renderState) {
       return
     }
@@ -70,8 +40,6 @@ class DetailProcessBarController(
   private fun onAction(action: ProcessBarAction) {
     when (action) {
       is ProcessBarAction.ProcessSelectionChanged -> {
-        selectedProcess = action.process
-        render()
         onProcessFilterChanged(action.process)
       }
     }
