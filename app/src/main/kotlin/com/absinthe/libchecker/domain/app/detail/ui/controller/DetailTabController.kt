@@ -66,14 +66,9 @@ class DetailTabController(
       }
     }.also { viewPager.registerOnPageChangeCallback(it) }
 
-    tabLayoutMediator =
-      TabLayoutMediator(tabLayout, viewPager, true, true) { tab, position ->
-        tab.text = state.itemAt(position)?.title
-      }.also { it.attach() }
-
     tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
       override fun onTabSelected(tab: TabLayout.Tab) {
-        if (updatingTabs) return
+        if (updatingTabs || tabLayoutMediator == null) return
         val type = state.itemAt(tab.position)?.type ?: return
         onTabSelected(session, type)
       }
@@ -82,6 +77,12 @@ class DetailTabController(
 
       override fun onTabReselected(tab: TabLayout.Tab) = onTabSelected(tab)
     })
+
+    // TabLayout dispatches in reverse order. Let the mediator start scrolling before selection renders.
+    tabLayoutMediator =
+      TabLayoutMediator(tabLayout, viewPager, true, true) { tab, position ->
+        tab.text = state.itemAt(position)?.title
+      }.also { it.attach() }
   }
 
   fun render(selectedType: Int?, hasStatic: Boolean, staticTitle: () -> CharSequence) {
