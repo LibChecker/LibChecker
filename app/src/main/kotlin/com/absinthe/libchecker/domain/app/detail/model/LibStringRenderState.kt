@@ -11,10 +11,6 @@ data class LibStringRenderState(
   val highlightPosition: Int = NO_HIGHLIGHT_POSITION
 ) {
 
-  fun withHighlightPosition(position: Int): LibStringRenderState {
-    return if (position < 0) this else copy(highlightPosition = position)
-  }
-
   companion object {
     const val NO_HIGHLIGHT_POSITION = -1
   }

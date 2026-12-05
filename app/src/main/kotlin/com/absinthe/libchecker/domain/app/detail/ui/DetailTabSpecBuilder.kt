@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.content.Context
-import androidx.annotation.StringRes
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.METADATA
@@ -13,10 +12,12 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.AbilityType
+import com.absinthe.libchecker.domain.app.detail.navigation.STATIC_LIBRARY_POSITION
 
 data class DetailTabItem(
   val type: Int,
-  val title: CharSequence
+  val title: CharSequence,
+  val ability: Boolean = false
 )
 
 data class DetailTabSpec(
@@ -40,77 +41,37 @@ data class DetailTabSpec(
       }
     )
   }
-
-  companion object {
-    const val STATIC_LIBRARY_POSITION = 1
-  }
 }
 
 class DetailTabSpecBuilder(private val context: Context) {
 
   fun build(isHarmonyMode: Boolean, isApkPreview: Boolean): DetailTabSpec {
-    val types = (if (isHarmonyMode) harmonyTypes else normalTypes).let {
-      if (isApkPreview) it.filterNot { type -> type == SIGNATURES } else it
-    }
-
-    return DetailTabSpec(
-      items = types.map { type ->
-        DetailTabItem(
-          type = type,
-          title = context.getText(titleResOf(type, isHarmonyMode))
-        )
+    val items = buildList {
+      add(DetailTabItem(NATIVE, context.getText(R.string.ref_category_native)))
+      val titles = if (isHarmonyMode) abilityTitles else androidTitles
+      titles.forEach { (type, title) ->
+        add(DetailTabItem(type, context.getText(title), ability = isHarmonyMode))
       }
-    )
-  }
-
-  @StringRes
-  private fun titleResOf(type: Int, isHarmonyMode: Boolean): Int {
-    return if (isHarmonyMode) {
-      harmonyTitleResByType[type]
-    } else {
-      normalTitleResByType[type]
-    } ?: R.string.ref_category_native
+      if (!isApkPreview) add(DetailTabItem(SIGNATURES, context.getText(R.string.ref_category_signatures)))
+    }
+    return DetailTabSpec(items)
   }
 
   private companion object {
-    val normalTypes = listOf(
-      NATIVE,
-      SERVICE,
-      ACTIVITY,
-      RECEIVER,
-      PROVIDER,
-      PERMISSION,
-      METADATA,
-      SIGNATURES
-    )
-
-    val harmonyTypes = listOf(
-      NATIVE,
-      AbilityType.PAGE,
-      AbilityType.SERVICE,
-      AbilityType.WEB,
-      AbilityType.DATA,
-      SIGNATURES
-    )
-
-    val normalTitleResByType = mapOf(
-      NATIVE to R.string.ref_category_native,
+    val androidTitles = mapOf(
       SERVICE to R.string.ref_category_service,
       ACTIVITY to R.string.ref_category_activity,
       RECEIVER to R.string.ref_category_br,
       PROVIDER to R.string.ref_category_cp,
       PERMISSION to R.string.ref_category_perm,
-      METADATA to R.string.ref_category_metadata,
-      SIGNATURES to R.string.ref_category_signatures
+      METADATA to R.string.ref_category_metadata
     )
 
-    val harmonyTitleResByType = mapOf(
-      NATIVE to R.string.ref_category_native,
+    val abilityTitles = mapOf(
       AbilityType.PAGE to R.string.ability_page,
       AbilityType.SERVICE to R.string.ability_service,
       AbilityType.WEB to R.string.ability_web,
-      AbilityType.DATA to R.string.ability_data,
-      SIGNATURES to R.string.ref_category_signatures
+      AbilityType.DATA to R.string.ability_data
     )
   }
 }

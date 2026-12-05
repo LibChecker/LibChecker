@@ -2,25 +2,19 @@ package com.absinthe.libchecker.domain.app.detail.presentation.content
 
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_INIT_USE_CASE
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
-import com.absinthe.libchecker.domain.app.detail.ui.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.UiUtils
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class DetailContentLoader(
@@ -28,19 +22,16 @@ class DetailContentLoader(
   private val appDetailSettingsRepository: AppDetailSettingsRepository
 ) {
   val contentState = DetailContentState()
-  private val loadJobsState = DetailLoadJobsState()
-  private var nativeChipJob: Job? = null
+  private val loadJobsState = DetailLoadJobsState { _, error -> Timber.e(error) }
+  val failures = loadJobsState.failures
 
   suspend fun refreshRuleLabels() {
     // Finish loads started under the old preference before replacing their prepared labels.
     loadJobsState.awaitCurrentLoads()
-    nativeChipJob?.join()
     contentState.refreshRuleLabels()
   }
 
   fun reset() {
-    nativeChipJob?.cancel()
-    nativeChipJob = null
     loadJobsState.cancelAll()
     contentState.reset()
     contentResolver.clearNativeCaches()
@@ -54,7 +45,7 @@ class DetailContentLoader(
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.NATIVE_LIBS,
       scope = scope,
-      hasData = contentState.nativeLibItems.value != null,
+      hasData = contentState.nativeLibTabs.value != null || contentState.nativeLibItems.value != null,
       load = {
         val abiBundle = featureState.abiBundleStateFlow.value
           ?: featureState.abiBundleStateFlow.filterNotNull().first()
@@ -82,59 +73,33 @@ class DetailContentLoader(
     tab: String
   ) {
     val sortBySizeMode = isSortBySizeMode()
-    nativeChipJob?.cancel()
-    nativeChipJob = null
-    contentState.cachedNativeLibItems(tab, sortBySizeMode)?.let { cachedItems ->
-      scope.launch {
-        contentState.nativeLibItems.emit(cachedItems)
-      }
-      return
-    }
+    val key = DetailLoadJobsState.Key.NATIVE_CHIPS
+    loadJobsState.cancel(key)
+    contentState.nativeLibItems.value = contentState.cachedNativeLibItems(tab, sortBySizeMode)
     contentState.nativeLibItemsFor(tab)?.let {
-      nativeChipJob = scope.launch {
-        val items = withContext(Dispatchers.IO) {
-          contentResolver.buildChipList(
-            packageInfo = packageState.packageInfo,
-            apkPreviewInfo = packageState.apkPreviewInfo,
-            isApkPreview = packageState.isApkPreview,
-            tab = tab,
-            items = it,
-            sortBySize = sortBySizeMode
-          )
-        }
+      loadJobsState.launchIfNeeded(key, scope, contentState.nativeLibItems.value != null, load = {
+        contentResolver.buildChipList(
+          packageInfo = packageState.packageInfo,
+          apkPreviewInfo = packageState.apkPreviewInfo,
+          isApkPreview = packageState.isApkPreview,
+          tab = tab,
+          items = it,
+          sortBySize = sortBySizeMode
+        )
+      }) { items ->
         contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
         contentState.nativeLibItems.emit(items)
       }
     }
   }
 
-  fun initStaticData(
-    scope: CoroutineScope,
-    packageState: DetailPackageState
-  ) {
-    val sortBySizeMode = isSortBySizeMode()
+  fun probeStatic(scope: CoroutineScope, packageState: DetailPackageState, packageName: String) {
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.STATIC_LIBS,
       scope = scope,
       hasData = contentState.staticLibItems.value != null,
-      load = {
-        contentResolver.getStaticLibraryChips(
-          packageInfo = packageState.packageInfo,
-          sortBySizeMode = sortBySizeMode
-        )
-      },
+      load = { contentResolver.getStaticLibraryTabItems(packageState.packageInfo, packageName, isSortBySizeMode()) },
       publish = contentState.staticLibItems::emit
-    )
-  }
-
-  suspend fun loadStaticLibraryTabItems(
-    packageState: DetailPackageState,
-    packageName: String
-  ): List<LibStringItemChip> {
-    return contentResolver.getStaticLibraryTabItems(
-      packageInfo = packageState.packageInfo,
-      packageName = packageName,
-      sortBySizeMode = isSortBySizeMode()
     )
   }
 
@@ -201,10 +166,6 @@ class DetailContentLoader(
     )
   }
 
-  fun cancelInitDexDataJob() {
-    loadJobsState.cancel(DetailLoadJobsState.Key.DEX)
-  }
-
   fun initSignatures(
     scope: CoroutineScope,
     packageState: DetailPackageState
@@ -229,21 +190,14 @@ class DetailContentLoader(
       scope = scope,
       hasData = contentState.hasComponentsData(),
       load = {
-        try {
-          contentResolver.getComponentChips(
-            packageState.packageInfo,
-            packageState.isApk,
-            packageState.unresolvedComponentFlags
-          )
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          Timber.e(e)
-          null
-        }
+        contentResolver.getComponentChips(
+          packageState.packageInfo,
+          packageState.isApk,
+          packageState.unresolvedComponentFlags
+        )
       }
     ) { components ->
-      if (components != null) contentState.emitComponents(components) { UiUtils.getRandomColor() }
+      contentState.emitComponents(components) { UiUtils.getRandomColor() }
     }
   }
 
@@ -265,12 +219,11 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageName: String
   ) {
-    contentState.resetAbilities()
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.ABILITIES,
       scope = scope,
-      hasData = false,
-      load = { runCatching { contentResolver.getAbilityChips(packageName) }.onFailure { Timber.e(it) }.getOrDefault(emptyMap()) },
+      hasData = contentState.abilitiesMap.valueAt(0).value != null,
+      load = { contentResolver.getAbilityChips(packageName) },
       publish = contentState::emitAbilities
     )
   }

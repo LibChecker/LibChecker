@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.appfunctions.toEvidence
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
@@ -491,6 +492,19 @@ class ComposeResourcesApkSetTest {
       )
     }
     assertFalse(info.usesComposeMultiplatformResources())
+  }
+
+  @Test
+  fun missingComposePayloadDoesNotReadManifestEvenWithProvider() {
+    val base = write("base.apk", apk(packageName, provider = true))
+    ZipFileCompat(base).use { zip ->
+      var reads = 0
+      val tracking = object : IZipFile by zip {
+        override fun getInputStream(entry: ZipEntry) = zip.getInputStream(entry).also { reads++ }
+      }
+      assertFalse(packageInfo(base).usesComposeMultiplatformResources(tracking))
+      assertEquals(0, reads)
+    }
   }
 
   @Test

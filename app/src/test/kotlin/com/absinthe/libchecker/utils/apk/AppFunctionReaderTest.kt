@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.utils.apk
 
+import java.io.EOFException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -14,6 +15,19 @@ class AppFunctionReaderTest {
     val chunk = ByteArray(1024 * 1024)
     repeat(8) { assertEquals(chunk.size, budget.read(chunk.inputStream()).size) }
     assertThrows(IllegalArgumentException::class.java) { budget.read(byteArrayOf(1).inputStream()) }
+  }
+
+  @Test
+  fun declaredSizeMustMatchStreamAndShareTheDecompressionBudget() {
+    val budget = AppFunctionReader.ReadBudget()
+    val chunk = ByteArray(1024 * 1024)
+    repeat(8) { assertEquals(chunk.size, budget.read(chunk.inputStream(), size = chunk.size.toLong()).size) }
+    assertThrows(IllegalArgumentException::class.java) { budget.read(byteArrayOf(1).inputStream()) }
+    val fresh = AppFunctionReader.ReadBudget()
+    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), size = Long.MAX_VALUE) }
+    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), 1, 2) }
+    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), size = 1) }
+    assertThrows(EOFException::class.java) { fresh.read(byteArrayOf(1).inputStream(), size = 2) }
   }
 
   @Test

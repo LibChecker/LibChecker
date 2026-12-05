@@ -31,6 +31,7 @@ class PackageFeaturesTest {
 
   @Test
   fun composeResourcesRequiresPayloadAndOwnRuntimeEvidenceAcrossApks() {
+    fun PackageInfo.hasResourcesInMatchingSet(zips: List<IZipFile>) = hasComposeMultiplatformResources(zips) { true }
     val baseZip = TrackingZip(listOf("classes.dex"))
     val resourceSplitZip = TrackingZip(listOf("assets/composeResources/example.generated.resources/files/config.json"))
     val piWithProvider = packageInfo().apply {
@@ -41,18 +42,18 @@ class PackageFeaturesTest {
         }
       )
     }
-    assertTrue(piWithProvider.hasComposeMultiplatformResources(listOf(baseZip, resourceSplitZip)))
+    assertTrue(piWithProvider.hasResourcesInMatchingSet(listOf(baseZip, resourceSplitZip)))
     assertEquals(0, baseZip.dexOpens)
     assertEquals(0, resourceSplitZip.dexOpens)
 
-    assertFalse(piWithProvider.hasComposeMultiplatformResources(listOf(baseZip)))
+    assertFalse(piWithProvider.hasResourcesInMatchingSet(listOf(baseZip)))
     assertFalse(
-      piWithProvider.hasComposeMultiplatformResources(
+      piWithProvider.hasResourcesInMatchingSet(
         listOf(TrackingZip(listOf("assets/composeResources/", "assets/composeResources/example/")))
       )
     )
     assertFalse(
-      piWithProvider.hasComposeMultiplatformResources(
+      piWithProvider.hasResourcesInMatchingSet(
         listOf(TrackingZip(listOf("assets/composeresources/example/files/config.json")))
       )
     )
@@ -61,7 +62,7 @@ class PackageFeaturesTest {
       packageName = "com.example.no-provider"
       providers = null
     }
-    assertFalse(piWithoutProvider.hasComposeMultiplatformResources(listOf(resourceSplitZip)))
+    assertFalse(piWithoutProvider.hasResourcesInMatchingSet(listOf(resourceSplitZip)))
   }
 
   @Test

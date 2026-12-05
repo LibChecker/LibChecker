@@ -117,7 +117,7 @@ val appDetailModule = module {
     DetailViewModel(
       detailActionLoader = get(),
       detailContentLoader = get(),
-      detailFilterController = get(),
+      filters = get(),
       detailPresentationLoader = get(),
       detailPackageLoader = get(),
       appListSettingsRepository = get(),

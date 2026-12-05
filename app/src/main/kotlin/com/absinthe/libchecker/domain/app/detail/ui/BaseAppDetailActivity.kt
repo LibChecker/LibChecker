@@ -14,14 +14,16 @@ import androidx.core.os.BundleCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.databinding.ActivityAppDetailBinding
 import com.absinthe.libchecker.databinding.LayoutBundleUpButtonBinding
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
+import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailFilterState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailAppIconDrawableBuilder
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailFeatureController
@@ -31,18 +33,17 @@ import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageComp
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageContentController
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailStateObserverController
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailTabController
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleSheetPosition
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppStatisticAnalysisBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.ComponentMenuDialogFragment
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
-import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
+import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
@@ -56,19 +57,12 @@ import ohos.bundle.IBundleManager
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
-abstract class BaseAppDetailActivity :
-  CheckPackageOnResumingActivity<ActivityAppDetailBinding>(),
-  IDetailContainer {
+abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAppDetailBinding>() {
 
   override fun inflateBinding(inflater: LayoutInflater) = ActivityAppDetailBinding.inflate(inflater)
 
   protected val viewModel: DetailViewModel by viewModel()
-  private val appDetailSettingsRepository: AppDetailSettingsRepository by inject()
   private val appListSettingsRepository: AppListSettingsRepository by inject()
-  protected val typeList: List<Int>
-    get() = tabController.types
-
-  override var detailFragmentManager: DetailFragmentManager = DetailFragmentManager()
 
   abstract val apkAnalyticsMode: Boolean
   protected abstract fun loadParentDetail()
@@ -85,7 +79,7 @@ abstract class BaseAppDetailActivity :
     override fun handleOnBackPressed() = returnToBundle()
   }
 
-  abstract fun getToolbar(): Toolbar
+  fun getToolbar(): Toolbar = binding.toolbar
 
   override fun onApplyContentWindowInsets() {
     binding.root.applySystemBarsPadding(left = true, top = true, right = true)
@@ -114,8 +108,6 @@ abstract class BaseAppDetailActivity :
   private val processBarController by unsafeLazy {
     DetailProcessBarController(
       container = binding.detailToolbarContainer,
-      processMode = { appDetailSettingsRepository.processMode },
-      hasNonGrantedPermissions = { detailFragmentManager.currentFragment?.hasNonGrantedPermissions() },
       onProcessFilterChanged = { process ->
         listInteractionController.onProcessFilterChanged(process)
       }
@@ -167,10 +159,7 @@ abstract class BaseAppDetailActivity :
       activity = this,
       viewPager = binding.viewpager,
       tabLayout = binding.tabLayout,
-      onTabSelected = { type ->
-        listInteractionController.onDetailTabSelected(type)
-        toolbarController.setSelectedType(type)
-      },
+      onTabSelected = { owner, type -> if (owner == viewModel.tabs.session) viewModel.tabs.select(type) },
       onProcessTooltipTextChanged = { tooltipTextRes ->
         toolbarController.updateProcessTooltip(tooltipTextRes)
       }
@@ -179,11 +168,10 @@ abstract class BaseAppDetailActivity :
   private val listInteractionController: DetailListInteractionController by unsafeLazy {
     DetailListInteractionController(
       viewModel = viewModel,
-      detailFragmentManager = detailFragmentManager,
-      appDetailSettingsRepository = appDetailSettingsRepository,
-      selectedType = { tabController.selectedType },
+      notGrantedLabel = getString(R.string.permission_not_granted),
+      notGrantedColor = getColorByAttr(androidx.appcompat.R.attr.colorError),
+      onProcessActionVisible = { toolbarController.setProcessActionVisible(it) },
       processBarController = processBarController,
-      coroutineScope = lifecycleScope,
       onCurrentItemsCountChanged = { count ->
         binding.tsComponentCount.setText(count.toString())
       }
@@ -195,18 +183,7 @@ abstract class BaseAppDetailActivity :
       coroutineScope = lifecycleScope,
       tabSpecBuilder = tabSpecBuilder,
       tabController = tabController,
-      currentUiGeneration = { packageUiGeneration },
-      staticLibraryTitle = { getText(R.string.ref_category_static) },
-      onStaticTabsResolved = {
-        staticTabsResolved = true
-        if (didBindTabs) {
-          if (bundleParentPosition?.tab != STATIC || !restoreBundleParentTab()) onStaticTabsResolved()
-        }
-      },
-      onPostPackageInfoAvailable = {
-        didBindTabs = true
-        if (!restoreBundleParentTab()) onPostPackageInfoAvailable()
-      }
+      staticLibraryTitle = { getText(R.string.ref_category_static) }
     )
   }
   private val toolbarController by unsafeLazy {
@@ -234,6 +211,7 @@ abstract class BaseAppDetailActivity :
       context = this,
       toolbar = binding.toolbar,
       onNavigateUp = { onBackPressedDispatcher.onBackPressed() },
+      currentQuery = { viewModel.filters.state.value.query },
       onQueryTextChanged = { text -> listInteractionController.onSearchTextChanged(text) }
     )
   }
@@ -243,17 +221,18 @@ abstract class BaseAppDetailActivity :
       viewModel = viewModel,
       toolbarController = toolbarController,
       coroutineScope = lifecycleScope,
-      currentUiGeneration = { packageUiGeneration }
+      currentUiGeneration = { viewModel.tabs.session }
     )
   }
   private val stateObserverController by unsafeLazy {
     DetailStateObserverController(
       viewModel = viewModel,
       coroutineScope = lifecycleScope,
-      onItemsCountChanged = { live -> listInteractionController.onItemsCountChanged(live) },
-      onProcessToolIconVisibilityChanged = toolbarController::setProcessActionVisible,
+      onFiltersChanged = {
+        viewModel.tabs.state.value.selectedType?.let(toolbarController::setSelectedType)
+        listInteractionController.render()
+      },
       onOnlineRuleAnalysisVisibilityChanged = toolbarController::setOnlineRuleAnalysisVisible,
-      onProcessMapChanged = processBarController::setData,
       onFeatureAdded = { feature ->
         featureController.build(feature, featureListController.itemCount)?.let { featureListController.addItem(it) }
       },
@@ -279,13 +258,32 @@ abstract class BaseAppDetailActivity :
   private var loadingDialog: AlertDialog? = null
   protected var isHarmonyMode = false
     private set
-  private var packageUiGeneration = 0
-  private var didBindTabs = false
-  protected var staticTabsResolved = false
-    private set
+  private var pendingTabState: DetailPageState? = null
 
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+  internal open fun initialPage(intent: Intent): DetailPageState? = null
+
+  internal fun currentPage(): DetailPageState? {
+    pendingTabState?.let { return it }
+    val source = viewModel.loadedPackageSource ?: return null
+    val tabs = viewModel.tabs.state.value
+    return DetailPageState(source, tabs.navigation, tabs.selectedAbi, viewModel.filters.state.value, viewModel.tabs.anchors.toMap())
+  }
+
+  protected abstract fun onDetailCreated(savedInstanceState: Bundle?)
+  protected abstract fun fallbackSource(): String?
+  internal abstract fun prepareLaunch(fallback: String?): Boolean
+  private var restoreViews = false
+
+  final override fun onCreate(savedInstanceState: Bundle?) {
+    var fallback: String? = null
+    val state = DetailSavedState.compatible(savedInstanceState, applicationInfo.sourceDir) { fallback = it }
+    val canOpen = prepareLaunch(fallback)
+    restoreViews = state != null
+    super.onCreate(state)
+    if (!canOpen) {
+      finish()
+      return
+    }
     binding.viewpager.isSaveEnabled = false
     addMenuProvider(menuController, this, Lifecycle.State.CREATED)
     setSupportActionBar(getToolbar())
@@ -303,9 +301,16 @@ abstract class BaseAppDetailActivity :
         if (apkAnalyticsMode) onApkFileLoaded(load.result)
       }
     }
+    onDetailCreated(state)
+    restoreDetail(state)
   }
 
-  protected fun restoreDetail(savedInstanceState: Bundle?) {
+  override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+    if (restoreViews) super.onRestoreInstanceState(savedInstanceState)
+  }
+
+  private fun restoreDetail(savedInstanceState: Bundle?) {
+    pendingTabState = if (savedInstanceState == null) initialPage(intent) else BundleCompat.getParcelable(savedInstanceState, STATE_TAB_STATE, DetailPageState::class.java)
     isHarmonyMode = savedInstanceState?.getBoolean(STATE_HARMONY) == true
     val member = savedInstanceState?.let { BundleCompat.getParcelable(it, STATE_MEMBER, BundleMemberSelection::class.java) }
     reopenBundleSheet = savedInstanceState?.getBoolean(STATE_REOPEN_BUNDLE) == true
@@ -319,11 +324,11 @@ abstract class BaseAppDetailActivity :
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    DetailSavedState.mark(outState, applicationInfo.sourceDir, fallbackSource())
+    outState.putParcelable(STATE_TAB_STATE, DetailSavedState.bounded(currentPage()))
     outState.putParcelable(STATE_MEMBER, selectedMember)
     outState.putBoolean(STATE_REOPEN_BUNDLE, reopenBundleSheet)
-    val openSheet = supportFragmentManager.findFragmentByTag(AppBundleBottomSheetDialogFragment::class.java.name)
-    val parent = bundleParentPosition ?: openSheet?.let { BundleParentPosition(tabController.selectedType, null) }
-    outState.putParcelable(STATE_BUNDLE_PARENT, parent)
+    outState.putParcelable(STATE_BUNDLE_PARENT, DetailSavedState.bounded(bundleParentPosition))
     outState.putBoolean(STATE_HARMONY, isHarmonyMode)
   }
 
@@ -332,7 +337,8 @@ abstract class BaseAppDetailActivity :
     replaceDetailIntent(intent)
   }
 
-  protected fun replaceDetailIntent(intent: Intent, harmonyMode: Boolean = false) {
+  internal fun replaceDetailIntent(intent: Intent, harmonyMode: Boolean = false, page: DetailPageState? = initialPage(intent)) {
+    pendingTabState = page
     isHarmonyMode = harmonyMode
     setIntent(intent)
     viewModel.discardBundleParent()
@@ -342,14 +348,11 @@ abstract class BaseAppDetailActivity :
     loadParentDetail()
   }
 
-  internal fun openBundleMember(file: File, owner: AppBundleOwner, sheet: AppBundleSheetPosition? = null) {
-    openBundleMember(file, owner, BundleParentPosition(tabController.selectedType, sheet))
-  }
-
-  internal fun openBundleMember(file: File, owner: AppBundleOwner, parent: BundleParentPosition) {
+  internal fun openBundleMember(file: File, owner: AppBundleOwner, sheet: AppBundleSheetPosition? = null, page: DetailPageState? = null) {
     // Keep one detail host and one return target, even when a package links back to another detail page.
     if (isShowingBundleMember || viewModel.loadedPackageSource == null) return
-    bundleParentPosition = parent
+    bundleParentPosition = BundleParentPosition(currentPage(), sheet)
+    pendingTabState = page?.copy(source = Uri.fromFile(file).toString())
     viewModel.retainBundleArchiveParent()
     showBundleMember(BundleMemberSelection.from(file, owner))
   }
@@ -382,6 +385,7 @@ abstract class BaseAppDetailActivity :
   }
 
   private fun returnToBundle() {
+    pendingTabState = bundleParentPosition?.page
     clearBundleMember()
     reopenBundleSheet = true
     loadParentDetail()
@@ -392,18 +396,7 @@ abstract class BaseAppDetailActivity :
     val source = viewModel.loadedPackageSource ?: return
     reopenBundleSheet = false
     FeaturesDialog.showSplitApksDialog(this, source, bundleParentPosition?.sheet)
-    if (bundleParentPosition?.tab == null) bundleParentPosition = null
-  }
-
-  private fun restoreBundleParentTab(): Boolean {
-    if (isShowingBundleMember) return false
-    val parent = bundleParentPosition ?: return false
-    val tab = parent.tab ?: return false
-    val position = typeList.indexOf(tab)
-    if (position < 0 && tab == STATIC && !staticTabsResolved) return true
-    if (position >= 0) binding.viewpager.setCurrentItem(position, false)
-    bundleParentPosition = if (reopenBundleSheet) parent.copy(tab = null) else null
-    return true
+    bundleParentPosition = null
   }
 
   override fun onPostResume() {
@@ -413,6 +406,7 @@ abstract class BaseAppDetailActivity :
 
   override fun onResume() {
     super.onResume()
+    viewModel.filters.restoreWithCurrentPreferences()
     viewModel.refreshOnlineStatisticRulesAvailability()
   }
 
@@ -472,14 +466,20 @@ abstract class BaseAppDetailActivity :
   }
 
   protected fun onPackageInfoAvailable(packageInfo: PackageInfo, extraBean: DetailExtraBean?) {
-    val uiGeneration = ++packageUiGeneration
-    staticTabsResolved = false
-    didBindTabs = false
     val showHarmony = isHarmonyMode && !isShowingBundleMember
     tabController.reset()
     featureListController.reset()
     toolbarController.reset()
-    viewModel.reset()
+    val saved = pendingTabState?.takeIf { it.source == viewModel.requestedPackageSource }
+    pendingTabState = null
+    viewModel.reset(
+      restored = saved?.filters,
+      abi = saved?.abi,
+      navigation = saved?.navigation ?: DetailTabNavigation()
+    )
+    saved?.let { viewModel.tabs.anchors.putAll(it.anchors) }
+    val uiGeneration = viewModel.tabs.session
+    menuController.syncQuery()
     val apkPreviewInfo = viewModel.apkPreviewInfo
 
     viewModel.initPackageInfo(packageInfo)
@@ -519,14 +519,10 @@ abstract class BaseAppDetailActivity :
     showPendingBundleSheet()
   }
 
-  protected open fun onPostPackageInfoAvailable() {}
-
   private fun updateToolbarCollapse(fraction: Float) {
     val button = bundleUpButton
     if (button == null) binding.collapsedToolbarTitle.updateCollapseFraction(fraction) else button.bundleUpLabels.setCollapseFraction(fraction)
   }
-
-  protected open fun onStaticTabsResolved() {}
 
   private fun showAppInfoDialog(packageName: String) {
     AppInfoBottomSheetDialogFragment()
@@ -534,7 +530,7 @@ abstract class BaseAppDetailActivity :
       .show(supportFragmentManager, AppInfoBottomSheetDialogFragment::class.java.name)
   }
 
-  override fun collapseAppBar() {
+  internal fun collapseAppBar() {
     binding.headerLayout.setExpanded(false, true)
   }
 
@@ -559,12 +555,22 @@ abstract class BaseAppDetailActivity :
   }
 
   private companion object {
+    const val STATE_TAB_STATE = "detail_page_v2"
     const val STATE_MEMBER = "detail_bundle_member"
     const val STATE_REOPEN_BUNDLE = "detail_reopen_bundle"
-    const val STATE_BUNDLE_PARENT = "detail_bundle_parent_position"
+    const val STATE_BUNDLE_PARENT = "detail_bundle_parent_v2"
     const val STATE_HARMONY = "detail_harmony_mode"
   }
 }
 
 @Parcelize
-internal data class BundleParentPosition(val tab: Int?, val sheet: AppBundleSheetPosition?) : Parcelable
+internal data class DetailPageState(
+  val source: String,
+  val navigation: DetailTabNavigation,
+  val abi: String? = null,
+  val filters: DetailFilterState? = null,
+  val anchors: Map<Int, DetailScrollAnchor> = emptyMap()
+) : Parcelable
+
+@Parcelize
+internal data class BundleParentPosition(val page: DetailPageState?, val sheet: AppBundleSheetPosition?) : Parcelable

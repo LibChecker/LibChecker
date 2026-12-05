@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginEnd
@@ -17,14 +16,14 @@ import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 
-class ComponentLibItemView(context: Context) : RuleChipItemView(context) {
+class ComponentLibItemView(context: Context, titleContext: Context) : RuleChipItemView(context) {
 
   init {
     setWillNotDraw(false)
   }
 
   private val libName =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)).apply {
+    AppCompatTextView(titleContext).apply {
       id = android.R.id.title
       layoutParams = LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT,

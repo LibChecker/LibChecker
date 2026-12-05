@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.ui.base
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.fragment.app.Fragment
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
@@ -11,10 +12,8 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.NativeLibraryExtractionResult
-import com.absinthe.libchecker.domain.app.detail.ui.Referable
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.ELFDetailDialogFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.ComponentsAnalysisFragment
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.integrations.anywhere.AnywhereManager
 import com.absinthe.libchecker.integrations.blocker.BlockerManager
@@ -32,12 +31,12 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 
 class DetailItemLongClickController(
-  private val fragment: BaseDetailFragment<*>,
+  private val fragment: Fragment,
   private val viewModel: DetailViewModel,
   private val adapter: LibStringAdapter,
   private val coroutineScope: CoroutineScope,
-  private val packageName: () -> String,
-  private val type: () -> Int,
+  private val packageName: String,
+  private val type: Int,
   private val detailItemResolver: DetailItemResolver
 ) {
   private var integrationMonkeyKingBlockList: List<ShareCmpInfo.Component>? = null
@@ -53,14 +52,12 @@ class DetailItemLongClickController(
 
   fun onLongClick(item: LibStringItemChip, position: Int) {
     val context = fragment.requireContext()
-    val packageName = packageName()
     val actionMap = mutableMapOf<Int, () -> Unit>()
     val arrayAdapter = ArrayAdapter<String>(context, android.R.layout.simple_list_item_1)
     val actions = viewModel.buildDetailItemLongClickActions(
       item = item,
       packageName = packageName,
-      detailType = type(),
-      canReference = fragment is Referable
+      detailType = type
     )
 
     addCopyAction(arrayAdapter, actionMap, actions)
@@ -222,7 +219,7 @@ class DetailItemLongClickController(
     actions: DetailItemLongClickActions,
     position: Int
   ) {
-    if (fragment !is ComponentsAnalysisFragment || !BlockerManager.isSupportInteraction) {
+    if (!BlockerManager.isSupportInteraction) {
       return
     }
 
@@ -243,7 +240,7 @@ class DetailItemLongClickController(
           context,
           actions.packageName,
           actions.componentName,
-          type(),
+          type,
           blockerShouldBlock
         )
         integrationBlockerList = queryBlockedComponent(context, actions.packageName)
@@ -260,7 +257,7 @@ class DetailItemLongClickController(
     actions: DetailItemLongClickActions,
     position: Int
   ) {
-    if (fragment !is ComponentsAnalysisFragment || !MonkeyKingManager.isSupportInteraction) {
+    if (!MonkeyKingManager.isSupportInteraction) {
       return
     }
 
@@ -281,7 +278,7 @@ class DetailItemLongClickController(
           context,
           actions.packageName,
           actions.componentName,
-          type(),
+          type,
           monkeyKingShouldBlock
         )
         integrationMonkeyKingBlockList = queryBlockedComponent(context, actions.packageName)
@@ -297,7 +294,7 @@ class DetailItemLongClickController(
     actionMap: MutableMap<Int, () -> Unit>,
     actions: DetailItemLongClickActions
   ) {
-    if (type() != ACTIVITY || !AnywhereManager.isSupportInteraction) {
+    if (type != ACTIVITY || !AnywhereManager.isSupportInteraction) {
       return
     }
 

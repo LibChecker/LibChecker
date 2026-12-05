@@ -6,18 +6,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.DEX
+import com.absinthe.libchecker.annotation.METADATA
+import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.annotation.SIGNATURES
+import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
-import com.absinthe.libchecker.domain.app.detail.ui.impl.AbilityAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.ComponentsAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.DexAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.MetaDataAnalysisFragment
+import com.absinthe.libchecker.domain.app.detail.ui.impl.DetailListFragment
 import com.absinthe.libchecker.domain.app.detail.ui.impl.NativeAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.PermissionAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.SignaturesAnalysisFragment
-import com.absinthe.libchecker.domain.app.detail.ui.impl.StaticAnalysisFragment
 import com.absinthe.libchecker.view.app.EmptyListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,21 +35,21 @@ class DetailListInitializationInstrumentedTest {
     try {
       instrumentation.runOnMainSync {
         val state = ViewModelProvider(activity)[DetailViewModel::class.java].contentState
-        state.resetAbilities()
-        state.abilitiesMap[AbilityType.PAGE].value = emptyList()
+        // Missing Harmony groups must resolve to empty, not stay in loading.
+        state.emitAbilities(emptyMap())
         state.signatures.value = AppDetailSignatures(emptyList(), verificationUnavailable = true)
         listOf(state.nativeLibItems, state.staticLibItems, state.metaDataItems, state.permissionsItems, state.dexLibItems, state.componentsMap[ACTIVITY])
           .forEach { it.value = emptyList() }
       }
       listOf(
-        AbilityAnalysisFragment.newInstance(AbilityType.PAGE) to R.string.empty_list,
+        DetailListFragment.newInstance("", AbilityType.PAGE, ability = true) to R.string.empty_list,
         NativeAnalysisFragment.newInstance("") to R.string.empty_list,
-        StaticAnalysisFragment.newInstance("") to R.string.empty_list,
-        MetaDataAnalysisFragment.newInstance("") to R.string.empty_list,
-        PermissionAnalysisFragment.newInstance("") to R.string.empty_list,
-        ComponentsAnalysisFragment.newInstance("", ACTIVITY) to R.string.empty_list,
-        DexAnalysisFragment.newInstance("") to R.string.uncharted_territory,
-        SignaturesAnalysisFragment.newInstance("") to R.string.signature_verification_unavailable
+        DetailListFragment.newInstance("", STATIC) to R.string.empty_list,
+        DetailListFragment.newInstance("", METADATA) to R.string.empty_list,
+        DetailListFragment.newInstance("", PERMISSION) to R.string.empty_list,
+        DetailListFragment.newInstance("", ACTIVITY) to R.string.empty_list,
+        DetailListFragment.newInstance("", DEX) to R.string.uncharted_territory,
+        DetailListFragment.newInstance("", SIGNATURES) to R.string.signature_verification_unavailable
       ).forEach { (fragment, message) ->
         instrumentation.runOnMainSync {
           activity.supportFragmentManager.beginTransaction().add(android.R.id.content, fragment).commitNow()

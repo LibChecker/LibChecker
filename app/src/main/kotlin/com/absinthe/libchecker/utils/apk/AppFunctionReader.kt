@@ -5,6 +5,7 @@ import android.util.Xml
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
@@ -31,7 +32,7 @@ internal object AppFunctionReader {
       readOptional {
         ZipFileCompat(path).use { zip ->
           val manifest = zip.getEntry("AndroidManifest.xml") ?: return@use
-          val bytes = zip.getInputStream(manifest).use { budget.read(it) }
+          val bytes = zip.getInputStream(manifest).use { budget.read(it, size = manifest.size) }
           declarations.addAll(readAssetNames(bytes))
           checkLimit(declarations.size <= MAX_ASSETS)
         }
@@ -45,7 +46,7 @@ internal object AppFunctionReader {
           for (asset in declarations) {
             readOptional asset@{
               val entry = zip.getEntry("assets/$asset") ?: return@asset
-              val bytes = zip.getInputStream(entry).use { budget.read(it, MAX_XML_BYTES) }
+              val bytes = zip.getInputStream(entry).use { budget.read(it, MAX_XML_BYTES, entry.size) }
               val parsed = readFunctions(bytes, functions)
               functions.clear()
               parsed.associateByTo(functions) { it.id }
@@ -171,7 +172,15 @@ internal object AppFunctionReader {
   internal class ReadBudget {
     private var remaining = MAX_SCAN_BYTES
 
-    fun read(input: InputStream, entryLimit: Int = MAX_SCAN_BYTES): ByteArray {
+    fun read(input: InputStream, entryLimit: Int = MAX_SCAN_BYTES, size: Long = -1): ByteArray {
+      if (size >= 0) {
+        checkLimit(size <= minOf(entryLimit, remaining))
+        remaining -= size.toInt()
+        val bytes = ByteArray(size.toInt())
+        DataInputStream(input).readFully(bytes)
+        checkLimit(input.read() == -1)
+        return bytes
+      }
       val output = ByteArrayOutputStream()
       val buffer = ByteArray(8192)
       while (true) {

@@ -1,33 +1,24 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
-import com.absinthe.libchecker.domain.app.detail.model.LocatedCount
-import kotlinx.coroutines.flow.MutableStateFlow
+import android.os.Parcelable
+import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.annotation.isComponentType
+import kotlinx.parcelize.Parcelize
 
-class DetailFilterState {
-  val itemsCountStateFlow: MutableStateFlow<LocatedCount> = MutableStateFlow(LocatedCount(0, 0))
-  val processToolIconVisibilityStateFlow: MutableStateFlow<Boolean> = MutableStateFlow(false)
-  val processMapStateFlow = MutableStateFlow<Map<String, Int>>(emptyMap())
-  val itemsCountList = MutableList(12) { 0 }
-
-  var queriedText: String? = null
-  var queriedProcess: String? = null
-
-  fun reset() {
-    itemsCountStateFlow.value = LocatedCount(0, 0)
-    processToolIconVisibilityStateFlow.value = false
-    processMapStateFlow.value = emptyMap()
-    itemsCountList.fill(0)
-    queriedText = null
-    queriedProcess = null
-  }
-
-  fun updateItemsCount(locate: Int, count: Int) {
-    itemsCountStateFlow.value = LocatedCount(locate, count)
-    itemsCountList[locate] = count
-  }
-
-  fun updateProcessFilterData(data: DetailProcessFilterData) {
-    processMapStateFlow.value = data.processMap
-    processToolIconVisibilityStateFlow.value = data.processToolIconVisible
+@Parcelize
+data class DetailFilterState(
+  val sortMode: Int,
+  val processMode: Boolean,
+  val query: String = "",
+  val process: String? = null,
+  val onlyNotGranted: Boolean = false
+) : Parcelable {
+  fun forTab(type: Int): DetailFilterState {
+    val showProcesses = processMode && isComponentType(type)
+    return copy(
+      processMode = showProcesses,
+      process = process.takeIf { showProcesses },
+      onlyNotGranted = type == PERMISSION && onlyNotGranted
+    )
   }
 }

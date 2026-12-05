@@ -6,10 +6,10 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.PackageUtils.getSplitsSourceDir
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
+import com.absinthe.libchecker.utils.apk.readApkIdentity
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner.findDexClasses
 import com.absinthe.libchecker.utils.extensions.toClassDefType
-import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.File
 import java.util.concurrent.CancellationException
 
@@ -40,7 +40,7 @@ object ComposeResourcesDetector {
           ZipFileCompat(apkFile).also(openedSplits::add)
         }
       }
-      hasMatchingComposeResourcesApkSet(apkZips) && hasComposeMultiplatformResources(apkZips)
+      hasComposeMultiplatformResources(apkZips) { apkZips.map { it.readApkIdentity() }.isMatchingApkSet(packageName) }
     } catch (e: Throwable) {
       if (e is CancellationException) throw e
       false
@@ -49,22 +49,14 @@ object ComposeResourcesDetector {
     }
   }
 
-  private fun PackageInfo.hasMatchingComposeResourcesApkSet(apkZips: List<IZipFile>): Boolean {
-    val manifests = apkZips.map { zip ->
-      val entry = zip.getEntry("AndroidManifest.xml") ?: return false
-      val bytes = zip.getInputStream(entry).use(ManifestReader::getBytesFromInputStream) ?: return false
-      ManifestReader.getApkIdentity(bytes)
-    }
-    return manifests.isMatchingApkSet(packageName)
-  }
-
-  internal fun PackageInfo.hasComposeMultiplatformResources(apkZips: List<IZipFile>): Boolean {
+  internal fun PackageInfo.hasComposeMultiplatformResources(apkZips: List<IZipFile>, matchesPackage: () -> Boolean): Boolean {
     val hasResourcesPayload = apkZips.any { zip ->
       zip.getZipEntries().asSequence().any { entry ->
         !entry.isDirectory && entry.name.startsWith(COMPOSE_RESOURCES_ASSET_PREFIX)
       }
     }
-    if (!hasResourcesPayload) return false
+    // Reject missing assets before parsing every binary manifest, but validate ownership before scanning DEX.
+    if (!hasResourcesPayload || !matchesPackage()) return false
 
     val hasResourcesProvider = providers?.any { it.name == COMPOSE_RESOURCES_PROVIDER } == true
     return hasResourcesProvider || apkZips.any { zip ->

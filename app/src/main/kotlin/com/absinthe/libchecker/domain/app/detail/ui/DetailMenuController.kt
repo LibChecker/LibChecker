@@ -16,6 +16,7 @@ class DetailMenuController(
   private val context: Context,
   private val toolbar: Toolbar,
   private val onNavigateUp: () -> Unit,
+  private val currentQuery: () -> String,
   private val onQueryTextChanged: (String) -> Unit
 ) : MenuProvider,
   SearchView.OnQueryTextListener {
@@ -29,7 +30,6 @@ class DetailMenuController(
 
     val searchView = SearchView(context).apply {
       setIconifiedByDefault(false)
-      setOnQueryTextListener(this@DetailMenuController)
       queryHint = context.getText(R.string.search_hint)
       isQueryRefinementEnabled = true
 
@@ -53,6 +53,19 @@ class DetailMenuController(
         }
       })
     }
+    syncQuery(menu)
+  }
+
+  fun syncQuery(menu: Menu = toolbar.menu) {
+    val item = menu.findItem(R.id.search) ?: return
+    val search = item.actionView as? SearchView ?: return
+    val query = currentQuery()
+    search.setOnQueryTextListener(null)
+    if (query.isNotEmpty() && !item.isActionViewExpanded) item.expandActionView()
+    if (query.isEmpty() && item.isActionViewExpanded) item.collapseActionView()
+    search.setQuery(query, false)
+    search.clearFocus()
+    search.setOnQueryTextListener(this)
   }
 
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
