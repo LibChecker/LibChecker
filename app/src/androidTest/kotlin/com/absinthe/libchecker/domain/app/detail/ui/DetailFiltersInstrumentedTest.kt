@@ -103,6 +103,39 @@ class DetailFiltersInstrumentedTest {
   }
 
   @Test
+  fun tappingTabsScrollsThroughIntermediateOffsetsInBothDirections() {
+    activity = instrumentation.startActivitySync(intent(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as AppDetailActivity
+    try {
+      await("native page ready") { select(NATIVE) && findViewById<ViewPager2>(R.id.viewpager).isLaidOut }
+      val pager = activity.findViewById<ViewPager2>(R.id.viewpager)
+      val tabs = activity.findViewById<TabLayout>(R.id.tab_layout)
+      var sawIntermediateOffset = false
+      val callback = object : ViewPager2.OnPageChangeCallback() {
+        override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+          if (positionOffset > 0f && positionOffset < 1f) sawIntermediateOffset = true
+        }
+      }
+      onActivity { pager.registerOnPageChangeCallback(callback) }
+      try {
+        for (position in listOf(1, 0)) {
+          onActivity {
+            sawIntermediateOffset = false
+            checkNotNull(tabs.getTabAt(position)).view.performClick()
+          }
+          await("tab $position settled") {
+            pager.currentItem == position && pager.scrollState == ViewPager2.SCROLL_STATE_IDLE && activePage != null
+          }
+          onActivity { assertTrue("Tab $position switched without scrolling", sawIntermediateOffset) }
+        }
+      } finally {
+        onActivity { pager.unregisterOnPageChangeCallback(callback) }
+      }
+    } finally {
+      onActivity { it.finish() }
+    }
+  }
+
+  @Test
   fun firstPermissionVisitRejectsRowsPreparedBeforeSearch() {
     assumeTrue(runCatching { context.packageManager.getApplicationInfo(target, 0) }.isSuccess)
     activity = instrumentation.startActivitySync(intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as AppDetailActivity
