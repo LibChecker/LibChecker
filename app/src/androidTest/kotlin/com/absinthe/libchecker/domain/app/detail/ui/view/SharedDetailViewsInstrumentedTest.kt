@@ -14,6 +14,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
@@ -371,12 +372,12 @@ class SharedDetailViewsInstrumentedTest {
       AppInstallSourceItemDisplay("Title", message, "Description", null)
     ) {}
     val card = view.children.filterIsInstance<AppItemView>().single()
-    val expectedDrawableClass = AppIconPlaceholder.newDrawable(context)?.javaClass
-    assertEquals(expectedDrawableClass, card.container.icon.drawable?.javaClass)
+    val expected = requireNotNull(AppIconPlaceholder.newDrawable(context)).toBitmap(96, 96)
+    assertTrue(expected.sameAs(card.container.icon.drawable.toBitmap(96, 96)))
     view.bind(
       AppInstallSourceItemDisplay("Title", message.copy(iconRes = R.drawable.ic_icon_blueprint), "Description", null)
     ) {}
-    assertEquals(expectedDrawableClass, card.container.icon.drawable?.javaClass)
+    assertTrue(expected.sameAs(card.container.icon.drawable.toBitmap(96, 96)))
   }
 
   @Test

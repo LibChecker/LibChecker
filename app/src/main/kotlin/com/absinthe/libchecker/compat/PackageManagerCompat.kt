@@ -11,14 +11,16 @@ import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 object PackageManagerCompat {
-  fun getPackageInfo(packageName: String, flags: Int): PackageInfo {
+  fun getPackageInfo(packageName: String, flags: Int): PackageInfo = getPackageInfo(packageName, flags.toLong())
+
+  fun getPackageInfo(packageName: String, flags: Long): PackageInfo {
     return if (OsUtils.atLeastT()) {
       SystemServices.packageManager.getPackageInfo(
         packageName,
-        PackageManager.PackageInfoFlags.of(flags.toLong())
+        PackageManager.PackageInfoFlags.of(flags)
       )
     } else {
-      SystemServices.packageManager.getPackageInfo(packageName, flags)
+      SystemServices.packageManager.getPackageInfo(packageName, flags.toInt())
     }
   }
 
@@ -62,13 +64,7 @@ object PackageManagerCompat {
         SystemServices.packageManager.getInstalledApplications(flags.toInt())
       }
       // Abort on any failed lookup: a partial list can delete valid app records.
-      applications.map { app ->
-        if (OsUtils.atLeastT()) {
-          SystemServices.packageManager.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(flags))
-        } else {
-          SystemServices.packageManager.getPackageInfo(app.packageName, flags.toInt())
-        }
-      }
+      applications.map { app -> getPackageInfo(app.packageName, flags) }
     }
   }
 

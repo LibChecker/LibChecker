@@ -7,7 +7,7 @@ import java.util.Date
 
 object AndroidVersions {
   val versions = listOf(
-    Node(Build.VERSION_CODES.CUR_DEVELOPMENT, "Developing", "", null, Date()),
+    Node(Build.VERSION_CODES.CUR_DEVELOPMENT, "Developing", "", null, null),
     Node(1, "Base", "1.0", null, getDate(2008, 9)),
     Node(2, "Base MR1", "1.1", null, getDate(2009, 2)),
     Node(3, "Cupcake", "1.5", null, getDate(2009, 4)),
@@ -44,11 +44,18 @@ object AndroidVersions {
     Node(34, "UpsideDownCake", "14", R.drawable.ic_android_u, getDate(2023, 10)),
     Node(35, "Vanilla Ice Cream", "15", R.drawable.ic_android_v, getDate(2024, 10)),
     Node(36, "Baklava", "16", R.drawable.ic_android_baklava, getDate(2025, 6)),
-    Node(37, "Cinnamon Bun", "17", R.drawable.ic_android_cinnamon_bun, getDate(2026, 6))
+    Node(37, "Cinnamon Bun", "17", R.drawable.ic_android_cinnamon_bun, getDate(2026, 6)),
+    Node(38, null, "18", null, null)
   )
 
   val simpleVersions = versions.associate {
-    it.version to it.versionName.takeWhile { c -> c != ' ' }
+    it.version to it.versionName.takeWhile { c -> c != ' ' }.ifEmpty { it.codeName.orEmpty() }
+  }
+
+  fun formatSdkInfo(version: Int, showAndroidVersion: Boolean): String {
+    if (version <= 0) return "?"
+    val release = if (showAndroidVersion) simpleVersions[version] else null
+    return if (release.isNullOrBlank()) version.toString() else "$version ($release)"
   }
 
   private fun getDate(year: Int, month: Int): Date {
@@ -60,9 +67,9 @@ object AndroidVersions {
 
   data class Node(
     val version: Int,
-    val codeName: String,
+    val codeName: String?,
     val versionName: String,
     val iconRes: Int?,
-    val releaseDate: Date
+    val releaseDate: Date?
   )
 }

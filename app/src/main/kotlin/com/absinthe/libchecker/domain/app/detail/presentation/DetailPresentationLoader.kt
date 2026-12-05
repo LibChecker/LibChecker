@@ -79,9 +79,9 @@ class DetailPresentationLoader(
     val compileSdkVersion = apkPreviewInfo?.compileSdkVersion ?: packageInfo.getCompileSdkVersion()
     val packageSize = getAppDetailPackageSize(packageInfo, apkPreviewInfo, packageState.isApkPreview, isApk = packageState.isApk)
     AppDetailHeaderExtraInfo(
-      targetSdkInfo = formatSdkInfo(targetSdkVersion, showAndroidVersion),
-      minSdkInfo = formatSdkInfo(minSdkVersion, showAndroidVersion),
-      compileSdkInfo = formatSdkInfo(compileSdkVersion, showAndroidVersion),
+      targetSdkInfo = AndroidVersions.formatSdkInfo(targetSdkVersion, showAndroidVersion),
+      minSdkInfo = AndroidVersions.formatSdkInfo(minSdkVersion, showAndroidVersion),
+      compileSdkInfo = AndroidVersions.formatSdkInfo(compileSdkVersion, showAndroidVersion),
       sizeInfo = packageSize.totalSize.sizeToString(context, showBytes = false),
       hasSplits = packageSize.hasSplits,
       sharedUserId = packageInfo.sharedUserId
@@ -228,11 +228,5 @@ class DetailPresentationLoader(
       abi = abi,
       abiSet = abiSet.sortedByDescending { it == abi || NativeLibraryAnalyzer.isAbi64Bit(it) }
     )
-  }
-
-  private fun formatSdkInfo(version: Int, showAndroidVersion: Boolean): String {
-    if (version <= 0) return "?"
-    val release = if (showAndroidVersion) AndroidVersions.simpleVersions[version] else null
-    return if (release.isNullOrBlank()) version.toString() else "$version ($release)"
   }
 }

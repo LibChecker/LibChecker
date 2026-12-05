@@ -49,7 +49,8 @@ class SyncAppListChangesUseCase(
         }
 
         is PackageChangeState.Added, is PackageChangeState.Replaced -> {
-          val packageInfo = installedAppRepository.getPackageInfo(currentState.packageName) ?: continue
+          // The package observer updates this user-scoped map before emitting the change.
+          val packageInfo = installedAppRepository.getApplicationMap()[currentState.packageName] ?: continue
           runCatching {
             // A reinstall or immediate upgrade can collapse into a single event.
             appListRepository.upsertItem(appListItemFactory.create(packageInfo, true))

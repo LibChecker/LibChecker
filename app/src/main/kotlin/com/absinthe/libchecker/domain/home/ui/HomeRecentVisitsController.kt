@@ -49,8 +49,9 @@ internal class HomeRecentVisitsController(
     for (index in 0 until navView.menu.size()) {
       val id = navView.menu.getItem(index).itemId
       val tab = navView.findViewById<View>(id) ?: continue
+      // Material can restore the title tooltip when it rebinds an existing tab.
+      if (tab.tooltipText != null) tab.tooltipText = null
       if (boundRecentVisitTabs.put(tab, Unit) != null) continue
-      tab.tooltipText = null
       if (id == R.id.navigation_app_list || id == R.id.navigation_classify) {
         val libraries = id == R.id.navigation_classify
         tab.setOnLongClickListener {

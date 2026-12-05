@@ -124,7 +124,8 @@ internal fun View.legacySnapshotRipple(strokeWidth: Float = 0f): RippleDrawable 
   InsetDrawable(
     G2PillDrawable(
       fillColor = Color.WHITE,
-      strokeColor = Color.WHITE,
+      // A zero-width Paint stroke still draws a one-pixel hairline outside the mask.
+      strokeColor = if (strokeWidth > 0f) Color.WHITE else null,
       strokeWidth = strokeWidth,
       cornerRadius = LEGACY_CARD_CORNER_RADIUS
     ),

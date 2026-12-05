@@ -3,6 +3,7 @@ package com.absinthe.libchecker.database.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.database.LCDatabase
@@ -39,8 +40,10 @@ class RoomBackupInstrumentedTest {
     val legacyBackup = createLegacyPlainSqliteBackup()
     var restoreResult: RestoreResult? = null
 
+    // Restore closes the supplied database; never close the application's shared instance.
+    val database = Room.databaseBuilder(context, LCDatabase::class.java, TEST_DATABASE_NAME).build()
     RoomBackup(context)
-      .database(LCDatabase.getDatabase(), TEST_DATABASE_NAME)
+      .database(database, TEST_DATABASE_NAME)
       .backupLocation(RoomBackup.BACKUP_FILE_LOCATION_CUSTOM_FILE)
       .backupLocationCustomFile(legacyBackup)
       .onCompleteListener { success, message, exitCode ->
