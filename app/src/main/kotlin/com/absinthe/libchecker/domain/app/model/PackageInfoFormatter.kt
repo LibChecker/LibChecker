@@ -156,10 +156,7 @@ object PackageInfoFormatter {
         scale(0.8f) {
           append("Target: ")
         }
-        append(target.toString())
-        if (showAndroidVersion) {
-          append(" (${AndroidVersions.simpleVersions[target]})")
-        }
+        append(AndroidVersions.formatSdkInfo(target, showAndroidVersion))
       }
 
       if (showMin) {
@@ -169,10 +166,7 @@ object PackageInfoFormatter {
         scale(0.8f) {
           append(" Min: ")
         }
-        append(min.toString())
-        if (showAndroidVersion) {
-          append(" (${AndroidVersions.simpleVersions[min]})")
-        }
+        append(AndroidVersions.formatSdkInfo(min, showAndroidVersion))
       }
 
       if (showCompile) {
@@ -183,10 +177,7 @@ object PackageInfoFormatter {
           append(" Compile: ")
         }
 
-        append(compile.toString().takeIf { it != "0" } ?: "?")
-        if (showAndroidVersion) {
-          append(" (${AndroidVersions.simpleVersions[compile] ?: "?"})")
-        }
+        append(AndroidVersions.formatSdkInfo(compile, showAndroidVersion))
       }
     }
   }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
@@ -602,7 +603,14 @@ class RecentVisitsInstrumentedTest {
         assertTrue(row.performLongClick())
         assertFalse(row.isAttachedToWindow)
       }
-      SystemClock.sleep(260L)
+      assertTrue(
+        "Removal resize did not finish",
+        waitUntil {
+          (popup.field("resizeAnimator") as? android.animation.ValueAnimator)?.isRunning != true &&
+            surface.height == (popup.field("surfaceBounds") as Rect).height()
+        }
+      )
+      instrumentation.waitForIdleSync()
       val removalFrame = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
       try {
         var solidPixels = 0
@@ -629,7 +637,9 @@ class RecentVisitsInstrumentedTest {
   private fun checkBlurTransition(popup: RecentVisitsPopup, sharpEnergy: Long) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val applyProgress = popup.javaClass.getDeclaredMethod("applyProgress", Float::class.javaPrimitiveType).apply { isAccessible = true }
+    val scrim = checkNotNull(popup.field("backdrop")).field("scrimPaint") as Paint
     var previous: FloatArray? = null
+    var previousTransmission = 1.0
     var largestChange = 0.0
     // Small radius changes near the end exposed the sampling jitter; also exercise reversal.
     for (step in (80..100) + (99 downTo 80)) {
@@ -657,12 +667,18 @@ class RecentVisitsInstrumentedTest {
           }
           sum / 48f
         }
+        // Compensate only for the black scrim's actual 8-bit alpha, not arbitrary brightness jumps.
+        var transmission = 0.0
+        instrumentation.runOnMainSync { transmission = 255.0 - scrim.alpha }
+        assertTrue("Opaque backdrop at $progress", transmission > 0)
         previous?.let { before ->
-          val change = samples.indices.sumOf { abs(samples[it] - before[it]).toDouble() } / samples.size
+          val scale = transmission / previousTransmission
+          val change = samples.indices.sumOf { abs(samples[it] - before[it] * scale) } / samples.size
           largestChange = maxOf(largestChange, change)
           assertTrue("Backdrop jumped at $progress: mean change=$change", change < .35)
         }
         previous = samples
+        previousTransmission = transmission
       } finally {
         frame.recycle()
       }

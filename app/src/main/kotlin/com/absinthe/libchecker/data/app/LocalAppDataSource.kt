@@ -8,7 +8,6 @@ import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
@@ -22,6 +21,7 @@ class LocalAppDataSource(
 
   private val applicationsLock = ReentrantReadWriteLock()
   private val applicationMap: MutableMap<String, PackageInfo> = linkedMapOf()
+  private val packageFlags = if (OsUtils.atLeastV()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0L
   private var applicationListSnapshot: List<PackageInfo> = emptyList()
   private var applicationMapSnapshot: Map<String, PackageInfo> = emptyMap()
   private var applicationsLoaded: Boolean = false
@@ -88,18 +88,22 @@ class LocalAppDataSource(
 
   private fun loadApplications(): List<PackageInfo> {
     Timber.d("loadApplications start")
-    val flags = if (OsUtils.atLeastV()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0L
-    val list = readInstalledPackages(flags)
+    val list = readInstalledPackages(packageFlags)
     Timber.d("loadApplications end, apps count: ${list.size}")
     return list
   }
 
   private fun loadPackageInfo(packageName: String): PackageInfo? {
-    return runCatching { PackageUtils.getPackageInfo(packageName) }.getOrNull()
+    // Include hidden apps, but check installation before any archive parsing can replace their flags.
+    val flags = packageFlags or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
+    return runCatching { PackageManagerCompat.getPackageInfo(packageName, flags) }.getOrNull()
   }
 
   private fun PackageInfo.isVisiblePackageInfo(): Boolean {
-    return applicationInfo?.sourceDir != null || applicationInfo?.publicSourceDir != null || isArchivedPackage()
+    if (isArchivedPackage()) return true
+    val info = applicationInfo ?: return false
+    // A per-package lookup can expose a system APK path even when it isn't installed for this user.
+    return info.flags and ApplicationInfo.FLAG_INSTALLED != 0 && (info.sourceDir != null || info.publicSourceDir != null)
   }
 
   /**

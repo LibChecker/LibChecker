@@ -118,10 +118,11 @@ class SharedChartDataSourceInstrumentedTest {
     assertFalse(binary.getChartSourceItems().getValue(0).isGrayIcon)
     assertTrue(binary.getChartSourceItems().getValue(1).isGrayIcon)
     assertEquals(icon, binary.getChartSourceItems().getValue(0).statisticIcon)
+    instrumentation.runOnMainSync { assertEquals(2, pie.data!!.entryCount) }
     binaryData = BinaryStatisticChartData(emptyList(), emptyList())
     binary.fillChartView(pie) {}
     assertTrue(binary.getListByXValue(0).isEmpty())
     assertTrue(binary.getItemChipsByXValue(0).isEmpty())
-    instrumentation.runOnMainSync { assertEquals(2, pie.data!!.entryCount) }
+    instrumentation.runOnMainSync { assertTrue(pie.isEmpty) }
   }
 }

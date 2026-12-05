@@ -2,6 +2,7 @@ package com.absinthe.libchecker.data.app
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import androidx.test.filters.SdkSuppress
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -10,10 +11,37 @@ import org.junit.Test
 
 class LocalAppDataSourceInstrumentedTest {
   @Test
+  @SdkSuppress(minSdkVersion = 35)
+  fun archivedPackageRemainsVisibleWithoutAnInstalledApk() {
+    val archived = object : PackageInfo() {
+      override fun getArchiveTimeMillis() = 1L
+    }.apply { packageName = "archived" }
+    val source = LocalAppDataSource { listOf(archived) }
+    assertSame(archived, source.getApplicationMap(false)["archived"])
+  }
+
+  @Test
+  fun systemApkPathDoesNotProveInstallationAndDisabledAppsStayVisible() {
+    fun systemApp(name: String, installed: Boolean) = PackageInfo().apply {
+      packageName = name
+      applicationInfo = ApplicationInfo().apply {
+        sourceDir = "/system/app/$name.apk"
+        enabled = false
+        flags = ApplicationInfo.FLAG_SYSTEM or if (installed) ApplicationInfo.FLAG_INSTALLED else 0
+      }
+    }
+    val source = LocalAppDataSource { listOf(systemApp("absent", false), systemApp("disabled", true)) }
+    assertEquals(setOf("disabled"), source.getApplicationMap(false).keys)
+  }
+
+  @Test
   fun failedRefreshKeepsLastCompleteCacheAndCanRetry() {
     val first = PackageInfo().apply {
       packageName = "first"
-      applicationInfo = ApplicationInfo().apply { sourceDir = "/first.apk" }
+      applicationInfo = ApplicationInfo().apply {
+        flags = ApplicationInfo.FLAG_INSTALLED
+        sourceDir = "/first.apk"
+      }
     }
     var scan: () -> List<PackageInfo> = { listOf(first) }
     val source = LocalAppDataSource { scan() }

@@ -435,7 +435,7 @@ class ChartFragment :
   }
 
   private fun getDistDashboardSubtitle(time: String): String {
-    var androidVersion = AndroidVersions.simpleVersions[Build.VERSION.SDK_INT]
+    var androidVersion = AndroidVersions.simpleVersions[Build.VERSION.SDK_INT] ?: Build.VERSION.RELEASE
     if (OsUtils.atLeastBaklava()) {
       val minor = Build.getMinorSdkVersion(Build.VERSION.SDK_INT_FULL)
       if (minor > 0) {

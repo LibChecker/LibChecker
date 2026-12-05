@@ -16,8 +16,18 @@ class BuildAndroidVersionLabelDisplayDataUseCaseTest {
     assertEquals("Vanilla Ice Cream, 15, 2024-01", useCase(node)?.text)
   }
 
+  @Test
+  fun `keeps development and unknown SDKs distinct from Android 18`() {
+    assertEquals("38 (18)", AndroidVersions.formatSdkInfo(38, true))
+    assertEquals("10000 (Developing)", AndroidVersions.formatSdkInfo(10000, true))
+    assertEquals("10000", AndroidVersions.formatSdkInfo(10000, false))
+    assertEquals("99", AndroidVersions.formatSdkInfo(99, true))
+    assertEquals("?", AndroidVersions.formatSdkInfo(0, true))
+    assertEquals("Android 18", useCase(AndroidVersions.versions.single { it.version == 38 })?.text)
+    assertEquals("Developing", useCase(AndroidVersions.versions.single { it.version == 10000 })?.text)
+  }
+
   private val useCase = BuildAndroidVersionLabelDisplayDataUseCase(
-    sdkInt = 35,
     formatReleaseDate = { "2024-01" }
   )
 
@@ -60,7 +70,7 @@ class BuildAndroidVersionLabelDisplayDataUseCaseTest {
 
   @Test
   fun `formats release date using default formatter`() {
-    val defaultUseCase = BuildAndroidVersionLabelDisplayDataUseCase(sdkInt = 35)
+    val defaultUseCase = BuildAndroidVersionLabelDisplayDataUseCase()
     val display = defaultUseCase(
       AndroidVersions.Node(
         version = 35,

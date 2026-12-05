@@ -1,5 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.detail.ui.view
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.view.View
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,7 +22,7 @@ import org.junit.runner.RunWith
 class SnapshotDetailHorizontalAlignmentInstrumentedTest {
 
   @Test
-  fun alignsExpansionArrowCenterWithStatusIndicatorCenter() {
+  fun alignsExpansionArrowWithVisibleStatusIndicatorStart() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     instrumentation.runOnMainSync {
@@ -57,11 +60,12 @@ class SnapshotDetailHorizontalAlignmentInstrumentedTest {
         itemView.layout(0, 0, itemView.measuredWidth, itemView.measuredHeight)
 
         val statusIndicator = itemView.getChildAt(STATUS_INDICATOR_CHILD_INDEX)
-        assertEquals(
-          expansionArrow.x + expansionArrow.width / 2f,
-          statusIndicator.x + statusIndicator.width / 2f,
-          0f
-        )
+        val bitmap = Bitmap.createBitmap(statusIndicator.width, statusIndicator.height, Bitmap.Config.ARGB_8888)
+        statusIndicator.draw(Canvas(bitmap))
+        val firstVisibleColumn = (0 until bitmap.width).first { x ->
+          (0 until bitmap.height).any { y -> Color.alpha(bitmap.getPixel(x, y)) >= 128 }
+        }
+        assertEquals(expansionArrow.x, statusIndicator.x + firstVisibleColumn, 1f)
       }
     }
   }
