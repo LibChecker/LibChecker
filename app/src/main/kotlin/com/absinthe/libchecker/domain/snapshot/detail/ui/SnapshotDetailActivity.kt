@@ -37,6 +37,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotReportExport
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailReportHeader
 import com.absinthe.libchecker.domain.snapshot.detail.model.chooseSnapshotReportExportTarget
+import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.SnapshotDetailAdapter
 import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.SnapshotDetailRow
@@ -44,7 +45,6 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.interactionPoli
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotPackageChangeView
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
@@ -62,7 +62,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -82,14 +82,12 @@ class SnapshotDetailActivity :
   private lateinit var entity: SnapshotDiffItem
   private lateinit var snapshotTitleDisplayData: SnapshotTitleDisplayData
 
-  private val snapshotSettings: SnapshotSettingsRepository by inject()
-  private val legacyDetail by lazy { snapshotSettings.legacyDetail }
+  private val legacyDetail by lazy { viewModel.legacyDetail }
   private val adapter by lazy {
     SnapshotDetailAdapter(::showSnapshotDetailLibraryDialog, legacyDetail)
   }
-  private val viewModel: SnapshotViewModel by viewModel()
+  private val viewModel: SnapshotDetailViewModel by viewModel()
   private val buildSnapshotTitleDisplayData: BuildSnapshotTitleDisplayDataUseCase by inject()
-  private val payloadRepository: SnapshotDetailPayloadRepository by inject()
   private val _icon by unsafeLazy {
     IntentCompat.getParcelableExtra<Bitmap>(
       intent,
@@ -111,14 +109,7 @@ class SnapshotDetailActivity :
     super.onCreate(savedInstanceState)
 
     lifecycleScope.launch {
-      val loaded = try {
-        intent.getStringExtra(EXTRA_PAYLOAD_ID)?.let { payloadRepository.load(it) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.e(e, "Failed to load snapshot detail")
-        null
-      }
+      val loaded = viewModel.loadPayload(intent.getStringExtra(EXTRA_PAYLOAD_ID))
       if (loaded == null) {
         showToast(R.string.toast_cant_open_app)
         finish()
@@ -126,26 +117,18 @@ class SnapshotDetailActivity :
       }
       entity = loaded
       val diffTextStyle = buildDiffTextStyle()
-      initView(diffTextStyle)
-      lifecycleScope.launch {
-        GlobalValues.ruleLanguage.collectLatest {
-          viewModel.snapshotDetailContentFlow.emit(
-            viewModel.buildDiffDetailContent(
-              entity,
-              if (legacyDetail) {
-                diffTextStyle.copy(
-                  highlightColor = null,
-                  emphasizeDiffs = false,
-                  arrowColor = Color.BLACK,
-                  metricDeltaColor = Color.BLACK
-                )
-              } else {
-                diffTextStyle
-              }
-            )
-          )
-        }
+      val sectionStyle = if (legacyDetail) {
+        diffTextStyle.copy(
+          highlightColor = null,
+          emphasizeDiffs = false,
+          arrowColor = Color.BLACK,
+          metricDeltaColor = Color.BLACK
+        )
+      } else {
+        diffTextStyle
       }
+      viewModel.show(entity, sectionStyle)
+      initView(diffTextStyle)
     }
   }
 
@@ -271,7 +254,7 @@ class SnapshotDetailActivity :
       }
     }
 
-    viewModel.snapshotDetailContentFlow.onEach { content ->
+    viewModel.sections.filterNotNull().onEach { content ->
       content.forEach { section ->
         recordDetailComponentCount(section.type, section.items.size)
       }
@@ -282,12 +265,12 @@ class SnapshotDetailActivity :
 
   private fun buildDiffTextStyle(): SnapshotDetailDiffTextStyle {
     return SnapshotDetailDiffTextStyle(
-      highlightColor = if ((viewModel.getSnapshotOptions() and SnapshotOptions.DIFF_HIGHLIGHT) > 0) {
+      highlightColor = if ((viewModel.options and SnapshotOptions.DIFF_HIGHLIGHT) > 0) {
         getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
       } else {
         null
       },
-      emphasizeDiffs = (viewModel.getSnapshotOptions() and SnapshotOptions.DIFF_EMPHASIS) > 0,
+      emphasizeDiffs = (viewModel.options and SnapshotOptions.DIFF_EMPHASIS) > 0,
       arrowColor = getColorByAttr(MaterialR.attr.colorOnSurface),
       metricDeltaColor = getColorByAttr(MaterialR.attr.colorOnSurface)
     )
@@ -325,7 +308,7 @@ class SnapshotDetailActivity :
     binding.snapshotTitle.setFallbackIcon()
     binding.collapsedToolbarTitle.setFallbackIcon()
     lifecycleScope.launch {
-      when (val iconSource = viewModel.getSnapshotPackageIconSources(listOf(entity.packageName))[entity.packageName]) {
+      when (val iconSource = viewModel.iconSource(entity.packageName)) {
         null -> {
           binding.snapshotTitle.setFallbackIcon()
           binding.collapsedToolbarTitle.setFallbackIcon()

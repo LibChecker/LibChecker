@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 interface SnapshotRepository {
   fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?>
 
+  fun observeTimeStamps(): Flow<List<TimeStampItem>>
   suspend fun getTimeStamps(): List<TimeStampItem>
   suspend fun getTimeStamp(timestamp: Long): TimeStampItem?
   suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int>

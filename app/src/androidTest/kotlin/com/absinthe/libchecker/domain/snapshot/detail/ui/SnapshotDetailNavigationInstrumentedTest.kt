@@ -171,6 +171,7 @@ class SnapshotDetailNavigationInstrumentedTest {
     val directory = File(context.cacheDir, "snapshot_details")
     val components = (1..30000).joinToString(prefix = "[", postfix = "]") { "\"com.example.Activity$it\"" }
     val item = snapshotDiffItem().copy(
+      servicesDiff = SnapshotDiffItem.DiffNode("[]", """["com.example.RestoredService"]"""),
       activitiesDiff = SnapshotDiffItem.DiffNode(components, components)
     )
     val id = FileSnapshotDetailPayloadRepository(directory).save(item)
@@ -187,12 +188,15 @@ class SnapshotDetailNavigationInstrumentedTest {
 
   private fun awaitPayload(scenario: ActivityScenario<SnapshotDetailActivity>) {
     repeat(100) {
-      var packageName: String? = null
-      scenario.onActivity { packageName = it.requirePackageName() }
-      if (packageName == "com.example") return
+      var rendered = false
+      scenario.onActivity { activity ->
+        rendered = activity.requirePackageName() == "com.example" &&
+          activity.binding.list.descendants.filterIsInstance<TextView>().any { it.isShown && "RestoredService" in it.text }
+      }
+      if (rendered) return
       Thread.sleep(100)
     }
-    throw AssertionError("Snapshot detail did not load its payload")
+    throw AssertionError("Snapshot detail did not render the restored service change")
   }
 
   @Test fun multiMegabyteComparisonUsesSmallParcelAndRestoresWithoutMemoryCache() = runBlocking {
