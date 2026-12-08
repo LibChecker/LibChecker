@@ -10,6 +10,9 @@ import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.data.app.WorkerFeatureInitializationRepository
+import com.absinthe.libchecker.data.app.export.AndroidExportDocumentStore
+import com.absinthe.libchecker.data.app.export.AndroidExportIconSource
+import com.absinthe.libchecker.data.app.export.AndroidExportPackageSource
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
@@ -17,7 +20,10 @@ import com.absinthe.libchecker.domain.app.list.export.AppListExportMetadata
 import com.absinthe.libchecker.domain.app.list.export.BuildAppExportNativeLibrariesUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListToUriUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
+import com.absinthe.libchecker.domain.app.list.export.ExportDocumentStore
+import com.absinthe.libchecker.domain.app.list.export.ExportIconSource
 import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
+import com.absinthe.libchecker.domain.app.list.export.ExportPackageSource
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
@@ -59,9 +65,12 @@ val appListModule = module {
   factory { GetAppListContentUseCase(androidContext(), get(), get(), get()) }
   factory { HandleAppListSearchCommandUseCase(get()) }
   factory { GetAppListPackageStatesUseCase(get()) }
+  factory<ExportDocumentStore> { AndroidExportDocumentStore(androidContext().contentResolver) }
+  factory<ExportIconSource> { AndroidExportIconSource(androidContext().packageManager) }
+  factory<ExportPackageSource> { AndroidExportPackageSource() }
   factory { BuildAppExportNativeLibrariesUseCase() }
   factory {
-    ExportInstalledAppsToUriUseCase(androidContext(), androidContext().contentResolver, get(), get())
+    ExportInstalledAppsToUriUseCase(androidContext(), get(), get(), get(), get(), get())
   }
   factory { BuildAppListItemViewStatesUseCase(androidContext(), get(), get()) }
   factory { BuildAppListUpdatePlanUseCase() }

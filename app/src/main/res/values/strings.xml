@@ -153,6 +153,13 @@
   <string name="reload_apps_summary">Recommended to use when the app list is shown abnormally</string>
   <string name="export_log_summary">Export the log file of the app</string>
   <string name="export_apps_webui_tip">Exported apps can be viewed on the WebUI</string>
+  <string name="export_apps_partial">Exported %1$d apps. Some details were unavailable for %2$d apps.</string>
+  <string name="export_apps_empty">There are no apps to export.</string>
+  <string name="export_apps_residual">An incomplete file may remain in the selected location.</string>
+  <string name="export_apps_cancelling">Cancelling export…</string>
+  <string name="export_apps_icons">Saving app icons…</string>
+  <string name="export_apps_reports">Collecting app details…</string>
+  <string name="export_apps_finishing">Finishing export…</string>
   <string name="export_apps_start">Start</string>
   <string name="export_apps_success">Exported %1$d apps</string>
   <string name="export_apps_failed">Failed to export apps: %1$s</string>

@@ -34,7 +34,10 @@ data class ParsedIntentFilter(
 
 object IntentFilterUtils {
 
-  fun parseComponentsFromApk(apkPath: String): List<ParsedComponent> {
+  fun parseComponentsFromApk(apkPath: String): List<ParsedComponent> = readComponentsFromApk(apkPath).orEmpty()
+
+  // A missing manifest or failed fallback is distinct from a valid manifest without filters.
+  internal fun readComponentsFromApk(apkPath: String): List<ParsedComponent>? {
     return runCatching {
       parseComponentsFromManifest(apkPath)
     }.getOrElse {
@@ -43,9 +46,9 @@ object IntentFilterUtils {
     }
   }
 
-  private fun parseComponentsFromManifest(apkPath: String): List<ParsedComponent> {
+  private fun parseComponentsFromManifest(apkPath: String): List<ParsedComponent>? {
     val bytes = ZipFileCompat(File(apkPath)).use { zip ->
-      val entry = zip.getEntry("AndroidManifest.xml") ?: return emptyList()
+      val entry = zip.getEntry("AndroidManifest.xml") ?: return null
       zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it, entry.size)) }
     }
     return parseComponentsFromManifest(bytes).filter { it.intentFilters.isNotEmpty() }
@@ -65,7 +68,7 @@ object IntentFilterUtils {
     return parsedComponents
   }
 
-  private fun parseComponentsWithPackageParser(apkPath: String): List<ParsedComponent> {
+  private fun parseComponentsWithPackageParser(apkPath: String): List<ParsedComponent>? {
     val parsedComponents = mutableListOf<ParsedComponent>()
 
     val parser = PackageParser()
@@ -76,7 +79,7 @@ object IntentFilterUtils {
       )
     }.onFailure {
       logParseFailure("APK", apkPath, it)
-    }.getOrNull() ?: return emptyList()
+    }.getOrNull() ?: return null
 
     val allComponents = mutableListOf<Pair<Int, List<PackageParser.Component<*>>>>()
     allComponents.add(ACTIVITY to pkg.activities)
