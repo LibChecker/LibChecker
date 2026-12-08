@@ -30,6 +30,12 @@ before invoking the wrapper instead of using the POSIX inline assignment.
 - Format check: `./gradlew spotlessCheck`
 - Apply Kotlin/Gradle formatting: `./gradlew spotlessApply`
 - Fast Kotlin compile: `./gradlew :app:compileFossDebugKotlin`
+- Architecture checks: run `./gradlew :app:checkArchitectureBoundaries :app:testFossDebugUnitTest --tests '*architecture.*' --tests '*RuleBundleStoreTest'`.
+  Gradle checks production variant graphs and Rules asset ownership. JVM tests
+  inspect compiled App dependencies. Remove obsolete member entries from
+  `app/src/test/resources/architecture-baseline.txt` as UI persistence moves
+  behind use cases. Review each exception explicitly. Keep the required test
+  names in `.github/scripts/unit_coverage.py` aligned when renaming checks.
 - JVM tests: `./gradlew :app:testFossDebugUnitTest`
   Add `--tests '<fully-qualified-test-class>'` for a focused run.
 - Build a runnable debug APK: `./gradlew :app:assembleFossDebug`

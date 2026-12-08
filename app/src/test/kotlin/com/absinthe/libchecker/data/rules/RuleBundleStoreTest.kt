@@ -26,6 +26,13 @@ class RuleBundleStoreTest {
     assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", file.sha256())
   }
 
+  @Test fun publishedBundleOwnsExactlyOneDatabaseAndMetadata() {
+    ZipFile(File(requireNotNull(System.getProperty("rulesBundleAar")))).use { aar ->
+      val entries = aar.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("assets/lcrules/") }
+      assertEquals(listOf("assets/lcrules/v5/metadata.json", "assets/lcrules/v5/rules.db"), entries.map { it.name }.sorted().toList())
+    }
+  }
+
   private val archive: File by lazy {
     temporary.newFile("android-v5.zip").also { archive ->
       ZipFile(File(requireNotNull(System.getProperty("rulesBundleAar")))).use { aar ->

@@ -52,7 +52,7 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Test workflow scripts
         run: python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py'
-      - run: ./gradlew --non-interactive spotlessCheck
+      - run: ./gradlew --non-interactive spotlessCheck :app:checkArchitectureBoundaries
 
   unit:
     name: JVM tests and coverage
