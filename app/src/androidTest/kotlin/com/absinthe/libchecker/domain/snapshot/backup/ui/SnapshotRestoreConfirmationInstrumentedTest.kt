@@ -1,0 +1,64 @@
+package com.absinthe.libchecker.domain.snapshot.backup.ui
+
+import android.content.Intent
+import android.os.SystemClock
+import android.widget.Button
+import androidx.core.content.FileProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.view.inspector.WindowInspectorCompat
+import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.home.ui.MainActivity
+import java.io.File
+import org.junit.Test
+
+class SnapshotRestoreConfirmationInstrumentedTest {
+  @Test
+  fun externalDatabaseRequiresConfirmationAfterRecreation() {
+    checkConfirmation("SQLite format 3\u0000", R.string.album_replace_database)
+  }
+
+  @Test
+  fun externalArchiveRequiresConfirmationAfterRecreation() {
+    checkConfirmation("archive", R.string.album_merge_archive)
+  }
+
+  private fun checkConfirmation(content: String, action: Int) {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val file = File.createTempFile("confirmation", ".lcss", context.cacheDir)
+    try {
+      file.writeText(content)
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      val intent = Intent(context, MainActivity::class.java)
+        .setAction(Intent.ACTION_VIEW)
+        .setData(uri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        awaitConfirmation(scenario, action, cancel = false)
+        scenario.recreate()
+        awaitConfirmation(scenario, action, cancel = true)
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  private fun awaitConfirmation(scenario: ActivityScenario<MainActivity>, action: Int, cancel: Boolean) {
+    val deadline = SystemClock.elapsedRealtime() + 15000
+    while (SystemClock.elapsedRealtime() < deadline) {
+      var found = false
+      scenario.onActivity { activity ->
+        val window = WindowInspectorCompat.getGlobalWindowViews().firstOrNull {
+          it.isShown && it.findViewById<Button>(android.R.id.button1)?.text == activity.getString(action)
+        } ?: return@onActivity
+        found = true
+        if (cancel) {
+          check(window.findViewById<Button>(android.R.id.button2).performClick())
+        }
+      }
+      if (found) return
+      SystemClock.sleep(100)
+    }
+    error("Missing restore confirmation for resource $action")
+  }
+}
