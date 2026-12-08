@@ -59,6 +59,29 @@ def summarize_sources(coverage, changed):
         print(f"\n{len(missing)} changed source files had no matching coverage entry.")
 
 
+def require_architecture_tests(suites):
+    expected = {
+        "architecture.ArchitectureTest": {
+            "productionBoundaries",
+            "detectsPersistenceInsideLambda",
+            "rejectsJavaViewField",
+            "distinguishesRetiredPackagesAndDaoAccessFromEntityBinding",
+            "exceptionsTrackMembersAndMultiplicityAcrossLineMoves",
+        },
+        "data.rules.RuleBundleStoreTest": {"publishedBundleOwnsExactlyOneDatabaseAndMetadata"},
+    }
+    for name, methods in expected.items():
+        executed = {
+            case.get("name")
+            for suite in suites
+            for case in suite.findall("testcase")
+            if case.get("classname") == "com.absinthe.libchecker." + name and case.find("skipped") is None
+        }
+        missing = methods - executed
+        if missing:
+            raise SystemExit(f"Missing or skipped architecture checks in {name}: {sorted(missing)}")
+
+
 def main(base):
     suites = [ET.parse(path).getroot() for path in Path("app/build/test-results/testFossDebugUnitTest").glob("TEST-*.xml")]
     if not suites:
@@ -73,6 +96,7 @@ def main(base):
         raise SystemExit("No JVM tests executed")
     if failed:
         raise SystemExit("JVM tests failed")
+    require_architecture_tests(suites)
     coverage = ET.parse("app/build/reports/coverage/test/foss/debug/report.xml")
     print("\n| Coverage | Covered | Total | Rate |\n|---|---:|---:|---:|")
     for kind in ("LINE", "BRANCH", "METHOD", "CLASS"):

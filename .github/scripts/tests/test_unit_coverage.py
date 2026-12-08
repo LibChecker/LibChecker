@@ -6,10 +6,21 @@ import unittest
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from unit_coverage import changed_lines, summarize_sources
+from unit_coverage import changed_lines, require_architecture_tests, summarize_sources
 
 
 class UnitCoverageTest(unittest.TestCase):
+    def test_missing_or_skipped_architecture_gate_fails(self):
+        with self.assertRaisesRegex(SystemExit, "productionBoundaries"):
+            require_architecture_tests([])
+        suite = ET.fromstring("""<testsuite>
+            <testcase classname="com.absinthe.libchecker.architecture.ArchitectureTest" name="productionBoundaries">
+                <skipped/>
+            </testcase>
+        </testsuite>""")
+        with self.assertRaisesRegex(SystemExit, "productionBoundaries"):
+            require_architecture_tests([suite])
+
     def test_only_added_executable_production_lines_contribute(self):
         changed = changed_lines("""diff --git a/A b/A
 +++ b/app/src/main/kotlin/example/A.kt

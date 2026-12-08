@@ -141,6 +141,7 @@ setupAppModule {
 }
 
 registerDistributionApks()
+registerAppBoundaries(rulesBundleTestData)
 
 androidComponents {
   onVariants { variant ->
@@ -193,6 +194,7 @@ dependencies {
   ksp(libs.androidX.room3.compiler)
   ksp(libs.androidX.appfunctions.compiler)
 
+  testImplementation(libs.archunit)
   testImplementation(libs.junit)
 
   androidTestImplementation(libs.androidX.room3.testing)

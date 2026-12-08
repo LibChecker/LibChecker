@@ -8,6 +8,8 @@ setupLibraryModule {
   enableKotlin = false
 }
 
+registerLibraryBoundaries()
+
 dependencies {
   annotationProcessor(libs.rikka.refine.compiler)
   compileOnly(libs.rikka.refine.annotation)
