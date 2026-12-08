@@ -1,0 +1,94 @@
+"""Summarize FOSS JVM coverage, including executable lines touched by a PR."""
+
+from collections import defaultdict
+from pathlib import Path
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+
+def changed_lines(diff):
+    changed = defaultdict(set)
+    path = None
+    for line in diff.splitlines():
+        if line.startswith("diff --git "):
+            path = None
+        elif line.startswith("+++ b/app/src/"):
+            parts = line[6:].split("/", 4)
+            if len(parts) == 5 and parts[2] in ("main", "foss") and parts[3] in ("java", "kotlin"):
+                path = parts[4]
+        elif path and line.startswith("@@ "):
+            match = re.search(r"\+(\d+)(?:,(\d+))? @@", line)
+            start = int(match[1])
+            count = int(match[2] or 1)
+            if count:
+                changed[path].update(range(start, start + count))
+    return changed
+
+
+def rate(covered, total):
+    return f"{covered}/{total} ({covered / total:.1%})" if total else "—"
+
+
+def summarize_sources(coverage, changed):
+    groups = defaultdict(lambda: [0, 0, 0, 0])
+    missing = set(changed)
+    for package in coverage.findall("package"):
+        name = package.get("name")
+        area = "/".join(name.removeprefix("com/absinthe/libchecker/").split("/")[:2])
+        for source in package.findall("sourcefile"):
+            path = name + "/" + source.get("name")
+            missing.discard(path)
+            for line in source.findall("line"):
+                targets = [area]
+                if int(line.get("nr")) in changed.get(path, ()):
+                    targets.append("Changed lines")
+                for target in targets:
+                    counts = groups[target]
+                    counts[0] += int(line.get("ci")) > 0
+                    counts[1] += 1
+                    counts[2] += int(line.get("cb", 0))
+                    counts[3] += int(line.get("cb", 0)) + int(line.get("mb", 0))
+    print("\n| Source area | Lines | Branches |\n|---|---:|---:|")
+    if changed:
+        groups.setdefault("Changed lines", [0, 0, 0, 0])
+    for name, (covered, total, branches, branch_total) in sorted(groups.items()):
+        print(f"| {name} | {rate(covered, total)} | {rate(branches, branch_total)} |")
+    if missing:
+        print(f"\n{len(missing)} changed source files had no matching coverage entry.")
+
+
+def main(base):
+    suites = [ET.parse(path).getroot() for path in Path("app/build/test-results/testFossDebugUnitTest").glob("TEST-*.xml")]
+    if not suites:
+        raise SystemExit("Missing JVM test results")
+    total, failures, errors, skipped = (
+        sum(int(suite.get(key, 0)) for suite in suites)
+        for key in ("tests", "failures", "errors", "skipped")
+    )
+    failed = failures + errors
+    print(f"### FOSS JVM tests\n\n{total - failed - skipped} passed, {failed} failed, {skipped} skipped")
+    if total == skipped:
+        raise SystemExit("No JVM tests executed")
+    if failed:
+        raise SystemExit("JVM tests failed")
+    coverage = ET.parse("app/build/reports/coverage/test/foss/debug/report.xml")
+    print("\n| Coverage | Covered | Total | Rate |\n|---|---:|---:|---:|")
+    for kind in ("LINE", "BRANCH", "METHOD", "CLASS"):
+        counter = coverage.find(f"counter[@type='{kind}']")
+        if counter is None:
+            raise SystemExit(f"Missing {kind} coverage")
+        covered = int(counter.attrib["covered"])
+        total = covered + int(counter.attrib["missed"])
+        if not total:
+            raise SystemExit(f"Empty {kind} coverage")
+        print(f"| {kind.title()} | {covered} | {total} | {covered / total:.2%} |")
+    diff = subprocess.check_output(
+        ["git", "diff", "--unified=0", "--no-color", base, "--", "app/src/main", "app/src/foss"], text=True
+    ) if base else ""
+    summarize_sources(coverage, changed_lines(diff))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "")

@@ -51,6 +51,36 @@ before invoking the wrapper instead of using the POSIX inline assignment.
   to run one startup, app-list, or detail scenario.
 - App instrumented test:
   `ANDROID_SERIAL=<serial> ./gradlew :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=<TestClass#method>`
+- CI core instrumentation uses isolated Android 10 (API 29) and Android 17
+  (API 37, 16 KB pages) emulators. Set `API=29` or `API=37`, then run
+  `./gradlew ":app:coreApi${API}FossDebugAndroidTest" "-Pandroid.testInstrumentationRunnerArguments.class=$(python3 .github/scripts/core_android_tests.py "$API")"`.
+  If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
+  exists on disk, retry with `--no-daemon` to refresh SDK discovery.
+  Keep the selected suites self-contained. Missing suites and skipped cases fail CI.
+  Use generated APK fixtures and exported Room schemas for deterministic inputs.
+  After the managed suite, run `python3 .github/scripts/restart_restore.py --managed "$API"`
+  with ANDROID_HOME set. It boots a disposable copy for first launch and real
+  ProcessPhoenix restore. The debug restore activity is disabled by default.
+  API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.
+  After a mismatch, run `python3 .github/scripts/core_android_tests.py 37
+  app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi37`.
+  Inspect the actual PNG and same-size pixel diff under the report's
+  `screenshots/` directory before updating a baseline. CI archives these files.
+  Nightly CI runs checks and both emulator suites. Release builds and publishing
+  run only on their existing push, PR or manual paths.
+- JVM coverage summaries include executable changed lines on PRs. For a local
+  comparison run `python3 .github/scripts/unit_coverage.py HEAD` after generating
+  the coverage report. Instrumentation coverage is separate.
+- Compare two Jetpack Macrobenchmark JSON reports using
+  `python3 .github/scripts/compare_benchmarks.py baseline.json current.json`.
+  Keep the same physical device, OS build, workload, and compilation mode.
+  With the benchmark APKs installed and explicit permission for Jetpack's
+  test-package Android/media output, run
+  `python3 .github/scripts/record_benchmarks.py SERIAL HISTORY_DIR`.
+  Use a persistent host directory per workload. Each run saves the raw log and
+  JSON, then compares against the previous complete run for that serial.
+  Optional `--retry-percent N` repeats slower scenarios once and saves the
+  repeat separately. Restore the debug APK in place after device validation.
 - Device UI validation: prefer AndroMeld MCP Phone Screen sessions for visible
   launch, navigation, and UI-state checks. Use Gradle/adb for install and
   package-state operations only when needed. For performance/detail checks, use
@@ -80,7 +110,8 @@ only for new changes, failures, or unresolved concerns.
   (`compileSdk = 37`, `targetSdk = 37`, `minSdk = 26`).
 - `foss` is the default flavor. `market` adds Google/Firebase integrations.
 - Put JVM tests under `app/src/test` and device tests under
-  `app/src/androidTest`. CI does not currently run either suite.
+  `app/src/androidTest`. CI runs FOSS JVM tests with coverage using
+  `./gradlew -PunitCoverage :app:createFossDebugUnitTestCoverageReport`.
 - Version name/code come from `baseVersionName` plus git state in
   `build-logic/src/main/kotlin/Projects.kt`; build from a real git checkout.
 - CI runs workflow-script tests, `spotlessCheck`, and separate
@@ -184,6 +215,13 @@ Important `:app` boundaries:
   one-class-per-row adapter or provider hierarchies.
 - Room schema changes require a database version bump, migration or
   auto-migration, and updated `app/schemas/`.
+  Run `com.absinthe.libchecker.database.HistoricalMigrationInstrumentedTest`
+  after migration changes. It opens each exported schema through the production
+  migration chain and checks snapshot queries, comparison, and archive round trips.
+- Keep snapshot archive batches, deduplication, and timestamp updates in one
+  Room transaction. For whole-database restores, validate and migrate a staged
+  copy before closing the live database. Replace the file atomically and restart
+  after closing the shared Room instance, including when replacement fails.
 - UI controllers should not call `Repositories.lcRepository` directly for new
   or refactored paths; route persistence through ViewModels and domain use
   cases/repositories.

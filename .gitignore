@@ -92,3 +92,6 @@ app/.settings/org.eclipse.buildship.core.prefs
 
 # Local Perfetto trace processor wrapper
 trace_processor
+
+# Python workflow tests
+__pycache__/
