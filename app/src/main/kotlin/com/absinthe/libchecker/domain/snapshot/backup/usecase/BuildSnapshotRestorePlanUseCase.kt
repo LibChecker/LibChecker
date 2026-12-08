@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.snapshot.backup.usecase
 import android.content.ContentResolver
 import android.net.Uri
 import java.io.DataInputStream
+import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,6 +14,22 @@ class BuildSnapshotRestorePlanUseCase(
 
   suspend operator fun invoke(uri: Uri): SnapshotRestorePlan = withContext(Dispatchers.IO) {
     detectSnapshotRestorePlan(uri.path) { contentResolver.openInputStream(uri) }
+  }
+
+  internal suspend fun <T> withStagedBackup(
+    uri: Uri,
+    cacheDir: File,
+    consume: suspend (SnapshotRestorePlan, File) -> T
+  ): T = withContext(Dispatchers.IO) {
+    val file = File.createTempFile("snapshot-input-", ".tmp", cacheDir)
+    try {
+      requireNotNull(contentResolver.openInputStream(uri)).use { source ->
+        file.outputStream().use { source.copyTo(it) }
+      }
+      consume(detectSnapshotRestorePlan(uri.path) { file.inputStream() }, file)
+    } finally {
+      file.delete()
+    }
   }
 
   fun shouldRestoreFromLaunchUri(uri: Uri): Boolean {

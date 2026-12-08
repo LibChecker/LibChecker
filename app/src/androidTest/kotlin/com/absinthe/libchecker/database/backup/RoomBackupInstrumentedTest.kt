@@ -141,14 +141,27 @@ class RoomBackupInstrumentedTest {
       } finally {
         candidate.close()
       }
-      SQLiteDatabase.openOrCreateDatabase(incomplete, null).use { it.execSQL("DROP TABLE snapshot_table") }
-      for (file in listOf(damaged, createLegacyPlainSqliteBackup(), incomplete)) {
+      suspend fun assertRejected(file: File) {
         val result = requireNotNull(restore(Uri.fromFile(file), cache))
         assertFalse("${file.name}: ${result.message}", result.success)
         assertTrue(restarts.isEmpty())
         assertEquals(listOf(original), live.lcDao().getTimeStamps())
         live.lcDao().insert(original)
         assertTrue(cache.listFiles().orEmpty().isEmpty())
+      }
+
+      assertRejected(damaged)
+      assertRejected(createLegacyPlainSqliteBackup())
+      val intact = incomplete.readBytes()
+      val schemaChanges = listOf(
+        "DROP INDEX index_snapshot_table_timeStamp_packageName",
+        "ALTER TABLE snapshot_table ADD COLUMN unexpected TEXT",
+        "DROP TABLE snapshot_table"
+      )
+      for (change in schemaChanges) {
+        incomplete.writeBytes(intact)
+        SQLiteDatabase.openOrCreateDatabase(incomplete, null).use { it.execSQL(change) }
+        assertRejected(incomplete)
       }
 
       val result = requireNotNull(restore(Uri.fromFile(valid), cache))
@@ -169,6 +182,25 @@ class RoomBackupInstrumentedTest {
       damaged.delete()
       baseline.delete()
       cache.delete()
+    }
+  }
+
+  @Test
+  fun stagedRestoreUsesInspectedBytesEvenWhenSourceChanges() = runBlocking {
+    val source = File.createTempFile("external-", ".lcss", context.cacheDir)
+    val original = "SQLite format 3\u0000original"
+    try {
+      source.writeText(original)
+      val planner = BuildSnapshotRestorePlanUseCase(context.contentResolver)
+      val staged = planner.withStagedBackup(Uri.fromFile(source), context.cacheDir) { plan, file ->
+        assertEquals(SnapshotRestorePlan.DatabaseBackup, plan)
+        source.writeText("different contents")
+        assertEquals(original, file.readText())
+        file
+      }
+      assertFalse(staged.exists())
+    } finally {
+      source.delete()
     }
   }
 

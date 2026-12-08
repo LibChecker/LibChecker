@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.data.snapshot
 
 import androidx.room3.RoomDatabase
-import androidx.room3.useReaderConnection
+import androidx.room3.useWriterConnection
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.backup.OnCompleteListener
 import com.absinthe.libchecker.database.backup.RoomBackup
@@ -32,15 +32,18 @@ class LocalSnapshotDatabaseBackupRestorer(
       }
       .restore { staged, version ->
         require(version > 0) { "Missing Room database version" }
-        // Force Room to open and migrate the copy before closing the live database.
+        // Check the original identity and migrate first. On the private copy only, remove
+        // Room's identity shortcut so reopening runs the generated schema validator.
+        val migration = LCDatabase.openDatabase(staged.name)
+        try {
+          migration.useWriterConnection { connection ->
+            connection.usePrepared("DROP TABLE room_master_table") { it.step() }
+          }
+        } finally {
+          migration.close()
+        }
         val candidate = LCDatabase.openDatabase(staged.name)
         try {
-          // A matching Room identity hash can survive a missing table.
-          candidate.useReaderConnection { connection ->
-            for (table in listOf("item_table", "snapshot_table", "timestamp_table", "track_table", "diff_table", "snapshot_publication")) {
-              connection.usePrepared("SELECT 1 FROM $table LIMIT 0") { it.step() }
-            }
-          }
           // Never restore a derived cache or replay another installation's preference acknowledgement.
           candidate.lcDao().deleteAllSnapshotDiffItems()
           candidate.lcDao().acknowledgePublication()

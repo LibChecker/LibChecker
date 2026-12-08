@@ -21,6 +21,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.presentation.SnapshotBackupViewModel
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
@@ -29,7 +30,6 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.launchDocument
-import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.PreferenceActionSheetView
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +41,9 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
 
   private val viewModel: SnapshotBackupViewModel by viewModel()
   private lateinit var roomBackup: RoomBackup
+  private var confirmationDialog: AlertDialog? = null
   private var loadingDialog: AlertDialog? = null
+  private val pickedUris = mutableSetOf<Uri>()
   private val pendingRestoreUris = ArrayDeque<Uri>()
   private var activeRestoreUri: Uri? = null
 
@@ -63,6 +65,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
         enqueueRestoreUri(it, requireLaunchUri = true)
       }
     } else {
+      savedInstanceState?.getStringArrayList(STATE_PICKED_URIS)?.mapTo(pickedUris, String::toUri)
       savedRestoreUris
         .asSequence()
         .map(String::toUri)
@@ -75,6 +78,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
     val restoreUris = ArrayList<String>(pendingRestoreUris.size)
     pendingRestoreUris.mapTo(restoreUris, Uri::toString)
     outState.putStringArrayList(STATE_RESTORE_URIS, restoreUris)
+    outState.putStringArrayList(STATE_PICKED_URIS, pickedUris.mapTo(ArrayList(), Uri::toString))
     super.onSaveInstanceState(outState)
   }
 
@@ -138,6 +142,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
       return
     }
     viewModel.invalidateCompletedRestoreResult()
+    if (!requireLaunchUri) pickedUris.add(uri)
     pendingRestoreUris.addLast(uri)
     if (view != null && activeRestoreUri == null) {
       consumePendingRestoreUri()
@@ -153,7 +158,35 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
     root.post { restoreBackup(uri) }
   }
 
+  override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+    super.onViewCreated(view, savedInstanceState)
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewModel.restoreConfirmation.collect { request ->
+        confirmationDialog?.dismiss()
+        confirmationDialog = null
+        if (request != null) {
+          dismissLoadingDialog()
+          val database = request.plan == SnapshotRestorePlan.DatabaseBackup
+          val action = if (database) R.string.album_replace_database else R.string.album_merge_archive
+          val message = if (database) R.string.album_replace_database_message else R.string.album_merge_archive_message
+          confirmationDialog = BaseAlertDialogBuilder(requireContext())
+            .setTitle(action)
+            .setMessage(message)
+            .setPositiveButton(action) { _, _ ->
+              showLoadingDialog()
+              request.respond(true)
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> request.respond(false) }
+            .setOnCancelListener { request.respond(false) }
+            .show()
+        }
+      }
+    }
+  }
+
   override fun onDestroyView() {
+    confirmationDialog?.dismiss()
+    confirmationDialog = null
     loadingDialog?.dismiss()
     loadingDialog = null
     super.onDestroyView()
@@ -240,25 +273,30 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   private fun restoreBackup(uri: Uri) {
     val activity = activity ?: return
     activeRestoreUri = uri
-    showLoadingDialog()
+    if (viewModel.restoreConfirmation.value == null) showLoadingDialog()
     viewModel.restoreBackup(
       roomBackup = roomBackup,
       uri = uri,
-      cacheDir = activity.requireAvailableCacheDir()
+      cacheDir = activity.cacheDir,
+      fromPicker = pickedUris.remove(uri)
     ) { result ->
       activeRestoreUri = null
       dismissLoadingDialog()
       when (result) {
+        SnapshotBackupViewModel.RestoreBackupResult.Cancelled -> Unit
+
+        SnapshotBackupViewModel.RestoreBackupResult.Failed -> showRestoreFailure()
+
         is SnapshotBackupViewModel.RestoreBackupResult.DatabaseBackup -> {
           if (result.success.not()) {
-            context?.showToast("Backup file error")
+            showRestoreFailure()
           }
         }
 
         is SnapshotBackupViewModel.RestoreBackupResult.ArchiveBackup -> {
           val summary = result.summary
           if (summary == null) {
-            context?.showToast("Backup file error")
+            showRestoreFailure()
           } else {
             showRestoreResultDialog(summary)
           }
@@ -268,6 +306,10 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
         consumePendingRestoreUri()
       }
     }
+  }
+
+  private fun showRestoreFailure() {
+    context?.let { it.showToast(it.getString(R.string.album_restore_failed)) }
   }
 
   private fun showLoadingDialog() {
@@ -403,6 +445,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
 
   companion object {
     private const val ARG_RESTORE_URI = "restore_uri"
+    private const val STATE_PICKED_URIS = "picked_restore_uris"
     private const val STATE_RESTORE_URIS = "restore_uri_states"
     private const val MAX_PENDING_RESTORE_URIS = 1
 
