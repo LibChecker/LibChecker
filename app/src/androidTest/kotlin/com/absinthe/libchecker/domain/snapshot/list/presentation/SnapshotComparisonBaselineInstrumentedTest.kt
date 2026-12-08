@@ -355,7 +355,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
     private val current = previous.copy(versionCode = 3L, lastUpdatedTime = 3L)
     private val packageInfo = PackageInfo().apply {
       packageName = current.packageName
-      longVersionCode = current.versionCode
+      @Suppress("DEPRECATION")
+      versionCode = current.versionCode.toInt()
       lastUpdateTime = current.lastUpdatedTime
     }
     private var cache = emptyList<SnapshotDiffStoringItem>()

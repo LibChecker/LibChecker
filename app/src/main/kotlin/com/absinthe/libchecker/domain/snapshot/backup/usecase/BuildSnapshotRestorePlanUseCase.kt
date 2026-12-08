@@ -2,6 +2,8 @@ package com.absinthe.libchecker.domain.snapshot.backup.usecase
 
 import android.content.ContentResolver
 import android.net.Uri
+import java.io.DataInputStream
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -10,14 +12,7 @@ class BuildSnapshotRestorePlanUseCase(
 ) {
 
   suspend operator fun invoke(uri: Uri): SnapshotRestorePlan = withContext(Dispatchers.IO) {
-    if (
-      uri.toString().endsWith(DATABASE_BACKUP_EXTENSION, ignoreCase = true) ||
-      uri.hasSqliteHeader()
-    ) {
-      SnapshotRestorePlan.DatabaseBackup
-    } else {
-      SnapshotRestorePlan.ArchiveBackup
-    }
+    detectSnapshotRestorePlan(uri.path) { contentResolver.openInputStream(uri) }
   }
 
   fun shouldRestoreFromLaunchUri(uri: Uri): Boolean {
@@ -27,23 +22,24 @@ class BuildSnapshotRestorePlanUseCase(
           uri.path?.endsWith(DATABASE_BACKUP_EXTENSION, ignoreCase = true) == true
         )
   }
+}
 
-  private fun Uri.hasSqliteHeader(): Boolean {
-    return runCatching {
-      val expectedHeader = SQLITE_HEADER.toByteArray(Charsets.US_ASCII)
-      val actualHeader = ByteArray(expectedHeader.size)
-      contentResolver.openInputStream(this)?.use { input ->
-        input.read(actualHeader) == expectedHeader.size &&
-          actualHeader.contentEquals(expectedHeader)
-      } == true
-    }.getOrDefault(false)
-  }
+private const val DATABASE_BACKUP_EXTENSION = ".sqlite3"
+private const val SNAPSHOT_ARCHIVE_EXTENSION = ".lcss"
+private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
-  private companion object {
-    private const val DATABASE_BACKUP_EXTENSION = ".sqlite3"
-    private const val SNAPSHOT_ARCHIVE_EXTENSION = ".lcss"
-    private const val SQLITE_HEADER = "SQLite format 3\u0000"
+internal fun detectSnapshotRestorePlan(path: String?, open: () -> InputStream?): SnapshotRestorePlan {
+  if (path?.endsWith(DATABASE_BACKUP_EXTENSION, ignoreCase = true) == true) {
+    return SnapshotRestorePlan.DatabaseBackup
   }
+  val isDatabase = runCatching {
+    open()?.use { input ->
+      val header = ByteArray(SQLITE_HEADER.size)
+      DataInputStream(input).readFully(header)
+      header.contentEquals(SQLITE_HEADER)
+    } == true
+  }.getOrDefault(false)
+  return if (isDatabase) SnapshotRestorePlan.DatabaseBackup else SnapshotRestorePlan.ArchiveBackup
 }
 
 sealed interface SnapshotRestorePlan {

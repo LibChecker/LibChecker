@@ -527,10 +527,10 @@ object NativeLibraryAnalyzer {
       return abiSet
     }
 
-    return runCatching {
+    fun scanArchive(archive: File) {
       val libDirPrefix = "lib${File.separator}"
 
-      ZipFileCompat(file).use { zipFile ->
+      ZipFileCompat(archive).use { zipFile ->
         zipFile.getZipEntries()
           .asSequence()
           .filter {
@@ -551,10 +551,23 @@ object NativeLibraryAnalyzer {
           }
           .toCollection(abiSet)
       }
+    }
 
-      if (abiSet.isEmpty()) {
+    return runCatching {
+      scanArchive(file)
+      if (isApk) {
+        // Feature and XAPK splits can contain native code under arbitrary file names.
+        for (path in packageInfo.applicationInfo?.splitSourceDirs.orEmpty()) {
+          try {
+            scanArchive(File(path))
+          } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.w(e, "Failed to scan split ABI: $path")
+          }
+        }
+      } else if (abiSet.isEmpty()) {
         packageInfo.applicationInfo?.let { ai ->
-          if (!isApk && ai.nativeLibraryDir != null && File(ai.nativeLibraryDir).exists()) {
+          if (ai.nativeLibraryDir != null && File(ai.nativeLibraryDir).exists()) {
             abiSet.addAll(getAbiListByNativeDir(ai.nativeLibraryDir))
           } else if (ai.splitSourceDirs != null) {
             abiSet.addAll(getAbiListBySplitApks(ai.splitSourceDirs ?: emptyArray()))
@@ -635,12 +648,17 @@ object NativeLibraryAnalyzer {
     val multiArch = applicationInfo.flags and ApplicationInfo.FLAG_MULTIARCH != 0
 
     val primaryCpuAbi = Refine.unsafeCast<ApplicationInfoHidden>(applicationInfo).primaryCpuAbi
-    var abi = STRING_ABI_MAP[primaryCpuAbi] ?: let {
+    var abi = STRING_ABI_MAP[primaryCpuAbi]?.takeIf { !isApk || it in realAbiSet } ?: let {
       val supportedAbiSet = realAbiSet.filter { abi ->
         Build.SUPPORTED_ABIS.contains(ABI_STRING_MAP[abi])
       }.toMutableSet()
       if (use32bitAbi) {
         supportedAbiSet.removeAll(ABI_64_BIT)
+      }
+      // An archive can be inspected even when this device cannot run it.
+      if (isApk && supportedAbiSet.isEmpty()) {
+        supportedAbiSet.addAll(realAbiSet)
+        if (use32bitAbi && supportedAbiSet.any { it in ABI_32_BIT }) supportedAbiSet.removeAll(ABI_64_BIT)
       }
       when {
         supportedAbiSet.contains(ARMV8) -> ARMV8

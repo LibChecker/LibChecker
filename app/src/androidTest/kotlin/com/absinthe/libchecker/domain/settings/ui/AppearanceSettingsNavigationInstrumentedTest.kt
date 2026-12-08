@@ -7,12 +7,14 @@ import androidx.appcompat.widget.Toolbar
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
+import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
@@ -67,8 +69,25 @@ class AppearanceSettingsNavigationInstrumentedTest {
         assertNotNull(activity.findViewById<Toolbar>(R.id.toolbar).navigationIcon)
       }
 
-      scenario.recreate()
-      scenario.await { it.currentSettings() is AppearanceSettingsFragment && it.currentSettings()?.listView?.childCount != 0 }
+      val original = GlobalValues.isFloatingNavBar
+      try {
+        scenario.onActivity { activity ->
+          val preference = requireNotNull(activity.currentSettings()?.findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR))
+          assertTrue(preference.callChangeListener(!original))
+          preference.isChecked = !original
+        }
+        scenario.recreate()
+        scenario.await { it.currentSettings() is AppearanceSettingsFragment && it.currentSettings()?.listView?.childCount != 0 }
+        scenario.onActivity { activity ->
+          val preference = requireNotNull(activity.currentSettings()?.findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR))
+          assertEquals(!original, preference.isChecked)
+          assertEquals(!original, GlobalValues.isFloatingNavBar)
+          assertTrue(preference.callChangeListener(original))
+          preference.isChecked = original
+        }
+      } finally {
+        GlobalValues.isFloatingNavBar = original
+      }
       scenario.onActivity { activity ->
         assertNotNull(activity.findViewById<Toolbar>(R.id.toolbar).navigationIcon)
         assertEquals(R.id.navigation_settings, activity.findViewById<NavigationBarView>(R.id.nav_view).selectedItemId)

@@ -7,6 +7,7 @@ import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupExporter
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupRestorer
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseFileRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
@@ -29,7 +30,7 @@ val snapshotBackupModule = module {
   single<SnapshotDatabaseFileRepository> { LocalSnapshotDatabaseFileRepository() }
   single<SnapshotArchiveCodec> { ProtoSnapshotArchiveCodec() }
 
-  factory { SnapshotArchiveUseCase(get(), get(), get(), get()) }
+  factory { SnapshotArchiveUseCase(get(), get(), get(), get(), get<LCDao>()::restoreSnapshotArchive) }
   factory { BuildSnapshotRestorePlanUseCase(androidContext().contentResolver) }
   factory { GetSnapshotBackupTargetUseCase(get(), get()) }
   factory { BackupSnapshotArchiveToUriUseCase(androidContext().contentResolver, get()) }
@@ -52,8 +53,8 @@ val snapshotBackupModule = module {
         database = { LCDatabase.getDatabase() }
       ),
       baseline = get(),
-      onSuccessfulRestore = {
-        installMarkers.clear(Marker.APP_LIST_INITIALIZED)
+      onDatabaseClosed = { restored ->
+        if (restored) installMarkers.clear(Marker.APP_LIST_INITIALIZED, commit = true)
         ProcessPhoenix.triggerRebirth(LibCheckerApp.app)
       }
     )

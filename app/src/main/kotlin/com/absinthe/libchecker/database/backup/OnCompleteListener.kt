@@ -67,6 +67,8 @@ interface OnCompleteListener {
     /** Cannot decrypt provided backup file because the password is incorrect */
     const val EXIT_CODE_ERROR_WRONG_DECRYPTION_PASSWORD = 13
 
+    const val EXIT_CODE_REOPEN_ORIGINAL_DATABASE = 14
+
     /** No error, action successful */
     const val EXIT_CODE_SUCCESS = 0
   }

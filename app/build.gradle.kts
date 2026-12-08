@@ -1,3 +1,4 @@
+import com.android.build.api.dsl.ManagedVirtualDevice
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 
 plugins {
@@ -36,6 +37,18 @@ room3 {
 
 setupAppModule {
   namespace = "com.absinthe.libchecker"
+  testOptions.managedDevices.localDevices.create("coreApi29") {
+    device = "Pixel 2"
+    apiLevel = 29
+    systemImageSource = "google"
+  }
+  testOptions.managedDevices.localDevices.create("coreApi37") {
+    device = "Pixel 6"
+    apiLevel = 37
+    pageAlignment = ManagedVirtualDevice.PageAlignment.FORCE_16KB_PAGES
+    systemImageSource = "google"
+  }
+
   defaultConfig {
     applicationId = "com.absinthe.libchecker"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -49,6 +62,7 @@ setupAppModule {
 
   buildTypes {
     debug {
+      enableUnitTestCoverage = providers.gradleProperty("unitCoverage").isPresent
       configure<CrashlyticsExtension> {
         mappingFileUploadEnabled = false
       }
@@ -181,6 +195,7 @@ dependencies {
 
   testImplementation(libs.junit)
 
+  androidTestImplementation(libs.androidX.room3.testing)
   androidTestImplementation(libs.androidX.test.ext.junit)
   androidTestImplementation(libs.androidX.test.runner)
 

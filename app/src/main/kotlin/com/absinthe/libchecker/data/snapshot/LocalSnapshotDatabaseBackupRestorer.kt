@@ -1,13 +1,13 @@
 package com.absinthe.libchecker.data.snapshot
 
 import androidx.room3.RoomDatabase
+import androidx.room3.useReaderConnection
+import com.absinthe.libchecker.database.LCDatabase
+import com.absinthe.libchecker.database.backup.OnCompleteListener
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 class LocalSnapshotDatabaseBackupRestorer(
   private val roomBackup: RoomBackup,
@@ -16,47 +16,35 @@ class LocalSnapshotDatabaseBackupRestorer(
 ) : SnapshotDatabaseBackupRestorer {
 
   override suspend fun restore(backupFile: File): SnapshotDatabaseBackupRestoreResult {
-    return suspendCancellableCoroutine { continuation ->
-      var completed = false
-
-      fun complete(result: SnapshotDatabaseBackupRestoreResult) {
-        completed = true
-        if (continuation.isActive) {
-          continuation.resume(result)
-        }
+    var result: SnapshotDatabaseBackupRestoreResult? = null
+    roomBackup
+      .database(database(), databaseName)
+      .enableLogDebug(true)
+      .backupLocation(RoomBackup.BACKUP_FILE_LOCATION_CUSTOM_FILE)
+      .backupLocationCustomFile(backupFile)
+      .onCompleteListener { success, message, exitCode ->
+        result = SnapshotDatabaseBackupRestoreResult(
+          success,
+          message,
+          exitCode,
+          requiresRestart = success || exitCode == OnCompleteListener.EXIT_CODE_REOPEN_ORIGINAL_DATABASE
+        )
       }
-
-      try {
-        roomBackup
-          .database(database(), databaseName)
-          .enableLogDebug(true)
-          .backupLocation(RoomBackup.BACKUP_FILE_LOCATION_CUSTOM_FILE)
-          .backupLocationCustomFile(backupFile)
-          .onCompleteListener { success, message, exitCode ->
-            complete(
-              SnapshotDatabaseBackupRestoreResult(
-                success = success,
-                message = message,
-                exitCode = exitCode
-              )
-            )
+      .restore { staged, version ->
+        require(version > 0) { "Missing Room database version" }
+        // Force Room to open and migrate the copy before closing the live database.
+        val candidate = LCDatabase.openDatabase(staged.name)
+        try {
+          // A matching Room identity hash can survive a missing table.
+          candidate.useReaderConnection { connection ->
+            for (table in listOf("item_table", "snapshot_table", "timestamp_table", "track_table", "diff_table")) {
+              connection.usePrepared("SELECT 1 FROM $table LIMIT 0") { it.step() }
+            }
           }
-          .restore()
-
-        if (!completed) {
-          complete(
-            SnapshotDatabaseBackupRestoreResult(
-              success = false,
-              message = "restore did not complete",
-              exitCode = -1
-            )
-          )
-        }
-      } catch (t: Throwable) {
-        if (continuation.isActive) {
-          continuation.resumeWithException(t)
+        } finally {
+          candidate.close()
         }
       }
-    }
+    return checkNotNull(result) { "Database restore did not complete" }
   }
 }

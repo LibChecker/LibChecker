@@ -217,6 +217,7 @@ class CaptureInstalledSnapshotUseCase(
 internal fun SnapshotItem.isReusableForCapture(packageInfo: PackageInfo): Boolean {
   return versionCode == packageInfo.getVersionCode() &&
     isArchived == packageInfo.isArchivedPackage() &&
+    installedTime == packageInfo.firstInstallTime &&
     lastUpdatedTime == packageInfo.lastUpdateTime &&
     packageSize == packageInfo.getPackageSize(true) &&
     (
