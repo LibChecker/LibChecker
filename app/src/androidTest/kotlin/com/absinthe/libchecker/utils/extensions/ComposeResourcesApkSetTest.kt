@@ -23,6 +23,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
@@ -175,6 +176,38 @@ class ComposeResourcesApkSetTest {
       assertFalse(Features.Ext.APPLICATION_ICONS in types)
       assertTrue(result.appIcons.isEmpty())
     }
+  }
+
+  @Test
+  fun installedDetailRetriesHistoricalMasksAndKeepsEvidenceWhenFilesDisappear() = runBlocking {
+    val owner = instrumentation.targetContext.packageName
+    val file = write("base.apk", apk(owner, extraEntries = mapOf("META-INF/androidx.compose.ui_ui.version" to "1.0.0")))
+    val info = packageInfo(file)
+    val koin = GlobalContext.get()
+    val writes = mutableListOf<FeatureUpdate>()
+    val repository = object : AppListRepository by koin.get<AppListRepository>() {
+      override suspend fun updateFeatures(updates: List<FeatureUpdate>) {
+        writes.addAll(updates)
+      }
+    }
+    val useCase = GetAppDetailFeaturesUseCase(repository, koin.get())
+    useCase(info, cachedFeatures = CURRENT_FEATURE_SCAN, isApk = false)
+    assertTrue(writes.isEmpty())
+    val refreshed = useCase(info, cachedFeatures = 0, isApk = false)
+    assertTrue(refreshed.features.any { it.featureType == Features.JETPACK_COMPOSE })
+    assertEquals(1, writes.size)
+
+    val damaged = write("damaged.apk", apk(owner, extraEntries = mapOf("classes.dex" to "truncated")))
+    info.applicationInfo!!.sourceDir = damaged.path
+    val cached = Features.JETPACK_COMPOSE
+    val partial = useCase(info, cachedFeatures = cached, isApk = false)
+    assertEquals(2, writes.size)
+    assertFalse(writes.last().complete)
+    assertTrue(partial.features.any { it.featureType == cached })
+
+    info.applicationInfo!!.sourceDir = File(directory, "missing.apk").path
+    val missing = useCase(info, cachedFeatures = cached, isApk = false)
+    assertTrue(missing.features.any { it.featureType == cached })
   }
 
   @Test
