@@ -8,7 +8,10 @@ import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.DATA_BINDING_VERSION_ENTRIES
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
+import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
+import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.utils.extensions.isSplitsApk
 import java.io.File
 import java.io.FilterInputStream
@@ -102,10 +105,25 @@ object PackageFeatureDetector {
 
   internal fun PackageInfo.scanFeatures(zipFile: IZipFile, checkCancelled: () -> Unit = {}): FeatureUpdate {
     checkCancelled()
+    if (applicationInfo?.sourceDir == null) return featureUpdate(getNonArchiveFeatures(), FeatureScanStatus.RETRY)
+    var usage = KotlinComposeEvidenceReader.readUsage(zipFile, checkCancelled)
+    var failed = false
+    if (!usage.kotlinDetected || !usage.composeDetected) {
+      visitEvidenceSplits(zipFile, evidenceSplits(installed = true), checkCancelled, { failed = true }) { _, split ->
+        usage = KotlinComposeEvidenceReader.readUsage(split, usage, checkCancelled)
+      }
+    }
+    return collectFeatures(zipFile, usage, failed, checkCancelled)
+  }
+
+  internal fun PackageInfo.collectFeatures(
+    zipFile: IZipFile,
+    usage: KotlinComposeUsage,
+    splitReadFailed: Boolean,
+    checkCancelled: () -> Unit
+  ): FeatureUpdate {
     var features = getNonArchiveFeatures()
-    if (applicationInfo?.sourceDir == null) return featureUpdate(features, FeatureScanStatus.RETRY)
-    val usage = KotlinComposeEvidenceReader.readUsage(zipFile, checkCancelled)
-    var complete = UsageFailure.READ !in usage.failures
+    var complete = !splitReadFailed && UsageFailure.READ !in usage.failures
     if (usage.kotlinDetected) features = features or Features.KOTLIN_USED
     checkCancelled()
     try {

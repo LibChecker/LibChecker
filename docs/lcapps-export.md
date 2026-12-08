@@ -13,7 +13,16 @@ process death can leave a partial destination. Tell the user to check it.
 ## Archive contract
 
 - Write PNG entries first, then a UTF-8 report array in `apps.json`. Keep one ZIP
-  writer and preserve repository input order across concurrent batches.
+  writer and preserve repository input order with a bounded window of concurrent
+  reports. Schedule one worker per 64 MiB of maximum Java heap, clamped to
+  1–8 workers. This limits outstanding results, not individual allocations.
+- Kotlin and R8 metadata readers share a process-wide budget for full DEX
+  buffers. Reserve the declared uncompressed size through the end of the
+  visitor. The budget is one eighth of the maximum Java heap, capped at
+  64 MiB. A supported entry larger than the budget runs alone. The existing
+  64 MiB per-entry limit still applies. Streaming probes use their own small
+  buffers. Decoded objects, other app allocations and garbage awaiting
+  collection can make the process heap substantially larger.
 - Associate icons by input index. Store the actual entry path, uncompressed
   length, PNG MIME type and empty data URI. Omit unavailable icons. Readers
   should prefer explicit paths because missing images break positional matching.
@@ -21,7 +30,8 @@ process death can leave a partial destination. Tell the user to check it.
   nullable fields, empty arrays and localized unknown values. The WebUI adds
   SDK annotations when opening reports. Keep its empty summary fields.
 - Keep evidence interpretation separate from the wire projection in
-  `ExportBuildFeatures.kt`. Detection can succeed without a version.
+  `ExportBuildFeatures.kt`. Detection can succeed without a version. Aggregate Kotlin and Compose
+  evidence over validated splits and mark incomplete reads as partial.
 - Query components by type, retry without metadata, then try the base archive.
   Archive fallback may omit split declarations. Merge manifest actions by type
   and fully qualified class name. Report partial coverage to the user without
@@ -39,7 +49,8 @@ Run `LcAppsSerializationTest`, `ExportComponentReaderTest`, `ExportBuildFeatures
 and the device suite `com.absinthe.libchecker.domain.app.list.export.LcAppsExportInstrumentedTest`.
 For reader changes, also import both the fixture and fresh output through
 `packages/apk-webui/src/app/lcapps-reader.js` in tgbot. Check missing icons
-separately because historical readers may reuse the only available image.
+separately because historical readers may reuse the only available image. The current
+WebUI leaves ambiguous images unassigned.
 
 The device method `exportedEvidenceMatchesListDetailAndStatistics` compares
 serialized build fields with a fresh list scan, detail features and the Kotlin
@@ -49,3 +60,31 @@ to repeat with a Compose app. Use the same installed version throughout the run.
 The exporter reuses normalized component names from focused queries and requests
 instrumentation only when Kotlin inference needs hints. Read failures and scan
 limits contribute to the partial result without adding fields to the archive.
+
+## Device measurements
+
+Run individual methods of
+`com.absinthe.libchecker.domain.app.list.export.AnalysisMeasurementTest`
+with the instrumentation runner. Read the `measurement` status bundles in
+`am instrument -w -r` output.
+
+- For `#scan`, set `-e scanPackages package.one,package.two`. Each APK is
+  opened independently four times. Compare warm medians after the first run.
+  Counts cover archive enumeration and bytes returned by stream reads in the
+  Kotlin/Compose usage reader. Timings include opening and closing the ZIP.
+- For `#concurrentDex`, set `-e dexPackage package.one`. Eight readers scan
+  the same installed base APK and check that annotation counts agree.
+  `visitorBytes` measures the largest sum of DEX buffer sizes observed inside
+  concurrent visitors. It excludes buffers still being filled.
+- For `#export`, set `-e exportCount 100` and optionally
+  `-e exportSamples package.one,package.two`. The workload cycles through
+  installed packages (default: LibChecker), writes a private archive, checks
+  its report count and package order and removes it. Compare the same app builds on the same
+  device. Repeated packages model report volume, not package diversity.
+  Heap is sampled Java heap usage every 20 ms, excluding native allocations.
+  Timing excludes SAF transfer and validation.
+
+The scan and export probes report `allocated`, the change in ART's process-wide allocated
+byte counter. Compare repeated runs with identical installed inputs. Runtime
+accounting can update in batches and includes background work. This cumulative
+allocation volume is independent of the sampled peak heap.

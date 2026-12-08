@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.utils.dex
 
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
@@ -116,6 +115,8 @@ internal object StreamingDexClassScanner {
     checkCancelled()
     Arrays.sort(classDescriptorOffsets)
     checkCancelled()
+    val matchers = patterns.map(::ClassPattern)
+    val descriptor = DescriptorBuffer()
     var previousOffset = -1
     for (descriptorOffset in classDescriptorOffsets) {
       if (descriptorOffset == previousOffset) continue
@@ -125,10 +126,10 @@ internal object StreamingDexClassScanner {
       }
       cursor.skipTo(descriptorOffset)
       cursor.readUleb128()
-      val descriptor = cursor.readNullTerminatedString()
+      cursor.readDescriptor(descriptor)
 
-      patterns.forEachIndexed { index, pattern ->
-        if (!found[index] && descriptor.matchesClassPattern(pattern)) {
+      for (index in matchers.indices) {
+        if (!found[index] && matchers[index].matches(descriptor)) {
           found[index] = true
         }
       }
@@ -318,11 +319,39 @@ internal object StreamingDexClassScanner {
       ((this[offset + 3].toInt() and 0xff) shl 24)
   }
 
-  private fun String.matchesClassPattern(pattern: String): Boolean {
-    return if (pattern.endsWith("*")) {
-      startsWith(pattern.dropLast(1))
-    } else {
-      this == pattern
+  private class ClassPattern(pattern: String) {
+    private val prefix = pattern.endsWith('*')
+    private val text = pattern.removeSuffix("*")
+    private val ascii = text.all { it.code < 128 }
+
+    fun matches(descriptor: DescriptorBuffer): Boolean {
+      // Keep the original UTF-8 decoding behavior for Unicode patterns and malformed input.
+      if (!ascii) {
+        val decoded = String(descriptor.bytes, 0, descriptor.size, StandardCharsets.UTF_8)
+        return if (prefix) decoded.startsWith(text) else decoded == text
+      }
+      if (descriptor.size < text.length || (!prefix && descriptor.size != text.length)) return false
+      for (index in text.indices) {
+        if (descriptor.bytes[index].toInt() != text[index].code) return false
+      }
+      return true
+    }
+  }
+
+  private class DescriptorBuffer {
+    var bytes = ByteArray(128)
+      private set
+    var size = 0
+      private set
+
+    fun clear() {
+      size = 0
+    }
+
+    fun append(value: Int) {
+      if (size == MAX_DESCRIPTOR_BYTES) throw IOException("DEX string is too long")
+      if (size == bytes.size) bytes = bytes.copyOf(minOf(bytes.size * 2, MAX_DESCRIPTOR_BYTES))
+      bytes[size++] = value.toByte()
     }
   }
 
@@ -389,16 +418,13 @@ internal object StreamingDexClassScanner {
       throw IOException("Invalid DEX ULEB128 value")
     }
 
-    fun readNullTerminatedString(): String {
-      val output = ByteArrayOutputStream()
-      while (output.size() <= MAX_DESCRIPTOR_BYTES) {
+    fun readDescriptor(output: DescriptorBuffer) {
+      output.clear()
+      while (true) {
         val current = readByte()
-        if (current == 0) {
-          return output.toString(StandardCharsets.UTF_8.name())
-        }
-        output.write(current)
+        if (current == 0) return
+        output.append(current)
       }
-      throw IOException("DEX string is too long")
     }
 
     fun skipTo(targetPosition: Int) {

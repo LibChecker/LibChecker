@@ -4,7 +4,6 @@ import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.Location
 import java.net.URI
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +12,8 @@ private val persistenceTypes = setOf(
   ROOT + "database.LCDao",
   ROOT + "database.LCDatabase",
   ROOT + "database.RulesRepository",
-  ROOT + "data.InstallMarkerStore"
+  ROOT + "data.InstallMarkerStore",
+  ROOT + "domain.app.sync.AppListInitializationStore"
 )
 private val controllers = setOf(
   "android.app.Activity",
@@ -47,8 +47,6 @@ private fun violations(type: JavaClass): List<String> {
   }
 }
 
-private fun identity(message: String) = message.substringBeforeLast(" in (")
-
 class ArchitectureTest {
   @Test fun productionBoundaries() {
     val anchors = listOf("domain.home.ui.MainActivity", "utils.manifest.ManifestReader", "view.app.ResourcePreviewButton", "database.LCDao")
@@ -64,18 +62,7 @@ class ArchitectureTest {
     check(classes.get(ROOT + anchors.first()).isController())
     check(classes.none { it.name == javaClass.name })
     val actual = classes.filter { it.name.startsWith(ROOT) }.flatMap(::violations)
-    val expected = requireNotNull(javaClass.getResource("/architecture-baseline.txt")).readText()
-      .lines().filter { it.isNotBlank() && !it.startsWith("#") }
-    check(expected.all { it.startsWith("ARCH-002 ") })
-    verifyBaseline(actual, expected)
-  }
-
-  private fun verifyBaseline(actual: List<String>, baseline: List<String>) {
-    val expected = baseline.toMutableList()
-    val added = actual.filterNot { expected.remove(identity(it)) }
-    check(added.isEmpty() && expected.isEmpty()) {
-      "New violations:\n" + added.sorted().joinToString("\n") + "\nRemove stale exceptions:\n" + expected.joinToString("\n")
-    }
+    check(actual.isEmpty()) { actual.sorted().joinToString("\n") }
   }
 
   @Test fun detectsPersistenceInsideLambda() {
@@ -101,14 +88,6 @@ class ArchitectureTest {
   @Test fun rejectsJavaViewField() {
     val fixture = ClassFileImporter().importClasses(Class.forName(ROOT + "view.InvalidView"))
     assertTrue(fixture.flatMap(::violations).any { it.startsWith("ARCH-001") })
-  }
-
-  @Test fun exceptionsTrackMembersAndMultiplicityAcrossLineMoves() {
-    val call = "mark in (Example.kt:10)"
-    verifyBaseline(listOf(call), listOf("mark"))
-    assertThrows(IllegalStateException::class.java) { verifyBaseline(listOf(call, call), listOf("mark")) }
-    assertThrows(IllegalStateException::class.java) { verifyBaseline(listOf("clear"), listOf("mark")) }
-    assertThrows(IllegalStateException::class.java) { verifyBaseline(emptyList(), listOf("mark")) }
   }
 
   private class InvalidAdapter {

@@ -24,8 +24,6 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
-import com.absinthe.libchecker.data.InstallMarkerStore
-import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -93,7 +91,6 @@ class MainActivity :
     HomeRecentVisitsController(binding, recentVisitsViewModel, appearance::revealNavigation, ::openRecentVisit)
   }
   internal val recentVisitsPopup get() = recentVisits.popup
-  private val installMarkers: InstallMarkerStore by inject()
   private val cloudRulesRepository: CloudRulesRepository by inject()
   private lateinit var pages: HomePagerController
   private val imeController get() = appearance.imeController
@@ -393,7 +390,7 @@ class MainActivity :
         }
       }.launchIn(lifecycleScope)
 
-      if (!appListInitialized && !installMarkers.isMarked(Marker.APP_LIST_INITIALIZED)) initItems()
+      initializeIfNeeded()
       initProgress.map { it != null }.distinctUntilChanged().onEach { initializing ->
         doOnMainThreadIdle {
           if (initializing) hideNavigationView() else showNavigationView()

@@ -52,7 +52,7 @@ class PackageFeaturesTest {
 
   @Test
   fun composeResourcesRequiresPayloadAndOwnRuntimeEvidenceAcrossApks() {
-    fun PackageInfo.hasResourcesInMatchingSet(zips: List<IZipFile>) = hasComposeMultiplatformResources(zips) { true }
+    fun PackageInfo.hasResourcesInMatchingSet(zips: List<IZipFile>) = hasComposeMultiplatformResources({ test -> zips.any(test) }) { true }
     val baseZip = TrackingZip(listOf("classes.dex"))
     val resourceSplitZip = TrackingZip(listOf("assets/composeResources/example.generated.resources/files/config.json"))
     val piWithProvider = packageInfo().apply {
@@ -93,7 +93,7 @@ class PackageFeaturesTest {
     assertTrue(features and Features.KOTLIN_USED != 0)
     assertEquals(0, features and Features.JETPACK_COMPOSE)
     assertEquals(1, zip.dexOpens)
-    assertEquals(2, zip.entryEnumerations)
+    assertEquals(1, zip.entryEnumerations)
   }
 
   @Test

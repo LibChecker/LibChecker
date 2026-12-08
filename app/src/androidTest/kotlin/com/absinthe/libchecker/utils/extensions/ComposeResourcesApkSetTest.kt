@@ -23,6 +23,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
@@ -39,6 +40,9 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
+import com.absinthe.libchecker.domain.app.list.export.ExportIssues
+import com.absinthe.libchecker.domain.app.list.export.readExportBuildFeatures
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
@@ -158,6 +162,82 @@ class ComposeResourcesApkSetTest {
   }
 
   @Test
+  fun splitOnlyEvidenceAgreesAcrossListArchiveDetailExportAndStatistics() = runBlocking {
+    val koin = GlobalContext.get()
+    val detail = koin.get<GetAppDetailFeaturesUseCase>()
+    val entries = mapOf(
+      "META-INF/androidx.compose.ui_ui.version" to "1.8.2",
+      "kotlin-tooling-metadata.json" to """{"buildSystem":"Gradle","buildSystemVersion":"8.14","buildPlugin":"org.jetbrains.kotlin.gradle.plugin.KotlinAndroidPluginWrapper","buildPluginVersion":"2.3.20","projectTargets":[]}"""
+    )
+    for (xapk in listOf(false, true)) {
+      val info = archive(xapk, apk(packageName, "config.resources", extraEntries = entries))
+      val update = info.scanFeatures()
+      assertTrue(update.complete)
+      assertTrue(update.flags and Features.KOTLIN_USED != 0)
+      assertTrue(update.flags and Features.JETPACK_COMPOSE != 0)
+      val features = detail(info, -1, isApk = true).features.associateBy { it.featureType }
+      assertEquals("2.3.20", features[Features.KOTLIN_USED]?.extras?.get("Kotlin"))
+      assertEquals("1.8.2", features[Features.JETPACK_COMPOSE]?.version)
+      val issues = ExportIssues()
+      val export = readExportBuildFeatures(info, issues) { null }
+      assertTrue(issues.missing.toString(), issues.missing.isEmpty())
+      assertTrue(export.kotlinDetected && export.composeDetected)
+      assertEquals("2.3.20", export.kotlinVersion)
+      assertEquals("1.8.2", export.composeVersion)
+      val installed = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+        override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean) = info
+      }
+      val split = write("stats.apk", apk(packageName, "config.resources", extraEntries = entries))
+      info.applicationInfo!!.splitSourceDirs = arrayOf(split.path)
+      val statistics = AndroidKotlinVersionRepository(installed)
+      assertEquals("2.3.20", statistics.getVersion(packageName))
+      val modified = entries + mapOf(
+        "kotlin-tooling-metadata.json" to entries.getValue("kotlin-tooling-metadata.json").replace("2.3.20", "2.3.123"),
+        "assets/extra" to "changed split size"
+      )
+      write(split.name, apk(packageName, "config.resources", extraEntries = modified))
+      assertEquals("2.3.123", statistics.getVersion(packageName))
+    }
+  }
+
+  @Test
+  fun mixedSplitsKeepValidEvidenceAndRejectForeignOrStaleMembers() = runBlocking {
+    val compose = "META-INF/androidx.compose.ui_ui.version"
+    val info = packageInfo(write("base.apk", apk(packageName)))
+    val kotlin = mapOf("kotlin/kotlin.kotlin_builtins" to "")
+    val valid = write("valid.apk", apk(packageName, "feature", extraEntries = mapOf(compose to "1.8")))
+    info.applicationInfo!!.splitSourceDirs = arrayOf(
+      valid.path,
+      valid.path,
+      write("earlier.apk", apk(packageName, "second", extraEntries = mapOf(compose to "1.6"))).path,
+      write("foreign.apk", apk("org.other", "foreign", extraEntries = kotlin)).path,
+      write("old.apk", apk(packageName, "old", version = 2, extraEntries = kotlin)).path,
+      File(directory, "missing.apk").path
+    )
+    val update = info.scanFeatures()
+    assertTrue(update.needsRetry)
+    assertEquals(0, update.flags and Features.KOTLIN_USED)
+    val issues = ExportIssues()
+    val export = readExportBuildFeatures(info, issues) { null }
+    assertTrue("split APK" in issues.missing)
+    assertFalse(export.kotlinDetected)
+    assertEquals("1.6", export.composeVersion)
+    val detail = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()(info, -1, isApk = true)
+    assertFalse(detail.features.any { it.featureType == Features.KOTLIN_USED })
+    assertEquals("1.6", detail.features.single { it.featureType == Features.JETPACK_COMPOSE }.version)
+  }
+
+  @Test
+  fun standaloneArchiveIgnoresMatchingInstalledSiblings() = runBlocking {
+    val info = packageInfo(write("base.apk", apk(packageName)))
+    info.applicationInfo!!.enabled = false
+    write("split_feature.apk", apk(packageName, "feature", extraEntries = mapOf("META-INF/androidx.compose.ui_ui.version" to "1.8")))
+    assertTrue(info.scanFeatures().flags and Features.JETPACK_COMPOSE != 0)
+    val detail = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()(info, -1, isApk = true)
+    assertFalse(detail.features.any { it.featureType == Features.JETPACK_COMPOSE })
+  }
+
+  @Test
   fun archiveFeaturesIgnoreInstalledCacheAndLauncher() = runBlocking {
     val owner = instrumentation.targetContext.packageName
     val file = write("split_config.resources.apk", apk(owner, "config.resources", payload = true))
@@ -193,7 +273,7 @@ class ComposeResourcesApkSetTest {
     val useCase = GetAppDetailFeaturesUseCase(repository, koin.get())
     useCase(info, cachedFeatures = CURRENT_FEATURE_SCAN, isApk = false)
     assertTrue(writes.isEmpty())
-    val refreshed = useCase(info, cachedFeatures = 0, isApk = false)
+    val refreshed = useCase(info, cachedFeatures = 1 shl 29, isApk = false)
     assertTrue(refreshed.features.any { it.featureType == Features.JETPACK_COMPOSE })
     assertEquals(1, writes.size)
 

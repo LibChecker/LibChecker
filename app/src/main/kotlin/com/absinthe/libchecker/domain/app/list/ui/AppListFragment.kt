@@ -17,8 +17,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.data.InstallMarkerStore
-import com.absinthe.libchecker.data.InstallMarkerStore.Marker
 import com.absinthe.libchecker.databinding.FragmentAppListBinding
 import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
@@ -40,7 +38,6 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
-import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.EmptyListView
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
@@ -72,8 +69,6 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
 
   private val appListViewModel: AppListViewModel by activityViewModel()
   private val appSync: AppListSyncCoordinator by activityViewModel()
-  private val installMarkers: InstallMarkerStore by inject()
-  private val isFirstLaunch get() = !installMarkers.isMarked(Marker.APP_LIST_INITIALIZED)
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
   private val getAppLightColor: GetAppLightColorUseCase by inject()
   private val buildUpdatePlan: BuildAppListUpdatePlanUseCase by inject()
@@ -121,7 +116,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
       clearLight = { host?.clearAppListLight() },
       cancelReturnTop = { listScreen?.cancelReturnTop() },
       onCommitted = { state ->
-        if (isFirstLaunch && appSync.appListInitialized) installMarkers.mark(Marker.APP_LIST_INITIALIZED)
+        appSync.onListDisplayed()
         flip(VF_LIST)
         isListReady = true
         searchDelegate.onSearchResultsApplied(state.rows.highlightText, state.items.isEmpty())
@@ -301,7 +296,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   }
 
   override fun refreshAtTop() {
-    if (isFirstLaunch) {
+    if (appSync.isFirstLaunch) {
       initApps()
     } else {
       appSync.requestChange(showLoadingFeedback = true)
@@ -326,7 +321,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
 
         AppListUiState.PermissionRequired -> {
           renderer?.invalidate()
-          installMarkers.clear(Marker.APP_LIST_INITIALIZED)
+          appSync.onPermissionRequired()
           flip(VF_REJECT)
         }
 
@@ -353,15 +348,12 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
           AppListSyncCoordinator.Effect.Initialized -> restoreListMenu()
 
           AppListSyncCoordinator.Effect.Idle -> {
-            if (HarmonyOsUtil.isHarmonyOs() && !installMarkers.isMarked(Marker.HARMONY_INITIALIZED)) {
-              initApps()
-              installMarkers.mark(Marker.HARMONY_INITIALIZED)
-            }
+            initializeHarmonyIfNeeded(::initApps)
           }
         }
       }.launchIn(viewScope)
       displayItemsFlow.onEach { latest ->
-        if (latest.items.isEmpty() || (isFirstLaunch && !hasInitializedItems && !appListInitialized)) {
+        if (latest.items.isEmpty() || (!hasInitializedItems && needsInitialScan)) {
           initApps()
         } else {
           updateItems()

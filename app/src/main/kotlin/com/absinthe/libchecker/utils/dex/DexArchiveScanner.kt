@@ -9,6 +9,7 @@ import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
 import java.io.File
 import java.util.concurrent.CancellationException
+import java.util.zip.ZipEntry
 
 object DexArchiveScanner {
   private const val TRACE_FIND_DEX_CLASSES = "LC PackageUtils findDexClasses"
@@ -53,18 +54,15 @@ object DexArchiveScanner {
     classes: List<String>,
     hasAny: Boolean,
     checkCancelled: () -> Unit,
-    onFailure: ((Exception) -> Unit)?
+    onFailure: ((Exception) -> Unit)?,
+    knownEntries: List<ZipEntry>? = null
   ): List<String> {
     if (classes.isEmpty()) return emptyList()
     val foundClasses = linkedSetOf<String>()
     val distinctClassCount = classes.toSet().size
     return tracePackageUtilsSection(TRACE_FIND_DEX_CLASSES) {
       runCatching {
-        zipFile.getZipEntries().asSequence()
-          .filter {
-            checkCancelled()
-            isDexEntryName(it.name)
-          }
+        dexEntries(zipFile, knownEntries, checkCancelled)
           .forEach { entry ->
             checkCancelled()
             val remainingClasses = classes.filterNot(foundClasses::contains)
@@ -104,6 +102,13 @@ object DexArchiveScanner {
    */
   fun getDexList(pi: PackageInfo): Collection<LibStringItem> {
     throw RuntimeException("Not implemented")
+  }
+
+  internal fun dexEntries(zip: IZipFile, known: List<ZipEntry>?, checkCancelled: () -> Unit): Sequence<ZipEntry> {
+    return known?.asSequence() ?: zip.getZipEntries().asSequence().filter {
+      checkCancelled()
+      isDexEntryName(it.name)
+    }
   }
 
   internal fun isDexEntryName(name: String): Boolean {

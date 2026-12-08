@@ -2,12 +2,13 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.dex.DexArchiveScanner.dexEntries
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner.findDexClasses
-import com.absinthe.libchecker.utils.dex.DexArchiveScanner.isDexEntryName
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import java.io.File
 import java.util.concurrent.CancellationException
+import java.util.zip.ZipEntry
 
 object KotlinUsageDetector {
   internal val KOTLIN_DEX_PATTERNS = listOf(
@@ -42,15 +43,16 @@ object KotlinUsageDetector {
     return scanRuntime(zipFile, checkCancelled) {}
   }
 
-  internal fun scanRuntime(zipFile: IZipFile, checkCancelled: () -> Unit, onFailure: (Exception) -> Unit): Boolean {
+  internal fun scanRuntime(
+    zipFile: IZipFile,
+    checkCancelled: () -> Unit,
+    knownEntries: List<ZipEntry>? = null,
+    onFailure: (Exception) -> Unit
+  ): Boolean {
     val foundMarkers = linkedSetOf<String>()
     var remainingScanBytes = MAX_KOTLIN_RUNTIME_SCAN_BYTES
     return runCatching {
-      zipFile.getZipEntries().asSequence()
-        .filter {
-          checkCancelled()
-          isDexEntryName(it.name)
-        }
+      dexEntries(zipFile, knownEntries, checkCancelled)
         .forEach { entry ->
           checkCancelled()
           if (remainingScanBytes <= 0) throw StreamingDexClassScanner.ScanLimitExceeded("Kotlin runtime scan budget exhausted")
