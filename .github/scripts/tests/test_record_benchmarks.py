@@ -21,10 +21,21 @@ class BenchmarkHistoryTest(unittest.TestCase):
         self.status = "OK (1 test)"
         self.calls = []
         self.name = "scroll"
+        self.reports = {}
+        self.write_report = True
 
     def adb(self, command, **kwargs):
         self.calls.append(command)
         if "pull" in command:
+            if command[-2] not in self.reports:
+                raise FileNotFoundError(command[-2])
+            Path(command[-1]).write_text(self.reports[command[-2]])
+        else:
+            output_dir = (
+                command[command.index("additionalTestOutputDir") + 1]
+                if "additionalTestOutputDir" in command
+                else "/sdcard/Android/media/com.absinthe.libchecker.macrobenchmark"
+            )
             report = {
                 "context": {"build": {"model": "Pixel", "fingerprint": "build"}},
                 "benchmarks": [{
@@ -33,8 +44,8 @@ class BenchmarkHistoryTest(unittest.TestCase):
                     "sampledMetrics": {"frameOverrunMs": {"runs": [[-1, 0], [2, -3]]}},
                 }],
             }
-            Path(command[-1]).write_text(json.dumps(report))
-        else:
+            if self.write_report:
+                self.reports[output_dir + "/com.absinthe.libchecker.macrobenchmark-benchmarkData.json"] = json.dumps(report)
             kwargs["stdout"].write(
                 "INSTRUMENTATION_STATUS: class=Home\nINSTRUMENTATION_STATUS: test=scroll\n"
                 "INSTRUMENTATION_STATUS: lcSample=returnToListMs=15\nINSTRUMENTATION_STATUS_CODE: 2\n"
@@ -80,6 +91,13 @@ class BenchmarkHistoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.capture()
         self.assertFalse(list(self.root.rglob("complete.json")))
+
+    def test_success_without_fresh_output_cannot_reuse_the_same_scenarios(self):
+        self.capture()
+        self.write_report = False
+        with self.assertRaises(FileNotFoundError):
+            self.capture()
+        self.assertEqual(1, len(list(self.root.rglob("complete.json"))))
 
     def test_debug_target_is_rejected_before_instrumentation(self):
         package = "versionName=dev\nversionCode=42\nflags=[ DEBUGGABLE HAS_CODE ]"
