@@ -24,9 +24,16 @@ on:
       - 'LICENSE'
       - 'NOTICE'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Run checks and assemble locally signed APKs without distribution or publishing
+        type: boolean
+        default: true
+  schedule:
+    - cron: '23 19 * * *'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
   
 jobs:
@@ -47,7 +54,92 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py'
       - run: ./gradlew --non-interactive spotlessCheck
 
+  unit:
+    name: JVM tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew --non-interactive -PunitCoverage :app:createFossDebugUnitTestCoverageReport
+      - name: Summarize JVM tests
+        if: always()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/unit_coverage.py "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: foss-jvm-reports
+          path: |
+            app/build/test-results/testFossDebugUnitTest/*.xml
+            app/build/reports/tests/
+            app/build/reports/coverage/
+
+  android-core:
+    name: Android core tests (API ${{ matrix.api }})
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 37]
+    env:
+      API: ${{ matrix.api }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Enable emulator acceleration
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator"
+          sudo chown "$USER" /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Run core instrumentation tests
+        run: |
+          classes=$(python3 .github/scripts/core_android_tests.py "$API")
+          ./gradlew --non-interactive :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+      - name: Check for missing or skipped tests
+        if: always()
+        run: python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify first launch and database restore across process restart
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
+          if [[ -n "$image" ]]; then
+            export ANDROID_AVD_HOME="$(dirname "$image")"
+          else
+            export ANDROID_AVD_HOME="$RUNNER_TEMP/restore-avd"
+            mkdir -p "$ANDROID_AVD_HOME"
+            if [[ "$API" == 29 ]]; then
+              package="system-images;android-29;google_apis;x86_64"
+            else
+              package="system-images;android-37.0;google_apis_ps16k;x86_64"
+            fi
+            "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "dev${API}_restore" -k "$package" <<< no
+          fi
+          python3 .github/scripts/restart_restore.py --managed "$API"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-core-reports-api-${{ matrix.api }}
+          path: |
+            app/build/outputs/androidTest-results/managedDevice/
+            app/build/reports/androidTests/managedDevice/
+
   build:
+    if: github.event_name != 'schedule'
     name: Build (${{ matrix.flavor }})
     runs-on: ubuntu-latest
     strategy:
@@ -86,7 +178,7 @@ jobs:
             echo "is_dev=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Write sign info
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'LibChecker/LibChecker'
+        if: inputs.verify_only != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'LibChecker/LibChecker'
         run: |
           if [ ! -z "${{ secrets.SIGNING_KEY }}" ]; then
             echo releaseStorePassword='${{ secrets.KEY_STORE_PASSWORD }}' >> gradle.properties
@@ -99,7 +191,12 @@ jobs:
         if: steps.version-check.outputs.is_dev == 'false'
         run: ./gradlew --non-interactive clean
       - name: Build with Gradle
-        run: ./gradlew --non-interactive ${{ github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker' && matrix.distribution_task || matrix.assemble_task }}
+        run: |
+          args=()
+          if [[ "${{ matrix.flavor }}" == market && ("${{ inputs.verify_only }}" == true || "${{ github.repository }}" != LibChecker/LibChecker || "${{ github.event_name }}" == pull_request) ]]; then
+            args+=(-x :app:uploadCrashlyticsMappingFileMarketRelease)
+          fi
+          ./gradlew --non-interactive ${{ !inputs.verify_only && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker' && matrix.distribution_task || matrix.assemble_task }} "${args[@]}"
       - name: Upload R8 configuration analyzer report
         if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
@@ -108,13 +205,13 @@ jobs:
           path: app/build/outputs/mapping/${{ matrix.flavor }}Release/configanalyzer.html
           if-no-files-found: error
       - name: Upload built APK
-        if: success() && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
+        if: success() && !inputs.verify_only && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ github.workspace }}/${{ matrix.apk_path }}
       - name: Upload mappings
-        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && matrix.flavor == 'market'
+        if: success() && !inputs.verify_only && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && matrix.flavor == 'market'
         uses: actions/upload-artifact@v7
         with:
           name: mappings
@@ -123,8 +220,8 @@ jobs:
   publish:
     name: Publish artifacts
     runs-on: ubuntu-latest
-    needs: build
-    if: success() && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
+    needs: [check, unit, android-core, build]
+    if: success() && !inputs.verify_only && github.event_name != 'schedule' && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
 
     steps:
       - uses: actions/checkout@v7
