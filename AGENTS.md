@@ -218,6 +218,13 @@ Important `:app` boundaries:
   Run `com.absinthe.libchecker.database.HistoricalMigrationInstrumentedTest`
   after migration changes. It opens each exported schema through the production
   migration chain and checks snapshot queries, comparison, and archive round trips.
+- Stage capture batches outside the live database. Publish rows, representative
+  apps, retention changes and the selection receipt in one Room transaction.
+  Acknowledge the receipt only after persisting the selection. When combining
+  locks, acquire `SnapshotWrites`, then `SnapshotDiffCache`, then Room.
+  Resolve capture completion from the committed transaction even when the
+  service stops. Reuse displayed rows only for the same snapshot revision.
+  Stage transfers privately and access document providers outside these locks.
 - Keep snapshot archive batches, deduplication, and timestamp updates in one
   Room transaction. For whole-database restores, validate and migrate a staged
   copy before closing the live database. Replace the file atomically and restart

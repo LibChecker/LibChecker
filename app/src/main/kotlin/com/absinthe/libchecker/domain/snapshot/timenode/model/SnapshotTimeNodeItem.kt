@@ -8,5 +8,6 @@ data class SnapshotTimeNodeItem(
   val appCount: Int = 0,
   val isCurrent: Boolean = false,
   val isSelected: Boolean = false,
-  val tagColor: Int? = null
+  val tagColor: Int? = null,
+  val historyRevision: String? = null
 )

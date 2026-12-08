@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.snapshot.timenode.usecase
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
 
 class RefreshSnapshotRepresentativeAppsUseCase(
@@ -10,30 +11,9 @@ class RefreshSnapshotRepresentativeAppsUseCase(
   private val selectRepresentativeApps: SelectSnapshotRepresentativeAppsUseCase
 ) {
 
-  suspend fun update(
-    timestamp: Long,
-    previousTimestamp: Long?
-  ) {
-    val timestampItem = snapshotRepository.getTimeStamp(timestamp) ?: return
-    val currentItems = snapshotRepository.getSnapshotSummaries(timestamp)
-    val previousItems: List<SnapshotItem> =
-      if (previousTimestamp != null && previousTimestamp > 0L && previousTimestamp != timestamp) {
-        snapshotRepository.getSnapshotSummaries(previousTimestamp)
-      } else {
-        emptyList()
-      }
-    val trackPackageNames = getTrackPackageNames()
-    snapshotRepository.updateTimeStamp(
-      timestampItem.copy(
-        topApps = SnapshotRepresentativeApps.encode(
-          selectRepresentativeApps(
-            previousItems = previousItems,
-            currentItems = currentItems,
-            trackPackageNames = trackPackageNames
-          )
-        )
-      )
-    )
+  suspend fun forCapture(currentItems: List<SnapshotItem>, previousTimestamp: Long): String {
+    val previous = if (previousTimestamp > 0L) snapshotRepository.getSnapshotSummaries(previousTimestamp) else emptyList()
+    return SnapshotRepresentativeApps.encode(selectRepresentativeApps(previous, currentItems, getTrackPackageNames()))
   }
 
   suspend operator fun invoke(timeStamps: List<TimeStampItem>): List<TimeStampItem> {
@@ -41,6 +21,12 @@ class RefreshSnapshotRepresentativeAppsUseCase(
       return timeStamps
     }
 
+    return SnapshotWrites.exclusive { refreshLocked() }
+  }
+
+  // Archive import already owns the history lock and must keep this work in its transaction.
+  internal suspend fun refreshLocked(): List<TimeStampItem> {
+    val timeStamps = snapshotRepository.getTimeStamps()
     val sortedTimeStamps = timeStamps.sortedBy(TimeStampItem::timestamp)
     val refreshIndexes = sortedTimeStamps.indices.filter {
       SnapshotRepresentativeApps.needsRefresh(sortedTimeStamps[it].topApps)
@@ -74,7 +60,7 @@ class RefreshSnapshotRepresentativeAppsUseCase(
             )
           )
         )
-        snapshotRepository.updateTimeStamp(updatedItem)
+        snapshotRepository.updateRepresentativeApps(updatedItem, expected = item.topApps)
         updatedItem
       }
     }.associateBy(TimeStampItem::timestamp)

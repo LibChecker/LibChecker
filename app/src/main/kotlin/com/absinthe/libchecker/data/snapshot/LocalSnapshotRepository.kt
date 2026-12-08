@@ -1,15 +1,22 @@
 package com.absinthe.libchecker.data.snapshot
 
 import android.database.sqlite.SQLiteBlobTooBigException
+import android.os.SystemClock
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class LocalSnapshotRepository(
@@ -19,6 +26,37 @@ class LocalSnapshotRepository(
   override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = dao.observeSnapshotTarget(requested)
 
   override fun observeTimeStamps(): Flow<List<TimeStampItem>> = dao.observeTimeStamps()
+
+  override suspend fun recoverSelection(selection: SnapshotSelection) = withContext(Dispatchers.IO) {
+    dao.snapshotTransaction {
+      dao.pendingPublication()?.let { publication ->
+        if (selection.acknowledge(publication)) {
+          dao.acknowledgePublication()
+        } else {
+          Timber.w("Keeping pending snapshot selection for retry")
+        }
+      }
+    }
+  }
+
+  override suspend fun publish(selection: SnapshotSelection, write: suspend () -> Long?) {
+    recoverSelection(selection)
+    val started = SystemClock.elapsedRealtime()
+    try {
+      dao.snapshotTransaction {
+        write()?.let { timestamp ->
+          dao.deleteAllSnapshotDiffItems()
+          dao.recordPublication(SnapshotPublication(UUID.randomUUID().toString(), timestamp))
+        }
+      }
+    } finally {
+      Timber.d("Snapshot publication transaction: %d ms", SystemClock.elapsedRealtime() - started)
+      // Cancellation can race the transaction result after SQLite has committed.
+      withContext(NonCancellable) { recoverSelection(selection) }
+    }
+  }
+
+  override suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean = dao.containsSnapshotTimestamp(timestamp)
 
   override suspend fun getTimeStamps(): List<TimeStampItem> {
     return dao.getTimeStamps()
@@ -39,6 +77,9 @@ class LocalSnapshotRepository(
   override suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp> {
     return dao.getSnapshotUpdatedApps(timestamp)
   }
+
+  // An oversized row must fail export instead of silently losing its components.
+  override suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem> = dao.getSnapshots(timestamp)
 
   override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
     return try {
@@ -104,22 +145,20 @@ class LocalSnapshotRepository(
     dao.insert(item)
   }
 
-  override suspend fun updateTimeStamp(item: TimeStampItem) {
-    dao.update(item)
+  override suspend fun updateRepresentativeApps(item: TimeStampItem, expected: String?) {
+    dao.updateRepresentativeApps(item.timestamp, expected, item.topApps)
   }
 
   override suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long) {
-    dao.deleteSnapshots(timestamp)
-    dao.deleteByTimeStamp(timestamp)
+    dao.deleteSnapshot(timestamp)
   }
 
   override suspend fun deleteTrackItem(item: TrackItem) {
     dao.delete(item)
   }
 
-  override suspend fun retainLatestSnapshots(count: Int) {
-    Timber.d("Retain latest $count snapshots and remove old")
-    getTimeStamps().drop(count).forEach { deleteSnapshotsAndTimeStamp(it.timestamp) }
+  override suspend fun retainLatestSnapshots(count: Int, keep: Long?) {
+    dao.retainLatest(count, keep)
   }
 
   override suspend fun deleteDuplicateSnapshotItems() {

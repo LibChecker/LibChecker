@@ -37,10 +37,13 @@ class LocalSnapshotDatabaseBackupRestorer(
         try {
           // A matching Room identity hash can survive a missing table.
           candidate.useReaderConnection { connection ->
-            for (table in listOf("item_table", "snapshot_table", "timestamp_table", "track_table", "diff_table")) {
+            for (table in listOf("item_table", "snapshot_table", "timestamp_table", "track_table", "diff_table", "snapshot_publication")) {
               connection.usePrepared("SELECT 1 FROM $table LIMIT 0") { it.step() }
             }
           }
+          // Never restore a derived cache or replay another installation's preference acknowledgement.
+          candidate.lcDao().deleteAllSnapshotDiffItems()
+          candidate.lcDao().acknowledgePublication()
         } finally {
           candidate.close()
         }

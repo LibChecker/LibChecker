@@ -7,6 +7,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import java.time.LocalDate
 import java.time.ZoneId
@@ -42,6 +43,7 @@ class ComputeSnapshotContributionsUseCaseTest {
       }
     }
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
+    override suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? = null
@@ -53,10 +55,13 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun insertSnapshotDiff(item: SnapshotDiffStoringItem) {}
     override suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>) {}
     override suspend fun insertTrackItem(item: TrackItem) {}
-    override suspend fun updateTimeStamp(item: TimeStampItem) {}
+    override suspend fun updateRepresentativeApps(item: TimeStampItem, expected: String?) {}
     override suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long) {}
     override suspend fun deleteTrackItem(item: TrackItem) {}
-    override suspend fun retainLatestSnapshots(count: Int) {}
+    override suspend fun retainLatestSnapshots(count: Int, keep: Long?) {}
+    override suspend fun recoverSelection(selection: SnapshotSelection) {}
+    override suspend fun publish(selection: SnapshotSelection, write: suspend () -> Long?) = error("Unused")
+    override suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean = false
     override suspend fun deleteDuplicateSnapshotItems() {}
     override suspend fun deleteSnapshotDiff(packageName: String) {}
     override suspend fun deleteAllSnapshotDiffItems() {}

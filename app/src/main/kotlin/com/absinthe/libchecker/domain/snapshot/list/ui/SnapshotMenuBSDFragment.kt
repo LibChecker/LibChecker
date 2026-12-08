@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui
 
-import android.content.DialogInterface
 import android.os.Build
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.constant.Constants
@@ -26,30 +25,11 @@ class SnapshotMenuBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotMenuBS
   private val viewModel: SnapshotListViewModel by activityViewModel()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
   private val demoItem by lazy(LazyThreadSafetyMode.NONE, ::buildDemoItem)
-  private var previousAdvancedOptions: Int = 0
-
-  private var onDismissCallback: (optionsDiff: Int) -> Unit = {}
-
   override fun initRootView(): SnapshotMenuBSDView = SnapshotMenuBSDView(requireContext())
 
   override fun init() {
     maxPeekHeightPercentage = 0.8f
-    previousAdvancedOptions = viewModel.getSnapshotOptions()
-    render(previousAdvancedOptions)
-    dialog?.setOnDismissListener {
-      onDismissCallback(viewModel.getSnapshotOptionsDiff(previousAdvancedOptions))
-    }
-  }
-
-  override fun onCancel(dialog: DialogInterface) {
-    super.onCancel(dialog)
-    runCatching {
-      dismiss()
-    }
-  }
-
-  fun setOnDismissListener(action: (optionsDiff: Int) -> Unit) {
-    onDismissCallback = action
+    render()
   }
 
   private fun render(options: Int = viewModel.getSnapshotOptions()) {

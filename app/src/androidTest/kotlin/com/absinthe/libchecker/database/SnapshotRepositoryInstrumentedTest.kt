@@ -1,27 +1,37 @@
 package com.absinthe.libchecker.database
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteBlobTooBigException
 import androidx.room3.Room
 import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
+import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSelectionRepository
+import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAutoRemoveThresholdUseCase
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -56,13 +66,14 @@ class SnapshotRepositoryInstrumentedTest {
       val dao = database.lcDao()
       val repository = LocalSnapshotRepository(dao)
       val captureBaseline = SnapshotCaptureBaseline(baseline)
+      val selected = SnapshotSelection(selection)
       val archive = SnapshotArchiveUseCase(
         repository,
         ProtoSnapshotArchiveCodec(),
         RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),
         captureBaseline,
-        dao::restoreSnapshotArchive
-      )
+        selected
+      ) { FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir)) }
       val item = summary.toSnapshotItem().copy(
         id = null,
         dexInfo = "[]",
@@ -87,35 +98,69 @@ class SnapshotRepositoryInstrumentedTest {
       val before = compare()
       assertEquals(12L, before.versionCodeDiff.old)
       assertEquals(123L, before.versionCodeDiff.new)
-      val output = ByteArrayOutputStream()
-      assertEquals(202, archive.backup(output))
+      SnapshotWrites.exclusive {
+        launch(start = CoroutineStart.UNDISPATCHED) {
+          archive.backup { error("Cancelled export must never open or truncate the destination") }
+        }.cancelAndJoin()
+      }
+
+      fun checkProviderAccess() = runBlocking {
+        withTimeout(2000) { SnapshotWrites.exclusive {} }
+      }
+      var destinationClosed = false
+      val output = object : ByteArrayOutputStream() {
+        override fun close() {
+          destinationClosed = true
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+          checkProviderAccess()
+          super.write(bytes, offset, length)
+        }
+      }
+      val exported = archive.backup {
+        checkProviderAccess()
+        output
+      }
+      assertEquals(202, exported)
+      assertTrue(destinationClosed)
       repository.retainLatestSnapshots(0)
       assertTrue(dao.getSnapshots().isEmpty())
       val existing = TimeStampItem(12, null, "local properties")
       dao.insert(existing)
       val local = item.copy(packageName = "local.only", timeStamp = 12)
       dao.insertSnapshots(listOf(local))
-      suspend fun assertOriginalState() {
+      suspend fun assertOriginalState(expectedBaseline: Long? = null) {
         assertEquals(mapOf(12L to 1), repository.getSnapshotCountsByTimestamp())
         assertEquals(local.packageName, dao.getSnapshots().single().packageName)
         assertEquals(listOf(existing), dao.getTimeStamps())
-        captureBaseline.capture(12) { previous -> assertNull(previous) }
+        captureBaseline.capture(12) { previous -> assertEquals(expectedBaseline, previous) }
       }
 
       captureBaseline.capture(12) {}
       val bytes = output.toByteArray()
+      val blankName = ByteArrayOutputStream().also { ProtoSnapshotArchiveCodec().write(item.copy(packageName = " "), it) }
+      for (invalid in listOf(byteArrayOf(0), blankName.toByteArray())) {
+        assertTrue(runCatching { archive.restore((bytes + invalid).inputStream()) }.exceptionOrNull() is IllegalArgumentException)
+        assertOriginalState(expectedBaseline = 12L)
+      }
       val truncated = runCatching { archive.restore(bytes.copyOf(bytes.size - 1).inputStream()) }
       assertTrue(truncated.exceptionOrNull() is EOFException)
-      assertOriginalState()
+      assertOriginalState(expectedBaseline = 12L)
 
       val interrupted = object : ByteArrayInputStream(bytes) {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+          checkProviderAccess()
+          return super.read(buffer, offset, length)
+        }
+
         override fun close() {
           throw IOException("Provider interrupted")
         }
       }
       val closeFailure = runCatching { archive.restore(interrupted) }.exceptionOrNull()
       assertEquals("Provider interrupted", closeFailure?.message)
-      assertOriginalState()
+      assertOriginalState(expectedBaseline = 12L)
 
       suspend fun execute(sql: String) = database.useWriterConnection { connection ->
         connection.usePrepared(sql) { it.step() }
@@ -140,7 +185,6 @@ class SnapshotRepositoryInstrumentedTest {
       assertOriginalState()
       execute("DROP TRIGGER reject_timestamp")
 
-      val selected = SnapshotSelection(selection)
       val counts = Channel<Int>(Channel.UNLIMITED)
       val observer = launch {
         selected.observeTarget(repository).collect { counts.send(it.count) }
@@ -150,7 +194,11 @@ class SnapshotRepositoryInstrumentedTest {
         repeat(2) {
           val result = archive.restore(bytes.inputStream())
           assertEquals(123L, result.latestTimeStamp)
-          assertEquals(102, withTimeout(5_000) { counts.receive() })
+          withTimeout(5_000) {
+            do {
+              val count = counts.receive()
+            } while (count != 101)
+          }
           assertEquals(mapOf(12L to 102, 123L to 101), repository.getSnapshotCountsByTimestamp())
           assertEquals(existing.systemProps, dao.getTimeStamp(12)?.systemProps)
           assertEquals(before, compare())
@@ -161,6 +209,125 @@ class SnapshotRepositoryInstrumentedTest {
     } finally {
       database.close()
       baseline.delete()
+    }
+  }
+
+  @Test
+  fun failedPreferenceCommitKeepsReceiptAndRetriesWithoutOverwritingManualSelection() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    val name = "snapshot-selection-retry-test"
+    val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    val attempts = mutableListOf<Map<String, *>>()
+    val failing = object : SharedPreferences by prefs {
+      override fun edit(): SharedPreferences.Editor {
+        val editor = prefs.edit()
+        return object : SharedPreferences.Editor by editor {
+          override fun commit(): Boolean {
+            check(editor.commit())
+            attempts.add(prefs.all)
+            return attempts.size > 1
+          }
+        }
+      }
+    }
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val selected = SnapshotSelection(GlobalSnapshotSelectionRepository(failing))
+      dao.insert(TimeStampItem(12, null, null))
+      dao.insert(TimeStampItem(13, null, null))
+      val receipt = SnapshotPublication("retry", 13)
+      dao.recordPublication(receipt)
+      assertEquals(13L, selected.observeTarget(repository).first().timestamp)
+      assertEquals(receipt, dao.pendingPublication())
+      selected.setCurrentTimestamp(12)
+      val beforeRetry = prefs.all
+      repository.recoverSelection(selected)
+      assertEquals(2, attempts.size)
+      assertTrue(beforeRetry != prefs.all)
+      assertEquals(12L, selected.getCurrentTimestamp())
+      assertNull(dao.pendingPublication())
+    } finally {
+      database.close()
+      context.deleteSharedPreferences(name)
+    }
+  }
+
+  @Test
+  fun publicationRollsBackRowsMetadataAndPruningAndRecoversCommittedSelection() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    val file = File.createTempFile("capture", ".stage", context.cacheDir)
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val selected = SnapshotSelection(selection)
+      val original = TimeStampItem(12, null, null)
+      dao.insert(original)
+      dao.insert(summary.toSnapshotItem().copy(id = null))
+      database.useWriterConnection { connection ->
+        connection.usePrepared(
+          "CREATE TRIGGER reject_delete BEFORE DELETE ON timestamp_table BEGIN SELECT RAISE(ABORT, 'delete rejected'); END"
+        ) { it.step() }
+      }
+      assertTrue(runCatching { repository.deleteSnapshotsAndTimeStamp(12) }.isFailure)
+      val settings = object : SnapshotSettingsRepository by GlobalSnapshotSettingsRepository() {
+        override var autoRemoveThreshold = -1
+      }
+      val retention = UpdateSnapshotAutoRemoveThresholdUseCase(settings, repository, selected)
+      dao.insert(TimeStampItem(14, null, null))
+      assertTrue(runCatching { retention.enableAndRetainLatest(1) }.isFailure)
+      assertEquals(-1, settings.autoRemoveThreshold)
+      assertEquals(12L, dao.getSnapshots().single().timeStamp)
+      database.useWriterConnection { connection ->
+        connection.usePrepared("DROP TRIGGER reject_delete") { it.step() }
+      }
+      repository.deleteSnapshotsAndTimeStamp(14)
+      val newer = TimeStampItem(13, "[]", null)
+      val row = summary.toSnapshotItem().copy(id = null, timeStamp = 13)
+      // Opening the next stage discards an interrupted owner's bytes.
+      file.writeText("interrupted")
+      FileSnapshotCaptureStage(file).use { stage ->
+        stage.append(listOf(row))
+        assertTrue(!file.exists())
+        assertTrue(dao.getSnapshots(13).isEmpty())
+        val aborted = runCatching {
+          repository.publish(selected) {
+            stage.publish(1, repository::insertSnapshots)
+            dao.insert(newer)
+            repository.retainLatestSnapshots(1, keep = 13)
+            error("Interrupted after pruning")
+          }
+        }
+        assertEquals("Interrupted after pruning", aborted.exceptionOrNull()?.message)
+      }
+      assertTrue(!file.exists())
+      assertEquals(listOf(original), dao.getTimeStamps())
+      assertEquals(12L, dao.getSnapshots().single().timeStamp)
+      assertEquals(12L, selected.getCurrentTimestamp())
+      assertNull(dao.pendingPublication())
+
+      // Simulate process death between the database commit and preference acknowledgement.
+      dao.snapshotTransaction {
+        dao.insert(newer)
+        dao.insert(row)
+        dao.recordPublication(SnapshotPublication("receipt", 13))
+      }
+      val restarted = SnapshotSelection(selection)
+      assertEquals(13L, restarted.observeTarget(repository).first().timestamp)
+      assertEquals(13L, selection.currentTimestamp)
+      assertNull(dao.pendingPublication())
+      restarted.setCurrentTimestamp(12)
+      repository.recoverSelection(restarted)
+      assertEquals(12L, selection.currentTimestamp)
+      // A clock rollback may place the just-published node before an older capture.
+      repository.retainLatestSnapshots(1, keep = 12)
+      assertEquals(listOf(original), dao.getTimeStamps())
+      assertEquals(12L, dao.getSnapshots().single().timeStamp)
+    } finally {
+      file.delete()
+      database.close()
     }
   }
 
@@ -185,6 +352,7 @@ class SnapshotRepositoryInstrumentedTest {
     assertTrue(repository.getSnapshots(12, emptyList()).isEmpty())
     assertEquals(0, reads)
     assertEquals(listOf(summary.toSnapshotItem()), repository.getSnapshots(12))
+    assertTrue(runCatching { repository.getArchiveRows(12) }.exceptionOrNull() is SQLiteBlobTooBigException)
     assertEquals(summary.toSnapshotItem(), repository.getSnapshot(12, summary.packageName))
     assertEquals(
       listOf(summary.toSnapshotItem()),

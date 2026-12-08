@@ -22,6 +22,7 @@ import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator.Target
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
 import com.absinthe.libchecker.services.CaptureState
 import com.absinthe.libraries.utils.manager.TimeRecorder
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,18 +54,18 @@ internal class SnapshotListViewModel(
   private val snapshotSelection: SnapshotSelection,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
   private val snapshotTrackChangeRepository: SnapshotTrackChangeRepository,
-  private val captureState: StateFlow<CaptureState>,
+  captureState: StateFlow<CaptureState>,
   packageChanges: Flow<PackageChangeState>
 ) : ViewModel() {
-  private val state = MutableStateFlow(SnapshotUiState())
+  private val state = MutableStateFlow(SnapshotUiState(query = savedState["query"] ?: "", capture = captureState.value))
   internal val uiState = state.asStateFlow()
-  val searchQuery = savedState.getStateFlow("query", "")
-  private val failures = Channel<Unit>(Channel.CONFLATED)
+  enum class Failure { PACKAGE_LIST, CAPTURE }
+
+  private val failures = Channel<Failure>(Channel.CONFLATED)
   val effect = failures.receiveAsFlow()
-  private val progress = MutableStateFlow(0)
-  val comparingProgress = progress.asStateFlow()
   private var items = emptyList<SnapshotDiffItem>()
   private var displayedItems = items
+  private var comparedTarget = state.value.dropTarget
   private var rowsJob: Job? = null
   private var dashboardJob: Job? = null
   private var dashboardDirty = false
@@ -77,20 +79,23 @@ internal class SnapshotListViewModel(
     val initial = captureState.value
     viewModelScope.launch {
       captureState.collect { capture ->
-        if (capture is CaptureState.Active) {
-          sync.pauseForCapture()
-        } else if (capture is CaptureState.Finished && capture != initial) {
-          if (capture.timestamp == null) reportLoadFailure()
-          beginComparison()
+        if (capture is CaptureState.Finished && capture != initial) {
+          if (capture.timestamp == null) failures.trySend(Failure.CAPTURE)
+          beginComparison(capture)
           sync.resumeAfterCapture(Target(selectedSnapshotTimestamp, true))
+        } else {
+          if (capture is CaptureState.Active) sync.pauseForCapture()
+          state.value = state.value.copy(capture = capture)
         }
       }
     }
     viewModelScope.launch {
-      snapshotSelection.observeTarget(repository).collect { target ->
-        if (target.timestamp == selectedSnapshotTimestamp) {
-          observedTarget = target
-          refreshSelectedSnapshot(true)
+      SnapshotWrites.revisions.collectLatest {
+        snapshotSelection.observeTarget(repository).collect { target ->
+          if (target.timestamp == selectedSnapshotTimestamp) {
+            observedTarget = target
+            refreshSelectedSnapshot(true)
+          }
         }
       }
     }
@@ -119,24 +124,37 @@ internal class SnapshotListViewModel(
     sync.refresh(Target(selectedSnapshotTimestamp, shouldClearDiff))
   }
 
-  private fun beginComparison() {
+  private fun beginComparison(capture: CaptureState = state.value.capture) {
     dashboardJob?.cancel()
     rowsJob?.cancel()
-    progress.value = 0
-    state.value = state.value.copy(comparing = true)
+    state.value = state.value.copy(
+      capture = capture,
+      comparing = true,
+      comparisonProgress = 0,
+      comparisonId = state.value.comparisonId + 1
+    )
   }
 
   private suspend fun compare(target: Target) {
     val timestamp = target.timestamp
     if (timestamp != selectedSnapshotTimestamp) return
     try {
+      val source = SnapshotWrites.target(timestamp)
       val timer = TimeRecorder().apply { start() }
       val result = withContext(Dispatchers.IO) {
-        compareSnapshotDiffs(timestamp, shouldClearDiff = target.clearCache) { progress.value = it }
+        var lastPercent = -1
+        compareSnapshotDiffs(timestamp, shouldClearDiff = target.clearCache) { percent ->
+          ensureActive()
+          if (percent != lastPercent) {
+            lastPercent = percent
+            launch(Dispatchers.Main.immediate) { state.value = state.value.copy(comparisonProgress = percent) }
+          }
+        }
       }
-      if (selectedSnapshotTimestamp != timestamp) return
+      if (selectedSnapshotTimestamp != timestamp || source != SnapshotWrites.target(timestamp)) return
       timer.end()
       Timber.d("compareDiff: $timer")
+      comparedTarget = source.takeIf { timestamp > 0 }
       items = result.orEmpty()
       currentTimeStamp = timestamp
     } catch (e: Exception) {
@@ -147,11 +165,13 @@ internal class SnapshotListViewModel(
         previous != 0L && repository.getTimeStamps().any { it.timestamp == previous }
       }
       if (selectedSnapshotTimestamp != timestamp) return
-      if (exists) {
+      if (exists && state.value.dropTarget == SnapshotWrites.target(previous)) {
         currentTimeStamp = previous
+        comparedTarget = state.value.dropTarget
         items = displayedItems
         snapshotSelection.replaceIfSelected(timestamp, previous)
       } else {
+        comparedTarget = null
         currentTimeStamp = 0L
         items = emptyList()
       }
@@ -163,13 +183,14 @@ internal class SnapshotListViewModel(
 
   private suspend fun updatePackage(name: String) {
     val timestamp = currentTimeStamp
-    if (timestamp == 0L || timestamp != selectedSnapshotTimestamp) return
+    fun canMerge() = timestamp != 0L && timestamp == selectedSnapshotTimestamp && comparedTarget == SnapshotWrites.target(timestamp)
+    if (!canMerge()) return
     try {
       val item = withContext(Dispatchers.IO) {
         SnapshotDiffCache.exclusive { repository.deleteSnapshotDiff(name) }
         compareSnapshotItemWithInstalledApp(timestamp, name)
       }
-      if (timestamp != selectedSnapshotTimestamp) return
+      if (!canMerge()) return
       val remaining = items.filterNot { it.packageName == name }
       items = if (item == null) remaining else remaining + item
       dashboardDirty = true
@@ -182,12 +203,13 @@ internal class SnapshotListViewModel(
   }
 
   fun updateSnapshotSearchKeyword(keyword: String) {
-    if (searchQuery.value == keyword) return
+    if (state.value.query == keyword) return
     savedState["query"] = keyword
+    state.value = state.value.copy(query = keyword)
     refreshRows()
   }
 
-  fun refreshRows() {
+  private fun refreshRows() {
     if (!sync.comparing || !state.value.comparing) buildRows()
   }
 
@@ -195,19 +217,22 @@ internal class SnapshotListViewModel(
     rowsJob?.cancel()
     rowsJob = viewModelScope.launch {
       val timestamp = currentTimeStamp
+      val sameTarget = state.value.timestamp == timestamp && state.value.dropTarget == comparedTarget
       val rows = try {
-        buildSnapshotListUpdatePlanUseCase(items, searchQuery.value)
+        buildSnapshotListUpdatePlanUseCase(items, state.value.query)
       } catch (e: Exception) {
         ensureActive()
         Timber.w(e)
         reportLoadFailure()
-        state.value.rows?.takeIf { state.value.timestamp == timestamp }
-          ?: SnapshotListContent(emptyList(), SnapshotListRenderState(highlightText = searchQuery.value), false)
+        state.value.rows?.takeIf { sameTarget }
+          ?: SnapshotListContent(emptyList(), SnapshotListRenderState(highlightText = state.value.query), false)
       }
       ensureActive()
-      val previous = state.value.takeIf { it.timestamp == timestamp } ?: SnapshotUiState(timestamp)
+      if (timestamp != 0L && comparedTarget != SnapshotWrites.target(timestamp)) return@launch
+      val previous = state.value.takeIf { sameTarget }
+        ?: state.value.copy(timestamp = timestamp, count = null, systemProps = emptyList())
       displayedItems = items
-      state.value = previous.copy(rows = rows, comparing = false)
+      state.value = previous.copy(rows = rows, comparing = false, dropTarget = comparedTarget)
       if (dashboardDirty) {
         dashboardDirty = false
         refreshDashboard(timestamp)
@@ -223,6 +248,7 @@ internal class SnapshotListViewModel(
         val props = withContext(Dispatchers.IO) { buildSnapshotSystemPropDisplayDataUseCase(timestamp) }
         val knownCount = observedTarget?.takeIf { it.timestamp == timestamp }?.count
         val count = withContext(Dispatchers.IO) { snapshotDashboardCounter(timestamp, knownCount) }
+        if (state.value.dropTarget != SnapshotWrites.target(timestamp)) return@launch
         state.value = state.value.copy(systemProps = props, count = count)
       } catch (e: Exception) {
         ensureActive()
@@ -232,20 +258,18 @@ internal class SnapshotListViewModel(
     }
   }
 
-  fun isComparingActive() = state.value.comparing || state.value.rows == null
-  fun shouldAutoCompareSnapshot() = captureState.value !is CaptureState.Active
   fun getFormatDateString(timestamp: Long) = formatSnapshotTimestampUseCase(timestamp)
-  fun buildSnapshotCapturePlan() = buildSnapshotCapturePlanUseCase(selectedSnapshotTimestamp)
+  fun buildSnapshotCapturePlan() = buildSnapshotCapturePlanUseCase(uiState.value.timestamp)
   fun getSnapshotOptions() = snapshotSettingsRepository.options
-  fun getSnapshotOptionsDiff(previousOptions: Int) = previousOptions.xor(getSnapshotOptions())
 
   fun setSnapshotOption(option: Int, enabled: Boolean): Int {
     val options = getSnapshotOptions().withOption(option, enabled)
     snapshotSettingsRepository.options = options
+    refreshRows()
     return options
   }
 
   private fun reportLoadFailure() {
-    failures.trySend(Unit)
+    failures.trySend(Failure.PACKAGE_LIST)
   }
 }

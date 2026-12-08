@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.room3.Room
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -52,10 +53,10 @@ class SnapshotBenchmarkActivity : ComponentActivity() {
         koin.get(),
         RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),
         SnapshotCaptureBaseline(baseline)
-      )
+      ) { FileSnapshotCaptureStage(File(cacheDir, "$name.stage")) }
       val start = SystemClock.elapsedRealtime()
       val apps = koin.get<InstalledAppRepository>().getApplicationList(true)
-      val result = capture(CaptureInstalledSnapshotUseCase.Request(apps, false, emptyMap())) {}
+      val result = capture(CaptureInstalledSnapshotUseCase.Request(apps, null, emptyMap())) {}
       check(result.processedCount > 0 && selection.currentTimestamp == result.timestamp)
       return SystemClock.elapsedRealtime() - start
     } finally {
