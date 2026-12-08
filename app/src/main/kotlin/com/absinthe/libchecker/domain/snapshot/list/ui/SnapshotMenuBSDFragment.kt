@@ -9,7 +9,7 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresen
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotMenuBottomSheetState
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
+import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListViewModel
 import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotMenuBSDView
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
@@ -23,7 +23,7 @@ import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 class SnapshotMenuBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotMenuBSDView>() {
 
-  private val viewModel: SnapshotViewModel by activityViewModel()
+  private val viewModel: SnapshotListViewModel by activityViewModel()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
   private val demoItem by lazy(LazyThreadSafetyMode.NONE, ::buildDemoItem)
   private var previousAdvancedOptions: Int = 0
