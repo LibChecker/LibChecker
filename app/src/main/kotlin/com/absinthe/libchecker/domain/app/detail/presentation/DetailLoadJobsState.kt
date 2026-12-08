@@ -57,6 +57,7 @@ class DetailLoadJobsState(private val onFailure: (Key, Exception) -> Unit = { _,
         onFailure(key, e)
         return@launch
       }
+      coroutineContext.ensureActive()
       publish(result)
     }
   }

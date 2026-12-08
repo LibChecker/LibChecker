@@ -142,7 +142,7 @@ class AppInformationDialogFragment : PackageFeatureDialogFragment<AppInformation
               val session = get<BundledFontPreviewSession>()
               try {
                 coroutineScope {
-                  list.bind(fontEntries, this, session::load)
+                  list.bind(fontEntries, this) { entry -> viewModel.readPackage(packageInfo) { session.load(entry) } }
                   show(list)
                   awaitCancellation()
                 }
@@ -161,8 +161,10 @@ class AppInformationDialogFragment : PackageFeatureDialogFragment<AppInformation
     return true
   }
 
-  private suspend fun resource(pkg: PackageInfo, id: Int, type: String) = withContext(Dispatchers.IO) {
-    resolveResource(ResolveAppResourceValueUseCase.Request(applicationInfo = pkg.applicationInfo, resourceId = id, resourceType = type))
+  private suspend fun resource(pkg: PackageInfo, id: Int, type: String) = viewModel.readPackage(pkg) {
+    withContext(Dispatchers.IO) {
+      resolveResource(ResolveAppResourceValueUseCase.Request(applicationInfo = pkg.applicationInfo, resourceId = id, resourceType = type))
+    }
   }
 
   private fun textPage(value: CharSequence, selectable: Boolean = false) = NestedScrollView(requireContext()).apply {

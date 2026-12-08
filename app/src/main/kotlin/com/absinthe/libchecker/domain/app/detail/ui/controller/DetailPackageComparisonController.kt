@@ -29,14 +29,16 @@ class DetailPackageComparisonController(
         return@launch
       }
       toolbarController.addCompareAction {
-        compareWithInstalledPackage(packageName)
+        if (uiGeneration == currentUiGeneration()) compareWithInstalledPackage(packageName)
       }
     }
   }
 
   private fun compareWithInstalledPackage(packageName: String) {
     coroutineScope.launch {
+      val owner = currentUiGeneration()
       val basePackage = viewModel.loadInstalledAppComparisonPackage(packageName)
+      if (owner != currentUiGeneration()) return@launch
       if (basePackage == null) {
         Toasty.showLong(activity, R.string.toast_cant_open_app)
         return@launch
@@ -49,8 +51,11 @@ class DetailPackageComparisonController(
     coroutineScope.launch(Dispatchers.Main) {
       val dialog = UiUtils.createLoadingDialog(activity)
       dialog.show()
-      val diff = viewModel.buildPackageComparisonSnapshotItem(basePackage, analysisPackage)
-      dialog.dismiss()
+      val diff = try {
+        viewModel.buildPackageComparisonSnapshotItem(basePackage, analysisPackage)
+      } finally {
+        dialog.dismiss()
+      }
 
       activity.launchSnapshotDetail(activity, diff)
     }

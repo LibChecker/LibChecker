@@ -3,7 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.presentation
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -27,6 +30,19 @@ class DetailLoadJobsStateTest {
     jobs.launchIfNeeded(key, this, false, load = { "retry" }) { results.add(it) }
     jobs.awaitCurrentLoads()
     assertEquals(listOf("retry"), results)
+    assertTrue(jobs.failures.value.isEmpty())
+  }
+
+  @Test
+  fun cancelledReadCannotPublishEvenWithoutADispatcherHandoff() = runBlocking(Dispatchers.Unconfined) {
+    val jobs = DetailLoadJobsState()
+    val results = mutableListOf<String>()
+    jobs.launchIfNeeded(DetailLoadJobsState.Key.DEX, this, false, Dispatchers.Unconfined, load = {
+      currentCoroutineContext().cancel()
+      "stale"
+    }) { results.add(it) }
+    jobs.awaitCurrentLoads()
+    assertTrue(results.isEmpty())
     assertTrue(jobs.failures.value.isEmpty())
   }
 

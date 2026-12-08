@@ -25,6 +25,17 @@ class LibraryInsightViewModel(
   private var job: Job? = null
   private var preloadJob: Job? = null
 
+  private var retainedPackage: PackageInfo? = null
+
+  // Retry can reopen the same archive after the first read has completed.
+  internal fun retainInput(detail: DetailViewModel) {
+    val info = detail.packageInfoStateFlow.value ?: return
+    if (retainedPackage === info) return
+    val read = detail.retainArchiveForReader() ?: return
+    retainedPackage = info
+    viewModelScope.coroutineContext[Job]!!.invokeOnCompletion { read.close() }
+  }
+
   fun preload() {
     if (preloadJob == null) {
       preloadJob = viewModelScope.launch { repository.getCatalog() }

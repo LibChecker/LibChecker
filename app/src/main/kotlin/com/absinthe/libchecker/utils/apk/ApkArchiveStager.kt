@@ -47,6 +47,7 @@ internal object ApkArchiveStager {
     check(cacheRoot.mkdirs() || cacheRoot.isDirectory) { "Unable to create APK cache directory" }
     pruneCache(cacheRoot, key)
     val targetDir = File(cacheRoot, key)
+    ApkArchiveCache.trackStagedDirectory(archive, targetDir)
     if (targetDir.isDirectory) {
       val cached = normalized.map { File(targetDir, it.second) }
       if (cached.all { it.isFile }) return cached
@@ -55,8 +56,8 @@ internal object ApkArchiveStager {
     val stagingDir = File(cacheRoot, ".$key-${UUID.randomUUID()}.tmp")
     stagingDir.deleteRecursively()
     check(stagingDir.mkdirs()) { "Unable to create APK staging directory" }
-    check(stagingDir.usableSpace >= declaredTotal) { "Insufficient space to stage APK archive" }
     try {
+      check(stagingDir.usableSpace >= declaredTotal) { "Insufficient space to stage APK archive" }
       var totalBytes = 0L
       val staged = normalized.map { (entry, safeName) ->
         val output = File(stagingDir, safeName)
@@ -75,6 +76,14 @@ internal object ApkArchiveStager {
         }
         output
       }
+      if (targetDir.isDirectory && ApkArchiveCache.isStagedDirectoryActive(targetDir)) {
+        // An evicted split can be restored while another reader still uses the surviving files.
+        return staged.map { source ->
+          val destination = File(targetDir, source.name)
+          check(destination.isFile || source.renameTo(destination)) { "Unable to restore APK entry" }
+          destination
+        }
+      }
       targetDir.deleteRecursively()
       check(stagingDir.renameTo(targetDir)) { "Unable to publish APK staging directory" }
       return staged.map { File(targetDir, it.name) }
@@ -86,7 +95,7 @@ internal object ApkArchiveStager {
   private fun pruneCache(cacheRoot: File, activeKey: String) {
     val now = System.currentTimeMillis()
     val directories = cacheRoot.listFiles().orEmpty()
-      .filter { it.isDirectory && it.name != activeKey }
+      .filter { it.isDirectory && it.name != activeKey && !ApkArchiveCache.isStagedDirectoryActive(it) }
       .sortedByDescending { it.lastModified() }
     var retainedBytes = 0L
     directories.forEach { directory ->

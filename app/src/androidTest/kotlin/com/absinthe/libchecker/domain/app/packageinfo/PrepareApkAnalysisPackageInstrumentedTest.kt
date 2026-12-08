@@ -84,7 +84,11 @@ class PrepareApkAnalysisPackageInstrumentedTest {
       assertEquals(ContentResolver.SCHEME_CONTENT, stream.scheme)
       val prepare = PrepareApkAnalysisPackageUseCase(context.contentResolver, GetArchivePackageInfoUseCase())
       val result = prepare(cache, stream) as PrepareApkAnalysisPackageUseCase.Result.Available
-      assertEquals(context.packageName, result.packageInfo.packageName)
+      try {
+        assertEquals(context.packageName, result.packageInfo.packageName)
+      } finally {
+        result.file.deleteApkAnalysisCache()
+      }
     } finally {
       cache.deleteRecursively()
     }

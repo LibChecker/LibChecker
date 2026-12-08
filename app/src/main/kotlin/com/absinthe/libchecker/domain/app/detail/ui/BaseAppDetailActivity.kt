@@ -23,6 +23,8 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisState
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFilterState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailAppIconDrawableBuilder
@@ -35,9 +37,9 @@ import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailStateObserv
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailTabController
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleSheetPosition
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoPackageShareController
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppStatisticAnalysisBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.ComponentMenuDialogFragment
-import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.utils.UiUtils
@@ -61,6 +63,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
   override fun inflateBinding(inflater: LayoutInflater) = ActivityAppDetailBinding.inflate(inflater)
 
+  private val packageShareController = AppInfoPackageShareController(this)
   protected val viewModel: DetailViewModel by viewModel()
   private val appListSettingsRepository: AppListSettingsRepository by inject()
 
@@ -69,7 +72,10 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   protected open val backToPreviousApp: OnBackPressedCallback? = null
 
   private var selectedMember: BundleMemberSelection? = null
-  protected val bundleMemberName: String? get() = selectedMember?.path?.substringAfterLast('/')
+  private data class RestoringMember(val selection: BundleMemberSelection, val page: DetailPageState?)
+
+  private var restoringMember: RestoringMember? = null
+  protected val bundleMemberName: String? get() = (selectedMember ?: restoringMember?.selection)?.path?.substringAfterLast('/')
   private var bundleUpButton: LayoutBundleUpButtonBinding? = null
   private var reopenBundleSheet = false
   internal var bundleParentPosition: BundleParentPosition? = null
@@ -102,7 +108,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   private val featureListController by unsafeLazy {
     DetailFeatureListController(
       headerContentLayout = binding.headerContentLayout,
-      onItemClick = featureController::onItemClick
+      onItemClick = { if (viewModel.isPackageInfoAvailable()) featureController.onItemClick(it) }
     )
   }
   private val processBarController by unsafeLazy {
@@ -234,7 +240,10 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       },
       onOnlineRuleAnalysisVisibilityChanged = toolbarController::setOnlineRuleAnalysisVisible,
       onFeatureAdded = { feature ->
-        featureController.build(feature, featureListController.itemCount)?.let { featureListController.addItem(it) }
+        featureController.build(feature, featureListController.itemCount)?.let {
+          featureListController.addItem(it)
+          if (featureListController.itemCount == 1) featureListController.attachWithAnimation()
+        }
       },
       onFeatureLoadingChanged = { loading ->
         featureListController.setLoading(loading)
@@ -263,6 +272,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   internal open fun initialPage(intent: Intent): DetailPageState? = null
 
   internal fun currentPage(): DetailPageState? {
+    restoringMember?.let { return it.page }
     pendingTabState?.let { return it }
     val source = viewModel.loadedPackageSource ?: return null
     val tabs = viewModel.tabs.state.value
@@ -284,6 +294,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       finish()
       return
     }
+    packageShareController.bind(viewModel.packageOperations, state)
     binding.viewpager.isSaveEnabled = false
     addMenuProvider(menuController, this, Lifecycle.State.CREATED)
     setSupportActionBar(getToolbar())
@@ -296,14 +307,48 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     onBackPressedDispatcher.addCallback(this, backToBundle)
     onBackPressedDispatcher.addCallback(this, menuController.backFromSearch)
     stateObserverController.observe()
+    onDetailCreated(state)
+    attaching = state != null
+    restoreDetail(state)
+    attaching = false
     lifecycleScope.launch {
-      viewModel.apkAnalysisPackageResults.collect { load ->
-        if (apkAnalyticsMode) onApkFileLoaded(load.result)
+      viewModel.analysisState.collect { result ->
+        if (result !== viewModel.analysisState.value || isFinishing || isDestroyed) return@collect
+        val target = result.target ?: return@collect
+        val expectsApkMode = target !is DetailAnalysisTarget.Installed
+        if (expectsApkMode != apkAnalyticsMode) return@collect
+        when (result) {
+          is DetailAnalysisState.Ready -> {
+            dismissLoadingDialog()
+            if (result.target is DetailAnalysisTarget.Installed) {
+              onInstalledReady(result.info)
+            } else {
+              loadedApkPath = viewModel.apkAnalysisPath
+              isPackageReady = loadedApkPath != null
+              onPackageInfoAvailable(result.info, null)
+            }
+          }
+
+          is DetailAnalysisState.Loading -> {
+            stateObserverController.clearFeatures()
+            featureListController.reset()
+            toolbarController.reset()
+            tabController.reset()
+          }
+
+          is DetailAnalysisState.Failed -> handleFailure(result)
+
+          DetailAnalysisState.Idle -> Unit
+        }
       }
     }
-    onDetailCreated(state)
-    restoreDetail(state)
   }
+
+  protected var attaching = false
+    private set
+
+  protected open fun onInstalledReady(info: PackageInfo) = Unit
+  protected open fun onInstalledFailure(archived: Boolean) = Unit
 
   override fun onRestoreInstanceState(savedInstanceState: Bundle) {
     if (restoreViews) super.onRestoreInstanceState(savedInstanceState)
@@ -315,18 +360,24 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     val member = savedInstanceState?.let { BundleCompat.getParcelable(it, STATE_MEMBER, BundleMemberSelection::class.java) }
     reopenBundleSheet = savedInstanceState?.getBoolean(STATE_REOPEN_BUNDLE) == true
     bundleParentPosition = savedInstanceState?.let { BundleCompat.getParcelable(it, STATE_BUNDLE_PARENT, BundleParentPosition::class.java) }
-    if (savedInstanceState != null && member == null && apkAnalyticsMode) {
-      val uri = if (intent.action == Intent.ACTION_SEND) IntentCompat.getParcelableExtra<Uri>(intent, Intent.EXTRA_STREAM) else intent.data
-      if (uri != null && viewModel.loadedPackageSource == uri.toString()) viewModel.retainBundleArchiveParent()
+    if (member != null && viewModel.canReattach(Uri.fromFile(File(member.path)).toString())) {
+      showBundleMember(member)
+      return
     }
-    if (member == null) loadParentDetail() else showBundleMember(member)
+    if (member != null) {
+      // A fresh process has no parent archive. Resolve the member against the newly loaded parent.
+      restoringMember = RestoringMember(member, pendingTabState)
+      pendingTabState = bundleParentPosition?.page
+    }
+    loadParentDetail()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    packageShareController.save(outState)
     DetailSavedState.mark(outState, applicationInfo.sourceDir, fallbackSource())
     outState.putParcelable(STATE_TAB_STATE, DetailSavedState.bounded(currentPage()))
-    outState.putParcelable(STATE_MEMBER, selectedMember)
+    outState.putParcelable(STATE_MEMBER, selectedMember ?: restoringMember?.selection)
     outState.putBoolean(STATE_REOPEN_BUNDLE, reopenBundleSheet)
     outState.putParcelable(STATE_BUNDLE_PARENT, DetailSavedState.bounded(bundleParentPosition))
     outState.putBoolean(STATE_HARMONY, isHarmonyMode)
@@ -373,6 +424,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     menuController.collapseActionView()
     dismissLoadingDialog()
     selectedMember = null
+    restoringMember = null
     backToBundle.isEnabled = false
     bundleUpButton?.let {
       binding.toolbar.removeView(it.root)
@@ -429,7 +481,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
   protected fun loadApkFile(uri: Uri, displayName: String? = null) {
     showLoadingDialog()
-    viewModel.loadApkAnalysisPackage(requireAvailableCacheDir(), uri, displayName)
+    viewModel.loadApkAnalysisPackage(requireAvailableCacheDir(), uri, displayName, attaching)
   }
 
   protected fun showLoadingDialog() {
@@ -444,49 +496,49 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     loadingDialog = null
   }
 
-  private fun onApkFileLoaded(result: PrepareApkAnalysisPackageUseCase.Result) {
+  private fun handleFailure(failure: DetailAnalysisState.Failed) {
     dismissLoadingDialog()
-    loadedApkPath = result.file?.path
-    when (result) {
-      is PrepareApkAnalysisPackageUseCase.Result.Available -> {
-        isPackageReady = true
-        onPackageInfoAvailable(result.packageInfo, null)
-      }
-
-      is PrepareApkAnalysisPackageUseCase.Result.InvalidPackage, PrepareApkAnalysisPackageUseCase.Result.Unreadable -> {
-        showToast(R.string.toast_use_another_file_manager)
-        if (isShowingBundleMember) returnToBundle() else finish()
-      }
-
-      PrepareApkAnalysisPackageUseCase.Result.NotEnoughStorage -> {
-        showToast(R.string.toast_not_enough_storage_space)
-        if (isShowingBundleMember) returnToBundle() else finish()
-      }
+    if (failure.target is DetailAnalysisTarget.Installed) {
+      onInstalledFailure(failure.reason == DetailAnalysisState.Failure.ARCHIVED)
+      return
     }
+    showToast(
+      when (failure.reason) {
+        DetailAnalysisState.Failure.STORAGE -> R.string.toast_not_enough_storage_space
+        DetailAnalysisState.Failure.PREVIEW -> R.string.apk_preview_failed
+        else -> R.string.toast_use_another_file_manager
+      }
+    )
+    if (isShowingBundleMember) returnToBundle() else finish()
   }
 
-  protected fun onPackageInfoAvailable(packageInfo: PackageInfo, extraBean: DetailExtraBean?) {
+  protected fun onPackageInfoAvailable(packageInfo: PackageInfo, extraBean: DetailExtraBean?, changeMode: Boolean = false) {
+    val reuse = viewModel.rendered && !changeMode
     val showHarmony = isHarmonyMode && !isShowingBundleMember
     tabController.reset()
     featureListController.reset()
     toolbarController.reset()
     val saved = pendingTabState?.takeIf { it.source == viewModel.requestedPackageSource }
     pendingTabState = null
-    viewModel.reset(
-      restored = saved?.filters,
-      abi = saved?.abi,
-      navigation = saved?.navigation ?: DetailTabNavigation()
-    )
-    saved?.let { viewModel.tabs.anchors.putAll(it.anchors) }
+    if (!reuse) {
+      viewModel.reset(
+        restored = saved?.filters,
+        abi = saved?.abi,
+        navigation = saved?.navigation ?: DetailTabNavigation()
+      )
+      saved?.let { viewModel.tabs.anchors.putAll(it.anchors) }
+    }
     val uiGeneration = viewModel.tabs.session
     menuController.syncQuery()
     val apkPreviewInfo = viewModel.apkPreviewInfo
 
-    viewModel.initPackageInfo(packageInfo)
-    if (apkPreviewInfo != null) {
-      viewModel.initAbiInfo(apkPreviewInfo)
-    } else {
-      viewModel.initAbiInfo(packageInfo, apkAnalyticsMode)
+    stateObserverController.bindFeatures()
+    if (!reuse) {
+      if (apkPreviewInfo != null) {
+        viewModel.initAbiInfo(apkPreviewInfo)
+      } else {
+        viewModel.initAbiInfo(packageInfo, apkAnalyticsMode)
+      }
     }
 
     val headerResult = headerController.bind(
@@ -502,7 +554,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       showHarmonyToggle = extraBean?.variant == Constants.VARIANT_HAP,
       onHarmonyToggle = {
         isHarmonyMode = !isHarmonyMode
-        onPackageInfoAvailable(packageInfo, extraBean)
+        onPackageInfoAvailable(packageInfo, extraBean, changeMode = true)
       }
     )
     if (apkAnalyticsMode && !viewModel.isApkPreview && !isShowingBundleMember) {
@@ -514,9 +566,26 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       extraBean = extraBean,
       packageName = packageName,
       isHarmonyMode = showHarmony,
-      uiGeneration = uiGeneration
+      uiGeneration = uiGeneration,
+      reuse = reuse
     )
+    restoreMemberFromParent(packageInfo)
     showPendingBundleSheet()
+  }
+
+  private fun restoreMemberFromParent(parent: PackageInfo) {
+    val pending = restoringMember ?: return
+    restoringMember = null
+    val file = parent.bundleMemberFile(File(pending.selection.path).name)
+    val owner = appBundleOwner
+    if (file == null || owner == null) {
+      reopenBundleSheet = bundleParentPosition?.sheet != null
+      if (!reopenBundleSheet) bundleParentPosition = null
+      return
+    }
+    pendingTabState = pending.page?.copy(source = Uri.fromFile(file).toString())
+    viewModel.retainBundleArchiveParent()
+    showBundleMember(BundleMemberSelection.from(file, owner))
   }
 
   private fun updateToolbarCollapse(fraction: Float) {
@@ -574,3 +643,9 @@ internal data class DetailPageState(
 
 @Parcelize
 internal data class BundleParentPosition(val page: DetailPageState?, val sheet: AppBundleSheetPosition?) : Parcelable
+
+internal fun PackageInfo.bundleMemberFile(name: String?): File? {
+  val app = applicationInfo ?: return null
+  val paths = listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()
+  return paths.singleOrNull { it.substringAfterLast('/') == name }?.let(::File)
+}

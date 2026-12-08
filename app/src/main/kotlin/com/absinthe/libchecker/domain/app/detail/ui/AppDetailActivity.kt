@@ -4,11 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
 import android.os.Bundle
 import android.os.Parcelable
 import androidx.activity.OnBackPressedCallback
 import androidx.core.os.BundleCompat
-import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ALL
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
@@ -17,15 +17,11 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
 import com.absinthe.libchecker.domain.app.detail.navigation.detailExtra
 import com.absinthe.libchecker.domain.app.detail.navigation.putDetailExtra
-import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageUseCase
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.PackageLoadResult
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
 import com.absinthe.libchecker.utils.Toasty
-import java.io.File
-import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -62,7 +58,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
   }
 
   override fun onDetailCreated(savedInstanceState: Bundle?) {
-    recordVisit = savedInstanceState == null
+    recordVisit = savedInstanceState?.getBoolean("detail_record_visit") ?: true
     if (savedInstanceState != null) {
       BundleCompat.getParcelableArrayList(savedInstanceState, STATE_HISTORY, AppDetailLocation::class.java)?.let(referenceHistory::addAll)
       backToPreviousApp.isEnabled = referenceHistory.isNotEmpty()
@@ -70,9 +66,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
       pendingMember = location?.takeIf { it.memberName != null }
       if (location != null && location.packageName != referenceOriginPackage) setIntent(location.toIntent(this))
     }
-    lifecycleScope.launch {
-      viewModel.packageLoadResults.collect(::handlePackageLoadResult)
-    }
+    pkgName = referenceOriginPackage
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -94,6 +88,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    outState.putBoolean("detail_record_visit", recordVisit)
     outState.putParcelableArrayList(STATE_HISTORY, DetailSavedState.history(referenceHistory))
     // Base saves the active page and member. Only a member still waiting for its parent needs replay.
     outState.putParcelable(STATE_LOCATION, DetailSavedState.bounded(pendingMember) ?: referenceOriginPackage?.let { AppDetailLocation(it, intent.detailExtra()) })
@@ -115,10 +110,8 @@ class AppDetailActivity : BaseAppDetailActivity() {
     val location = pendingMember ?: return
     pendingMember = null
     // An update can move the installation. Only reopen a file still owned by this package.
-    val info = viewModel.packageInfo.applicationInfo
-    val paths = listOfNotNull(info?.sourceDir) + info?.splitSourceDirs.orEmpty()
-    val path = paths.firstOrNull { it.substringAfterLast('/') == location.memberName } ?: return
-    openBundleMember(File(path), appBundleOwner ?: return, location.memberParent?.sheet, location.page)
+    val file = viewModel.packageInfo.bundleMemberFile(location.memberName) ?: return
+    openBundleMember(file, appBundleOwner ?: return, location.memberParent?.sheet, location.page)
   }
 
   override fun onStart() {
@@ -138,37 +131,23 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
     Timber.d("packageName: $pkgName")
     val packageName = pkgName ?: return
-    viewModel.loadAppDetailPackage(packageName)
+    viewModel.loadAppDetailPackage(packageName, attaching)
   }
 
-  private fun handlePackageLoadResult(loadResult: PackageLoadResult) {
-    if (isShowingBundleMember || loadResult.packageName != pkgName) {
-      return
+  override fun onInstalledReady(info: PackageInfo) {
+    val name = pkgName ?: return
+    onPackageInfoAvailable(info, extraBean)
+    if (recordVisit) {
+      recordVisit = false
+      recentVisitsViewModel.record(RecentVisit(name))
     }
+    reopenMember()
+  }
 
-    when (val result = loadResult.result) {
-      is GetAppDetailPackageUseCase.Result.Available -> {
-        onPackageInfoAvailable(result.packageInfo, extraBean)
-        reopenMember()
-        if (recordVisit) {
-          recordVisit = false
-          recentVisitsViewModel.record(RecentVisit(loadResult.packageName))
-        }
-      }
-
-      GetAppDetailPackageUseCase.Result.Archived -> {
-        recentVisitsViewModel.remove(RecentVisit(loadResult.packageName))
-        Timber.w("isArchivedPackage: ${loadResult.packageName}")
-        Toasty.showLong(this, R.string.toast_archived_app_detail_unavailable)
-        onRequiredPackageUnavailable()
-      }
-
-      GetAppDetailPackageUseCase.Result.NotFound -> {
-        recentVisitsViewModel.remove(RecentVisit(loadResult.packageName))
-        Timber.d("getPackageInfo: ${loadResult.packageName} failed")
-        onRequiredPackageUnavailable()
-      }
-    }
+  override fun onInstalledFailure(archived: Boolean) {
+    pkgName?.let { recentVisitsViewModel.remove(RecentVisit(it)) }
+    if (archived) Toasty.showLong(this, R.string.toast_archived_app_detail_unavailable)
+    onRequiredPackageUnavailable()
   }
 
   internal override fun initialPage(intent: Intent): DetailPageState? {
@@ -184,6 +163,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
         if (intent.action == Intent.ACTION_PACKAGE_REMOVED) {
           onRequiredPackageUnavailable()
         } else {
+          viewModel.invalidateSource()
           recreate()
         }
       }
