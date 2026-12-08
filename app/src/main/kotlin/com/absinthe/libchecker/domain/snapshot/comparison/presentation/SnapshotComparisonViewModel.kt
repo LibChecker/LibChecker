@@ -141,10 +141,6 @@ class SnapshotComparisonViewModel(
     inputs = inputs.selectArchive(side, uri)
   }
 
-  suspend fun getTimeStamps(): List<TimeStampItem> {
-    return snapshotRepository.getTimeStamps()
-  }
-
   fun getFormatDateString(timestamp: Long): String {
     return formatSnapshotTimestampUseCase(timestamp)
   }

@@ -37,25 +37,17 @@ import timber.log.Timber
 
 class SnapshotListWorkflow(
   repository: SnapshotRepository,
-  private val appListRepository: AppListRepository,
   private val compareSnapshotDiffs: CompareSnapshotDiffsUseCase,
   private val compareSnapshotItemWithInstalledApp: CompareSnapshotItemWithInstalledAppUseCase,
-  private val compareSnapshotItems: CompareSnapshotItemsUseCase,
   private val snapshotDashboardCounter: SnapshotDashboardCounter,
-  private val snapshotDetailSectionBuilder: SnapshotDetailSectionBuilder,
   private val snapshotRepository: SnapshotRepository,
   private val buildSnapshotCapturePlanUseCase: BuildSnapshotCapturePlanUseCase,
-  private val getSnapshotPackageIconSourcesUseCase: GetSnapshotPackageIconSourcesUseCase,
   private val buildSnapshotListUpdatePlanUseCase: BuildSnapshotListUpdatePlanUseCase,
   private val buildSnapshotSystemPropDisplayDataUseCase: BuildSnapshotSystemPropDisplayDataUseCase,
-  private val buildSnapshotTimeNodeListDataUseCase: BuildSnapshotTimeNodeListDataUseCase,
-  private val deleteSnapshotTimeStampUseCase: DeleteSnapshotTimeStampUseCase,
   private val formatSnapshotTimestampUseCase: FormatSnapshotTimestampUseCase,
   private val snapshotSelection: SnapshotSelection,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
-  private val updateSnapshotAutoRemoveThresholdUseCase: UpdateSnapshotAutoRemoveThresholdUseCase,
-  private val snapshotTrackChangeRepository: SnapshotTrackChangeRepository,
-  private val computeSnapshotContributionsUseCase: ComputeSnapshotContributionsUseCase
+  private val snapshotTrackChangeRepository: SnapshotTrackChangeRepository
 ) {
 
   val targets = snapshotSelection.observeTarget(repository)
@@ -101,18 +93,6 @@ class SnapshotListWorkflow(
     return newOptions
   }
 
-  fun getSnapshotAutoRemoveThreshold(): Int {
-    return updateSnapshotAutoRemoveThresholdUseCase.currentThreshold
-  }
-
-  fun disableSnapshotAutoRemoveThreshold() {
-    updateSnapshotAutoRemoveThresholdUseCase.disable()
-  }
-
-  suspend fun enableSnapshotAutoRemoveAndRetainLatest(threshold: Int): List<TimeStampItem> {
-    return updateSnapshotAutoRemoveThresholdUseCase.enableAndRetainLatest(threshold)
-  }
-
   suspend fun compareItemDiff(
     timeStamp: Long = selectedSnapshotTimestamp,
     packageName: String
@@ -120,71 +100,8 @@ class SnapshotListWorkflow(
     return compareSnapshotItemWithInstalledApp(timeStamp, packageName)
   }
 
-  suspend fun getPackageSnapshotDiff(
-    packageName: String,
-    previousTimestamp: Long?,
-    currentTimestamp: Long?
-  ): SnapshotDiffItem? {
-    if (previousTimestamp == null && currentTimestamp == null) {
-      return null
-    }
-    if (currentTimestamp == null && previousTimestamp != null) {
-      return compareSnapshotItemWithInstalledApp(previousTimestamp, packageName)
-    }
-    val oldInfo = previousTimestamp?.let { snapshotRepository.getSnapshot(it, packageName) }
-    val newInfo = currentTimestamp?.let { snapshotRepository.getSnapshot(it, packageName) }
-    if (oldInfo == null && newInfo == null) {
-      if (previousTimestamp != null) {
-        return compareSnapshotItemWithInstalledApp(previousTimestamp, packageName)
-      }
-      return null
-    }
-    val trackPackageNames = snapshotRepository.getTrackItems()
-      .asSequence()
-      .map { it.packageName }
-      .toSet()
-    return compareSnapshotItems(oldInfo, newInfo, trackPackageNames)
-  }
-
-  suspend fun buildSnapshotDetailContent(
-    entity: SnapshotDiffItem,
-    diffTextStyle: SnapshotDetailDiffTextStyle
-  ): List<SnapshotDetailSection> {
-    return snapshotDetailSectionBuilder(entity, diffTextStyle)
-  }
-
   suspend fun getTimeStamps(): List<TimeStampItem> {
     return snapshotRepository.getTimeStamps()
-  }
-
-  suspend fun getSnapshots(timestamp: Long, packageName: String? = null): List<SnapshotItem> {
-    val snapshots = snapshotRepository.getSnapshots(timestamp)
-    return packageName?.let { targetPackage ->
-      snapshots.filter { it.packageName == targetPackage }
-    } ?: snapshots
-  }
-
-  suspend fun getAppListItem(packageName: String): LCItem? {
-    return appListRepository.getItem(packageName)
-  }
-
-  suspend fun getSnapshotPackageIconSources(
-    packageNames: Collection<String>
-  ): Map<String, SnapshotPackageIconSource> {
-    return getSnapshotPackageIconSourcesUseCase(packageNames)
-  }
-
-  suspend fun buildSnapshotTimeNodeListData(
-    timeStamps: List<TimeStampItem>,
-    currentTimestamp: Long? = null
-  ): SnapshotTimeNodeListData {
-    return buildSnapshotTimeNodeListDataUseCase(timeStamps, currentTimestamp)
-  }
-
-  suspend fun computeSnapshotContributions(
-    timeStamps: List<TimeStampItem>
-  ): SnapshotContributionData {
-    return computeSnapshotContributionsUseCase(timeStamps)
   }
 
   // Mutations replace the list, so a background filter can safely keep this snapshot.
@@ -200,10 +117,6 @@ class SnapshotListWorkflow(
 
   fun applyDiffItems(items: List<SnapshotDiffItem>) {
     snapshotDiffItems = items
-  }
-
-  suspend fun deleteSnapshotTimeStamp(timestamp: Long): DeleteSnapshotTimeStampUseCase.Result {
-    return deleteSnapshotTimeStampUseCase(timestamp)
   }
 
   fun getFormatDateString(timestamp: Long): String {

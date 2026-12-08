@@ -28,6 +28,7 @@ class ComputeSnapshotContributionsUseCaseTest {
   ) : SnapshotRepository {
     val queriedTimestamps = mutableListOf<Long>()
     override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = emptyFlow()
+    override fun observeTimeStamps(): Flow<List<TimeStampItem>> = emptyFlow()
     override suspend fun getTimeStamps(): List<TimeStampItem> = emptyList()
     override suspend fun getTimeStamp(timestamp: Long): TimeStampItem? = null
     override suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int> = emptyMap()

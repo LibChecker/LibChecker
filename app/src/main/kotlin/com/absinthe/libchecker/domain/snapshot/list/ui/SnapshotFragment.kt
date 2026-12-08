@@ -132,34 +132,20 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
     val adapter = SnapshotAdapter(buildSnapshotItemDisplayData)
     val scope = viewLifecycleOwner.lifecycleScope
-    fun changeTimeNode(manage: Boolean = false) {
-      viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-        val timeStampList = viewModel.getTimeStamps()
-        withContext(Dispatchers.Main) {
-          val manager = context.supportFragmentManager
-          val tag = TimeNodeBottomSheetDialogFragment::class.java.name
-          if (manager.isStateSaved || manager.findFragmentByTag(tag) != null) return@withContext
-          TimeNodeBottomSheetDialogFragment.newInstance(
-            ArrayList(timeStampList),
-            if (manage) 0L else viewModel.selectedSnapshotTimestamp,
-            manage = manage
-          ).apply {
-            if (manage) return@apply
-            setOnItemClickListener { _, item ->
-              if (viewModel.selectedSnapshotTimestamp != item.timestamp) {
-                flip(VF_LOADING)
-                viewModel.refreshSnapshotTimestamp(item.timestamp, shouldClearDiff = true)
-              }
-            }
-            setOnDismissListener {
-              if (viewModel.currentTimeStamp != viewModel.selectedSnapshotTimestamp) {
-                flip(VF_LOADING)
-                viewModel.refreshSelectedSnapshot(shouldClearDiff = true)
-              }
-            }
-          }.showNow(manager, tag)
-        }
+    val manager = context.supportFragmentManager
+    manager.setFragmentResultListener(TimeNodeBottomSheetDialogFragment.RESULT, viewLifecycleOwner) { _, result ->
+      val timestamp = result.getLong(TimeNodeBottomSheetDialogFragment.TIMESTAMP)
+      if (viewModel.selectedSnapshotTimestamp != timestamp) {
+        viewModel.refreshSnapshotTimestamp(timestamp, shouldClearDiff = true)
       }
+    }
+    fun changeTimeNode(manage: Boolean = false) {
+      val tag = TimeNodeBottomSheetDialogFragment::class.java.name
+      if (manager.isStateSaved || manager.findFragmentByTag(tag) != null) return
+      TimeNodeBottomSheetDialogFragment.newInstance(
+        selectedTimestamp = if (manage) 0L else viewModel.selectedSnapshotTimestamp,
+        manage = manage
+      ).showNow(manager, tag)
     }
     fun handleDashboardAction(action: SnapshotDashboardAction) {
       when (action) {
@@ -300,12 +286,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     }
 
     viewModel.apply {
-      targets.onEach { target ->
-        if (viewModel.shouldAutoCompareSnapshot() && target.timestamp == selectedSnapshotTimestamp) {
-          flip(VF_LOADING)
-          viewModel.compareDiff(target.timestamp, shouldClearDiff = true)
-        }
-      }.launchIn(scope)
+      scope.launch { observeTargets() }
       uiState.onEach { state ->
         if (state.comparing) flip(VF_LOADING)
         listRenderer.render(state)

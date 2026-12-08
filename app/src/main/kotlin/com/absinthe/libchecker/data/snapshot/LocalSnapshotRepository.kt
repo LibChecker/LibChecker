@@ -18,6 +18,8 @@ class LocalSnapshotRepository(
 
   override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = dao.observeSnapshotTarget(requested)
 
+  override fun observeTimeStamps(): Flow<List<TimeStampItem>> = dao.observeTimeStamps()
+
   override suspend fun getTimeStamps(): List<TimeStampItem> {
     return dao.getTimeStamps()
   }
