@@ -17,14 +17,12 @@ class DetailPackageState {
   var unresolvedComponentFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   var archiveIdentity: ArchiveHeaderIdentity? = null
 
-  lateinit var packageInfo: PackageInfo
-    private set
+  val packageInfo: PackageInfo get() = checkNotNull(packageInfoStateFlow.value)
 
   var apkPreviewInfo: ApkPreviewInfo? = null
   val packageInfoStateFlow = MutableStateFlow<PackageInfo?>(null)
 
   fun setPackageInfo(packageInfo: PackageInfo) {
-    this.packageInfo = packageInfo
     packageInfoStateFlow.value = packageInfo
   }
 

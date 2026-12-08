@@ -2,7 +2,9 @@ package com.absinthe.libchecker.domain.app.detail.action
 
 import android.content.ContentResolver
 import android.net.Uri
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 
 class ExportAppPackageShareFileUseCase(
@@ -10,13 +12,14 @@ class ExportAppPackageShareFileUseCase(
 ) {
 
   suspend operator fun invoke(
-    shareFile: AppPackageShareFile,
+    shareFile: File,
     destinationUri: Uri
   ) = withContext(Dispatchers.IO) {
-    contentResolver.openOutputStream(destinationUri)?.use { output ->
-      shareFile.file.inputStream().use { input ->
-        input.copyTo(output)
-      }
-    } ?: error("OutputStream is null")
+    val operation = currentCoroutineContext()
+    shareFile.inputStream().use { input ->
+      contentResolver.openOutputStream(destinationUri, "wt")?.use { output ->
+        input.copyPackageTo(output, operation)
+      } ?: error("OutputStream is null")
+    }
   }
 }

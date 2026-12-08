@@ -25,7 +25,8 @@ class DetailPackageContentController(
     extraBean: DetailExtraBean?,
     packageName: String,
     isHarmonyMode: Boolean,
-    uiGeneration: Int
+    uiGeneration: Int,
+    reuse: Boolean = false
   ) {
     val tabSpec = tabSpecBuilder.build(
       isHarmonyMode = isHarmonyMode,
@@ -44,7 +45,7 @@ class DetailPackageContentController(
         .distinctUntilChanged()
         .collect { (type, hasStatic) -> tabController.render(type, hasStatic, staticLibraryTitle) }
     }
-    initFeatureItems(packageInfo, extraBean?.features ?: -1, uiGeneration)
+    if (!reuse) initFeatureItems(packageInfo, extraBean?.features ?: -1, uiGeneration)
   }
 
   private fun initFeatureItems(

@@ -14,7 +14,9 @@ import java.io.FileOutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 
 class PrepareAppPackageShareFileUseCase(
@@ -39,35 +41,18 @@ class PrepareAppPackageShareFileUseCase(
     val sourceFile = File(sourceDir)
     val splitFiles = PackageUtils.getSplitsSourceDir(packageInfo)
       ?.map { path -> File(path) }
-      ?.filter { it.exists() }
       ?: emptyList()
     val hasSplits = packageInfo.isSplitsApk() && splitFiles.isNotEmpty()
-    val targetDir = File(cacheDir, CACHE_DIR_NAME)
-    if (!targetDir.exists() && !targetDir.mkdirs()) {
-      error("Failed to create ${targetDir.absolutePath}")
-    }
-
-    val targetFile = File(targetDir, buildSuggestedPackageFileName(packageInfo, hasSplits))
-    val latestSourceTimestamp = (listOf(sourceFile) + splitFiles).maxOf { it.lastModified() }
-    val needRebuild = !targetFile.exists() ||
-      targetFile.lastModified() < latestSourceTimestamp ||
-      (!hasSplits && targetFile.length() != sourceFile.length()) ||
-      (hasSplits && targetFile.length() == 0L)
-
-    if (needRebuild) {
-      if (targetFile.exists()) {
-        targetFile.delete()
-      }
+    val name = buildSuggestedPackageFileName(packageInfo, hasSplits)
+    val operation = currentCoroutineContext()
+    val targetFile = PackageShareCache.publish(cacheDir, name) { temporary ->
       if (hasSplits) {
-        buildApksArchive(targetFile, sourceFile, splitFiles)
+        buildApksArchive(temporary, sourceFile, splitFiles, operation)
       } else {
         sourceFile.inputStream().use { input ->
-          targetFile.outputStream().use { output ->
-            input.copyTo(output)
-          }
+          temporary.outputStream().use { output -> input.copyPackageTo(output, operation) }
         }
       }
-      targetFile.setLastModified(latestSourceTimestamp)
     }
 
     AppPackageShareFile(
@@ -95,9 +80,8 @@ class PrepareAppPackageShareFileUseCase(
     return "$sanitized.$extension"
   }
 
-  private fun buildApksArchive(targetFile: File, baseApk: File, splits: List<File>) {
-    val tempFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-    ZipOutputStream(BufferedOutputStream(FileOutputStream(tempFile))).use { zos ->
+  private fun buildApksArchive(targetFile: File, baseApk: File, splits: List<File>, operation: CoroutineContext) {
+    ZipOutputStream(BufferedOutputStream(FileOutputStream(targetFile))).use { zos ->
       // APK files are already ZIP archives. Recompressing them wastes CPU for negligible savings.
       zos.setLevel(Deflater.NO_COMPRESSION)
       fun putFile(file: File) {
@@ -105,7 +89,7 @@ class PrepareAppPackageShareFileUseCase(
         entry.time = file.lastModified()
         zos.putNextEntry(entry)
         file.inputStream().use { input ->
-          input.copyTo(zos)
+          input.copyPackageTo(zos, operation)
         }
         zos.closeEntry()
       }
@@ -113,12 +97,6 @@ class PrepareAppPackageShareFileUseCase(
       splits.forEach { split ->
         putFile(split)
       }
-    }
-
-    if (!tempFile.renameTo(targetFile)) {
-      targetFile.delete()
-      tempFile.copyTo(targetFile, overwrite = true)
-      tempFile.delete()
     }
   }
 
@@ -131,7 +109,6 @@ class PrepareAppPackageShareFileUseCase(
   }
 
   private companion object {
-    const val CACHE_DIR_NAME = "shared_apk"
     const val MIMETYPE_APK = "application/vnd.android.package-archive"
   }
 }

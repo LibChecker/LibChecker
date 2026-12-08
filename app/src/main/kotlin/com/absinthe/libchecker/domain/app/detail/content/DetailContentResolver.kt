@@ -82,7 +82,7 @@ class DetailContentResolver(
   private val installedAppRepository: InstalledAppRepository
 ) {
 
-  private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
+  @Volatile private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
 
   fun getNativeLibraries(
     packageInfo: PackageInfo,
@@ -262,9 +262,7 @@ class DetailContentResolver(
     return metadata
   }
 
-  fun clearNativeCaches() {
-    nativeMetadataCache = null
-  }
+  internal fun fresh() = DetailContentResolver(context, installedAppRepository)
 
   private fun getZygotePreloadNativeLibNames(
     packageInfo: PackageInfo,

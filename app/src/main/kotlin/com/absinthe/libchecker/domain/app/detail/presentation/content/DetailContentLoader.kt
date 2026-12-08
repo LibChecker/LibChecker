@@ -31,10 +31,10 @@ class DetailContentLoader(
     contentState.refreshRuleLabels()
   }
 
-  fun reset() {
+  internal fun replace(): DetailContentLoader {
     loadJobsState.cancelAll()
-    contentState.reset()
-    contentResolver.clearNativeCaches()
+    // A cancelled blocking reader can still populate its own resolver cache before returning.
+    return DetailContentLoader(contentResolver.fresh(), appDetailSettingsRepository)
   }
 
   fun initSoAnalysisData(
@@ -42,6 +42,10 @@ class DetailContentLoader(
     featureState: DetailFeatureState,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
+    val apkPreviewInfo = packageState.apkPreviewInfo
+    val isApkPreview = packageState.isApkPreview
+    val isApk = packageState.isApk
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.NATIVE_LIBS,
       scope = scope,
@@ -51,10 +55,10 @@ class DetailContentLoader(
           ?: featureState.abiBundleStateFlow.filterNotNull().first()
         traceDetailSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
           contentResolver.getNativeLibraries(
-            packageInfo = packageState.packageInfo,
-            apkPreviewInfo = packageState.apkPreviewInfo,
-            isApk = packageState.isApk,
-            isApkPreview = packageState.isApkPreview,
+            packageInfo = packageInfo,
+            apkPreviewInfo = apkPreviewInfo,
+            isApk = isApk,
+            isApkPreview = isApkPreview,
             abi = abiBundle.abi
           )
         }
@@ -72,6 +76,9 @@ class DetailContentLoader(
     packageState: DetailPackageState,
     tab: String
   ) {
+    val packageInfo = packageState.packageInfo
+    val apkPreviewInfo = packageState.apkPreviewInfo
+    val isApkPreview = packageState.isApkPreview
     val sortBySizeMode = isSortBySizeMode()
     val key = DetailLoadJobsState.Key.NATIVE_CHIPS
     loadJobsState.cancel(key)
@@ -79,9 +86,9 @@ class DetailContentLoader(
     contentState.nativeLibItemsFor(tab)?.let {
       loadJobsState.launchIfNeeded(key, scope, contentState.nativeLibItems.value != null, load = {
         contentResolver.buildChipList(
-          packageInfo = packageState.packageInfo,
-          apkPreviewInfo = packageState.apkPreviewInfo,
-          isApkPreview = packageState.isApkPreview,
+          packageInfo = packageInfo,
+          apkPreviewInfo = apkPreviewInfo,
+          isApkPreview = isApkPreview,
           tab = tab,
           items = it,
           sortBySize = sortBySizeMode
@@ -94,11 +101,12 @@ class DetailContentLoader(
   }
 
   fun probeStatic(scope: CoroutineScope, packageState: DetailPackageState, packageName: String) {
+    val packageInfo = packageState.packageInfo
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.STATIC_LIBS,
       scope = scope,
       hasData = contentState.staticLibItems.value != null,
-      load = { contentResolver.getStaticLibraryTabItems(packageState.packageInfo, packageName, isSortBySizeMode()) },
+      load = { contentResolver.getStaticLibraryTabItems(packageInfo, packageName, isSortBySizeMode()) },
       publish = contentState.staticLibItems::emit
     )
   }
@@ -107,15 +115,18 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
+    val apkPreviewInfo = packageState.apkPreviewInfo
+    val isApkPreview = packageState.isApkPreview
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.METADATA,
       scope = scope,
       hasData = contentState.metaDataItems.value != null,
       load = {
         contentResolver.getMetadataChips(
-          packageInfo = packageState.packageInfo,
-          apkPreviewInfo = packageState.apkPreviewInfo,
-          isApkPreview = packageState.isApkPreview
+          packageInfo = packageInfo,
+          apkPreviewInfo = apkPreviewInfo,
+          isApkPreview = isApkPreview
         )
       },
       publish = contentState.metaDataItems::emit
@@ -127,16 +138,20 @@ class DetailContentLoader(
     featureState: DetailFeatureState,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
+    val apkPreviewInfo = packageState.apkPreviewInfo
+    val isApkPreview = packageState.isApkPreview
+    val isApk = packageState.isApk
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.PERMISSIONS,
       scope = scope,
       hasData = contentState.permissionsItems.value != null,
       load = {
         contentResolver.getPermissionChips(
-          packageInfo = packageState.packageInfo,
-          apkPreviewInfo = packageState.apkPreviewInfo,
-          isApk = packageState.isApk,
-          isApkPreview = packageState.isApkPreview
+          packageInfo = packageInfo,
+          apkPreviewInfo = apkPreviewInfo,
+          isApk = isApk,
+          isApkPreview = isApkPreview
         )
       }
     ) { permissions ->
@@ -151,6 +166,7 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
     val sortBySizeMode = isSortBySizeMode()
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.DEX,
@@ -158,7 +174,7 @@ class DetailContentLoader(
       hasData = contentState.dexLibItems.value != null,
       load = {
         contentResolver.getDexChips(
-          packageInfo = packageState.packageInfo,
+          packageInfo = packageInfo,
           sortBySizeMode = sortBySizeMode
         )
       },
@@ -170,12 +186,14 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
+    val isApk = packageState.isApk
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.SIGNATURES,
       scope = scope,
       hasData = contentState.signatures.value != null,
       load = {
-        contentResolver.getSignatureChips(packageState.packageInfo, packageState.isApk)
+        contentResolver.getSignatureChips(packageInfo, isApk)
       },
       publish = contentState.signatures::emit
     )
@@ -185,15 +203,18 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageState: DetailPackageState
   ) {
+    val packageInfo = packageState.packageInfo
+    val isApk = packageState.isApk
+    val unresolvedComponentFlags = packageState.unresolvedComponentFlags
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.COMPONENTS,
       scope = scope,
       hasData = contentState.hasComponentsData(),
       load = {
         contentResolver.getComponentChips(
-          packageState.packageInfo,
-          packageState.isApk,
-          packageState.unresolvedComponentFlags
+          packageInfo,
+          isApk,
+          unresolvedComponentFlags
         )
       }
     ) { components ->

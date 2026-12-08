@@ -3,8 +3,12 @@ package com.absinthe.libchecker.utils.apk
 import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -36,6 +40,78 @@ class ApkArchiveStagerTest {
     assertNotEquals(firstFile.parentFile, secondFile.parentFile)
     assertEquals("one", firstFile.readText())
     assertEquals("two", secondFile.readText())
+  }
+
+  @Test
+  fun `cleanup preserves imports and staged files through the last reader`() = runBlocking {
+    val root = temporaryFolder.newFolder("imports")
+    val cache = temporaryFolder.newFolder("splits")
+    val archive = ApkArchiveCache.createImport(root)
+    createArchive("original.apks", mapOf("base.apk" to "one")).copyTo(archive)
+    val split = stage(archive, cache).single()
+    val first = ApkArchiveCache.retain(archive)
+    val last = ApkArchiveCache.retain(archive)
+    val other = createArchive("other.apks", mapOf("base.apk" to "two"))
+    try {
+      assertTrue(split.parentFile!!.setLastModified(1000))
+      ApkArchiveCache.releaseOwner(archive)
+      ApkArchiveCache.releaseOwner(archive)
+      first.close()
+      first.close()
+      ApkArchiveCache.removeOrphanImports(root)
+      stage(other, cache)
+      assertTrue(archive.isFile)
+      assertEquals("one", split.readText())
+    } finally {
+      first.close()
+      last.close()
+    }
+    withTimeout(5000) {
+      while (archive.parentFile!!.exists()) delay(10)
+    }
+    stage(other, cache)
+    assertFalse(split.exists())
+    assertThrows(IllegalStateException::class.java) { ApkArchiveCache.retain(archive) }
+    Unit
+  }
+
+  @Test
+  fun `restaging a missing member leaves surviving active files in place`() {
+    val cache = temporaryFolder.newFolder("splits")
+    val archive = ApkArchiveCache.createImport(temporaryFolder.newFolder("imports"))
+    createArchive("original.apks", mapOf("base.apk" to "one", "split.apk" to "two")).copyTo(archive)
+    try {
+      val files = stage(archive, cache)
+      assertTrue(files.first().setLastModified(1000))
+      assertTrue(files.last().delete())
+      assertEquals(files, stage(archive, cache))
+      assertEquals(1000L, files.first().lastModified())
+      assertEquals("two", files.last().readText())
+    } finally {
+      ApkArchiveCache.releaseOwner(archive, synchronous = true)
+    }
+  }
+
+  @Test
+  fun `home cleanup removes only orphan import files`() {
+    val root = temporaryFolder.newFolder("imports")
+    val active = ApkArchiveCache.createImport(root)
+    val orphan = File(root, "apk-${UUID.randomUUID()}").apply { mkdir() }
+    val imported = File(orphan, active.name).apply { writeText("orphan") }
+    val sibling = File(orphan, "unrelated").apply { writeText("keep") }
+    val unrelated = File(root, "apk-other").apply { mkdir() }
+    val unrelatedFile = File(unrelated, active.name).apply { writeText("keep") }
+    try {
+      active.writeText("active")
+      ApkArchiveCache.removeOrphanImports(root)
+      assertFalse(imported.exists())
+      assertTrue(sibling.isFile)
+      assertTrue(unrelatedFile.isFile)
+      assertTrue(active.isFile)
+    } finally {
+      ApkArchiveCache.releaseOwner(active, synchronous = true)
+    }
+    assertFalse(active.parentFile!!.exists())
   }
 
   @Test

@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -38,6 +40,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
 import androidx.viewpager2.widget.ViewPager2
@@ -46,6 +49,8 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppPropsAdapter
@@ -290,8 +295,8 @@ class AppDetailIntentInstrumentedTest {
             assertEquals("Returning must reuse the prepared APKS", parentFile, currentFile())
             assertTrue(parentFile.isFile)
             assertTrue("Restore both staged APKs using the retained archive", stagedBase.isFile && stagedSplit.isFile)
-            assertTrue("Each temporary member copy must be released", memberFiles.none(File::exists))
           }
+          awaitUi("Each temporary member copy must be released") { memberFiles.none(File::exists) }
         }
         scenario.recreate()
         scenario.onActivity { host = it }
@@ -303,6 +308,68 @@ class AppDetailIntentInstrumentedTest {
       }
     } finally {
       shell("rm -rf ${directory.path}")
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 29)
+  fun recreationResolvesStaleMemberAgainstItsParentAndFallsBackWhenMissing() {
+    val base = File(instrumentation.targetContext.applicationInfo.sourceDir)
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitUi("The installed parent must have a header") { host.appBundleOwner != null }
+      selectTab(host, R.string.ref_category_perm)
+      scenario.onActivity { it.openBundleMember(base, requireNotNull(it.appBundleOwner)) }
+      awaitUi("Open the member before replacing its saved path") {
+        host.findViewById<View>(R.id.bundle_up_button)?.isShown == true &&
+          ViewModelProvider(host)[DetailViewModel::class.java].isPackageInfoAvailable()
+      }
+      lateinit var ownerLabel: String
+      scenario.onActivity { ownerLabel = it.findViewById<TextView>(R.id.bundle_up_label).text.toString() }
+      scenario.onActivity { ViewModelProvider(it)[DetailViewModel::class.java].filters.search("INTERNET") }
+
+      fun recreateWithStalePath(name: String) {
+        // A lost cache or moved install leaves a saved member path that no live session owns.
+        scenario.onActivity { activity ->
+          activity.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPostSaveInstanceState(activity: Activity, outState: Bundle) {
+              outState.putParcelable("detail_bundle_member", BundleMemberSelection("/missing/$name", "stale owner", null))
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+          })
+        }
+        scenario.recreate()
+        scenario.onActivity { host = it }
+      }
+
+      recreateWithStalePath(base.name)
+      awaitUi("Restore the member by name using the current installation and its saved filters") {
+        val model = ViewModelProvider(host)[DetailViewModel::class.java]
+        val search = host.getToolbar().menu.findItem(R.id.search)
+        model.loadedPackageSource == Uri.fromFile(base).toString() && model.filters.state.value.query == "INTERNET" &&
+          search?.isActionViewExpanded == true && (search.actionView as SearchView).query.toString() == "INTERNET"
+      }
+      // Toolbar detaches the parent button while the search action is expanded.
+      scenario.onActivity { it.getToolbar().collapseActionView() }
+      awaitUi("The restored member must show its current parent after closing search") {
+        ViewModelProvider(host)[DetailViewModel::class.java].loadedPackageSource == Uri.fromFile(base).toString() &&
+          host.findViewById<View>(R.id.bundle_up_button)?.isShown == true &&
+          host.findViewById<TextView>(R.id.bundle_up_label)?.text?.toString() == ownerLabel
+      }
+      recreateWithStalePath("removed-split.apk")
+      awaitUi("An absent split must leave the parent at its saved page") {
+        ViewModelProvider(host)[DetailViewModel::class.java].loadedPackageSource == second &&
+          host.findViewById<View>(R.id.bundle_up_button)?.isShown != true && isSelectedTab(host, R.string.ref_category_perm)
+      }
     }
   }
 
@@ -507,6 +574,42 @@ class AppDetailIntentInstrumentedTest {
       awaitReturnedDetail(host, second)
       awaitUi("Back must restore the source app's Permissions tab") { isSelectedTab(host, R.string.ref_category_perm) }
       scenario.onActivity { assertSame("Back must reuse the same detail host", host, it) }
+    }
+  }
+
+  @Test
+  fun recreationReattachesButExplicitReloadStartsANewAnalysis() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      var id = -1L
+      lateinit var original: PackageInfo
+      lateinit var content: DetailContentState
+      lateinit var features: DetailFeatureState
+      scenario.onActivity {
+        val model = ViewModelProvider(it)[DetailViewModel::class.java]
+        id = model.analysisId
+        original = model.packageInfo
+        content = model.contentState
+        features = model.featureState
+      }
+      scenario.recreate()
+      awaitPackage(scenario, second)
+      scenario.onActivity {
+        val model = ViewModelProvider(it)[DetailViewModel::class.java]
+        assertEquals(id, model.analysisId)
+        assertSame(original, model.packageInfo)
+        assertSame(content, model.contentState)
+        assertSame(features, model.featureState)
+        // Queue a failing destination between two requests for the original package.
+        // The main thread cannot deliver either earlier result until this callback returns.
+        model.loadAppDetailPackage(second)
+        model.loadAppDetailPackage("missing.libchecker.test")
+        model.loadAppDetailPackage(second)
+        assertTrue(model.analysisId > id)
+        assertFalse(content === model.contentState)
+        assertFalse(features === model.featureState)
+      }
+      awaitPackage(scenario, second)
     }
   }
 

@@ -5,15 +5,13 @@ import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.model.AppIconItem
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 
 class DetailFeatureState {
-  private val _featuresFlow = MutableSharedFlow<VersionedFeature>()
-  val featuresFlow = _featuresFlow.asSharedFlow()
+  private val features = MutableStateFlow<List<VersionedFeature>>(emptyList())
+  val featuresFlow = features.asStateFlow()
 
   private val _abiBundleStateFlow = MutableStateFlow<AppDetailAbi?>(null)
   val abiBundleStateFlow = _abiBundleStateFlow.asStateFlow()
@@ -38,7 +36,7 @@ class DetailFeatureState {
     private set
 
   suspend fun emitFeature(feature: VersionedFeature) {
-    _featuresFlow.emit(feature)
+    features.value += feature
   }
 
   suspend fun setAppIcons(appIcons: List<AppIconItem>) {
@@ -58,6 +56,7 @@ class DetailFeatureState {
   }
 
   fun reset() {
+    features.value = emptyList()
     bundledFonts.value = null
     appIcons = emptyList()
     _abiBundleStateFlow.value = null

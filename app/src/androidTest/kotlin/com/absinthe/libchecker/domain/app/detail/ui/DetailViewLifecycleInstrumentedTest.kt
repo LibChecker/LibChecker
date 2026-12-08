@@ -134,6 +134,24 @@ class DetailViewLifecycleInstrumentedTest {
   }
 
   @Test
+  fun replacedContentCannotPublishRowsOrPopulateTheCurrentAbiCache() {
+    val tab = DeferredTab()
+    main {
+      val previous = model.contentState
+      model.tabs.reset()
+      val current = model.contentState
+      assertNotSame(previous, current)
+      current.nativeLibItems.value = listOf(item("current"))
+      manager.beginTransaction().add(android.R.id.content, tab).commitNow()
+      val late = listOf(item("late"))
+      previous.cacheNativeLibItems("arm64-v8a", true, late)
+      previous.nativeLibItems.value = late
+      assertNull(current.cachedNativeLibItems("arm64-v8a", true))
+    }
+    await { tab.rows().singleOrNull()?.item?.name == "current" }
+  }
+
+  @Test
   fun resetInvalidatesOldPageEvenWhenTheSameRowsReturn() {
     val tab = DeferredTab()
     val rows = listOf(item("same"))

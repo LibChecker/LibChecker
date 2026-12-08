@@ -1,15 +1,10 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.content.Intent
-import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.Bundle
-import androidx.lifecycle.lifecycleScope
+import com.absinthe.libchecker.R
 import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.ApkPreviewResult
-import com.absinthe.libchecker.utils.Toasty
-import kotlinx.coroutines.launch
-import timber.log.Timber
 
 class ApkDetailActivity : BaseAppDetailActivity() {
 
@@ -27,11 +22,7 @@ class ApkDetailActivity : BaseAppDetailActivity() {
     return true
   }
 
-  override fun onDetailCreated(savedInstanceState: Bundle?) {
-    lifecycleScope.launch {
-      viewModel.apkPreviewResults.collect(::handleApkPreviewResult)
-    }
-  }
+  override fun onDetailCreated(savedInstanceState: Bundle?) = Unit
 
   override fun loadParentDetail() {
     intent?.let { i ->
@@ -62,20 +53,7 @@ class ApkDetailActivity : BaseAppDetailActivity() {
   }
 
   private fun initAPKPreview(url: String) {
-    Timber.d("initAPKPreview: $url")
     showLoadingDialog()
-    viewModel.loadApkPreview(url)
-  }
-
-  private fun handleApkPreviewResult(loadResult: ApkPreviewResult) {
-    loadResult.result.onFailure {
-      Timber.w(it, "Failed to preview APK from URL: ${loadResult.url}")
-      dismissLoadingDialog()
-      Toasty.showLong(this@ApkDetailActivity, it.toString())
-      finish()
-    }.getOrNull() ?: return
-
-    onPackageInfoAvailable(PackageInfo(), null)
-    dismissLoadingDialog()
+    viewModel.loadApkPreview(url, attaching)
   }
 }

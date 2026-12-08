@@ -9,8 +9,6 @@ import com.absinthe.libchecker.constant.options.withOption
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabelData
 import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
-import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareAction
-import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareFile
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
 import com.absinthe.libchecker.domain.app.detail.feature.AppDetailFeatureItemData
@@ -31,7 +29,8 @@ import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticAnalysis
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.packageinfo.ArchivePackage
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
-import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
+import com.absinthe.libchecker.domain.app.packageinfo.releaseApkAnalysisCache
+import com.absinthe.libchecker.domain.app.packageinfo.retainApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
@@ -79,28 +78,26 @@ class DetailViewModel(
     _itemDisplayOptions.value = options
   }
 
-  internal val contentState = detailContentLoader.contentState
+  internal val contentState get() = tabs.content
 
-  val featureState = detailPresentationLoader.featureState
+  private var session = DetailAnalysisSession(viewModelScope, 0, null)
+  val featureState get() = session.featureState
   val tabs = DetailTabsStateHolder(viewModelScope, detailContentLoader, detailPackageLoader.packageState, featureState, filters)
-  private val _packageLoadResults = MutableSharedFlow<PackageLoadResult>()
-  val packageLoadResults: SharedFlow<PackageLoadResult> = _packageLoadResults.asSharedFlow()
-  private val _apkAnalysisPackageResults = MutableSharedFlow<ApkAnalysisPackageResult>()
-  val apkAnalysisPackageResults: SharedFlow<ApkAnalysisPackageResult> = _apkAnalysisPackageResults.asSharedFlow()
-  private val _apkPreviewResults = MutableSharedFlow<ApkPreviewResult>()
-  val apkPreviewResults: SharedFlow<ApkPreviewResult> = _apkPreviewResults.asSharedFlow()
+  private val analysis = MutableStateFlow<DetailAnalysisState>(DetailAnalysisState.Idle)
+  internal val analysisState = analysis.asStateFlow()
+  internal val rendered get() = session.rendered
+  private var refreshRequired = false
+
+  internal fun canReattach(source: String) = !refreshRequired && requestedPackageSource == source
+
+  internal fun invalidateSource() {
+    refreshRequired = true
+  }
+
   private val _appInstallSourceDetailsResults = MutableSharedFlow<AppInstallSourceDetailsResult>()
   val appInstallSourceDetailsResults: SharedFlow<AppInstallSourceDetailsResult> =
     _appInstallSourceDetailsResults.asSharedFlow()
-  private val _appPackageShareActionResults = MutableSharedFlow<AppPackageShareActionResult>()
-  val appPackageShareActionResults: SharedFlow<AppPackageShareActionResult> =
-    _appPackageShareActionResults.asSharedFlow()
-  private val _appPackageShareExportResults = MutableSharedFlow<AppPackageShareExportResult>()
-  val appPackageShareExportResults: SharedFlow<AppPackageShareExportResult> =
-    _appPackageShareExportResults.asSharedFlow()
-  private val _nativeLibraryExtractionResults = MutableSharedFlow<NativeLibraryExtractionResult>()
-  val nativeLibraryExtractionResults: SharedFlow<NativeLibraryExtractionResult> =
-    _nativeLibraryExtractionResults.asSharedFlow()
+  internal val packageOperations = DetailOperationState(viewModelScope, detailActionLoader)
   private val _elfDetailResults = MutableSharedFlow<ElfDetailResult>()
   val elfDetailResults: SharedFlow<ElfDetailResult> = _elfDetailResults.asSharedFlow()
   private val _appStatisticAnalysisState = MutableStateFlow<AppStatisticAnalysisState>(
@@ -111,18 +108,9 @@ class DetailViewModel(
   private val _onlineStatisticRulesAvailable = MutableStateFlow(false)
   val onlineStatisticRulesAvailable: StateFlow<Boolean> =
     _onlineStatisticRulesAvailable.asStateFlow()
-  private var packageLoadJob: Job? = null
-  private var featureLoadJob: Job? = null
-  private var abiLoadJob: Job? = null
   private var apkAnalysisFile: File? = null
   private var bundleArchiveParent: BundleArchiveParent? = null
   internal val apkAnalysisPath: String? get() = apkAnalysisFile?.path
-  private var appInstallSourceDetailsJob: Job? = null
-  private var appPackageShareActionJob: Job? = null
-  private var appPackageShareExportJob: Job? = null
-  private var nativeLibraryExtractionJob: Job? = null
-  private var elfDetailJob: Job? = null
-  private var appStatisticAnalysisJob: Job? = null
   private var onlineStatisticRulesAvailabilityJob: Job? = null
   private val packageState: DetailPackageState
     get() = detailPackageLoader.packageState
@@ -139,26 +127,31 @@ class DetailViewModel(
   val apkPreviewInfo: ApkPreviewInfo?
     get() = packageState.apkPreviewInfo
 
-  val packageInfoStateFlow = packageState.packageInfoStateFlow
-  internal var requestedPackageSource: String? = null
-    private set
+  val packageInfoStateFlow = packageState.packageInfoStateFlow.asStateFlow()
+  internal val requestedPackageSource get() = session.target?.source
 
   internal val loadedPackageSource: String?
     get() = requestedPackageSource.takeIf { packageInfoStateFlow.value != null }
 
-  private fun beginPackageLoad(source: String) {
-    packageLoadJob?.cancel()
-    featureLoadJob?.cancel()
-    abiLoadJob?.cancel()
-    tabs.reset()
+  internal val analysisId get() = session.id
+
+  private fun beginPackageLoad(next: DetailAnalysisTarget): Long {
+    val previous = session
+    session = DetailAnalysisSession(viewModelScope, previous.id + 1, next)
+    packageState.packageInfoStateFlow.value = null
+    previous.close()
+    refreshRequired = false
+    packageOperations.cancelPreparation()
+    _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
+    tabs.startAnalysis(session.scope, featureState)
     clearApkAnalysisFile()
-    requestedPackageSource = source
-    packageInfoStateFlow.value = null
+    analysis.value = DetailAnalysisState.Loading(next)
+    return analysisId
   }
 
   fun packageName(): String = packageState.packageName()
 
-  fun initPackageInfo(pi: PackageInfo) {
+  internal fun initPackageInfo(pi: PackageInfo) {
     packageState.setPackageInfo(pi)
   }
 
@@ -166,60 +159,107 @@ class DetailViewModel(
     return packageState.hasPackageInfo()
   }
 
-  fun loadAppDetailPackage(packageName: String) {
-    beginPackageLoad(packageName)
+  private fun ready(target: DetailAnalysisTarget, info: PackageInfo) {
+    packageState.setPackageInfo(info)
+    analysis.value = DetailAnalysisState.Ready(target, info)
+  }
+
+  fun loadAppDetailPackage(packageName: String, attach: Boolean = false) {
+    val next = DetailAnalysisTarget.Installed(packageName)
+    if (attach && !refreshRequired && session.target == next) return
+    val id = beginPackageLoad(next)
     packageState.startInstalledMode()
-    packageLoadJob = viewModelScope.launch {
-      _packageLoadResults.emit(
-        PackageLoadResult(
-          packageName = packageName,
-          result = detailPackageLoader.loadAppDetailPackage(packageName)
-        )
-      )
+    session.scope.launch {
+      val result = detailPackageLoader.loadAppDetailPackage(packageName)
+      ensureActive()
+      if (analysisId != id) return@launch
+      when (result) {
+        is GetAppDetailPackageUseCase.Result.Available -> ready(next, result.packageInfo)
+        GetAppDetailPackageUseCase.Result.Archived -> analysis.value = DetailAnalysisState.Failed(next, DetailAnalysisState.Failure.ARCHIVED)
+        GetAppDetailPackageUseCase.Result.NotFound -> analysis.value = DetailAnalysisState.Failed(next, DetailAnalysisState.Failure.NOT_FOUND)
+      }
     }
   }
 
-  data class PackageLoadResult(
-    val packageName: String,
-    val result: GetAppDetailPackageUseCase.Result
-  )
-
-  fun loadApkAnalysisPackage(cacheDir: File, uri: Uri, displayName: String? = null) {
+  fun loadApkAnalysisPackage(cacheDir: File, uri: Uri, displayName: String? = null, attach: Boolean = false) {
     val source = uri.toString()
+    val next = DetailAnalysisTarget.Archive(source)
+    if (attach && !refreshRequired && session.target == next) {
+      val file = apkAnalysisFile ?: return
+      val info = packageInfoStateFlow.value ?: return
+      session.scope.launch {
+        val valid = withContext(Dispatchers.IO) {
+          val app = info.applicationInfo
+          file.isFile && app?.sourceDir?.let { File(it).isFile } == true &&
+            app.splitSourceDirs.orEmpty().all { File(it).isFile }
+        }
+        if (!valid && info === packageInfoStateFlow.value) {
+          retainBundleArchiveParent()
+          loadApkAnalysisPackage(cacheDir, uri, displayName)
+        }
+      }
+      return
+    }
     val parent = bundleArchiveParent?.takeIf { it.source == source }
-    beginPackageLoad(source)
+    val id = beginPackageLoad(next)
     packageState.startApkMode(parent?.displayName ?: displayName)
-    packageLoadJob = viewModelScope.launch {
+    // Both copying a member and reparsing a retained parent can outlive navigation.
+    val parentRead = bundleArchiveParent?.prepared?.file?.retainApkAnalysisCache()
+    session.scope.launch {
       val result = detailPackageLoader.prepareApkAnalysisPackage(cacheDir, uri, parent?.prepared)
-      if (!isActive) {
-        if (result.file != parent?.prepared?.file) result.file?.deleteApkAnalysisCache()
+      if (!isActive || id != analysisId) {
+        if (result.file != parent?.prepared?.file) result.file?.releaseApkAnalysisCache()
         return@launch
       }
       val reusedParent = parent != null && result.file == parent.prepared.file
       if (parent != null) {
         bundleArchiveParent = null
-        if (!reusedParent) parent.prepared.file.deleteApkAnalysisCache()
+        if (!reusedParent) parent.prepared.file.releaseApkAnalysisCache()
       }
       // Take ownership before the next suspension, even if no Activity is collecting.
       apkAnalysisFile = result.file
       if (result is PrepareApkAnalysisPackageUseCase.Result.Available) {
+        val read = result.file.retainApkAnalysisCache()
+        session.releaseWhenFinished(read::close)
         val identity = parent?.identity?.takeIf { reusedParent } ?: detailPresentationLoader.loadArchiveIdentity(result.packageInfo)
         ensureActive()
         packageState.unresolvedComponentFlags = result.archive.unresolvedFlags
         packageState.archiveIdentity = identity
+        ready(next, result.packageInfo)
+      } else {
+        val reason = if (result == PrepareApkAnalysisPackageUseCase.Result.NotEnoughStorage) {
+          DetailAnalysisState.Failure.STORAGE
+        } else {
+          DetailAnalysisState.Failure.UNREADABLE
+        }
+        analysis.value = DetailAnalysisState.Failed(next, reason)
       }
-      _apkAnalysisPackageResults.emit(ApkAnalysisPackageResult(result))
-    }
+    }.invokeOnCompletion { parentRead?.close() }
   }
 
   override fun onCleared() {
+    packageOperations.close()
+    session.close()
     clearApkAnalysisFile()
     discardBundleParent()
     super.onCleared()
   }
 
+  // View-owned readers can remain in blocking IO after their analysis has been replaced.
+  internal suspend fun <T> readPackage(info: PackageInfo, read: suspend () -> T): T {
+    if (info !== packageInfoStateFlow.value) throw CancellationException("Detail changed")
+    val owner = session
+    try {
+      return apkAnalysisFile?.retainApkAnalysisCache().use { read() }
+    } finally {
+      if (owner !== session) throw CancellationException("Detail changed")
+    }
+  }
+
+  internal fun retainArchiveForReader() = apkAnalysisFile?.retainApkAnalysisCache()
+
   private fun clearApkAnalysisFile() {
-    apkAnalysisFile?.deleteApkAnalysisCache()
+    apkAnalysisFile?.releaseApkAnalysisCache()
     apkAnalysisFile = null
   }
 
@@ -246,39 +286,40 @@ class DetailViewModel(
   }
 
   internal fun discardBundleParent() {
-    bundleArchiveParent?.prepared?.file?.deleteApkAnalysisCache()
+    bundleArchiveParent?.prepared?.file?.releaseApkAnalysisCache()
     bundleArchiveParent = null
   }
 
-  data class ApkAnalysisPackageResult(
-    val result: PrepareApkAnalysisPackageUseCase.Result
-  )
-
-  fun loadApkPreview(url: String) {
-    // Preserve preview identity across recreation without saving a potentially signed URL in fragment arguments.
-    beginPackageLoad("preview:${url.toByteArray().sha256()}")
+  fun loadApkPreview(url: String, attach: Boolean = false) {
+    val next = DetailAnalysisTarget.Preview("preview:${url.toByteArray().sha256()}")
+    if (attach && !refreshRequired && session.target == next) return
+    val id = beginPackageLoad(next)
     packageState.startApkPreviewMode()
-    packageLoadJob = viewModelScope.launch {
+    session.scope.launch {
       val result = detailPackageLoader.getApkPreviewInfo(url)
       ensureActive()
-      result.getOrNull()?.let { packageState.apkPreviewInfo = it }
-      _apkPreviewResults.emit(ApkPreviewResult(url, result))
+      if (analysisId != id) return@launch
+      val preview = result.getOrNull()
+      if (preview == null) {
+        analysis.value = DetailAnalysisState.Failed(next, DetailAnalysisState.Failure.PREVIEW)
+      } else {
+        packageState.apkPreviewInfo = preview
+        // Legacy detail widgets require a PackageInfo even for metadata-only previews.
+        ready(next, PackageInfo())
+      }
     }
   }
-
-  data class ApkPreviewResult(
-    val url: String,
-    val result: Result<ApkPreviewInfo>
-  )
 
   fun loadAppInstallSourceDetails(
     packageName: String,
     requesterAccess: AppInstallSourceRequesterAccess
   ) {
-    appInstallSourceDetailsJob?.cancel()
-    appInstallSourceDetailsJob = viewModelScope.launch {
+    val id = analysisId
+    session.installSource?.cancel()
+    session.installSource = session.scope.launch {
       _appInstallSourceDetailsResults.emit(
         AppInstallSourceDetailsResult(
+          analysisId = id,
           packageName = packageName,
           display = detailActionLoader.getAppInstallSourceBottomSheetDisplay(
             packageName,
@@ -290,98 +331,35 @@ class DetailViewModel(
   }
 
   data class AppInstallSourceDetailsResult(
+    val analysisId: Long,
     val packageName: String,
     val display: AppInstallSourceBottomSheetDisplay?
   )
 
-  fun prepareAppPackageShareAction(
-    cacheDir: File,
-    packageName: String,
-    target: AppPackageShareTarget
-  ) {
-    appPackageShareActionJob?.cancel()
-    appPackageShareActionJob = viewModelScope.launch {
-      _appPackageShareActionResults.emit(
-        AppPackageShareActionResult(
-          packageName = packageName,
-          target = target,
-          result = runCatching {
-            detailActionLoader.prepareAppPackageShareAction(cacheDir, packageName)
-          }
-        )
-      )
-    }
+  fun extractNativeLibrary(item: LibStringItem): Boolean {
+    val info = packageInfoStateFlow.value ?: return false
+    return packageOperations.extract(info, isApkPreview, item, retainArchiveForReader())
   }
-
-  enum class AppPackageShareTarget {
-    SHARE,
-    EXPORT
-  }
-
-  data class AppPackageShareActionResult(
-    val packageName: String,
-    val target: AppPackageShareTarget,
-    val result: Result<AppPackageShareAction>
-  )
-
-  fun exportAppPackageShareFile(
-    shareFile: AppPackageShareFile,
-    destinationUri: Uri
-  ) {
-    appPackageShareExportJob?.cancel()
-    appPackageShareExportJob = viewModelScope.launch {
-      _appPackageShareExportResults.emit(
-        AppPackageShareExportResult(
-          shareFile = shareFile,
-          destinationUri = destinationUri,
-          result = runCatching {
-            detailActionLoader.exportAppPackageShareFile(shareFile, destinationUri)
-            Unit
-          }
-        )
-      )
-    }
-  }
-
-  data class AppPackageShareExportResult(
-    val shareFile: AppPackageShareFile,
-    val destinationUri: Uri,
-    val result: Result<Unit>
-  )
-
-  fun extractNativeLibrary(item: LibStringItem) {
-    nativeLibraryExtractionJob?.cancel()
-    nativeLibraryExtractionJob = viewModelScope.launch {
-      _nativeLibraryExtractionResults.emit(
-        NativeLibraryExtractionResult(
-          item = item,
-          result = detailActionLoader.extractNativeLibrary(packageState, item)
-        )
-      )
-    }
-  }
-
-  data class NativeLibraryExtractionResult(
-    val item: LibStringItem,
-    val result: Result<Unit>
-  )
 
   fun loadElfDetail(packageName: String, elfPath: String) {
-    elfDetailJob?.cancel()
-    elfDetailJob = viewModelScope.launch {
+    val id = analysisId
+    session.elf?.cancel()
+    session.elf = session.scope.launch {
       _elfDetailResults.emit(
         ElfDetailResult(
+          analysisId = id,
           packageName = packageName,
           elfPath = elfPath,
           result = runCatching {
             detailActionLoader.getElfDetail(packageName, elfPath)
-          }
+          }.onFailure { if (it is CancellationException) throw it }
         )
       )
     }
   }
 
   data class ElfDetailResult(
+    val analysisId: Long,
     val packageName: String,
     val elfPath: String,
     val result: Result<AppElfDetail?>
@@ -389,27 +367,31 @@ class DetailViewModel(
 
   fun analyzeOnlineStatistics() {
     if (!isPackageInfoAvailable()) return
-    appStatisticAnalysisJob?.cancel()
+    session.statistics?.cancel()
     _appStatisticAnalysisState.value = AppStatisticAnalysisState.Loading(0)
     val currentPackageInfo = packageInfo
-    appStatisticAnalysisJob = viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val analyses = analyzeAppStatisticRules(currentPackageInfo) { progress ->
-          _appStatisticAnalysisState.value = AppStatisticAnalysisState.Loading(
-            progress.coerceIn(0, 100)
-          )
+    session.statistics = session.scope.launch {
+      val request = this
+      val result = try {
+        val analyses = withContext(Dispatchers.IO) {
+          analyzeAppStatisticRules(currentPackageInfo) { progress ->
+            request.launch {
+              if (_appStatisticAnalysisState.value is AppStatisticAnalysisState.Loading) {
+                _appStatisticAnalysisState.value = AppStatisticAnalysisState.Loading(progress.coerceIn(0, 100))
+              }
+            }
+          }
         }
-        _appStatisticAnalysisState.value = if (analyses.isEmpty()) {
-          AppStatisticAnalysisState.Empty
-        } else {
-          AppStatisticAnalysisState.Results(analyses)
-        }
+        if (analyses.isEmpty()) AppStatisticAnalysisState.Empty else AppStatisticAnalysisState.Results(analyses)
       } catch (error: CancellationException) {
         throw error
       } catch (error: Throwable) {
+        ensureActive()
         Timber.e(error, "Unable to analyze online statistic rules")
-        _appStatisticAnalysisState.value = AppStatisticAnalysisState.Error
+        AppStatisticAnalysisState.Error
       }
+      ensureActive()
+      _appStatisticAnalysisState.value = result
     }
   }
 
@@ -428,8 +410,8 @@ class DetailViewModel(
   }
 
   fun cancelOnlineStatisticAnalysis() {
-    appStatisticAnalysisJob?.cancel()
-    appStatisticAnalysisJob = null
+    session.statistics?.cancel()
+    session.statistics = null
     if (_appStatisticAnalysisState.value is AppStatisticAnalysisState.Loading) {
       _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
     }
@@ -447,7 +429,7 @@ class DetailViewModel(
     packageInfo: PackageInfo,
     showAndroidVersion: Boolean
   ): AppDetailHeaderExtraInfo {
-    return detailPresentationLoader.buildAppDetailHeaderExtraInfo(packageState, packageInfo, showAndroidVersion)
+    return readPackage(packageInfo) { detailPresentationLoader.buildAppDetailHeaderExtraInfo(packageState, packageInfo, showAndroidVersion) }
   }
 
   fun buildAppDetailHeaderTitleData(
@@ -463,6 +445,7 @@ class DetailViewModel(
     canShowAppIcons: Boolean
   ): AppDetailFeatureItemData? {
     return detailPresentationLoader.buildAppDetailFeatureItem(
+      featureState = featureState,
       feature = feature,
       currentFeatureCount = currentFeatureCount,
       apkAnalyticsMode = apkAnalyticsMode,
@@ -472,7 +455,7 @@ class DetailViewModel(
   }
 
   suspend fun getAppBundleItems(packageInfo: PackageInfo): AppBundleDisplayData {
-    return detailActionLoader.getAppBundleItems(packageInfo, packageState)
+    return readPackage(packageInfo) { detailActionLoader.getAppBundleItems(packageInfo, packageState) }
   }
 
   suspend fun getAppInfoBottomSheetState(packageName: String?) = detailActionLoader.getAppInfoBottomSheetState(packageName)
@@ -483,11 +466,17 @@ class DetailViewModel(
 
   suspend fun getAlternativeLaunchItems(packageName: String) = detailActionLoader.getAlternativeLaunchItems(packageName)
 
-  suspend fun getXposedInfoBottomSheetDisplay(packageInfo: PackageInfo) = detailActionLoader.getXposedInfoBottomSheetDisplay(packageInfo, isApk)
+  suspend fun getXposedInfoBottomSheetDisplay(packageInfo: PackageInfo) = if (isApkPreview || packageInfo.applicationInfo == null) {
+    null
+  } else {
+    readPackage(packageInfo) {
+      detailActionLoader.getXposedInfoBottomSheetDisplay(packageInfo, isApk)
+    }
+  }
 
   suspend fun getAppManifestProperties(packageInfo: PackageInfo): List<AppPropItem> {
     val properties = apkPreviewInfo?.appProps
-    return detailActionLoader.getAppManifestProperties(packageInfo.takeIf { properties == null }, properties)
+    return readPackage(packageInfo) { detailActionLoader.getAppManifestProperties(packageInfo.takeIf { properties == null }, properties) }
   }
 
   suspend fun isInstalledAppComparisonAvailable(packageName: String): Boolean {
@@ -502,16 +491,21 @@ class DetailViewModel(
     basePackage: PackageInfo,
     analysisPackage: PackageInfo
   ): SnapshotDiffItem {
-    return detailPackageLoader.buildPackageComparisonSnapshotItem(basePackage, analysisPackage)
+    return readPackage(analysisPackage) { detailPackageLoader.buildPackageComparisonSnapshotItem(basePackage, analysisPackage) }
   }
 
   fun reset(restored: DetailFilterState? = null, abi: String? = null, navigation: DetailTabNavigation = DetailTabNavigation()) {
-    Timber.d("reset")
-    appStatisticAnalysisJob?.cancel()
-    appStatisticAnalysisJob = null
-    _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
-    tabs.reset(restored, abi, navigation)
-    featureState.reset()
+    if (session.rendered) {
+      session.features?.cancel()
+      session.abi?.cancel()
+      cancelOnlineStatisticAnalysis()
+      _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
+      featureState.reset()
+      tabs.reset(restored, abi, navigation)
+    } else {
+      tabs.restorePage(restored, abi, navigation)
+      session.rendered = true
+    }
   }
 
   suspend fun getLibraryDetailDialogHeader(
@@ -539,13 +533,13 @@ class DetailViewModel(
   suspend fun getPermissionDetail(permissionName: String) = detailActionLoader.getPermissionDetail(permissionName)
 
   fun emitFeature(feature: VersionedFeature) {
-    viewModelScope.launch {
+    session.scope.launch {
       featureState.emitFeature(feature)
     }
   }
 
   fun setFeatureLoading(loading: Boolean) {
-    viewModelScope.launch {
+    session.scope.launch {
       featureState.setLoading(loading)
     }
   }
@@ -575,27 +569,29 @@ class DetailViewModel(
 
   fun initFeatures(packageInfo: PackageInfo, features: Int) {
     if (packageInfo !== packageInfoStateFlow.value) return
-    featureLoadJob?.cancel()
-    featureLoadJob = detailPresentationLoader.initFeatures(viewModelScope, isApk, packageInfo, features)
+    session.features?.cancel()
+    session.features = detailPresentationLoader.initFeatures(session.scope, featureState, isApk, packageInfo, features)
   }
 
   internal fun bundledFontsFor(packageInfo: PackageInfo) = if (isApkPreview) flowOf(emptyList()) else featureState.bundledFontsFor(packageInfo)
 
   internal suspend fun loadLanguageResources(packageInfo: PackageInfo): PackagedLanguageCoverage {
     val archive = isApk
-    return withContext(Dispatchers.IO) {
-      PackagedLanguageScanner.scan(packageInfo, archive) { ensureActive() }
+    return readPackage(packageInfo) {
+      withContext(Dispatchers.IO) {
+        PackagedLanguageScanner.scan(packageInfo, archive) { ensureActive() }
+      }
     }
   }
 
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
-    abiLoadJob?.cancel()
-    abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, packageInfo, apkAnalyticsMode)
+    session.abi?.cancel()
+    session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, packageInfo, apkAnalyticsMode)
   }
 
   fun initAbiInfo(apkPreviewInfo: ApkPreviewInfo) {
-    abiLoadJob?.cancel()
-    abiLoadJob = detailPresentationLoader.initAbiInfo(viewModelScope, apkPreviewInfo)
+    session.abi?.cancel()
+    session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, apkPreviewInfo)
   }
 
   fun buildProcessFilterData(

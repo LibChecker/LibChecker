@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.transformLatest
@@ -66,16 +67,17 @@ class DetailTabUiState internal constructor(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DetailTabsStateHolder(
-  private val scope: CoroutineScope,
-  private val loader: DetailContentLoader,
+  private var scope: CoroutineScope,
+  private var loader: DetailContentLoader,
   private val pkg: DetailPackageState,
-  private val features: DetailFeatureState,
+  private var features: DetailFeatureState,
   private val filters: DetailFilterController
 ) {
-  private val content = loader.contentState
+  internal val content get() = loader.contentState
   private val mutableState = MutableStateFlow(DetailTabsUiState())
   val state = mutableState.asStateFlow()
   val session get() = state.value.session
+  internal val processes = state.map { content }.distinctUntilChanged().flatMapLatest { it.processesMap }
 
   // Scroll changes are view bookkeeping, not new list projections.
   internal val anchors = mutableMapOf<Int, DetailScrollAnchor>()
@@ -83,19 +85,33 @@ class DetailTabsStateHolder(
   private var observations: Job? = null
   private val pages = mutableMapOf<Pair<Key, Int>, DetailTabUiState>()
 
+  internal fun startAnalysis(scope: CoroutineScope, features: DetailFeatureState) {
+    this.features = features
+    this.scope = scope
+    reset()
+  }
+
   fun reset(restored: DetailFilterState? = null, abi: String? = null, navigation: DetailTabNavigation = DetailTabNavigation()) {
     observations?.cancel()
-    mutableState.value = DetailTabsUiState(session + 1, selectedAbi = abi, navigation = navigation)
+    observations = null
+    loader = loader.replace()
     nativeRowsRequested = false
     anchors.clear()
     pages.clear()
-    loader.reset()
+    mutableState.value = DetailTabsUiState(session + 1, selectedAbi = abi, navigation = navigation)
+    filters.reset(restored)
+  }
+
+  internal fun restorePage(restored: DetailFilterState?, abi: String?, navigation: DetailTabNavigation) {
+    check(observations == null)
+    mutableState.update { it.copy(selectedAbi = abi, navigation = navigation) }
     filters.reset(restored)
   }
 
   fun bind(packageName: String, types: List<Int>, harmony: Boolean) {
+    // A recreated host attaches its views to the running analysis. Mode changes call reset first.
+    if (observations?.isActive == true) return
     mutableState.update { it.copy(types = types, navigation = it.navigation.resolve(types, staticPending = true)) }
-    observations?.cancel()
     observations = scope.launch {
       // Start the shared read on selection, without waiting for the pager to resume the view.
       if (!harmony) {
@@ -179,6 +195,8 @@ class DetailTabsStateHolder(
 
   // Only resumed pages keep collecting. Cache at most one projection per page in this session.
   fun page(type: Int, ability: Boolean, owner: Int): Flow<DetailTabUiState> {
+    val loader = this.loader
+    val content = loader.contentState
     // Harmony abilities reuse Android component type numbers.
     val (key, items) = when {
       ability -> Key.ABILITIES to content.abilitiesMap[type]
@@ -194,8 +212,12 @@ class DetailTabsStateHolder(
     val source = items ?: content.signatures
     fun failed() = key in loader.failures.value || (type == NATIVE && Key.NATIVE_CHIPS in loader.failures.value)
     fun currentFilter() = filters.state.value.forTab(type)
-    return state.map { it.session }.distinctUntilChanged().transformLatest { current ->
-      if (current != owner) return@transformLatest
+    return state.map { it.session }.distinctUntilChanged().transformLatest<Int, DetailTabUiState?> { current ->
+      if (current != owner) {
+        // Terminate obsolete collectors so they release their captured content and resolver.
+        emit(null)
+        return@transformLatest
+      }
       ensureLoaded(key)
       combine(source, filters.state.map { it.forTab(type) }.distinctUntilChanged(), loader.failures) { _, _, _ -> Unit }
         .collectLatest {
@@ -239,7 +261,7 @@ class DetailTabsStateHolder(
             emit(page)
           }
         }
-    }
+    }.takeWhile { it != null }.filterNotNull()
   }
 
   private fun ensureLoaded(key: Key) {

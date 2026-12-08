@@ -47,6 +47,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -416,6 +417,8 @@ class DetailFiltersInstrumentedTest {
           names().sorted() == expected.map { it.name }.sorted() && names().isNotEmpty()
       }
       await("latest ABI wins") { matchesAbi() }
+      lateinit var loadedRows: List<*>
+      onActivity { loadedRows = checkNotNull(it.model.contentState.nativeLibItems.value) }
       val monitor = instrumentation.addMonitor(AppDetailActivity::class.java.name, null, false)
       try {
         onActivity { it.recreate() }
@@ -424,6 +427,7 @@ class DetailFiltersInstrumentedTest {
         instrumentation.removeMonitor(monitor)
       }
       await("restored ABI rows") { matchesAbi() }
+      onActivity { assertSame(loadedRows, it.model.contentState.nativeLibItems.value) }
     } finally {
       onActivity { it.finish() }
     }

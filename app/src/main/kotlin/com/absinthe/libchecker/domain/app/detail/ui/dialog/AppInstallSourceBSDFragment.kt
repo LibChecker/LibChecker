@@ -45,7 +45,7 @@ class AppInstallSourceBSDFragment : BaseBottomSheetViewDialogFragment<AppInstall
   }
 
   private fun handleAppInstallSourceDetailsResult(loadResult: AppInstallSourceDetailsResult) {
-    if (loadResult.packageName != packageName) {
+    if (loadResult.analysisId != viewModel.analysisId || loadResult.packageName != packageName) {
       return
     }
     loadResult.display?.let {
