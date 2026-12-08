@@ -24,6 +24,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libraries.utils.manager.TimeRecorder
@@ -37,8 +38,9 @@ import timber.log.Timber
 
 private const val SHOOT_CHANNEL_ID = "shoot_channel"
 
-const val ACTION_SHOOT_AND_STOP_AUTO = "action_shoot_and_stop_auto"
-const val EXTRA_DROP_PREVIOUS = "extra_drop_previous"
+private const val ACTION_SHOOT_AND_STOP_AUTO = "action_shoot_and_stop_auto"
+private const val EXTRA_PREVIOUS_TIMESTAMP = "previous_timestamp"
+private const val EXTRA_PREVIOUS_REVISION = "previous_revision"
 
 class ShootService : LifecycleService() {
 
@@ -65,7 +67,10 @@ class ShootService : LifecycleService() {
     }
     captureStartId = startId
     requestId = id
-    val dropPrevious = intent.getBooleanExtra(EXTRA_DROP_PREVIOUS, false)
+    areNotificationsEnabled = false
+    val dropPrevious = intent.getStringExtra(EXTRA_PREVIOUS_REVISION)?.let { revision ->
+      SnapshotDropTarget(intent.getLongExtra(EXTRA_PREVIOUS_TIMESTAMP, 0L), revision)
+    }
     captureJob = lifecycleScope.launch {
       var timestamp: Long? = null
       try {
@@ -75,22 +80,22 @@ class ShootService : LifecycleService() {
           !OsUtils.atLeastT() ||
             ContextCompat.checkSelfPermission(this@ShootService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
           )
-        timestamp = withContext(Dispatchers.IO) {
-          computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious)
+        withContext(Dispatchers.IO) {
+          computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious) { timestamp = it }
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         Timber.w(e, "Snapshot capture failed")
       } finally {
-        if (requestId == id) {
-          try {
-            finishShooting(timestamp)
-          } catch (e: RuntimeException) {
-            Timber.w(e, "Failed to update capture notification")
-          } finally {
+        try {
+          if (requestId == id) finishShooting(timestamp)
+        } catch (e: RuntimeException) {
+          Timber.w(e, "Failed to update capture notification")
+        } finally {
+          coordinator.finish(id, timestamp)
+          if (requestId == id) {
             requestId = null
-            coordinator.finish(id, timestamp)
             stopSelfResult(latestStartId)
           }
         }
@@ -101,7 +106,7 @@ class ShootService : LifecycleService() {
 
   private fun cancelCapture() {
     captureJob?.cancel()
-    requestId?.let { coordinator.finish(it, null) }
+    // Stop foreground work immediately. The capture coroutine resolves the transaction outcome.
     requestId = null
     stopForeground(STOP_FOREGROUND_REMOVE)
   }
@@ -141,16 +146,16 @@ class ShootService : LifecycleService() {
     }.isSuccess
   }
 
-  private suspend fun computeSnapshotsImpl(id: String, appList: List<PackageInfo>, dropPrevious: Boolean): Long {
+  private suspend fun computeSnapshotsImpl(
+    id: String,
+    appList: List<PackageInfo>,
+    dropPrevious: SnapshotDropTarget?,
+    onCommitted: (Long) -> Unit
+  ) {
     val timer = TimeRecorder().also {
       it.start()
     }
-    if (areNotificationsEnabled) {
-      builder.setProgress(appList.size, 0, false)
-      notificationManager.notify(notificationIdShoot, builder.build())
-    }
-
-    val result = captureInstalledSnapshot(
+    captureInstalledSnapshot(
       CaptureInstalledSnapshotUseCase.Request(
         appList = appList,
         dropPrevious = dropPrevious,
@@ -158,24 +163,32 @@ class ShootService : LifecycleService() {
           Constants.SystemProps.RO_BUILD_VERSION_SECURITY_PATCH to Build.VERSION.SECURITY_PATCH,
           Constants.SystemProps.RO_BUILD_ID to Build.ID
         )
-      )
+      ),
+      onCommitted = onCommitted
     ) { progress ->
-      coordinator.progress(id, progress.percent)
-      if (areNotificationsEnabled) {
-        builder.setProgress(progress.total, progress.count, false)
-        notificationManager.notify(notificationIdShoot, builder.build())
+      withContext(Dispatchers.Main.immediate) {
+        if (requestId != id) return@withContext
+        coordinator.progress(id, progress.percent)
+        if (areNotificationsEnabled) {
+          try {
+            builder.setProgress(progress.total, progress.count, false)
+            notificationManager.notify(notificationIdShoot, builder.build())
+          } catch (e: RuntimeException) {
+            areNotificationsEnabled = false
+            Timber.w(e, "Failed to update snapshot progress notification")
+          }
+        }
       }
     }
     timer.end()
     Timber.d("computeSnapshots: $timer")
-    return result.timestamp
   }
 
   private fun finishShooting(timestamp: Long?) {
     stopForeground(STOP_FOREGROUND_REMOVE)
     notificationManager.cancel(notificationIdShoot)
     if (areNotificationsEnabled) {
-      val title = if (timestamp == null) R.string.package_list_load_failed else R.string.noti_shoot_title_saved
+      val title = if (timestamp == null) R.string.snapshot_history_update_failed else R.string.noti_shoot_title_saved
       builder.setProgress(0, 0, false)
         .setOngoing(false)
         .setContentTitle(getString(title))
@@ -195,6 +208,7 @@ class ShootService : LifecycleService() {
       PendingIntent.FLAG_IMMUTABLE
     )
     builder.setContentTitle(getString(R.string.noti_shoot_title))
+      .setContentText(null)
       .setSmallIcon(R.drawable.ic_logo)
       .setLargeIcon(this.getDrawable(R.mipmap.ic_launcher)?.toBitmap())
       .setContentIntent(pi)
@@ -222,14 +236,17 @@ class ShootService : LifecycleService() {
     private const val EXTRA_REQUEST_ID = "request_id"
     internal val coordinator = SnapshotCaptureCoordinator.process
 
-    internal fun request(context: Context, dropPrevious: Boolean): String? {
+    internal fun request(context: Context, dropPrevious: SnapshotDropTarget?): String? {
       val id = coordinator.reserve() ?: return null
       try {
         context.startForegroundService(
           Intent(context, ShootService::class.java).apply {
             action = ACTION_SHOOT_AND_STOP_AUTO
             putExtra(EXTRA_REQUEST_ID, id)
-            putExtra(EXTRA_DROP_PREVIOUS, dropPrevious)
+            if (dropPrevious != null) {
+              putExtra(EXTRA_PREVIOUS_TIMESTAMP, dropPrevious.timestamp)
+              putExtra(EXTRA_PREVIOUS_REVISION, dropPrevious.revision)
+            }
           }
         ) ?: coordinator.finish(id, null)
         Handler(Looper.getMainLooper()).postDelayed({ coordinator.expireLaunch(id) }, 30000L)

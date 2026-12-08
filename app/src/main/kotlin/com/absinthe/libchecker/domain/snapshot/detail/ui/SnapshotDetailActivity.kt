@@ -26,11 +26,9 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.SnapshotOptions
 import com.absinthe.libchecker.databinding.ActivitySnapshotDetailBinding
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
-import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotReportExportTarget
@@ -38,7 +36,6 @@ import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplay
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailReportHeader
 import com.absinthe.libchecker.domain.snapshot.detail.model.chooseSnapshotReportExportTarget
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
-import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.SnapshotDetailAdapter
 import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.SnapshotDetailRow
 import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.interactionPolicy
@@ -60,7 +57,6 @@ import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.R as MaterialR
 import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn

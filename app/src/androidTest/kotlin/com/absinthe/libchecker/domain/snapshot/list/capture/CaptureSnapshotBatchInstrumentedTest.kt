@@ -2,9 +2,13 @@ package com.absinthe.libchecker.domain.snapshot.list.capture
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
+import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
@@ -21,6 +25,7 @@ import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -35,6 +40,11 @@ class CaptureSnapshotBatchInstrumentedTest {
   @Test
   fun unchangedPackagesReuseCompleteRowsWithOneReadPerBatch() = runBlocking {
     captureAndVerify(hasPreviousSnapshot = true)
+  }
+
+  @Test
+  fun summaryFallbackIsRescannedWhileRealEmptyArraysRemainReusable() = runBlocking {
+    captureAndVerify(hasPreviousSnapshot = true, expectedScans = listOf(0), summaryFallback = true)
   }
 
   @Test
@@ -60,6 +70,7 @@ class CaptureSnapshotBatchInstrumentedTest {
     hasPreviousSnapshot: Boolean,
     previousIsLocal: Boolean = hasPreviousSnapshot,
     expectedScans: List<Int> = if (previousIsLocal) emptyList() else (0..100).toList(),
+    summaryFallback: Boolean = false,
     changePackages: (List<PackageInfo>) -> Unit = {}
   ) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -106,82 +117,94 @@ class CaptureSnapshotBatchInstrumentedTest {
     val writeSizes = mutableListOf<Int>()
     val saved = mutableListOf<SnapshotItem>()
     val scannedPackages = mutableListOf<String>()
-    val repository = fake<SnapshotRepository> { method, args ->
-      when (method) {
-        "getTimeStamps" -> emptyList<Nothing>()
-
-        "deleteDuplicateSnapshotItems" -> Unit
-
-        "getSnapshots" -> {
-          assertEquals(1L, args[0])
-          @Suppress("UNCHECKED_CAST")
-          val names = args[1] as List<String>
-          readSizes.add(names.size)
-          names.map { oldRows.getValue(it) }
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val local = LocalSnapshotRepository(database.lcDao())
+      val repository = object : SnapshotRepository by local {
+        override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> {
+          assertEquals(1L, timestamp)
+          readSizes.add(packageNames.size)
+          return packageNames.map { name ->
+            val row = oldRows.getValue(name)
+            if (summaryFallback && name == packages.first().packageName) {
+              row.copy(nativeLibs = "", services = "", activities = "", receivers = "", providers = "", permissions = "", metadata = "")
+            } else {
+              row
+            }
+          }
         }
 
-        "insertSnapshots" -> {
-          @Suppress("UNCHECKED_CAST")
-          val rows = args[0] as List<SnapshotItem>
-          val captured = rows.filter { it.timeStamp == 2L }
+        override suspend fun insertSnapshots(items: List<SnapshotItem>) {
+          val captured = items.filter { it.timeStamp == 2L }
           if (captured.isNotEmpty()) writeSizes.add(captured.size)
           saved.addAll(captured)
-          Unit
+          local.insertSnapshots(items)
         }
-
-        "deleteAllSnapshotDiffItems", "insertTimeStamp" -> Unit
-
-        "getTimeStamp" -> null
-
-        else -> error("Unexpected repository operation: $method")
       }
-    }
-    val selection = object : SnapshotSelectionRepository {
-      override var currentTimestamp = if (hasPreviousSnapshot) 1L else 0L
-    }
-    val refresh = RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
-    val file = File(temp.root, "baseline")
-    val baseline = SnapshotCaptureBaseline(file)
-    if (hasPreviousSnapshot) baseline.capture(1L) {}
-    if (hasPreviousSnapshot && !previousIsLocal) {
-      val codec = ProtoSnapshotArchiveCodec()
-      val archive = ByteArrayOutputStream().also { codec.write(oldRows.values.first(), it) }
-      val useCase = SnapshotArchiveUseCase(repository, codec, refresh, baseline) { block -> block() }
-      val restored = useCase.restore(archive.toByteArray().inputStream())
-      selection.currentTimestamp = requireNotNull(restored.latestTimeStamp)
-    }
-    val useCase = CaptureInstalledSnapshotUseCase(
-      context.packageManager,
-      repository,
-      fake<InstalledAppRepository> { method, args ->
-        check(method == "getPackageInfo") { "Unexpected package lookup: $method" }
-        scannedPackages.add(args[0] as String)
-        null
-      },
-      SnapshotSelection(selection),
-      fake<SnapshotSettingsRepository> { method, _ ->
-        check(method == "getAutoRemoveThreshold")
-        0
-      },
-      refresh,
-      SnapshotCaptureBaseline(file)
-    )
+      val selection = object : SnapshotSelectionRepository {
+        override var currentTimestamp = if (hasPreviousSnapshot) 1L else 0L
+      }
+      val refresh = RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
+      val file = File(temp.root, "baseline")
+      val baseline = SnapshotCaptureBaseline(file)
+      if (hasPreviousSnapshot) baseline.capture(1L) {}
+      if (hasPreviousSnapshot && !previousIsLocal) {
+        val codec = ProtoSnapshotArchiveCodec()
+        val archive = ByteArrayOutputStream().also { codec.write(oldRows.values.first(), it) }
+        val useCase = SnapshotArchiveUseCase(repository, codec, refresh, baseline, SnapshotSelection(selection)) {
+          FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir))
+        }
+        val restored = useCase.restore(archive.toByteArray().inputStream())
+        selection.currentTimestamp = requireNotNull(restored.latestTimeStamp)
+      }
+      val useCase = CaptureInstalledSnapshotUseCase(
+        context.packageManager,
+        repository,
+        fake<InstalledAppRepository> { method, args ->
+          check(method == "getPackageInfo") { "Unexpected package lookup: $method" }
+          scannedPackages.add(args[0] as String)
+          null
+        },
+        SnapshotSelection(selection),
+        fake<SnapshotSettingsRepository> { method, _ ->
+          check(method == "getAutoRemoveThreshold")
+          0
+        },
+        refresh,
+        SnapshotCaptureBaseline(file)
+      ) { FileSnapshotCaptureStage(File(temp.root, "stage")) }
 
-    val result = useCase(CaptureInstalledSnapshotUseCase.Request(packages, false, emptyMap(), 2)) {}
+      val request = CaptureInstalledSnapshotUseCase.Request(packages, null, emptyMap(), 2)
+      if (previousIsLocal && expectedScans.isEmpty()) {
+        val interrupted = runCatching {
+          useCase(request) { progress ->
+            if (progress.count >= 60) error("Interrupted after first staged batch")
+          }
+        }
+        assertEquals("Interrupted after first staged batch", interrupted.exceptionOrNull()?.message)
+        assertTrue(database.lcDao().getSnapshots().isEmpty())
+        assertTrue(database.lcDao().getTimeStamps().isEmpty())
+        assertEquals(1L, selection.currentTimestamp)
+        readSizes.clear()
+      }
+      val result = useCase(request) {}
 
-    val expectedBatchSizes = if (previousIsLocal) listOf(50, 50, 1) else emptyList()
-    assertEquals(expectedBatchSizes, readSizes)
-    val expectedNames = expectedScans.map { packages[it].packageName }
-    assertEquals(expectedNames, scannedPackages)
-    // Lookups return null to model packages disappearing during capture.
-    val reused = packages.map { it.packageName }.filterNot { it in expectedNames }
-    assertEquals(reused, saved.map { it.packageName })
-    assertEquals(reused.chunked(50).map { it.size }, writeSizes)
-    assertEquals(101, result.processedCount)
-    assertEquals(2L, selection.currentTimestamp)
-    saved.forEach { row ->
-      assertNull(row.id)
-      assertEquals(oldRows.getValue(row.packageName).copy(id = null, timeStamp = 2), row)
+      val expectedBatchSizes = if (previousIsLocal) listOf(50, 50, 1) else emptyList()
+      assertEquals(expectedBatchSizes, readSizes)
+      val expectedNames = expectedScans.map { packages[it].packageName }
+      assertEquals(expectedNames, scannedPackages)
+      // Lookups return null to model packages disappearing during capture.
+      val reused = packages.map { it.packageName }.filterNot { it in expectedNames }
+      assertEquals(reused, saved.map { it.packageName })
+      assertEquals(reused.chunked(50).map { it.size }, writeSizes)
+      assertEquals(101, result.processedCount)
+      assertEquals(2L, selection.currentTimestamp)
+      saved.forEach { row ->
+        assertNull(row.id)
+        assertEquals(oldRows.getValue(row.packageName).copy(id = null, timeStamp = 2), row)
+      }
+    } finally {
+      database.close()
     }
   }
 

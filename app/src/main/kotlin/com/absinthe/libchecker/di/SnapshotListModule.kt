@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.di
 
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
@@ -17,12 +18,14 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeSt
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.services.SnapshotCaptureCoordinator
+import java.io.File
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val snapshotListModule = module {
   factory {
+    val stage = File(androidContext().cacheDir, "snapshot-capture.stage")
     CaptureInstalledSnapshotUseCase(
       androidContext().packageManager,
       get(),
@@ -31,7 +34,7 @@ val snapshotListModule = module {
       get(),
       get(),
       get()
-    )
+    ) { FileSnapshotCaptureStage(stage) }
   }
   factory { SnapshotDetailSectionBuilder(androidContext(), get()) }
   factory { BuildSnapshotTitleDisplayDataUseCase(androidContext()) }

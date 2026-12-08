@@ -25,6 +25,8 @@ internal class SnapshotListRenderer(
   private var job: Job? = null
   private var committing = false
 
+  fun hasCommitted(state: SnapshotUiState) = !state.busy && displayed?.comparisonId == state.comparisonId
+
   fun render(state: SnapshotUiState) {
     val previous = latest
     latest = state
@@ -32,7 +34,10 @@ internal class SnapshotListRenderer(
     if (state.comparing) {
       job?.cancel()
     } else if (state.rows != null && displayed?.rows === state.rows) {
-      dashboard(state)
+      displayed = state
+      if (previous.timestamp != state.timestamp || previous.count != state.count || previous.systemProps != state.systemProps) {
+        dashboard(state)
+      }
     } else if (previous.comparing || previous.rows !== state.rows) {
       submitLatest()
     }

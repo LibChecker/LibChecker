@@ -16,7 +16,7 @@ import java.io.OutputStream
 class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
 
   override fun read(inputStream: InputStream): SnapshotItem? {
-    return readDelimitedSnapshot(inputStream)?.toSnapshotItem()
+    return readDelimitedSnapshot(inputStream)?.toSnapshotItem()?.let(::validateStats)
   }
 
   override fun write(item: SnapshotItem, outputStream: OutputStream) {
@@ -55,8 +55,10 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
     }.build()
   }
 
+  internal fun readStaged(input: InputStream): SnapshotItem? = readDelimitedSnapshot(input, Int.MAX_VALUE)?.toSnapshotItem()
+
   private fun Snapshot.toSnapshotItem(): SnapshotItem {
-    val restored = SnapshotItem(
+    return SnapshotItem(
       id = null,
       packageName = packageName,
       timeStamp = timeStamp,
@@ -86,6 +88,9 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
       dexStatsAvailable = dexStatsAvailable,
       resourceStatsAvailable = resourceStatsAvailable
     )
+  }
+
+  private fun validateStats(restored: SnapshotItem): SnapshotItem {
     if (restored.statsVersion != SnapshotItem.CURRENT_STATS_VERSION) {
       return restored.copy(
         dexInfo = "[]",
@@ -130,11 +135,11 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
     )
   }
 
-  private fun readDelimitedSnapshot(inputStream: InputStream): Snapshot? {
+  private fun readDelimitedSnapshot(inputStream: InputStream, maxSize: Int = MAX_SNAPSHOT_MESSAGE_SIZE): Snapshot? {
     val firstByte = inputStream.read()
     if (firstByte < 0) return null
     val messageSize = CodedInputStream.readRawVarint32(firstByte, inputStream)
-    require(messageSize in 0..MAX_SNAPSHOT_MESSAGE_SIZE)
+    require(messageSize in 0..maxSize)
     val message = ByteArray(messageSize)
     DataInputStream(inputStream).readFully(message)
     return Snapshot.parseFrom(message)

@@ -34,6 +34,7 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeSt
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
@@ -46,7 +47,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -64,6 +64,31 @@ import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotComparisonBaselineInstrumentedTest {
+  @Test
+  fun replacementAtSameTimestampInvalidatesTheDisplayedDeletionTarget() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val album = fixture.album()
+    val store = ViewModelStore().apply {
+      put("snapshot", model)
+      put("album", album)
+    }
+    try {
+      val old = checkNotNull(awaitComparison(model).dropTarget)
+      SnapshotWrites.mutate { }
+      val replacement = withTimeout(5000) {
+        model.uiState.first { !it.comparing && it.dropTarget != null && it.dropTarget != old }
+      }
+      assertEquals(old.timestamp, replacement.timestamp)
+      withContext(Dispatchers.Main) { album.delete(old) }
+      val result = withTimeout(5000) { album.uiState.first { !it.updating } }
+      assertEquals(true, result.updateFailed)
+      assertEquals(old.timestamp, model.selectedSnapshotTimestamp)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
   @Test
   fun delayedDiffOnlyPresentsTheLatestSearchAndDashboard() = runBlocking {
     val model = Fixture().viewModel()
@@ -91,6 +116,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
           host.defer = true
           renderer.render(model.uiState.value)
           val commit = pending.await()
+          assertEquals(false, renderer.hasCommitted(model.uiState.value))
           model.updateSnapshotSearchKeyword("no-such-package")
           val filtered = model.uiState.first { it.rows?.renderState?.highlightText == "no-such-package" }
           renderer.render(filtered)
@@ -99,6 +125,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
           done.await()
           assertEquals(listOf("no-such-package"), presented)
           assertEquals(listOf(filtered), dashboards)
+          assertEquals(true, renderer.hasCommitted(filtered))
+          assertEquals(false, renderer.hasCommitted(filtered.copy(comparisonId = filtered.comparisonId + 1)))
           assertEquals(0, adapter.items.size)
           renderer.render(filtered.copy(count = null))
           assertEquals(1, presented.size)
@@ -221,8 +249,10 @@ class SnapshotComparisonBaselineInstrumentedTest {
       }
       withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(2L) }
       withTimeout(5_000) { started.await() }
-      album.deleteAndWait(1L)
+      val deletion = async { album.deleteAndWait(1L) }
+      withTimeout(5_000) { album.uiState.first { it.updating } }
       release.countDown()
+      deletion.await()
       withTimeout(5_000) { model.uiState.first { it.timestamp == 2L && !it.comparing } }
       assertEquals(2L, checkNotNull(model.uiState.value.rows).items.single().versionCodeDiff.old)
     } finally {
@@ -272,6 +302,35 @@ class SnapshotComparisonBaselineInstrumentedTest {
         prop.label
       }
       assertEquals(2, labels.distinct().size)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun failedComparisonAfterReplacementClearsStaleRowsAndKeepsRetryTarget() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      val original = awaitComparison(model)
+      assertEquals(1, checkNotNull(original.rows).items.size)
+      fixture.failScan = true
+      SnapshotWrites.mutate { }
+      val failed = withTimeout(5_000) {
+        model.uiState.first { it.comparisonId > original.comparisonId && !it.comparing }
+      }
+      assertEquals(0L, failed.timestamp)
+      assertEquals(null, failed.dropTarget)
+      assertEquals(null, failed.count)
+      assertEquals(emptyList<Any>(), checkNotNull(failed.rows).items)
+      assertEquals(1L, model.selectedSnapshotTimestamp)
+
+      fixture.failScan = false
+      withContext(Dispatchers.Main) { model.refreshSelectedSnapshot() }
+      val recovered = awaitComparison(model)
+      assertEquals(SnapshotWrites.target(1L), recovered.dropTarget)
+      assertEquals(1, checkNotNull(recovered.rows).items.size)
     } finally {
       withContext(Dispatchers.Main) { store.clear() }
     }
@@ -389,13 +448,12 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   private suspend fun TimeNodeViewModel.deleteAndWait(timestamp: Long) {
-    withContext(Dispatchers.Main) { delete(timestamp) }
+    withContext(Dispatchers.Main) { delete(SnapshotWrites.target(timestamp)) }
     val result = withTimeout(5_000) { uiState.first { !it.updating } }
     check(!result.updateFailed)
   }
 
   private suspend fun awaitComparison(viewModel: SnapshotListViewModel) = withTimeout(5_000) {
-    while (viewModel.isComparingActive()) delay(10)
     viewModel.uiState.first { !it.comparing && it.rows != null }
   }
 
@@ -446,6 +504,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
         "getTimeStamp" -> TimeStampItem(args[0] as Long, null, systemProps)
 
         "getTimeStamps" -> timeStamps.value.map { TimeStampItem(it, null, null) }
+
+        "recoverSelection" -> Unit
 
         "deleteSnapshotsAndTimeStamp" -> {
           timeStamps.value = timeStamps.value.filterNot { it == args[0] }

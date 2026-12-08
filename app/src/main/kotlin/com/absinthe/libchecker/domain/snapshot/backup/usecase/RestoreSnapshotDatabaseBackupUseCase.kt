@@ -24,11 +24,14 @@ class RestoreSnapshotDatabaseBackupUseCase(
     val result = try {
       val input = contentResolver.openInputStream(uri) ?: return@withContext null
       input.use { source -> file.outputStream().use { source.copyTo(it) } }
-      baseline.restore { databaseBackupRestorer.restore(file) }
+      baseline.restore {
+        databaseBackupRestorer.restore(file).also { restored ->
+          if (restored.requiresRestart) onDatabaseClosed(restored.success)
+        }
+      }
     } finally {
       file.delete()
     }
-    if (result.requiresRestart) onDatabaseClosed(result.success)
     result
   }
 }

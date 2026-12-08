@@ -36,6 +36,18 @@ class SnapshotCaptureBaselineTest {
   }
 
   @Test
+  fun interruptedNewTimestampRetainsPreviousLocalBaseline() = runBlocking {
+    val file = File(temp.root, "baseline")
+    val baseline = SnapshotCaptureBaseline(file)
+    baseline.capture(10) {}
+    val interrupted = launch(start = CoroutineStart.UNDISPATCHED) {
+      baseline.capture(20) { awaitCancellation() }
+    }
+    interrupted.cancelAndJoin()
+    SnapshotCaptureBaseline(file).capture(20) { previous -> assertEquals(10L, previous) }
+  }
+
+  @Test
   fun restoreWaitsForCaptureAndInvalidatesItsResultBeforeNextCapture() = runBlocking {
     val baseline = SnapshotCaptureBaseline(File(temp.root, "baseline"))
     val finish = CompletableDeferred<Unit>()

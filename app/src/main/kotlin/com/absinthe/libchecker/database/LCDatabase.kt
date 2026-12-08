@@ -10,6 +10,7 @@ import com.absinthe.libchecker.LibCheckerApp
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import kotlinx.coroutines.Dispatchers
@@ -17,14 +18,15 @@ import kotlinx.coroutines.Dispatchers
 @Database(
   entities = [
     LCItem::class,
-    SnapshotItem::class, TimeStampItem::class,
+    SnapshotItem::class, TimeStampItem::class, SnapshotPublication::class,
     TrackItem::class, SnapshotDiffStoringItem::class
   ],
-  version = 25,
+  version = 26,
   exportSchema = true,
   autoMigrations = [
     AutoMigration(from = 21, to = 22),
-    AutoMigration(from = 23, to = 24)
+    AutoMigration(from = 23, to = 24),
+    AutoMigration(from = 25, to = 26)
   ]
 )
 abstract class LCDatabase : RoomDatabase() {

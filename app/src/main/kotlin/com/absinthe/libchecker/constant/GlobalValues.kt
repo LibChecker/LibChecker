@@ -47,8 +47,6 @@ object GlobalValues {
 
   var repo: String by SPDelegates(Constants.PREF_RULES_REPO, Constants.REPO_GITLAB)
 
-  var snapshotTimestamp: Long by SPDelegates(Constants.PREF_SNAPSHOT_TIMESTAMP, 0)
-
   var distributionUpdateTimestamp: Long by SPDelegates(Constants.PREF_DISTRIBUTION_UPDATE_TIMESTAMP, 0)
 
   var debugMode: Boolean by SPDelegates(Constants.PREF_DEBUG_MODE, false)

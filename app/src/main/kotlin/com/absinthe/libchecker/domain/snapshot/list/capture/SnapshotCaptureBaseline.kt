@@ -1,25 +1,24 @@
 package com.absinthe.libchecker.domain.snapshot.list.capture
 
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 /** Only rows from the last completed capture on this installation are eligible for incremental capture. */
 class SnapshotCaptureBaseline(private val file: File) {
-  private val mutex = Mutex()
-
-  suspend fun <T> capture(timestamp: Long, block: suspend (previous: Long?) -> T): T = mutex.withLock {
+  suspend fun <T> capture(timestamp: Long, block: suspend (previous: Long?) -> T): T = SnapshotWrites.mutate {
     val previous = try {
       DataInputStream(file.inputStream()).use { it.readLong() }
     } catch (_: IOException) {
       null
     }
-    // Invalidate before writing rows, including when retrying the same timestamp.
-    invalidate()
+    // A failed staged scan leaves the previous node intact. A retry of the same
+    // timestamp cannot prove that its existing rows belong to this installation.
+    if (previous == timestamp) invalidate()
     val result = block(previous)
     try {
       DataOutputStream(file.outputStream()).use { it.writeLong(timestamp) }
@@ -29,9 +28,9 @@ class SnapshotCaptureBaseline(private val file: File) {
     result
   }
 
-  suspend fun <T> restore(block: suspend () -> T): T = mutex.withLock {
+  suspend fun <T> restore(block: suspend () -> T): T = SnapshotWrites.mutate {
     invalidate()
-    block()
+    SnapshotDiffCache.exclusive(block)
   }
 
   private fun invalidate() {

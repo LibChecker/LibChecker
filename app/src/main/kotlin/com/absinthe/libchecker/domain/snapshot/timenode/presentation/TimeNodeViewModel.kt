@@ -12,6 +12,8 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotTimeNod
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetState
@@ -29,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,27 +67,29 @@ internal class TimeNodeViewModel(
     observation?.cancel()
     observation = viewModelScope.launch {
       // Updating legacy representative apps can invalidate the query while building this list.
-      repository.observeTimeStamps().conflate().collect { nodes ->
-        try {
-          load(nodes)
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          Timber.e(e, "Failed to load snapshot history")
-          state.value = state.value.copy(updateFailed = true)
+      SnapshotWrites.revisions.collectLatest { revision ->
+        repository.observeTimeStamps().conflate().collect { nodes ->
+          try {
+            load(nodes, revision)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            Timber.e(e, "Failed to load snapshot history")
+            state.value = state.value.copy(updateFailed = true)
+          }
         }
       }
     }
   }
 
-  private suspend fun load(nodes: List<TimeStampItem>) {
+  private suspend fun load(nodes: List<TimeStampItem>, revision: String) {
     val list = buildList(nodes)
     val current = state.value
     val selected = current.selectedTimestamp?.takeIf { time -> nodes.any { it.timestamp == time } }
       ?: nodes.firstOrNull()?.timestamp
     val next = current.copy(contributionData = null, selectedDate = null)
       .withSelectedTimestamp(selected)
-      .withListData(list)
+      .withListData(list.copy(items = list.items.map { it.copy(historyRevision = revision) }))
     publish(
       if (selected == current.selectedTimestamp && current.selectedDate != null) {
         next.copy(selectedDate = current.selectedDate)
@@ -108,9 +113,9 @@ internal class TimeNodeViewModel(
 
   fun selectTile(day: DayContribution) = publish(state.value.withSelectedTile(day))
 
-  fun disableRetention() {
+  fun disableRetention() = update {
     retention.disable()
-    state.value = state.value.withAutoRemoveThreshold(retention.currentThreshold)
+    false
   }
 
   fun retainLatest(threshold: Int) = update {
@@ -118,7 +123,7 @@ internal class TimeNodeViewModel(
     false
   }
 
-  fun delete(timestamp: Long) = update { deleteNode(timestamp).remainingTimeStamps.isEmpty() }
+  fun delete(target: SnapshotDropTarget) = update { deleteNode(target).remainingTimeStamps.isEmpty() }
 
   private fun update(closeAfter: suspend () -> Boolean) {
     if (state.value.updating) return

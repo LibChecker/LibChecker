@@ -6,18 +6,23 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import kotlinx.coroutines.flow.Flow
 
 interface SnapshotRepository {
   fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?>
 
   fun observeTimeStamps(): Flow<List<TimeStampItem>>
+  suspend fun recoverSelection(selection: SnapshotSelection)
+  suspend fun publish(selection: SnapshotSelection, write: suspend () -> Long?)
+  suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean
   suspend fun getTimeStamps(): List<TimeStampItem>
   suspend fun getTimeStamp(timestamp: Long): TimeStampItem?
   suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int>
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
   suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp>
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
+  suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem>
   suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem>
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem>
   suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
@@ -29,10 +34,10 @@ interface SnapshotRepository {
   suspend fun insertSnapshotDiff(item: SnapshotDiffStoringItem)
   suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>)
   suspend fun insertTrackItem(item: TrackItem)
-  suspend fun updateTimeStamp(item: TimeStampItem)
+  suspend fun updateRepresentativeApps(item: TimeStampItem, expected: String?)
   suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long)
   suspend fun deleteTrackItem(item: TrackItem)
-  suspend fun retainLatestSnapshots(count: Int)
+  suspend fun retainLatestSnapshots(count: Int, keep: Long? = null)
   suspend fun deleteDuplicateSnapshotItems()
   suspend fun deleteSnapshotDiff(packageName: String)
   suspend fun deleteAllSnapshotDiffItems()

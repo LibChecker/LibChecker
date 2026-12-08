@@ -12,6 +12,7 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -49,6 +50,7 @@ class HistoricalMigrationInstrumentedTest(private val version: Int) {
         val database = LCDatabase.openDatabase(name)
         try {
           val dao = database.lcDao()
+          assertNull(dao.pendingPublication())
           assertEquals("Example", dao.getItem("example.app")?.label)
           assertEquals("example.app", dao.getTrackItems().single().packageName)
           assertEquals(2, dao.getTimeStamps().size)
