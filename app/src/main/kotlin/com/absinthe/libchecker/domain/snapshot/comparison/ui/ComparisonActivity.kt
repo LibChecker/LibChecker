@@ -104,9 +104,15 @@ class ComparisonActivity :
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    archiveChoosingSide = SnapshotComparisonSide.fromIsLeft(savedInstanceState?.getBoolean(TimeNodeBottomSheetDialogFragment.LEFT, true) ?: true)
     initView()
     registerCallbacks()
     parseIntent(intent)
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    outState.putBoolean(TimeNodeBottomSheetDialogFragment.LEFT, archiveChoosingSide == SnapshotComparisonSide.LEFT)
+    super.onSaveInstanceState(outState)
   }
 
   override fun onStart() {
@@ -145,6 +151,19 @@ class ComparisonActivity :
   }
 
   private fun registerCallbacks() {
+    supportFragmentManager.setFragmentResultListener(TimeNodeBottomSheetDialogFragment.RESULT, this) { _, result ->
+      val side = SnapshotComparisonSide.fromIsLeft(result.getBoolean(TimeNodeBottomSheetDialogFragment.LEFT))
+      if (result.containsKey(TimeNodeBottomSheetDialogFragment.TIMESTAMP)) {
+        viewModel.selectSnapshot(side, result.getLong(TimeNodeBottomSheetDialogFragment.TIMESTAMP))
+        invalidateDashboard()
+      } else {
+        archiveChoosingSide = side
+        chooseApkResultLauncher.launchDocument(
+          this,
+          arrayOf("application/vnd.android.package-archive", "application/octet-stream")
+        )
+      }
+    }
     chooseApkResultLauncher =
       registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) {
@@ -249,31 +268,8 @@ class ComparisonActivity :
   }
 
   private fun showTimeNodePicker(side: SnapshotComparisonSide) {
-    lifecycleScope.launch(Dispatchers.IO) {
-      val timeStampList = viewModel.getTimeStamps()
-      withContext(Dispatchers.Main) {
-        TimeNodeBottomSheetDialogFragment
-          .newInstance(ArrayList(timeStampList))
-          .apply {
-            setCompareMode(true)
-            setLeftMode(side == SnapshotComparisonSide.LEFT)
-            setOnAddApkClickListener { isLeft ->
-              archiveChoosingSide = SnapshotComparisonSide.fromIsLeft(isLeft)
-              chooseApkResultLauncher.launchDocument(
-                this@ComparisonActivity,
-                arrayOf("application/vnd.android.package-archive", "application/octet-stream")
-              )
-            }
-            setOnItemClickListener { position ->
-              val item = timeStampList[position]
-              viewModel.selectSnapshot(side, item.timestamp)
-              invalidateDashboard()
-              dismiss()
-            }
-          }
-          .show(supportFragmentManager, TimeNodeBottomSheetDialogFragment::class.java.name)
-      }
-    }
+    TimeNodeBottomSheetDialogFragment.comparison(side == SnapshotComparisonSide.LEFT)
+      .show(supportFragmentManager, TimeNodeBottomSheetDialogFragment::class.java.name)
   }
 
   private fun parseIntent(intent: Intent) {

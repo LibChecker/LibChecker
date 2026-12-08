@@ -69,7 +69,7 @@ class TimeNodeBottomSheetView(context: Context) : BottomSheetScaffoldView(contex
     adapter.apply {
       setOnItemClickListener { _, _, position ->
         data.getOrNull(position)?.let {
-          onAction(TimeNodeBottomSheetAction.SelectItem(position, it))
+          onAction(TimeNodeBottomSheetAction.SelectItem(it))
         }
       }
       stateView = EmptyListView(context).apply {

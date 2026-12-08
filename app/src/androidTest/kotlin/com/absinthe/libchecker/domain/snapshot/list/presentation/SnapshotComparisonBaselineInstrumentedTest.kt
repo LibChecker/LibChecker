@@ -5,12 +5,14 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -33,6 +35,8 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeSt
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
+import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.lang.reflect.Proxy
 import java.util.Locale
@@ -43,8 +47,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -160,22 +167,25 @@ class SnapshotComparisonBaselineInstrumentedTest {
   fun deletingDisplayedBaselineDoesNotLoseReplacementAlreadyBeingCompared() = runBlocking {
     val fixture = Fixture()
     val model = fixture.viewModel()
-    val store = ViewModelStore().apply { put("snapshot", model) }
+    val album = fixture.album()
+    val store = ViewModelStore().apply {
+      put("snapshot", model)
+      put("album", album)
+    }
+    model.viewModelScope.launch { model.observeTargets() }
     val started = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
     try {
-      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
-      awaitComparison(model)
+      withTimeout(5_000) { model.uiState.first { it.timestamp == 1L && !it.comparing } }
       fixture.beforeCacheWrite = {
         started.complete(Unit)
         check(release.await(5, TimeUnit.SECONDS))
       }
       withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(2L) }
       withTimeout(5_000) { started.await() }
-      model.deleteSnapshotTimeStamp(1L)
+      album.deleteAndWait(1L)
       release.countDown()
-      awaitComparison(model)
-      assertEquals(2L, model.uiState.value.timestamp)
+      withTimeout(5_000) { model.uiState.first { it.timestamp == 2L && !it.comparing } }
       assertEquals(2L, checkNotNull(model.uiState.value.rows).items.single().versionCodeDiff.old)
     } finally {
       release.countDown()
@@ -185,17 +195,21 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
   @Test
   fun deletingBaselineSelectsRemainingSnapshotThenClearsTheLastOne() = runBlocking {
-    val model = Fixture().viewModel()
-    val store = ViewModelStore().apply { put("snapshot", model) }
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val album = fixture.album()
+    val store = ViewModelStore().apply {
+      put("snapshot", model)
+      put("album", album)
+    }
+    model.viewModelScope.launch { model.observeTargets() }
     try {
-      withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(1L) }
-      awaitComparison(model)
-      model.deleteSnapshotTimeStamp(1L)
-      awaitComparison(model)
-      assertEquals(2L, model.uiState.value.timestamp)
-      model.deleteSnapshotTimeStamp(2L)
-      awaitComparison(model)
-      assertEquals(0L, model.uiState.value.timestamp)
+      withTimeout(5_000) { model.uiState.first { it.timestamp == 1L && !it.comparing } }
+      album.deleteAndWait(1L)
+      withTimeout(5_000) { model.uiState.first { it.timestamp == 2L && !it.comparing } }
+      album.deleteAndWait(2L)
+      withTimeout(5_000) { model.uiState.first { it.timestamp == 0L && !it.comparing } }
+      assertEquals(true, album.uiState.value.closeRequested)
       assertEquals(emptyList<Any>(), checkNotNull(model.uiState.value.rows).items)
     } finally {
       withContext(Dispatchers.Main) { store.clear() }
@@ -260,7 +274,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
   fun failedSwitchAfterAnotherViewModelDeletesBaselineKeepsTheNewRetryTarget() = runBlocking {
     val fixture = Fixture()
     val viewModel = fixture.viewModel()
-    val albumViewModel = fixture.viewModel()
+    val albumViewModel = fixture.album()
     val store = ViewModelStore().apply {
       put("snapshot", viewModel)
       put("album", albumViewModel)
@@ -268,7 +282,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
     try {
       withContext(Dispatchers.Main) { viewModel.refreshSnapshotTimestamp(1L) }
       awaitComparison(viewModel)
-      albumViewModel.deleteSnapshotTimeStamp(1L)
+      albumViewModel.deleteAndWait(1L)
       assertEquals(1L, viewModel.currentTimeStamp)
       assertEquals(2L, viewModel.selectedSnapshotTimestamp)
 
@@ -287,6 +301,18 @@ class SnapshotComparisonBaselineInstrumentedTest {
     } finally {
       withContext(Dispatchers.Main) { store.clear() }
     }
+  }
+
+  @Test
+  fun contributionDetailUsesTheHistoricalPairOrInstalledTarget() = runBlocking {
+    val album = Fixture().album()
+    val app = SnapshotUpdatedAppItem("com.example.baseline", "Baseline", 1L, 2L)
+    val historical = requireNotNull(album.diffFor(app))
+    assertEquals(1L, historical.versionCodeDiff.old)
+    assertEquals(2L, historical.versionCodeDiff.new)
+    val installed = requireNotNull(album.diffFor(app.copy(currentSnapshotTimestamp = null)))
+    assertEquals(3L, installed.versionCodeDiff.new)
+    assertNull(album.diffFor(app.copy(previousSnapshotTimestamp = null, currentSnapshotTimestamp = null)))
   }
 
   @Test
@@ -329,6 +355,12 @@ class SnapshotComparisonBaselineInstrumentedTest {
     }
   }
 
+  private suspend fun TimeNodeViewModel.deleteAndWait(timestamp: Long) {
+    withContext(Dispatchers.Main) { delete(timestamp) }
+    val result = withTimeout(5_000) { uiState.first { !it.updating } }
+    check(!result.updateFailed)
+  }
+
   private suspend fun awaitComparison(viewModel: SnapshotViewModel) = withTimeout(5_000) {
     while (viewModel.isComparingActive()) delay(10)
     viewModel.uiState.first { !it.comparing && it.rows != null }
@@ -341,7 +373,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
     @Volatile var beforeCacheWrite: (() -> Unit)? = null
     var systemProps: String? = null
-    private var timeStamps = listOf(1L, 2L)
+    private val timeStamps = MutableStateFlow(listOf(1L, 2L))
     private val selection = SnapshotSelection(object : SnapshotSelectionRepository {
       override var currentTimestamp = 1L
     })
@@ -362,11 +394,15 @@ class SnapshotComparisonBaselineInstrumentedTest {
     private var cache = emptyList<SnapshotDiffStoringItem>()
     private val repository = fake<SnapshotRepository> { method, args ->
       when (method) {
-        "observeTarget" -> emptyFlow<Any>()
+        "observeTarget" -> timeStamps.map { nodes ->
+          val requested = args[0] as Long
+          val target = requested.takeIf { it in nodes } ?: nodes.maxOrNull()
+          target?.let { SnapshotTimestampCount(it, 1) }
+        }
 
         "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
 
-        "getSnapshots" -> if (args[0] as Long in timeStamps) {
+        "getSnapshots" -> if (args[0] as Long in timeStamps.value) {
           listOf(previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long))
         } else {
           emptyList<SnapshotItem>()
@@ -374,10 +410,10 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
         "getTimeStamp" -> TimeStampItem(args[0] as Long, null, systemProps)
 
-        "getTimeStamps" -> timeStamps.map { TimeStampItem(it, null, null) }
+        "getTimeStamps" -> timeStamps.value.map { TimeStampItem(it, null, null) }
 
         "deleteSnapshotsAndTimeStamp" -> {
-          timeStamps = timeStamps.filterNot { it == args[0] }
+          timeStamps.value = timeStamps.value.filterNot { it == args[0] }
           Unit
         }
 
@@ -438,6 +474,30 @@ class SnapshotComparisonBaselineInstrumentedTest {
       )
     )
 
+    private val compareInstalled = CompareSnapshotItemWithInstalledAppUseCase(
+      InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
+      repository,
+      installed,
+      factory,
+      compareItems
+    )
+
+    fun album(): TimeNodeViewModel {
+      val koin = GlobalContext.get()
+      return TimeNodeViewModel(
+        savedState = SavedStateHandle(),
+        repository = repository,
+        buildList = koin.get(),
+        contributions = koin.get(),
+        deleteNode = DeleteSnapshotTimeStampUseCase(repository, selection),
+        retention = koin.get(),
+        compareInstalled = compareInstalled,
+        compareItems = compareItems,
+        iconSources = GetSnapshotPackageIconSourcesUseCase(installed),
+        formatTimestamp = koin.get()
+      )
+    }
+
     fun viewModel(saved: SavedStateHandle = SavedStateHandle()): SnapshotViewModel {
       val koin = GlobalContext.get()
       val iconSources = GetSnapshotPackageIconSourcesUseCase(installed)
@@ -445,31 +505,17 @@ class SnapshotComparisonBaselineInstrumentedTest {
         saved,
         SnapshotListWorkflow(
           repository = repository,
-          appListRepository = koin.get(),
           compareSnapshotDiffs = compare,
-          compareSnapshotItemWithInstalledApp = CompareSnapshotItemWithInstalledAppUseCase(
-            InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
-            repository,
-            installed,
-            factory,
-            compareItems
-          ),
-          compareSnapshotItems = compareItems,
+          compareSnapshotItemWithInstalledApp = compareInstalled,
           snapshotDashboardCounter = SnapshotDashboardCounter(repository, installed),
-          snapshotDetailSectionBuilder = koin.get(),
           snapshotRepository = repository,
           buildSnapshotCapturePlanUseCase = koin.get(),
-          getSnapshotPackageIconSourcesUseCase = iconSources,
           buildSnapshotListUpdatePlanUseCase = BuildSnapshotListUpdatePlanUseCase(iconSources, installed, settings),
           buildSnapshotSystemPropDisplayDataUseCase = BuildSnapshotSystemPropDisplayDataUseCase(repository) { mapOf("ro.build.version.security_patch" to "new") },
-          buildSnapshotTimeNodeListDataUseCase = koin.get(),
-          deleteSnapshotTimeStampUseCase = DeleteSnapshotTimeStampUseCase(repository, selection),
           formatSnapshotTimestampUseCase = koin.get(),
           snapshotSelection = selection,
           snapshotSettingsRepository = settings,
-          updateSnapshotAutoRemoveThresholdUseCase = koin.get(),
-          snapshotTrackChangeRepository = koin.get(),
-          computeSnapshotContributionsUseCase = koin.get()
+          snapshotTrackChangeRepository = koin.get()
         )
       )
     }

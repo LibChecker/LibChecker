@@ -146,6 +146,9 @@ interface LCDao {
   @Query("SELECT * from timestamp_table ORDER BY timestamp DESC")
   suspend fun getTimeStamps(): List<TimeStampItem>
 
+  @Query("SELECT * from timestamp_table ORDER BY timestamp DESC")
+  fun observeTimeStamps(): Flow<List<TimeStampItem>>
+
   @Query("SELECT * from timestamp_table WHERE timeStamp = :timestamp")
   suspend fun getTimeStamp(timestamp: Long): TimeStampItem?
 

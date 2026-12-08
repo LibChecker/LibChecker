@@ -35,14 +35,12 @@ class SnapshotViewModel(
   private val snapshotListWorkflow: SnapshotListWorkflow
 ) : ViewModel() {
 
-  val targets = snapshotListWorkflow.targets
   private val state = MutableStateFlow(SnapshotUiState())
   internal val uiState = state.asStateFlow()
   val searchQuery = savedState.getStateFlow("query", "")
   private var rowsJob: Job? = null
   private var dashboardJob: Job? = null
   private var dashboardDirty = false
-  val snapshotDetailContentFlow: MutableSharedFlow<List<SnapshotDetailSection>> = MutableSharedFlow()
 
   private val _effect: MutableSharedFlow<Effect> = MutableSharedFlow()
   val effect = _effect.asSharedFlow()
@@ -50,7 +48,6 @@ class SnapshotViewModel(
   val comparingProgress = _comparingProgress.asStateFlow()
 
   private var compareDiffJob: Job? = null
-  private var comparisonBaseline = 0L
   private val packageChangeProcessor = SnapshotPackageChangeProcessor(::processPackageChange)
 
   val selectedSnapshotTimestamp: Long
@@ -74,13 +71,20 @@ class SnapshotViewModel(
     }
   }
 
+  suspend fun observeTargets() {
+    snapshotListWorkflow.targets.collect { target ->
+      if (shouldAutoCompareSnapshot() && target.timestamp == selectedSnapshotTimestamp) {
+        compareDiff(target.timestamp, shouldClearDiff = true)
+      }
+    }
+  }
+
   fun compareDiff(
     preTimeStamp: Long,
     currTimeStamp: Long = CURRENT_SNAPSHOT,
     shouldClearDiff: Boolean = false
   ) {
     compareDiffJob?.cancel()
-    comparisonBaseline = preTimeStamp
     dashboardJob?.cancel()
     rowsJob?.cancel()
     state.value = state.value.copy(comparing = true)
@@ -134,73 +138,8 @@ class SnapshotViewModel(
     return snapshotListWorkflow.setSnapshotOption(option, enabled)
   }
 
-  fun getSnapshotAutoRemoveThreshold(): Int {
-    return snapshotListWorkflow.getSnapshotAutoRemoveThreshold()
-  }
-
-  fun disableSnapshotAutoRemoveThreshold() {
-    snapshotListWorkflow.disableSnapshotAutoRemoveThreshold()
-  }
-
-  suspend fun enableSnapshotAutoRemoveAndRetainLatest(threshold: Int): List<TimeStampItem> {
-    return snapshotListWorkflow.enableSnapshotAutoRemoveAndRetainLatest(threshold)
-  }
-
-  suspend fun getPackageSnapshotDiff(
-    packageName: String,
-    previousTimestamp: Long?,
-    currentTimestamp: Long?
-  ): SnapshotDiffItem? {
-    return snapshotListWorkflow.getPackageSnapshotDiff(packageName, previousTimestamp, currentTimestamp)
-  }
-
   fun handlePackageChanged(packageChangeState: PackageChangeState) {
     packageChangeProcessor.enqueue(viewModelScope, packageChangeState)
-  }
-
-  fun computeDiffDetail(
-    entity: SnapshotDiffItem,
-    diffTextStyle: SnapshotDetailDiffTextStyle
-  ) = viewModelScope.launch {
-    snapshotDetailContentFlow.emit(
-      buildDiffDetailContent(entity, diffTextStyle)
-    )
-  }
-
-  suspend fun buildDiffDetailContent(
-    entity: SnapshotDiffItem,
-    diffTextStyle: SnapshotDetailDiffTextStyle
-  ): List<SnapshotDetailSection> {
-    return snapshotListWorkflow.buildSnapshotDetailContent(entity, diffTextStyle)
-  }
-
-  suspend fun getTimeStamps(): List<TimeStampItem> {
-    return snapshotListWorkflow.getTimeStamps()
-  }
-
-  suspend fun getSnapshots(timestamp: Long, packageName: String? = null): List<SnapshotItem> {
-    return snapshotListWorkflow.getSnapshots(timestamp, packageName)
-  }
-
-  suspend fun getAppListItem(packageName: String): LCItem? {
-    return snapshotListWorkflow.getAppListItem(packageName)
-  }
-
-  suspend fun getSnapshotPackageIconSources(packageNames: Collection<String>) = snapshotListWorkflow.getSnapshotPackageIconSources(packageNames)
-
-  suspend fun buildSnapshotTimeNodeListData(
-    timeStamps: List<TimeStampItem>
-  ): SnapshotTimeNodeListData {
-    return snapshotListWorkflow.buildSnapshotTimeNodeListData(
-      timeStamps = timeStamps,
-      currentTimestamp = selectedSnapshotTimestamp
-    )
-  }
-
-  suspend fun computeSnapshotContributions(
-    timeStamps: List<TimeStampItem>
-  ): SnapshotContributionData {
-    return snapshotListWorkflow.computeSnapshotContributions(timeStamps)
   }
 
   fun updateSnapshotSearchKeyword(keyword: String) {
@@ -249,31 +188,6 @@ class SnapshotViewModel(
         reportLoadFailure()
       }
     }
-  }
-
-  suspend fun deleteSnapshotTimeStamp(timestamp: Long): List<TimeStampItem> {
-    val result = snapshotListWorkflow.deleteSnapshotTimeStamp(timestamp)
-    withContext(Dispatchers.Main.immediate) {
-      val replacement = selectedSnapshotTimestamp
-      if (state.value.rows == null && !state.value.comparing) {
-        return@withContext
-      }
-      val pending = comparisonBaseline.takeIf { compareDiffJob?.isActive == true }
-      if (timestamp != currentTimeStamp && timestamp != pending) return@withContext
-
-      // Room may already have started comparing the replacement before deletion returns.
-      if (replacement != 0L) {
-        if (pending != replacement) compareDiff(replacement)
-      } else {
-        compareDiffJob?.cancel()
-        dashboardJob?.cancel()
-        state.value = SnapshotUiState(comparing = true)
-        currentTimeStamp = 0L
-        snapshotListWorkflow.clearSnapshotDiffItems()
-        finishComparison()
-      }
-    }
-    return result.remainingTimeStamps
   }
 
   fun getFormatDateString(timestamp: Long): String {

@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
@@ -14,6 +15,7 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotSystemP
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotTimeNodeListDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
+import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
@@ -51,28 +53,21 @@ val snapshotListModule = module {
   factory {
     SnapshotListWorkflow(
       repository = get(),
-      appListRepository = get(),
       compareSnapshotDiffs = get(),
       compareSnapshotItemWithInstalledApp = get(),
-      compareSnapshotItems = get(),
       snapshotDashboardCounter = get(),
-      snapshotDetailSectionBuilder = get(),
       snapshotRepository = get(),
       buildSnapshotCapturePlanUseCase = get(),
-      getSnapshotPackageIconSourcesUseCase = get(),
       buildSnapshotListUpdatePlanUseCase = get(),
       buildSnapshotSystemPropDisplayDataUseCase = get(),
-      buildSnapshotTimeNodeListDataUseCase = get(),
-      deleteSnapshotTimeStampUseCase = get(),
       formatSnapshotTimestampUseCase = get(),
       snapshotSelection = get(),
       snapshotSettingsRepository = get(),
-      updateSnapshotAutoRemoveThresholdUseCase = get(),
-      snapshotTrackChangeRepository = get(),
-      computeSnapshotContributionsUseCase = get()
+      snapshotTrackChangeRepository = get()
     )
   }
 
+  viewModel { SnapshotDetailViewModel(get(), get(), get(), get(), get()) }
   viewModel {
     SnapshotViewModel(
       savedState = get(),

@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.ui
 
 import android.net.Uri
+import android.view.ViewGroup
+import androidx.core.view.descendants
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -10,6 +12,7 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotResto
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArchiveFromUriUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
+import com.absinthe.libchecker.domain.snapshot.timenode.ui.view.TimeNodeAddApkView
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -58,20 +61,32 @@ class TimeNodePickerCompatibilityInstrumentedTest {
       listOf(false to false, true to true, true to false).forEach { (compare, left) ->
         lateinit var dialog: TimeNodeBottomSheetDialogFragment
         scenario.onActivity { activity ->
-          dialog = TimeNodeBottomSheetDialogFragment.newInstance(
-            arrayListOf(),
-            System.currentTimeMillis()
-          ).apply {
-            setCompareMode(compare)
-            setLeftMode(left)
+          dialog = if (compare) {
+            TimeNodeBottomSheetDialogFragment.comparison(left)
+          } else {
+            TimeNodeBottomSheetDialogFragment.newInstance(System.currentTimeMillis())
           }
           dialog.showNow(activity.supportFragmentManager, "time-node-compatibility")
         }
+        scenario.recreate()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        scenario.onActivity {
+        scenario.onActivity { activity ->
+          val manager = activity.supportFragmentManager
+          dialog = manager.findFragmentByTag("time-node-compatibility") as TimeNodeBottomSheetDialogFragment
           assertTrue(dialog.requireDialog().isShowing)
           assertTrue(dialog.requireView().isAttachedToWindow)
-          dialog.dismissNow()
+          val apk = (dialog.requireView() as ViewGroup).descendants.filterIsInstance<TimeNodeAddApkView>().singleOrNull()
+          if (compare) {
+            var pickedSide: Boolean? = null
+            manager.setFragmentResultListener(TimeNodeBottomSheetDialogFragment.RESULT, activity) { _, result ->
+              pickedSide = result.getBoolean(TimeNodeBottomSheetDialogFragment.LEFT)
+            }
+            checkNotNull(apk).performClick()
+            assertEquals(left, pickedSide)
+          } else {
+            assertEquals(null, apk)
+            dialog.dismissNow()
+          }
         }
       }
     }

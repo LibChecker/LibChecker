@@ -15,7 +15,10 @@ data class TimeNodeBottomSheetState(
   ),
   val contributionData: SnapshotContributionData? = null,
   val selectedTimestamp: Long? = null,
-  val selectedDate: LocalDate? = null
+  val selectedDate: LocalDate? = null,
+  val updating: Boolean = false,
+  val closeRequested: Boolean = false,
+  val updateFailed: Boolean = false
 )
 
 sealed interface TimeNodeHeaderState {
@@ -30,7 +33,6 @@ sealed interface TimeNodeHeaderState {
 
 sealed interface TimeNodeBottomSheetAction {
   data class SelectItem(
-    val position: Int,
     val item: SnapshotTimeNodeItem
   ) : TimeNodeBottomSheetAction
 

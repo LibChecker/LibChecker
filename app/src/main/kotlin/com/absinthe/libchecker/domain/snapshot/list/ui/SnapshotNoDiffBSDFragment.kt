@@ -5,6 +5,7 @@ import android.view.View
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.constant.options.SnapshotOptions
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.EXTRA_PAYLOAD_ID
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotNoDiffTitleIconRenderState
@@ -12,7 +13,6 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.model.toSnapshotNoDiffR
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.toSnapshotNoDiffTitleIconRenderState
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotNoDiffBSView
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
@@ -22,14 +22,13 @@ import com.google.android.material.R as MaterialR
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import org.koin.androidx.viewmodel.ext.android.activityViewModel
+import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
 class SnapshotNoDiffBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotNoDiffBSView>() {
 
-  private val viewModel: SnapshotViewModel by activityViewModel()
+  private val viewModel: SnapshotDetailViewModel by viewModel()
   private val buildSnapshotTitleDisplayData: BuildSnapshotTitleDisplayDataUseCase by inject()
-  private val payloadRepository: SnapshotDetailPayloadRepository by inject()
 
   override fun initRootView(): SnapshotNoDiffBSView = SnapshotNoDiffBSView(requireContext())
 
@@ -38,26 +37,19 @@ class SnapshotNoDiffBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotNoDi
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
     viewLifecycleOwner.lifecycleScope.launch {
-      val item = try {
-        arguments?.getString(EXTRA_PAYLOAD_ID)?.let { payloadRepository.load(it) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.e(e, "Failed to load snapshot popup")
-        null
-      }
+      val item = viewModel.loadPayload(arguments?.getString(EXTRA_PAYLOAD_ID))
       if (item == null) {
         dismissAllowingStateLoss()
         return@launch
       }
       val metricColor = requireContext().getColorByAttr(MaterialR.attr.colorOnSurface)
       val diffTextStyle = SnapshotDetailDiffTextStyle(
-        highlightColor = if ((viewModel.getSnapshotOptions() and SnapshotOptions.DIFF_HIGHLIGHT) > 0) {
+        highlightColor = if ((viewModel.options and SnapshotOptions.DIFF_HIGHLIGHT) > 0) {
           requireContext().getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
         } else {
           null
         },
-        emphasizeDiffs = (viewModel.getSnapshotOptions() and SnapshotOptions.DIFF_EMPHASIS) > 0,
+        emphasizeDiffs = (viewModel.options and SnapshotOptions.DIFF_EMPHASIS) > 0,
         arrowColor = metricColor,
         metricDeltaColor = metricColor
       )
@@ -80,7 +72,7 @@ class SnapshotNoDiffBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotNoDi
   private fun bindIcon(item: SnapshotDiffItem) {
     root.renderTitleIcon(SnapshotNoDiffTitleIconRenderState.Fallback)
     viewLifecycleOwner.lifecycleScope.launch {
-      val iconState = viewModel.getSnapshotPackageIconSources(listOf(item.packageName))[item.packageName]
+      val iconState = viewModel.iconSource(item.packageName)
         .toSnapshotNoDiffTitleIconRenderState()
       root.renderTitleIcon(iconState) {
         viewLifecycleOwner.lifecycleScope.launch {
