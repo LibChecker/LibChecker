@@ -298,10 +298,11 @@ class AppDetailIntentInstrumentedTest {
           }
           awaitUi("Each temporary member copy must be released") { memberFiles.none(File::exists) }
         }
+        assertTrue("Evict the prepared split before reattaching", stagedSplit.delete())
         scenario.recreate()
         scenario.onActivity { host = it }
-        awaitUi("Recreation of the parent must work after the provider loses the original archive") {
-          host.appBundleOwner?.label == "Archive Red" && rows().map { it.contentDescription.toString() } == originalRows &&
+        awaitUi("Recreation must rebuild the split and restore the parent page without the provider") {
+          stagedSplit.isFile && host.appBundleOwner?.label == "Archive Red" && rows().map { it.contentDescription.toString() } == originalRows &&
             isSelectedTab(host, R.string.ref_category_signatures) && sheetBehavior().state == BottomSheetBehavior.STATE_EXPANDED
         }
         scenario.onActivity { assertEquals(parentFile, currentFile()) }
