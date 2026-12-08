@@ -7,6 +7,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
@@ -66,7 +67,8 @@ class GetAppDetailFeaturesUseCase(
     }
 
     val featureContext = currentCoroutineContext()
-    val scan = isApk || cachedFeatures == -1
+    val previous = if (isApk || cachedFeatures == -1) 0 else cachedFeatures
+    val scan = previous and CURRENT_FEATURE_SCAN == 0
     val archive = try {
       packageInfo.applicationInfo?.sourceDir?.let { ZipFileCompat(File(it)) }
     } catch (e: CancellationException) {
@@ -80,24 +82,24 @@ class GetAppDetailFeaturesUseCase(
       val feat = when {
         !scan -> cachedFeatures
 
-        zip == null -> packageInfo.getNonArchiveFeatures()
+        zip == null -> packageInfo.getNonArchiveFeatures() or previous
 
         else -> {
           val update = packageInfo.scanFeatures(zip) { featureContext.ensureActive() }
           featureContext.ensureActive()
           if (!isApk) appListRepository.updateFeatures(listOf(update))
-          update.flags
+          if (update.complete) update.flags else update.flags or previous
         }
       }
       if (feat and Features.SPLIT_APKS != 0) emitFeature(VersionedFeature(Features.SPLIT_APKS))
-      val hasXposedMetadata = packageInfo.hasXposedModuleMetadata()
-      if (hasXposedMetadata) emitFeature(VersionedFeature(Features.XPOSED_MODULE))
+      val hasXposed = feat and Features.XPOSED_MODULE != 0 || packageInfo.hasXposedModuleMetadata()
+      if (hasXposed) emitFeature(VersionedFeature(Features.XPOSED_MODULE))
       emitFeatureApkMetadata(
         packageInfo = packageInfo,
         readKotlin = feat and Features.KOTLIN_USED != 0,
         readAgp = feat and Features.AGP != 0,
         readCompose = feat and Features.JETPACK_COMPOSE != 0,
-        readXposedMarker = !hasXposedMetadata,
+        readXposedMarker = !hasXposed,
         isApk = isApk,
         emitFeature = ::emitFeature,
         openedZip = zip
