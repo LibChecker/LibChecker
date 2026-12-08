@@ -15,7 +15,12 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +40,7 @@ class ShootServiceFailureInstrumentedTest {
       context.getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
         .any { it.service.className == ShootService::class.java.name }
     )
-    assertFalse(ShootService.isComputing)
+    assertFalse(ShootService.coordinator.state.value is CaptureState.Active)
 
     val koin = GlobalContext.get()
     val original = koin.get<InstalledAppRepository>()
@@ -48,66 +53,21 @@ class ShootServiceFailureInstrumentedTest {
         throw PackageListLoadException(IOException("Injected package scan failure"))
       }
     }
-    val connected = CountDownLatch(1)
-    val completed = CountDownLatch(1)
-    val failed = AtomicBoolean(false)
-    var service: IShootService? = null
-    var bound = false
-    val listener = object : OnShootListener.Stub() {
-      override fun onShootFinished(timestamp: Long) {
-        completed.countDown()
-      }
-
-      override fun onShootFailed() {
-        failed.set(true)
-        completed.countDown()
-      }
-
-      override fun onProgressUpdated(progress: Int) = Unit
-    }
-    val connection = object : ServiceConnection {
-      override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-        service = IShootService.Stub.asInterface(binder)
-        connected.countDown()
-      }
-
-      override fun onServiceDisconnected(name: ComponentName) = Unit
-    }
-
     koin.declare<InstalledAppRepository>(repository)
     try {
-      instrumentation.runOnMainSync {
-        bound = context.bindService(Intent(context, ShootService::class.java), connection, Context.BIND_AUTO_CREATE)
-      }
-      assertTrue("Service binding failed", bound)
-      assertTrue("Service did not connect", connected.await(10, TimeUnit.SECONDS))
-      val binder = requireNotNull(service)
-      instrumentation.runOnMainSync {
-        binder.registerOnShootOverListener(listener)
-        binder.computeSnapshot(false)
-      }
+      val id = requireNotNull(ShootService.request(context, false))
       assertTrue("Injected repository was not called", enteredScan.await(10, TimeUnit.SECONDS))
-      assertTrue(binder.isShooting)
-      assertTrue(ShootService.isComputing)
+      assertNull(ShootService.request(context, true))
       releaseScan.countDown()
-      assertTrue("Service did not report completion", completed.await(10, TimeUnit.SECONDS))
-      assertTrue("Expected onShootFailed instead of onShootFinished", failed.get())
-      assertFalse(binder.isShooting)
-      assertFalse(ShootService.isComputing)
+      val finished = runBlocking {
+        withTimeout(10000) {
+          ShootService.coordinator.state.first { it is CaptureState.Finished && it.requestId == id }
+        }
+      }
+      assertEquals(CaptureState.Finished(id, null), finished)
     } finally {
       releaseScan.countDown()
-      try {
-        instrumentation.runOnMainSync {
-          try {
-            service?.unregisterOnShootOverListener(listener)
-          } finally {
-            if (bound) context.unbindService(connection)
-          }
-        }
-        instrumentation.waitForIdleSync()
-      } finally {
-        koin.declare<InstalledAppRepository>(original)
-      }
+      koin.declare<InstalledAppRepository>(original)
     }
   }
 }

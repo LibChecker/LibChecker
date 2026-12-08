@@ -15,6 +15,8 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListDa
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotPackageChangeProcessor
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
+import com.absinthe.libchecker.services.CaptureState
+import com.absinthe.libchecker.services.ShootService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -47,7 +49,6 @@ class SnapshotViewModel(
   private val _comparingProgress = MutableStateFlow(0)
   val comparingProgress = _comparingProgress.asStateFlow()
 
-  private var snapshotAutoCompareEnabled = true
   private var compareDiffJob: Job? = null
   private var comparisonBaseline = 0L
   private val packageChangeProcessor = SnapshotPackageChangeProcessor(::processPackageChange)
@@ -60,24 +61,17 @@ class SnapshotViewModel(
 
   fun isComparingActive(): Boolean = state.value.comparing || state.value.rows == null
 
-  fun shouldAutoCompareSnapshot(): Boolean = snapshotAutoCompareEnabled
+  fun shouldAutoCompareSnapshot(): Boolean = ShootService.coordinator.state.value !is CaptureState.Active
 
-  fun onSnapshotServiceStateObserved(isComputing: Boolean) {
-    snapshotAutoCompareEnabled = !isComputing
-  }
-
-  fun onSnapshotCaptureStarted() {
-    snapshotAutoCompareEnabled = false
-  }
-
-  fun onSnapshotCaptureFailed() {
-    snapshotAutoCompareEnabled = true
-    reportLoadFailure()
-  }
-
-  fun onSnapshotCaptureFinished(timestamp: Long) {
-    refreshSnapshotTimestamp(timestamp)
-    snapshotAutoCompareEnabled = true
+  init {
+    val initial = ShootService.coordinator.state.value
+    viewModelScope.launch {
+      ShootService.coordinator.state.collect { capture ->
+        if (capture is CaptureState.Finished && capture != initial) {
+          if (capture.timestamp == null) reportLoadFailure() else refreshSnapshotTimestamp(capture.timestamp)
+        }
+      }
+    }
   }
 
   fun compareDiff(
