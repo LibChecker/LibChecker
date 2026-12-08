@@ -8,6 +8,8 @@ import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Update
 import androidx.room3.Upsert
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
@@ -85,7 +87,7 @@ interface LCDao {
   @Query("SELECT * from item_table ORDER BY label ASC")
   suspend fun getItems(): List<LCItem>
 
-  @Query("SELECT packageName from item_table WHERE features = -1")
+  @Query("SELECT packageName from item_table WHERE features = -1 OR (features & $CURRENT_FEATURE_SCAN) = 0")
   suspend fun getUninitializedFeaturePackageNames(): List<String>
 
   @Query("SELECT * from item_table WHERE packageName = :packageName")
@@ -112,12 +114,20 @@ interface LCDao {
   @Query("DELETE FROM item_table")
   suspend fun deleteAllItems()
 
-  @Query("UPDATE item_table SET features = :features WHERE packageName = :packageName")
-  suspend fun updateFeatures(packageName: String, features: Int)
+  // Partial scans can add evidence but must never erase existing positive bits.
+  // Ignore work superseded by an install, package update or another complete scan.
+  @Query(
+    """UPDATE item_table SET features = CASE
+      WHEN features = -1 OR :complete THEN :flags
+      ELSE features | :flags END
+      WHERE packageName = :packageName AND installedTime = :installedTime AND lastUpdatedTime = :lastUpdatedTime
+      AND (features = -1 OR (features & $CURRENT_FEATURE_SCAN) = 0)"""
+  )
+  suspend fun updateFeatures(packageName: String, installedTime: Long, lastUpdatedTime: Long, flags: Int, complete: Boolean)
 
   @Transaction
-  suspend fun updateFeatures(map: Map<String, Int>) {
-    map.forEach { updateFeatures(it.key, it.value) }
+  suspend fun updateFeatures(updates: List<FeatureUpdate>) {
+    updates.forEach { updateFeatures(it.packageName, it.installedTime, it.lastUpdatedTime, it.storedFlags, it.complete) }
   }
 
   // Snapshot Table

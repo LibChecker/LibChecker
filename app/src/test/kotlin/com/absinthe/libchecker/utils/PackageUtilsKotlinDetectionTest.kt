@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.utils
 
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinUsageDetector
+import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -23,6 +25,55 @@ class PackageUtilsKotlinDetectionTest {
 
   @get:Rule
   val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun keepsClassEvidenceAcrossDamagedDexEntries() {
+    val apk = createApk(createDex(type = "Lkotlin/Test;"), byteArrayOf(1), createDex(type = "Landroidx/compose/Test;"))
+    ZipFileCompat(apk).use { zip ->
+      val usage = KotlinComposeEvidenceReader.readUsage(zip)
+      assertTrue(usage.kotlinDetected)
+      assertTrue(usage.composeDetected)
+      assertTrue(usage.failures.isNotEmpty())
+    }
+  }
+
+  @Test
+  fun composeVersionSkipsOversizedEntryAndReportsItsFailure() {
+    val apk = temporaryFolder.newFile()
+    ZipOutputStream(apk.outputStream()).use { zip ->
+      zip.putNextEntry(ZipEntry("META-INF/androidx.compose.runtime_runtime.version"))
+      zip.write(ByteArray(4097) { 65 })
+      zip.putNextEntry(ZipEntry("META-INF/androidx.compose.ui_ui.version"))
+      zip.write("1.7.0".toByteArray())
+    }
+    ZipFileCompat(apk).use { zip ->
+      var failed = false
+      val version = KotlinComposeEvidenceReader.readComposeVersion(zip, onReadFailure = { failed = true })
+      assertTrue(failed)
+      assertTrue(version?.value == "1.7.0")
+      assertThrows(CancellationException::class.java) {
+        KotlinComposeEvidenceReader.readComposeVersion(zip, checkCancelled = { throw CancellationException() })
+      }
+    }
+  }
+
+  @Test
+  fun emptyRuntimeVersionAndModuleAreUsageEvidenceWithoutReadingContents() {
+    val apk = temporaryFolder.newFile()
+    ZipOutputStream(apk.outputStream()).use { zip ->
+      zip.putNextEntry(ZipEntry("META-INF/androidx.compose.runtime_runtime.version"))
+      zip.putNextEntry(ZipEntry("META-INF/sample.kotlin_module"))
+    }
+    ZipFileCompat(apk).use { zip ->
+      val usage = KotlinComposeEvidenceReader.readUsage(zip)
+      assertTrue(usage.kotlinDetected)
+      assertTrue(usage.composeDetected)
+      assertTrue(zip.getEntry("META-INF/sample.kotlin_module") != null)
+      assertThrows(CancellationException::class.java) {
+        KotlinComposeEvidenceReader.readUsage(zip) { throw CancellationException() }
+      }
+    }
+  }
 
   @Test
   fun detectsKotlinRuntimeMarkersAcrossMultipleDexEntries() {
@@ -108,6 +159,17 @@ class PackageUtilsKotlinDetectionTest {
   }
 
   @Test
+  fun runtimeEvidenceSurvivesAnUnreadableIntermediateDex() {
+    val (first, second) = KOTLIN_RUNTIME_PAIRS.first()
+    val apk = createApk(createDex(first), byteArrayOf(0), createDex(second))
+    ZipFileCompat(apk).use { zip ->
+      val result = KotlinComposeEvidenceReader.readUsage(zip)
+      assertTrue(result.kotlinDetected)
+      assertTrue(UsageFailure.READ in result.failures)
+    }
+  }
+
+  @Test
   fun propagatesCancellationFromRuntimeScanning() {
     val apk = createApk(createDex(KOTLIN_RUNTIME_PAIRS.first().first))
 
@@ -121,15 +183,20 @@ class PackageUtilsKotlinDetectionTest {
   @Test
   fun ignoresMarkersBeyondTheRuntimeFallbackScanBudget() {
     val apk = createApk(createDexWithLateMarkers())
+    ZipFileCompat(apk).use { zip ->
+      val result = KotlinComposeEvidenceReader.readUsage(zip)
+      assertFalse(result.kotlinDetected)
+      assertTrue(UsageFailure.BUDGET in result.failures)
+    }
 
     assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
   }
 
-  private fun createDex(vararg markers: String): ByteArray {
+  private fun createDex(vararg markers: String, type: String = "La;"): ByteArray {
     val dexFile = temporaryFolder.newFile()
     val fields = markers.mapIndexed { index, marker ->
       ImmutableField(
-        "La;",
+        type,
         "value$index",
         "Ljava/lang/String;",
         STATIC_FINAL_ACCESS_FLAGS,
@@ -139,7 +206,7 @@ class PackageUtilsKotlinDetectionTest {
       )
     }
     val classDef = ImmutableClassDef(
-      "La;",
+      type,
       0x1,
       "Ljava/lang/Object;",
       null,

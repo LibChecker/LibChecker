@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.data.app
 
 import com.absinthe.libchecker.database.LCDao
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import kotlinx.coroutines.flow.Flow
@@ -41,12 +42,8 @@ class LocalAppListRepository(
     dao.updateLCItems(items)
   }
 
-  override suspend fun updateFeatures(packageName: String, features: Int) {
-    dao.updateFeatures(packageName, features)
-  }
-
-  override suspend fun updateFeatures(featuresMap: Map<String, Int>) {
-    dao.updateFeatures(featuresMap)
+  override suspend fun updateFeatures(updates: List<FeatureUpdate>) {
+    dao.updateFeatures(updates)
   }
 
   override suspend fun deleteItemByPackageName(packageName: String) {

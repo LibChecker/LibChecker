@@ -22,7 +22,8 @@ object ComposeResourcesDetector {
 
   private val COMPOSE_RESOURCES_CLASS_PATTERNS = listOf(COMPOSE_RESOURCES_CLASS_PATTERN)
 
-  fun PackageInfo.usesComposeMultiplatformResources(openedBaseZip: IZipFile? = null): Boolean {
+  fun PackageInfo.usesComposeMultiplatformResources(openedBaseZip: IZipFile? = null, checkCancelled: () -> Unit = {}): Boolean {
+    checkCancelled()
     val sourceDir = applicationInfo?.sourceDir ?: return false
     val openedSplits = mutableListOf<IZipFile>()
     return try {
@@ -34,13 +35,19 @@ object ComposeResourcesDetector {
       if (apkFiles.any { !it.isFile || !it.canRead() }) return false
 
       val apkZips = apkFiles.map { apkFile ->
+        checkCancelled()
         if (apkFile.path == sourceDir && openedBaseZip != null) {
           openedBaseZip
         } else {
           ZipFileCompat(apkFile).also(openedSplits::add)
         }
       }
-      hasComposeMultiplatformResources(apkZips) { apkZips.map { it.readApkIdentity() }.isMatchingApkSet(packageName) }
+      hasComposeMultiplatformResources(apkZips, checkCancelled) {
+        apkZips.map {
+          checkCancelled()
+          it.readApkIdentity()
+        }.isMatchingApkSet(packageName)
+      }
     } catch (e: Throwable) {
       if (e is CancellationException) throw e
       false
@@ -49,9 +56,10 @@ object ComposeResourcesDetector {
     }
   }
 
-  internal fun PackageInfo.hasComposeMultiplatformResources(apkZips: List<IZipFile>, matchesPackage: () -> Boolean): Boolean {
+  internal fun PackageInfo.hasComposeMultiplatformResources(apkZips: List<IZipFile>, checkCancelled: () -> Unit = {}, matchesPackage: () -> Boolean): Boolean {
     val hasResourcesPayload = apkZips.any { zip ->
       zip.getZipEntries().asSequence().any { entry ->
+        checkCancelled()
         !entry.isDirectory && entry.name.startsWith(COMPOSE_RESOURCES_ASSET_PREFIX)
       }
     }
@@ -60,7 +68,7 @@ object ComposeResourcesDetector {
 
     val hasResourcesProvider = providers?.any { it.name == COMPOSE_RESOURCES_PROVIDER } == true
     return hasResourcesProvider || apkZips.any { zip ->
-      DexArchiveScanner.findDexClasses(zip, COMPOSE_RESOURCES_CLASS_PATTERNS)
+      DexArchiveScanner.findDexClasses(zip, COMPOSE_RESOURCES_CLASS_PATTERNS, checkCancelled = checkCancelled)
         .contains(COMPOSE_RESOURCES_CLASS_PATTERN)
     }
   }

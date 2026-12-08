@@ -21,3 +21,21 @@ object Features {
     const val BUNDLED_FONTS = -1 shl 6
   }
 }
+
+// Reserved persistence bit. Rotate it when evidence rules change so old rows are
+// refreshed in normal batches, including after restoring an older database.
+internal const val CURRENT_FEATURE_SCAN = 1 shl 29
+
+enum class FeatureScanStatus { COMPLETE, RETRY, BUDGET_EXHAUSTED }
+
+data class FeatureUpdate(
+  val packageName: String,
+  val installedTime: Long,
+  val lastUpdatedTime: Long,
+  val flags: Int,
+  val status: FeatureScanStatus
+) {
+  val complete get() = status == FeatureScanStatus.COMPLETE
+  val needsRetry get() = status == FeatureScanStatus.RETRY
+  val storedFlags get() = if (!needsRetry) flags or CURRENT_FEATURE_SCAN else flags
+}

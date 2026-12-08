@@ -5,7 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getFeatures
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getAppName
@@ -42,7 +42,7 @@ class AndroidAppListItemFactory(context: Context) : AppListItemFactory {
       packageInfo.lastUpdateTime,
       (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) > 0,
       NativeLibraryAnalyzer.getAbi(packageInfo).toShort(),
-      if (delayInitFeatures) -1 else packageInfo.getFeatures(),
+      if (delayInitFeatures) -1 else packageInfo.scanFeatures().storedFlags,
       applicationInfo.targetSdkVersion.toShort(),
       variant
     )

@@ -23,6 +23,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
@@ -162,8 +163,8 @@ class ComposeResourcesApkSetTest {
     val archive = checkNotNull(GetArchivePackageInfoUseCase()(file))
     val koin = GlobalContext.get()
     val appList = object : AppListRepository by koin.get<AppListRepository>() {
-      override suspend fun updateFeatures(packageName: String, features: Int) {
-        error("Reading an archive wrote feature flags for $packageName")
+      override suspend fun updateFeatures(updates: List<FeatureUpdate>) {
+        error("Reading an archive wrote feature flags: $updates")
       }
     }
     val useCase = GetAppDetailFeaturesUseCase(appList, koin.get())

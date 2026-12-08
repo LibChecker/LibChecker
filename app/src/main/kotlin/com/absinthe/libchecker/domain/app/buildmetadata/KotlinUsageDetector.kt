@@ -10,7 +10,7 @@ import java.io.File
 import java.util.concurrent.CancellationException
 
 object KotlinUsageDetector {
-  private val KOTLIN_DEX_PATTERNS = listOf(
+  internal val KOTLIN_DEX_PATTERNS = listOf(
     "kotlin.*".toClassDefType(),
     "kotlinx.*".toClassDefType()
   )
@@ -32,10 +32,17 @@ object KotlinUsageDetector {
   internal fun hasKotlinRuntimeEvidenceInClassDex(file: File): Boolean {
     return runCatching {
       ZipFileCompat(file).use { hasKotlinRuntimeEvidenceInClassDex(it) }
-    }.getOrDefault(false)
+    }.getOrElse {
+      if (it is CancellationException) throw it
+      false
+    }
   }
 
   internal fun hasKotlinRuntimeEvidenceInClassDex(zipFile: IZipFile, checkCancelled: () -> Unit = {}): Boolean {
+    return scanRuntime(zipFile, checkCancelled) {}
+  }
+
+  internal fun scanRuntime(zipFile: IZipFile, checkCancelled: () -> Unit, onFailure: (Exception) -> Unit): Boolean {
     val foundMarkers = linkedSetOf<String>()
     var remainingScanBytes = MAX_KOTLIN_RUNTIME_SCAN_BYTES
     return runCatching {
@@ -46,18 +53,30 @@ object KotlinUsageDetector {
         }
         .forEach { entry ->
           checkCancelled()
-          if (remainingScanBytes <= 0) return@runCatching false
+          if (remainingScanBytes <= 0) throw StreamingDexClassScanner.ScanLimitExceeded("Kotlin runtime scan budget exhausted")
           val remainingMarkers = KOTLIN_RUNTIME_ALL_MARKERS.filterNot(foundMarkers::contains)
-          val scanResult = zipFile.getInputStream(entry).use { inputStream ->
-            StreamingDexClassScanner.findStringMatches(
-              inputStream = inputStream,
-              stringPatterns = remainingMarkers,
-              stopAfterMatches = remainingMarkers.size,
-              entrySize = entry.size.takeIf { it >= 0 },
-              maxScanBytes = remainingScanBytes,
-              stopWhen = { matches -> hasSufficientKotlinRuntimeEvidence(foundMarkers + matches) },
-              checkCancelled = checkCancelled
-            )
+          val scanResult = try {
+            zipFile.getInputStream(entry).use { inputStream ->
+              StreamingDexClassScanner.findStringMatches(
+                inputStream = inputStream,
+                stringPatterns = remainingMarkers,
+                stopAfterMatches = remainingMarkers.size,
+                entrySize = entry.size.takeIf { it >= 0 },
+                maxScanBytes = remainingScanBytes,
+                stopWhen = { matches -> hasSufficientKotlinRuntimeEvidence(foundMarkers + matches) },
+                checkCancelled = checkCancelled
+              )
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: StreamingDexClassScanner.ScanLimitExceeded) {
+            throw e
+          } catch (e: Exception) {
+            onFailure(e)
+            // Charge the whole damaged entry because the scanner cannot report partial consumption.
+            if (entry.size < 0 || entry.size >= remainingScanBytes) return@runCatching false
+            remainingScanBytes -= entry.size.toInt()
+            return@forEach
           }
           remainingScanBytes -= scanResult.bytesRead
           foundMarkers += scanResult.matches
@@ -68,6 +87,8 @@ object KotlinUsageDetector {
       false
     }.getOrElse {
       if (it is java.util.concurrent.CancellationException) throw it
+      if (it !is Exception) throw it
+      onFailure(it)
       false
     }
   }

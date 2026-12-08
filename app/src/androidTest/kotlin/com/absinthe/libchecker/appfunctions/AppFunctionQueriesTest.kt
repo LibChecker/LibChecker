@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
@@ -57,7 +58,7 @@ class AppFunctionQueriesTest {
   private lateinit var container: KoinApplication
   private lateinit var service: TestService
   private val constructedPackages = mutableListOf<String>()
-  private var cachedFeatures = -1
+  private var featureUpdate: FeatureUpdate? = null
   private var missingTimestamp: Long? = null
   private var disappearOnRead: Long? = null
   private var keepTimestamp = false
@@ -101,7 +102,7 @@ class AppFunctionQueriesTest {
     }
     val appList = fake<AppListRepository> { method, args ->
       check(method == "updateFeatures")
-      cachedFeatures = args[1] as Int
+      featureUpdate = (args[0] as List<*>).single() as FeatureUpdate
       Unit
     }
     val snapshots = fake<SnapshotRepository> { method, args ->
@@ -181,12 +182,13 @@ class AppFunctionQueriesTest {
 
   @Test
   fun featureQueryKeepsMetadataDetectionsAndCachedBits() = runBlocking {
-    cachedFeatures = Features.PWA or Features.XPOSED_MODULE or Features.PLAY_SIGNING
-    val expectedBits = cachedFeatures
+    val expectedBits = Features.PWA or Features.XPOSED_MODULE or Features.PLAY_SIGNING
     val result = service.analyzeApp(context.packageName, category = "features")
     val names = result.evidence.map { it.name }.toSet()
     assertTrue(names.containsAll(setOf("pwa", "xposed", "play_signing")))
-    assertEquals(expectedBits, cachedFeatures and expectedBits)
+    val update = checkNotNull(featureUpdate)
+    assertEquals(context.packageName, update.packageName)
+    assertEquals(expectedBits, update.storedFlags and expectedBits)
   }
 
   @Test
