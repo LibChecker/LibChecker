@@ -21,17 +21,12 @@ class BridgeActivity : Activity() {
       val action = uri.getQueryParameter(LCUris.Bridge.PARAM_ACTION)
 
       if (action == LCUris.Bridge.ACTION_SHOOT) {
-        val authority = uri.getQueryParameter(LCUris.Bridge.PARAM_AUTHORITY)?.toInt() ?: 0
+        val authority = uri.getQueryParameter(LCUris.Bridge.PARAM_AUTHORITY)?.toIntOrNull() ?: return@let
 
         if (authority == GlobalValues.generateAuthKey()) {
           val dropPrevious = uri.getQueryParameter(LCUris.Bridge.PARAM_DROP_PREVIOUS)?.toBoolean() == true
 
-          this.startForegroundService(
-            Intent(this, ShootService::class.java).also {
-              it.action = ACTION_SHOOT_AND_STOP_AUTO
-              it.putExtra(EXTRA_DROP_PREVIOUS, dropPrevious)
-            }
-          )
+          ShootService.request(this, dropPrevious)
         } else {
           Timber.w("Authority mismatch: $authority")
         }

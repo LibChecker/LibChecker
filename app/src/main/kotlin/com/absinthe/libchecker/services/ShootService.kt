@@ -4,15 +4,15 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
-import android.os.RemoteCallbackList
-import android.os.RemoteException
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -21,16 +21,17 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libraries.utils.manager.TimeRecorder
-import java.lang.ref.WeakReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import timber.log.Timber
 
@@ -48,48 +49,75 @@ class ShootService : LifecycleService() {
   private val installedAppRepository: InstalledAppRepository by inject()
   private val captureInstalledSnapshot: CaptureInstalledSnapshotUseCase by inject()
   private val formatSnapshotTimestamp: FormatSnapshotTimestampUseCase by inject()
-  private val listenerList = RemoteCallbackList<OnShootListener>()
-
-  private val binder by lazy { ShootBinder(this) }
-
-  private var _isShooting: Boolean = false
+  private var requestId: String? = null
+  private var captureStartId = 0
+  private var latestStartId = 0
+  private var captureJob: Job? = null
   private var areNotificationsEnabled = false
 
-  override fun onBind(intent: Intent): IBinder {
-    super.onBind(intent)
-    Timber.d("onBind")
-    return binder
-  }
-
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    Timber.d("onStartCommand: ${intent?.action}")
-    when (intent?.action) {
-      ACTION_SHOOT_AND_STOP_AUTO -> {
-        val dropPrevious = intent.getBooleanExtra(EXTRA_DROP_PREVIOUS, false)
-        computeSnapshots(dropPrevious, true)
+    super.onStartCommand(intent, flags, startId)
+    latestStartId = startId
+    val id = intent?.getStringExtra(EXTRA_REQUEST_ID)
+    if (id == null || intent.action != ACTION_SHOOT_AND_STOP_AUTO || !coordinator.start(id)) {
+      if (requestId == null) stopSelfResult(startId)
+      return START_NOT_STICKY
+    }
+    captureStartId = startId
+    requestId = id
+    val dropPrevious = intent.getBooleanExtra(EXTRA_DROP_PREVIOUS, false)
+    captureJob = lifecycleScope.launch {
+      var timestamp: Long? = null
+      try {
+        if (!showNotification()) return@launch
+        notificationManager.cancel(notificationIdShootSuccess)
+        areNotificationsEnabled = notificationManager.areNotificationsEnabled() && (
+          !OsUtils.atLeastT() ||
+            ContextCompat.checkSelfPermission(this@ShootService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+          )
+        timestamp = withContext(Dispatchers.IO) {
+          computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Timber.w(e, "Snapshot capture failed")
+      } finally {
+        if (requestId == id) {
+          try {
+            finishShooting(timestamp)
+          } catch (e: RuntimeException) {
+            Timber.w(e, "Failed to update capture notification")
+          } finally {
+            requestId = null
+            coordinator.finish(id, timestamp)
+            stopSelfResult(latestStartId)
+          }
+        }
       }
     }
-    return super.onStartCommand(intent, flags, startId)
+    return START_NOT_STICKY
+  }
+
+  private fun cancelCapture() {
+    captureJob?.cancel()
+    requestId?.let { coordinator.finish(it, null) }
+    requestId = null
+    stopForeground(STOP_FOREGROUND_REMOVE)
   }
 
   override fun onDestroy() {
+    cancelCapture()
     super.onDestroy()
-    Timber.d("onDestroy")
-    stopForeground(STOP_FOREGROUND_REMOVE)
   }
 
   override fun onTimeout(startId: Int) {
-    super.onTimeout(startId)
-    stopForeground(STOP_FOREGROUND_REMOVE)
-    stopSelf()
+    if (startId < captureStartId || requestId == null) return
+    cancelCapture()
+    stopSelfResult(latestStartId)
   }
 
-  override fun onTimeout(startId: Int, fgsType: Int) {
-    super.onTimeout(startId, fgsType)
-    // https://developer.android.com/about/versions/15/behavior-changes-15?hl=zh-cn#datasync-timeout
-    stopForeground(STOP_FOREGROUND_REMOVE)
-    stopSelf()
-  }
+  override fun onTimeout(startId: Int, fgsType: Int) = onTimeout(startId)
 
   private fun showNotification(): Boolean {
     initBuilder()
@@ -113,85 +141,7 @@ class ShootService : LifecycleService() {
     }.isSuccess
   }
 
-  @Synchronized
-  private fun notifyFinished(timestamp: Long?) {
-    Timber.i("notifyFinished start")
-    val count = listenerList.beginBroadcast()
-    for (i in 0 until count) {
-      try {
-        Timber.i("notifyFinished $i")
-        if (timestamp == null) {
-          listenerList.getBroadcastItem(i).onShootFailed()
-        } else {
-          listenerList.getBroadcastItem(i).onShootFinished(timestamp)
-        }
-      } catch (e: RemoteException) {
-        Timber.e(e)
-      }
-    }
-    listenerList.finishBroadcast()
-  }
-
-  @Synchronized
-  private fun notifyProgress(progress: Int) {
-    val count = listenerList.beginBroadcast()
-    for (i in 0 until count) {
-      try {
-        listenerList.getBroadcastItem(i).onProgressUpdated(progress)
-      } catch (e: RemoteException) {
-        Timber.e(e)
-      }
-    }
-    listenerList.finishBroadcast()
-  }
-
-  @Synchronized
-  private fun computeSnapshots(dropPrevious: Boolean = false, stopWhenFinish: Boolean = false) {
-    if (isComputing) {
-      Timber.w("computeSnapshots isComputing, ignored")
-      return
-    }
-    isComputing = true
-    Timber.i("computeSnapshots: dropPrevious = $dropPrevious")
-    _isShooting = true
-
-    val notificationPermissionGranted = !OsUtils.atLeastT() ||
-      ContextCompat.checkSelfPermission(
-        this@ShootService,
-        Manifest.permission.POST_NOTIFICATIONS
-      ) == PackageManager.PERMISSION_GRANTED
-    val canPostNotification =
-      notificationManager.areNotificationsEnabled() &&
-        notificationPermissionGranted
-
-    notificationManager.cancel(notificationIdShootSuccess)
-    val foregroundStarted = showNotification()
-    areNotificationsEnabled = foregroundStarted && canPostNotification
-    if (foregroundStarted.not() && stopWhenFinish) {
-      _isShooting = false
-      isComputing = false
-      stopSelf()
-      return
-    }
-
-    if (areNotificationsEnabled) {
-      builder.foregroundServiceBehavior = NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
-      notificationManager.notify(notificationIdShoot, builder.build())
-    }
-
-    lifecycleScope.launch(Dispatchers.IO) {
-      var timestamp: Long? = null
-      try {
-        timestamp = computeSnapshotsImpl(installedAppRepository.getApplicationList(true), dropPrevious)
-      } catch (e: PackageListLoadException) {
-        Timber.w(e)
-      } finally {
-        finishShooting(timestamp, stopWhenFinish)
-      }
-    }
-  }
-
-  private suspend fun computeSnapshotsImpl(appList: List<PackageInfo>, dropPrevious: Boolean): Long {
+  private suspend fun computeSnapshotsImpl(id: String, appList: List<PackageInfo>, dropPrevious: Boolean): Long {
     val timer = TimeRecorder().also {
       it.start()
     }
@@ -210,7 +160,7 @@ class ShootService : LifecycleService() {
         )
       )
     ) { progress ->
-      notifyProgress(progress.percent)
+      coordinator.progress(id, progress.percent)
       if (areNotificationsEnabled) {
         builder.setProgress(progress.total, progress.count, false)
         notificationManager.notify(notificationIdShoot, builder.build())
@@ -221,24 +171,16 @@ class ShootService : LifecycleService() {
     return result.timestamp
   }
 
-  @Synchronized
-  private fun finishShooting(timestamp: Long?, stopWhenFinish: Boolean) {
-    try {
-      stopForeground(STOP_FOREGROUND_REMOVE)
-      notificationManager.cancel(notificationIdShoot)
-      if (areNotificationsEnabled) {
-        val title = if (timestamp == null) R.string.package_list_load_failed else R.string.noti_shoot_title_saved
-        builder.setProgress(0, 0, false)
-          .setOngoing(false)
-          .setContentTitle(getString(title))
-          .setContentText(timestamp?.let(formatSnapshotTimestamp::invoke))
-        notificationManager.notify(notificationIdShootSuccess, builder.build())
-      }
-    } finally {
-      _isShooting = false
-      isComputing = false
-      notifyFinished(timestamp)
-      if (stopWhenFinish) stopSelf()
+  private fun finishShooting(timestamp: Long?) {
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    notificationManager.cancel(notificationIdShoot)
+    if (areNotificationsEnabled) {
+      val title = if (timestamp == null) R.string.package_list_load_failed else R.string.noti_shoot_title_saved
+      builder.setProgress(0, 0, false)
+        .setOngoing(false)
+        .setContentTitle(getString(title))
+        .setContentText(timestamp?.let(formatSnapshotTimestamp::invoke))
+      notificationManager.notify(notificationIdShootSuccess, builder.build())
     }
   }
 
@@ -257,6 +199,7 @@ class ShootService : LifecycleService() {
       .setLargeIcon(this.getDrawable(R.mipmap.ic_launcher)?.toBitmap())
       .setContentIntent(pi)
       .setProgress(0, 0, true)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setSilent(true)
       .setOngoing(true)
       .setAutoCancel(false).apply {
@@ -276,32 +219,25 @@ class ShootService : LifecycleService() {
   }
 
   companion object {
-    var isComputing = false
-  }
+    private const val EXTRA_REQUEST_ID = "request_id"
+    internal val coordinator = SnapshotCaptureCoordinator()
 
-  class ShootBinder(service: ShootService) : IShootService.Stub() {
-
-    private val serviceRef: WeakReference<ShootService> = WeakReference(service)
-
-    override fun computeSnapshot(dropPrevious: Boolean) {
-      Timber.i("computeSnapshot: dropPrevious = $dropPrevious")
-      serviceRef.get()?.computeSnapshots(dropPrevious)
-    }
-
-    override fun isShooting(): Boolean {
-      return serviceRef.get()?._isShooting == true
-    }
-
-    override fun registerOnShootOverListener(listener: OnShootListener?) {
-      Timber.i("registerOnShootOverListener $listener")
-      listener?.let {
-        serviceRef.get()?.listenerList?.register(it)
+    internal fun request(context: Context, dropPrevious: Boolean): String? {
+      val id = coordinator.reserve() ?: return null
+      try {
+        context.startForegroundService(
+          Intent(context, ShootService::class.java).apply {
+            action = ACTION_SHOOT_AND_STOP_AUTO
+            putExtra(EXTRA_REQUEST_ID, id)
+            putExtra(EXTRA_DROP_PREVIOUS, dropPrevious)
+          }
+        ) ?: coordinator.finish(id, null)
+        Handler(Looper.getMainLooper()).postDelayed({ coordinator.expireLaunch(id) }, 30000L)
+      } catch (e: RuntimeException) {
+        Timber.w(e, "Failed to launch snapshot capture")
+        coordinator.finish(id, null)
       }
-    }
-
-    override fun unregisterOnShootOverListener(listener: OnShootListener?) {
-      Timber.i("unregisterOnShootOverListener $listener")
-      serviceRef.get()?.listenerList?.unregister(listener)
+      return id
     }
   }
 }

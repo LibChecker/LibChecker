@@ -56,7 +56,7 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDis
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.services.OnShootListener
+import com.absinthe.libchecker.services.CaptureState
 import com.absinthe.libchecker.services.ShootService
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
@@ -106,37 +106,18 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
   private var renderer: SnapshotListRenderer? = null
 
-  private val shootListener = object : OnShootListener.Stub() {
-    override fun onShootFailed() {
-      lifecycleScope.launch(Dispatchers.Main) {
-        viewModel.onSnapshotCaptureFailed()
-      }
-    }
-
-    override fun onShootFinished(timestamp: Long) {
-      lifecycleScope.launch(Dispatchers.Main) {
-        viewModel.onSnapshotCaptureFinished(timestamp)
-      }
-    }
-
-    override fun onProgressUpdated(progress: Int) {
-      lifecycleScope.launch(Dispatchers.Main) {
-        if (!isBindingInitialized()) return@launch
-        flip(VF_LOADING)
-        binding.loading.setProgress(progress, true)
-      }
-    }
-  }
-  private val shootServiceController by lazy(LazyThreadSafetyMode.NONE) {
-    SnapshotShootServiceController(shootListener)
-  }
   private lateinit var requestPermissionLauncher: ActivityResultLauncher<String>
   private var saveItem: MenuItem? = null
   private var advancedMenuBSDFragment: SnapshotMenuBSDFragment? = null
 
   override fun init() {
     val context = (this.context as? BaseActivity<*>) ?: return
-    viewModel.onSnapshotServiceStateObserved(ShootService.isComputing)
+    ShootService.coordinator.state.onEach { capture ->
+      if (capture is CaptureState.Active) {
+        flip(VF_LOADING)
+        binding.loading.setProgress((capture as? CaptureState.Running)?.percent ?: 0, true)
+      }
+    }.launchIn(viewLifecycleOwner.lifecycleScope)
 
     val dashboard =
       SnapshotDashboardView(ContextThemeWrapper(context, R.style.AlbumMaterialCard)).apply {
@@ -356,12 +337,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
   override fun onResume() {
     super.onResume()
     renderer?.adapter?.setSpaceFooterView()
-    val context = context ?: return
-
-    if (!shootServiceController.isStarted) {
-      shootServiceController.startAndBind(context)
-    }
-
     if (viewModel.consumeTrackItemsChanged()) {
       flip(VF_LOADING)
       viewModel.compareDiff(viewModel.selectedSnapshotTimestamp)
@@ -395,9 +370,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     isListReady = false
     saveItem = null
     super.onDestroyView()
-    context?.applicationContext?.let {
-      shootServiceController.release(it)
-    }
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -414,17 +386,13 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
     val context = (this.context as? BaseActivity<*>) ?: return false
     if (menuItem.itemId == R.id.save) {
-      if (viewModel.isComparingActive() || shootServiceController.isShooting) {
+      if (viewModel.isComparingActive() || ShootService.coordinator.state.value is CaptureState.Active) {
         return false
       }
       fun computeNewSnapshot(dropPrevious: Boolean = false) {
         flip(VF_LOADING)
         (context as INavViewContainer).showNavigationView()
-        shootServiceController.start(context)
-        if (!shootServiceController.computeSnapshot(dropPrevious)) {
-          Toasty.showShort(context, "Snapshot service error")
-        }
-        viewModel.onSnapshotCaptureStarted()
+        ShootService.request(context, dropPrevious)
 
         if (OsUtils.atLeastT()) {
           if (ContextCompat.checkSelfPermission(
