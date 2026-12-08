@@ -8,7 +8,9 @@ sealed interface ExportAppsDialogState {
     val progress: Int
   ) : ExportAppsDialogState
 
-  data object Done : ExportAppsDialogState
+  data object Cancelling : ExportAppsDialogState
+  data class Done(val count: Int, val partial: Int) : ExportAppsDialogState
+  data class Failed(val reason: String?, val empty: Boolean, val residual: Boolean) : ExportAppsDialogState
 }
 
 sealed interface ExportAppsDialogAction {

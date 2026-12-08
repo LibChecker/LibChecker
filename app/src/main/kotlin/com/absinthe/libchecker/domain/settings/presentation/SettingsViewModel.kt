@@ -1,11 +1,9 @@
 package com.absinthe.libchecker.domain.settings.presentation
 
 import android.content.Intent
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
-import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
@@ -131,13 +129,6 @@ class SettingsViewModel(
 
   fun buildInstalledAppsExportFileName(timestampMillis: Long = System.currentTimeMillis()): String {
     return settingsWorkflow.buildInstalledAppsExportFileName(timestampMillis)
-  }
-
-  suspend fun exportInstalledApps(
-    uri: Uri,
-    progress: suspend (Int) -> Unit
-  ): ExportInstalledAppsToUriUseCase.Result {
-    return settingsWorkflow.exportInstalledApps(uri, progress)
   }
 }
 

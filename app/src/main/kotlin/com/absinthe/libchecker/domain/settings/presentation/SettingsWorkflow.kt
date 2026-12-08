@@ -4,13 +4,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.core.content.FileProvider
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.constant.URLManager
-import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
@@ -49,7 +47,6 @@ class SettingsWorkflow(
   private val cloudRulesRepository: CloudRulesRepository,
   private val ruleSettingsRepository: RuleSettingsRepository,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
-  private val exportInstalledAppsToUriUseCase: ExportInstalledAppsToUriUseCase,
   private val libReferenceSettingsRepository: LibReferenceSettingsRepository
 ) {
 
@@ -257,13 +254,6 @@ class SettingsWorkflow(
     val timestamp = SimpleDateFormat(EXPORT_APPS_TIMESTAMP_PATTERN, Locale.US)
       .format(Date(timestampMillis))
     return "LibChecker-$timestamp.lcapps"
-  }
-
-  suspend fun exportInstalledApps(
-    uri: Uri,
-    progress: suspend (Int) -> Unit
-  ): ExportInstalledAppsToUriUseCase.Result {
-    return exportInstalledAppsToUriUseCase(uri, progress)
   }
 
   private fun Locale.displayNameFor(displayLocale: Locale): String {
