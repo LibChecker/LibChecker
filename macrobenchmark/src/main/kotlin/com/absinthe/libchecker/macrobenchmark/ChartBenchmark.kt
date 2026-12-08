@@ -58,23 +58,25 @@ class ChartBenchmark {
       Until.findObject(By.pkg(TARGET_PACKAGE).desc(CHART_16KB_SELECTOR_TEXT_PATTERN)),
       UI_TIMEOUT_MS
     ) ?: error("Could not find the 16 KB selector")
-    selector.click()
+    measureUntilVisible("chartReadyMs") {
+      selector.click()
 
-    check(
-      device.wait(
-        Until.hasObject(By.pkg(TARGET_PACKAGE).text(CHART_NOT_SUPPORTED_TEXT_PATTERN)),
-        UI_TIMEOUT_MS
-      )
-    ) {
-      "16 KB chart did not show the unsupported bucket"
-    }
-    check(
-      device.wait(
-        Until.hasObject(By.pkg(TARGET_PACKAGE).text(CHART_NO_NATIVE_LIBS_TEXT_PATTERN)),
-        UI_TIMEOUT_MS
-      )
-    ) {
-      "16 KB chart did not show the no-native-libs bucket"
+      check(
+        device.wait(
+          Until.hasObject(By.pkg(TARGET_PACKAGE).text(CHART_NOT_SUPPORTED_TEXT_PATTERN)),
+          UI_TIMEOUT_MS
+        )
+      ) {
+        "16 KB chart did not show the unsupported bucket"
+      }
+      check(
+        device.wait(
+          Until.hasObject(By.pkg(TARGET_PACKAGE).text(CHART_NO_NATIVE_LIBS_TEXT_PATTERN)),
+          UI_TIMEOUT_MS
+        )
+      ) {
+        "16 KB chart did not show the no-native-libs bucket"
+      }
     }
   }
 
