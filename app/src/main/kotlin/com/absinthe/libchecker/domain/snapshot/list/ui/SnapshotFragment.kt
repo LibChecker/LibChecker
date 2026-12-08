@@ -300,10 +300,10 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     }
 
     viewModel.apply {
-      allSnapshots.onEach {
-        if (viewModel.shouldAutoCompareSnapshot()) {
+      targets.onEach { target ->
+        if (viewModel.shouldAutoCompareSnapshot() && target.timestamp == selectedSnapshotTimestamp) {
           flip(VF_LOADING)
-          viewModel.refreshSelectedSnapshot()
+          viewModel.compareDiff(target.timestamp, shouldClearDiff = true)
         }
       }.launchIn(scope)
       uiState.onEach { state ->

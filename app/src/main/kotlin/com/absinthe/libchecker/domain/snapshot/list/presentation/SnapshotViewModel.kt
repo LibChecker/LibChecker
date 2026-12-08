@@ -35,7 +35,7 @@ class SnapshotViewModel(
   private val snapshotListWorkflow: SnapshotListWorkflow
 ) : ViewModel() {
 
-  val allSnapshots = snapshotListWorkflow.currentSnapshotCount
+  val targets = snapshotListWorkflow.targets
   private val state = MutableStateFlow(SnapshotUiState())
   internal val uiState = state.asStateFlow()
   val searchQuery = savedState.getStateFlow("query", "")
@@ -56,7 +56,7 @@ class SnapshotViewModel(
   val selectedSnapshotTimestamp: Long
     get() = snapshotListWorkflow.selectedSnapshotTimestamp
 
-  var currentTimeStamp: Long = selectedSnapshotTimestamp
+  var currentTimeStamp: Long = 0L
     private set
 
   fun isComparingActive(): Boolean = state.value.comparing || state.value.rows == null
@@ -102,7 +102,7 @@ class SnapshotViewModel(
           snapshotListWorkflow.getTimeStamps().any { it.timestamp == previousTimestamp }
         }
         if (previousSnapshotExists && currentTimeStamp == previousTimestamp) {
-          setSelectedSnapshotTimestamp(previousTimestamp)
+          snapshotListWorkflow.restoreSelection(preTimeStamp, previousTimestamp)
         } else {
           currentTimeStamp = 0L
           snapshotListWorkflow.clearSnapshotDiffItems()
@@ -111,11 +111,9 @@ class SnapshotViewModel(
         reportLoadFailure()
         return@launch
       }
-      if (diffItems != null) {
-        snapshotListWorkflow.applyDiffItems(diffItems)
-        currentTimeStamp = preTimeStamp
-        setSelectedSnapshotTimestamp(preTimeStamp)
-      }
+      if (selectedSnapshotTimestamp != preTimeStamp) return@launch
+      snapshotListWorkflow.applyDiffItems(diffItems.orEmpty())
+      currentTimeStamp = preTimeStamp
       finishComparison()
     }
   }
@@ -195,7 +193,7 @@ class SnapshotViewModel(
   ): SnapshotTimeNodeListData {
     return snapshotListWorkflow.buildSnapshotTimeNodeListData(
       timeStamps = timeStamps,
-      currentTimestamp = currentTimeStamp
+      currentTimestamp = selectedSnapshotTimestamp
     )
   }
 
@@ -256,11 +254,8 @@ class SnapshotViewModel(
   suspend fun deleteSnapshotTimeStamp(timestamp: Long): List<TimeStampItem> {
     val result = snapshotListWorkflow.deleteSnapshotTimeStamp(timestamp)
     withContext(Dispatchers.Main.immediate) {
-      // An older comparison can finish and reselect the deleted baseline before this callback.
-      if (selectedSnapshotTimestamp == timestamp) setSelectedSnapshotTimestamp(result.selectedTimestamp)
       val replacement = selectedSnapshotTimestamp
       if (state.value.rows == null && !state.value.comparing) {
-        currentTimeStamp = replacement
         return@withContext
       }
       val pending = comparisonBaseline.takeIf { compareDiffJob?.isActive == true }

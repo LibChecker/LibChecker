@@ -12,7 +12,7 @@ class DeleteSnapshotTimeStampUseCase(
   suspend operator fun invoke(timestamp: Long): Result {
     snapshotRepository.deleteSnapshotsAndTimeStamp(timestamp)
     val remainingTimeStamps = snapshotRepository.getTimeStamps()
-    snapshotSelection.selectLatestOrNone(remainingTimeStamps)
+    snapshotSelection.reconcile(remainingTimeStamps)
     return Result(
       remainingTimeStamps = remainingTimeStamps,
       selectedTimestamp = snapshotSelection.getCurrentTimestamp()

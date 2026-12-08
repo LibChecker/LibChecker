@@ -1,20 +1,53 @@
 package com.absinthe.libchecker.domain.snapshot.selection
 
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.transform
 
 class SnapshotSelection(
   private val repository: SnapshotSelectionRepository
 ) {
+  private val selected = MutableStateFlow(repository.currentTimestamp)
+  val timestamp = selected.asStateFlow()
 
-  fun getCurrentTimestamp(): Long {
-    return repository.currentTimestamp
-  }
+  fun getCurrentTimestamp(): Long = timestamp.value
 
+  @Synchronized
   fun setCurrentTimestamp(timestamp: Long) {
+    if (selected.value == timestamp) return
     repository.currentTimestamp = timestamp
+    selected.value = timestamp
   }
 
-  fun selectLatestOrNone(timeStamps: List<TimeStampItem>) {
-    setCurrentTimestamp(timeStamps.firstOrNull()?.timestamp ?: 0L)
+  @Synchronized
+  fun replaceIfSelected(expected: Long, replacement: Long): Boolean {
+    if (selected.value != expected) return false
+    setCurrentTimestamp(replacement)
+    return true
+  }
+
+  @Synchronized
+  fun reconcile(nodes: List<TimeStampItem>) {
+    if (nodes.any { it.timestamp > 0 && it.timestamp == selected.value }) return
+    setCurrentTimestamp(nodes.maxOfOrNull { it.timestamp }?.coerceAtLeast(0L) ?: 0L)
+  }
+
+  // Room invalidations carry content changes even when an import keeps the same row count.
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun observeTarget(snapshots: SnapshotRepository): Flow<SnapshotTimestampCount> = timestamp.flatMapLatest { requested ->
+    snapshots.observeTarget(requested).transform { node ->
+      val target = node ?: SnapshotTimestampCount(0L, 0)
+      if (target.timestamp != requested) {
+        replaceIfSelected(requested, target.timestamp)
+      } else if (selected.value == requested) {
+        emit(target)
+      }
+    }
   }
 }

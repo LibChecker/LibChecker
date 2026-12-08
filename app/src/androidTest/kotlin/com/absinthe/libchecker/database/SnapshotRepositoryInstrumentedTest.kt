@@ -12,6 +12,7 @@ import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
@@ -21,9 +22,12 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,7 +54,7 @@ class SnapshotRepositoryInstrumentedTest {
     val baseline = File.createTempFile("archive", ".baseline", context.cacheDir)
     try {
       val dao = database.lcDao()
-      val repository = LocalSnapshotRepository(dao, selection)
+      val repository = LocalSnapshotRepository(dao)
       val captureBaseline = SnapshotCaptureBaseline(baseline)
       val archive = SnapshotArchiveUseCase(
         repository,
@@ -136,12 +140,23 @@ class SnapshotRepositoryInstrumentedTest {
       assertOriginalState()
       execute("DROP TRIGGER reject_timestamp")
 
-      repeat(2) {
-        val result = archive.restore(bytes.inputStream())
-        assertEquals(123L, result.latestTimeStamp)
-        assertEquals(mapOf(12L to 102, 123L to 101), repository.getSnapshotCountsByTimestamp())
-        assertEquals(existing.systemProps, dao.getTimeStamp(12)?.systemProps)
-        assertEquals(before, compare())
+      val selected = SnapshotSelection(selection)
+      val counts = Channel<Int>(Channel.UNLIMITED)
+      val observer = launch {
+        selected.observeTarget(repository).collect { counts.send(it.count) }
+      }
+      try {
+        assertEquals(1, withTimeout(5_000) { counts.receive() })
+        repeat(2) {
+          val result = archive.restore(bytes.inputStream())
+          assertEquals(123L, result.latestTimeStamp)
+          assertEquals(102, withTimeout(5_000) { counts.receive() })
+          assertEquals(mapOf(12L to 102, 123L to 101), repository.getSnapshotCountsByTimestamp())
+          assertEquals(existing.systemProps, dao.getTimeStamp(12)?.systemProps)
+          assertEquals(before, compare())
+        }
+      } finally {
+        observer.cancelAndJoin()
       }
     } finally {
       database.close()
@@ -154,8 +169,6 @@ class SnapshotRepositoryInstrumentedTest {
     var reads = 0
     val dao = Proxy.newProxyInstance(LCDao::class.java.classLoader, arrayOf(LCDao::class.java)) { _, method, args ->
       when (method.name) {
-        "getSnapshotsCountFlow" -> flowOf(1)
-
         "getSnapshots", "getSnapshot" -> {
           reads++
           throw SQLiteBlobTooBigException()
@@ -168,7 +181,7 @@ class SnapshotRepositoryInstrumentedTest {
         else -> error("Unexpected DAO call: ${method.name}")
       }
     } as LCDao
-    val repository = LocalSnapshotRepository(dao, selection)
+    val repository = LocalSnapshotRepository(dao)
     assertTrue(repository.getSnapshots(12, emptyList()).isEmpty())
     assertEquals(0, reads)
     assertEquals(listOf(summary.toSnapshotItem()), repository.getSnapshots(12))
@@ -180,6 +193,51 @@ class SnapshotRepositoryInstrumentedTest {
   }
 
   @Test
+  fun selectedTargetFollowsSwitchSameCountRewriteAndRetention() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      for (timestamp in listOf(12L, 123L)) {
+        dao.insert(TimeStampItem(timestamp, null, null))
+        dao.insert(summary.toSnapshotItem().copy(id = null, timeStamp = timestamp))
+      }
+      val selected = SnapshotSelection(selection)
+      val updates = Channel<Pair<Long, Long?>>(Channel.UNLIMITED)
+      val observer = launch {
+        selected.observeTarget(repository).collect { target ->
+          updates.send(target.timestamp to dao.getSnapshot(target.timestamp, summary.packageName)?.versionCode)
+        }
+      }
+      suspend fun awaitTarget(timestamp: Long, version: Long?) = withTimeout(5_000) {
+        do {
+          val observed = updates.receive()
+        } while (observed != (timestamp to version))
+      }
+      try {
+        awaitTarget(12, 1)
+        selected.setCurrentTimestamp(123)
+        awaitTarget(123, 1)
+        dao.update(requireNotNull(dao.getSnapshot(123, summary.packageName)).copy(versionCode = 2))
+        awaitTarget(123, 2)
+        selected.setCurrentTimestamp(12)
+        awaitTarget(12, 1)
+        repository.retainLatestSnapshots(1)
+        awaitTarget(123, 2)
+        assertEquals(123L, SnapshotSelection(selection).getCurrentTimestamp())
+        repository.deleteSnapshotsAndTimeStamp(123)
+        awaitTarget(0, null)
+        assertEquals(0L, selection.currentTimestamp)
+      } finally {
+        observer.cancelAndJoin()
+      }
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
   fun deleteAndRetainUseTimestampBoundariesWithoutReadingLargeRows() = runBlocking {
     val database = Room.inMemoryDatabaseBuilder(
       InstrumentationRegistry.getInstrumentation().targetContext,
@@ -187,14 +245,14 @@ class SnapshotRepositoryInstrumentedTest {
     ).build()
     try {
       val dao = database.lcDao()
-      val repository = LocalSnapshotRepository(dao, selection)
+      val repository = LocalSnapshotRepository(dao)
       for (timestamp in listOf(12L, 123L, 1234L)) {
         dao.insert(TimeStampItem(timestamp, null, null))
         dao.insert(summary.toSnapshotItem().copy(id = null, timeStamp = timestamp, nativeLibs = "x".repeat(3 * 1024 * 1024)))
       }
-      assertEquals(1, repository.currentSnapshotCount.first())
+      assertEquals(1, repository.observeTarget(12).first()?.count)
       repository.deleteSnapshotsAndTimeStamp(12)
-      assertEquals(0, repository.currentSnapshotCount.first())
+      assertEquals(1234L, repository.observeTarget(12).first()?.timestamp)
       assertNull(repository.getTimeStamp(12))
       assertEquals(mapOf(123L to 1, 1234L to 1), repository.getSnapshotCountsByTimestamp())
       repository.deleteSnapshotsAndTimeStamp(12)
