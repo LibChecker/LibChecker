@@ -1,0 +1,99 @@
+"""Select deterministic instrumentation suites and verify their JUnit reports."""
+
+import argparse
+import base64
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+
+COMMON = (
+    "domain.app.list.ui.AppItemMeasureParityTest",
+    "domain.snapshot.detail.ui.view.SnapshotDetailHorizontalAlignmentInstrumentedTest",
+    "view.drawable.G2ComponentRenderingInstrumentedTest#chipsAndSegmentedControlsDrawAtCompactAndExpandedWidths",
+    "utils.elf.NativeArchiveRegressionTest",
+    "domain.home.HomeSearchJourneyTest",
+    "domain.app.sync.SyncAppListChangesInstrumentedTest",
+    "domain.snapshot.list.capture.CaptureSnapshotBatchInstrumentedTest",
+    "domain.snapshot.detail.ui.SnapshotRoundTripJourneyTest",
+    "domain.snapshot.comparison.usecase.CompareSnapshotCacheFailureInstrumentedTest",
+    "domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#backReturnsToTheAppThatOpenedReferences",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationPreservesNestedReferenceHistory",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#unrelatedDetailRequestClearsReferenceHistory",
+    "database.HistoricalMigrationInstrumentedTest",
+    "database.backup.RoomBackupInstrumentedTest",
+    "database.SnapshotRepositoryInstrumentedTest#backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports",
+    "database.SnapshotIndexMigrationInstrumentedTest",
+    "data.rules.InstalledRulesBundleTest",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#ordinaryApkKeepsCompareWithInstalledApp",
+    "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#appearanceSurvivesRecreationAndReturnsToTheSameSettingsPosition",
+)
+
+
+def selectors(api):
+    suites = list(COMMON)
+    if api >= 29:
+        suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")
+    if api >= 31:
+        suites.append("utils.extensions.ComposeResourcesApkSetTest")
+    if api >= 37:
+        suites.append("ui.CoreScreenshotTest")
+    return ["com.absinthe.libchecker." + suite for suite in suites]
+
+
+def expected_cases(api):
+    required = set(selectors(api))
+    schemas = Path(__file__).resolve().parents[2] / "app/schemas/com.absinthe.libchecker.database.LCDatabase"
+    for schema in schemas.glob("*.json"):
+        required.add(
+            "com.absinthe.libchecker.database.HistoricalMigrationInstrumentedTest"
+            f"#preservesHistoryAcrossUpgradeAndReopen[schema {schema.stem}]"
+        )
+    if api == 37:
+        for method in ("homeRow", "detailHeader", "librarySheet", "referenceChart", "snapshotRow"):
+            for variant in ("english-light", "chinese-dark-large"):
+                required.add(f"com.absinthe.libchecker.ui.CoreScreenshotTest#{method}[{variant}]")
+    return required
+
+
+def verify(directory, api):
+    passed = set()
+    failures = []
+    count = 0
+    for report in directory.rglob("TEST-*.xml"):
+        for case in ET.parse(report).iter("testcase"):
+            name = case.get("classname", "")
+            method = case.get("name", "")
+            outcome = next(
+                (tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None),
+                None,
+            )
+            if outcome:
+                failures.append(f"{outcome}: {name}.{method}")
+                detail = case.find(outcome)
+                message = detail.get("message", "") + "\n" + (detail.text or "")
+                for filename, data in re.findall(r"SCREENSHOT ([a-z0-9-]+) ([A-Za-z0-9+/=]+)", message):
+                    images = directory / "screenshots"
+                    images.mkdir(exist_ok=True)
+                    (images / f"{filename}.png").write_bytes(base64.b64decode(data, validate=True))
+            else:
+                passed.add(name)
+                passed.add(f"{name}#{method}")
+                count += 1
+    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api) - passed))
+    print(f"### Android core tests (API {api})\n\n{count} passed")
+    if failures:
+        print("\n".join(f"- {failure}" for failure in failures))
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("api", type=int, choices=(29, 37))
+    parser.add_argument("directory", nargs="?", type=Path)
+    args = parser.parse_args()
+    if args.directory is None:
+        print(",".join(selectors(args.api)))
+    else:
+        verify(args.directory, args.api)
