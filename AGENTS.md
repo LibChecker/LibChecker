@@ -180,6 +180,11 @@ Important `:app` boundaries:
   in `domain/app/model/PackageInfoFormatter`. Keep archive, signature, DEX, and
   native-library analysis in `utils/apk`, `utils/dex`, and `utils/elf`; reuse these
   and `utils/manifest` before adding another parser. Preserve shared ZIP scans.
+- Use `KotlinComposeEvidenceReader` across list, detail, statistics and export
+  where applicable. The caller closes borrowed ZIP handles. Keep incomplete
+  reads distinct from negative evidence and propagate cancellation.
+  `CURRENT_FEATURE_SCAN` is a persistence marker. When changing detection
+  policy, account for historical masks and restored databases in app-list sync.
 - `database/` owns Room entities, DAO, repository, migrations, schemas, and
   backup helpers.
 - `app/src/foss/` and `app/src/market/` are flavor source sets. Keep matching

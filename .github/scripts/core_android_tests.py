@@ -14,6 +14,8 @@ COMMON = (
     "utils.elf.NativeArchiveRegressionTest",
     "domain.home.HomeSearchJourneyTest",
     "domain.app.sync.SyncAppListChangesInstrumentedTest",
+    "utils.extensions.PackageFeaturesTest",
+    "domain.app.list.export.LcAppsExportInstrumentedTest",
     "domain.snapshot.list.capture.CaptureSnapshotBatchInstrumentedTest",
     "services.ShootServiceFailureInstrumentedTest",
     "domain.snapshot.detail.ui.SnapshotRoundTripJourneyTest",
@@ -41,6 +43,8 @@ def selectors(api):
         suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")
     if api >= 31:
         suites.append("utils.extensions.ComposeResourcesApkSetTest")
+    if api >= 36:
+        suites.append("appfunctions.AppFunctionQueriesTest")
     if api >= 37:
         suites.append("ui.CoreScreenshotTest")
     return ["com.absinthe.libchecker." + suite for suite in suites]
