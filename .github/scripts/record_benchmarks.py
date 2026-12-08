@@ -8,19 +8,27 @@ from pathlib import Path
 import re
 import statistics
 import subprocess
+from uuid import uuid4
 
 from compare_benchmarks import compare, measurements
 
 
 PACKAGE = "com.absinthe.libchecker.macrobenchmark"
 RUNNER = f"{PACKAGE}/androidx.test.runner.AndroidJUnitRunner"
-REPORT = f"/sdcard/Android/media/{PACKAGE}/{PACKAGE}-benchmarkData.json"
+MEDIA = f"/sdcard/Android/media/{PACKAGE}"
 
 
 def collect(serial, directory, methods):
     directory.mkdir(parents=True, exist_ok=False)
     adb = ["adb", "-s", serial]
-    args = ["shell", "am", "instrument", "-w", "-r", "-e", "androidx.benchmark.output.enable", "true"]
+    # A successful runner exit does not prove the fixed-name JSON was rewritten.
+    output_dir = f"{MEDIA}/lc-{uuid4().hex}"
+    print(f"Device reports and traces: {output_dir}")
+    args = [
+        "shell", "am", "instrument", "-w", "-r",
+        "-e", "androidx.benchmark.output.enable", "true",
+        "-e", "additionalTestOutputDir", output_dir,
+    ]
     if methods:
         args.extend(["-e", "class", ",".join(sorted(methods))])
     log = directory / "instrumentation.log"
@@ -32,7 +40,8 @@ def collect(serial, directory, methods):
     ):
         raise ValueError(f"Failed, skipped or incomplete instrumentation. See {log}")
     target = directory / "benchmark.json"
-    subprocess.run(adb + ["pull", REPORT, str(target)], check=True)
+    report_path = f"{output_dir}/{PACKAGE}-benchmarkData.json"
+    subprocess.run(adb + ["pull", report_path, str(target)], check=True)
     report = json.loads(target.read_text())
     measurements(report)
     measured = {f'{case["className"]}#{case["name"]}': case for case in report["benchmarks"]}

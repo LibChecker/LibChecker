@@ -85,6 +85,8 @@ before invoking the wrapper instead of using the POSIX inline assignment.
   `python3 .github/scripts/record_benchmarks.py SERIAL HISTORY_DIR`.
   Use a persistent host directory per workload. Each run saves the raw log and
   JSON, then compares against the previous complete run for that serial.
+  Each run and retry uses a fresh printed device directory. Jetpack reports
+  and traces remain there for inspection and can be removed after review.
   Optional `--retry-percent N` repeats slower scenarios once and saves the
   repeat separately. Restore the debug APK in place after device validation.
 - Device UI validation: prefer AndroMeld MCP Phone Screen sessions for visible
