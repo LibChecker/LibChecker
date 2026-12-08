@@ -20,6 +20,10 @@ internal sealed interface CaptureState {
 }
 
 internal class SnapshotCaptureCoordinator {
+  companion object {
+    val process = SnapshotCaptureCoordinator()
+  }
+
   private val mutableState = MutableStateFlow<CaptureState>(CaptureState.Idle)
   val state = mutableState.asStateFlow()
 

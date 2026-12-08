@@ -1,13 +1,13 @@
 package com.absinthe.libchecker.di
 
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListWorkflow
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
+import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListViewModel
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotCapturePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
@@ -15,8 +15,8 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotSystemP
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotTimeNodeListDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
-import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
+import com.absinthe.libchecker.services.SnapshotCaptureCoordinator
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -50,28 +50,23 @@ val snapshotListModule = module {
     )
   }
   factory { DeleteSnapshotTimeStampUseCase(get(), get()) }
-  factory {
-    SnapshotListWorkflow(
+  viewModel { SnapshotDetailViewModel(get(), get(), get(), get(), get()) }
+  viewModel {
+    SnapshotListViewModel(
+      savedState = get(),
       repository = get(),
       compareSnapshotDiffs = get(),
       compareSnapshotItemWithInstalledApp = get(),
       snapshotDashboardCounter = get(),
-      snapshotRepository = get(),
       buildSnapshotCapturePlanUseCase = get(),
       buildSnapshotListUpdatePlanUseCase = get(),
       buildSnapshotSystemPropDisplayDataUseCase = get(),
       formatSnapshotTimestampUseCase = get(),
       snapshotSelection = get(),
       snapshotSettingsRepository = get(),
-      snapshotTrackChangeRepository = get()
-    )
-  }
-
-  viewModel { SnapshotDetailViewModel(get(), get(), get(), get(), get()) }
-  viewModel {
-    SnapshotViewModel(
-      savedState = get(),
-      snapshotListWorkflow = get()
+      snapshotTrackChangeRepository = get(),
+      captureState = SnapshotCaptureCoordinator.process.state,
+      packageChanges = get<InstalledAppRepository>().packageChanges
     )
   }
 }

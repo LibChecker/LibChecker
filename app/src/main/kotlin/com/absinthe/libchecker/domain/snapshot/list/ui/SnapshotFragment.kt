@@ -12,7 +12,6 @@ import android.text.Spanned
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
-import android.text.style.ImageSpan
 import android.text.style.RelativeSizeSpan
 import android.view.LayoutInflater
 import android.view.Menu
@@ -33,7 +32,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentSnapshotBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
-import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.INavViewContainer
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.ComparisonActivity
@@ -48,12 +46,11 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotDashboardDispl
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardDescription
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardTimestampDescription
+import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListViewModel
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
-import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotViewModel
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotDashboardView
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
-import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.services.CaptureState
@@ -61,7 +58,6 @@ import com.absinthe.libchecker.services.ShootService
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
-import com.absinthe.libchecker.ui.base.ListScreenChrome
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
@@ -74,12 +70,10 @@ import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
@@ -99,8 +93,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentSnapshotBinding.inflate(inflater)
 
-  private val appSync: AppListSyncCoordinator by activityViewModel()
-  private val viewModel: SnapshotViewModel by activityViewModel()
+  private val viewModel: SnapshotListViewModel by activityViewModel()
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
   private val payloadRepository: SnapshotDetailPayloadRepository by inject()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
@@ -286,7 +279,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     }
 
     viewModel.apply {
-      scope.launch { observeTargets() }
       uiState.onEach { state ->
         if (state.comparing) flip(VF_LOADING)
         listRenderer.render(state)
@@ -295,9 +287,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
         binding.loading.setProgress(it, it != 1)
       }.launchIn(scope)
     }
-    appSync.packageChanges.onEach { change ->
-      if (viewModel.shouldAutoCompareSnapshot()) viewModel.handlePackageChanged(change)
-    }.launchIn(viewLifecycleOwner.lifecycleScope)
     viewModel.effect.onEach {
       flip(VF_LIST)
       Toasty.showShort(context, R.string.package_list_load_failed)
@@ -318,16 +307,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
   override fun onResume() {
     super.onResume()
     renderer?.adapter?.setSpaceFooterView()
-    if (viewModel.consumeTrackItemsChanged()) {
-      flip(VF_LOADING)
-      viewModel.compareDiff(viewModel.selectedSnapshotTimestamp)
-    }
-
-    if (viewModel.currentTimeStamp != viewModel.selectedSnapshotTimestamp) {
-      flip(VF_LOADING)
-      viewModel.refreshSelectedSnapshot(shouldClearDiff = true)
-    }
-
+    viewModel.onVisible()
     if (viewModel.shouldAutoCompareSnapshot()) {
       flip(
         resolveSnapshotDisplayedChild(
@@ -514,7 +494,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   override fun refreshAtTop() {
     flip(VF_LOADING)
-    viewModel.compareDiff(viewModel.selectedSnapshotTimestamp)
+    viewModel.refreshSelectedSnapshot()
   }
 
   override fun onListQueryChanged(query: String) {

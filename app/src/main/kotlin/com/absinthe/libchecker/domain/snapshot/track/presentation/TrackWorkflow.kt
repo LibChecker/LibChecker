@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.model.TrackedAppListItem
 import com.absinthe.libchecker.domain.snapshot.track.model.buildTrackedAppListItemDescription
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
@@ -37,13 +38,15 @@ class TrackWorkflow(
   }
 
   suspend fun setPackageTracked(packageName: String, tracked: Boolean) {
-    snapshotTrackChangeRepository.markChanged()
-    val item = TrackItem(packageName)
-    if (tracked) {
-      snapshotRepository.insertTrackItem(item)
-    } else {
-      snapshotRepository.deleteTrackItem(item)
+    SnapshotDiffCache.exclusive {
+      val item = TrackItem(packageName)
+      if (tracked) {
+        snapshotRepository.insertTrackItem(item)
+      } else {
+        snapshotRepository.deleteTrackItem(item)
+      }
       snapshotRepository.deleteSnapshotDiff(packageName)
+      snapshotTrackChangeRepository.markChanged()
     }
   }
 }
