@@ -7,6 +7,7 @@ import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
 import com.absinthe.libchecker.domain.app.update.BuildInAppUpdateDiffDataUseCase
+import com.absinthe.libchecker.domain.settings.presentation.ExportAppsViewModel
 import com.absinthe.libchecker.domain.settings.presentation.SettingsViewModel
 import com.absinthe.libchecker.domain.settings.presentation.SettingsWorkflow
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
@@ -32,10 +33,11 @@ val settingsModule = module {
       cloudRulesRepository = get(),
       ruleSettingsRepository = get(),
       snapshotSettingsRepository = get(),
-      exportInstalledAppsToUriUseCase = get(),
       libReferenceSettingsRepository = get()
     )
   }
+
+  viewModel { ExportAppsViewModel(get()) }
 
   viewModel {
     SettingsViewModel(

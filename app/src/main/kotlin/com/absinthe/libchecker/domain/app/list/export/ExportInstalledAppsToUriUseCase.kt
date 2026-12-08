@@ -1,38 +1,37 @@
 package com.absinthe.libchecker.domain.app.list.export
 
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 class ExportInstalledAppsToUriUseCase(
   private val context: Context,
-  private val contentResolver: ContentResolver,
+  private val documents: ExportDocumentStore,
+  private val icons: ExportIconSource,
+  private val packageSource: ExportPackageSource,
   private val installedAppRepository: InstalledAppRepository,
   private val buildAppExportNativeLibraries: BuildAppExportNativeLibrariesUseCase
 ) {
 
-  suspend operator fun invoke(
+  suspend fun exportCreatedDocument(
     uri: Uri,
     progress: suspend (Int) -> Unit
-  ): Result = withContext(Dispatchers.IO) {
-    val outputStream = contentResolver.openOutputStream(uri)
-      ?: error("Unable to open output stream")
-    val exportResult = outputStream.use { stream ->
+  ): LcAppsExporter.ExportResult {
+    val result = writeCreatedDocument(
+      open = { documents.open(uri) },
+      delete = { documents.delete(uri) }
+    ) { stream ->
       LcAppsExporter.export(
         context = context,
+        icons = icons,
+        packageSource = packageSource,
         installedAppRepository = installedAppRepository,
         buildAppExportNativeLibraries = buildAppExportNativeLibraries,
         outputStream = stream,
         progress = progress
       )
     }
-    Result(exportResult.appCount)
+    progress(100)
+    return result
   }
-
-  data class Result(
-    val appCount: Int
-  )
 }
