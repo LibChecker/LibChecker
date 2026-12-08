@@ -7,7 +7,7 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepositor
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightResult
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.domain.app.detail.insight.ResolveLibraryInsightUseCase
-import kotlinx.coroutines.CancellationException
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +60,7 @@ class LibraryInsightViewModel(
     _state.value = LibraryInsightUiState.Hidden
     job = viewModelScope.launch {
       var supported = false
-      try {
+      runCatching {
         preloadJob?.join()
         val result = if (request.nativeLibrary) {
           resolveLibraryInsight.resolveNativeLibrary(request.key, request.packageInfo, request.localeTag)
@@ -75,9 +75,7 @@ class LibraryInsightViewModel(
           LibraryInsightResult.NotSupported -> _state.value = LibraryInsightUiState.Hidden
           LibraryInsightResult.Unavailable -> _state.value = LibraryInsightUiState.Unavailable
         }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { exception ->
         _state.value = if (supported) LibraryInsightUiState.Unavailable else LibraryInsightUiState.Hidden
       }
     }

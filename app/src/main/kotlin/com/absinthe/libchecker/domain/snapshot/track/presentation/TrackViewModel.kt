@@ -29,9 +29,10 @@ class TrackViewModel(
     }
 
     loadJob = viewModelScope.launch(Dispatchers.IO) {
-      allItems = try {
+      allItems = runCatching {
         trackWorkflow.getItems()
-      } catch (e: PackageListLoadException) {
+      }.getOrElse { e ->
+        if (e !is PackageListLoadException) throw e
         Timber.w(e)
         _uiState.value = _uiState.value.copy(isLoading = false, loadFailed = true)
         return@launch

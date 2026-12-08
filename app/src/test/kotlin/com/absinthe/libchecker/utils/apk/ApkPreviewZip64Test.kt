@@ -4,7 +4,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import sun.misc.Unsafe
 
 class ApkPreviewZip64Test {
 
@@ -22,10 +21,7 @@ class ApkPreviewZip64Test {
       putLong(9_876_543_210L)
       putLong(1_234_567_890L)
     }.array()
-    val method = ApkPreview::class.java.getDeclaredMethod("parseZip64Eocd", ByteArray::class.java)
-      .apply { isAccessible = true }
-
-    val result = method.invoke(newPreviewWithoutConstructor(), bytes) as ApkPreview.EocdInfo
+    val result = PreviewZipReader {}.parseZip64Eocd(bytes)
 
     assertEquals(70_000, result.totalEntries)
     assertEquals(9_876_543_210L, result.centralDirectorySize)
@@ -43,14 +39,6 @@ class ApkPreviewZip64Test {
       putShort(comment.size.toShort())
       put(comment)
     }.array()
-    val method = ApkPreview::class.java.getDeclaredMethod("findEocdOffset", ByteArray::class.java)
-      .apply { isAccessible = true }
-
-    assertEquals(0, method.invoke(newPreviewWithoutConstructor(), bytes))
-  }
-
-  private fun newPreviewWithoutConstructor(): ApkPreview {
-    val field = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-    return (field.get(null) as Unsafe).allocateInstance(ApkPreview::class.java) as ApkPreview
+    assertEquals(0, PreviewZipReader {}.findEocdOffset(bytes))
   }
 }

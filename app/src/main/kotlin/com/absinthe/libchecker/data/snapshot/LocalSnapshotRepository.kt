@@ -82,9 +82,10 @@ class LocalSnapshotRepository(
   override suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem> = dao.getSnapshots(timestamp)
 
   override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
-    return try {
+    return runCatching {
       dao.getSnapshots(timestamp)
-    } catch (e: SQLiteBlobTooBigException) {
+    }.getOrElse { e ->
+      if (e !is SQLiteBlobTooBigException) throw e
       Timber.w(e, "Snapshot rows are too large, fallback to summaries: $timestamp")
       getSnapshotSummaries(timestamp)
     }
@@ -92,9 +93,10 @@ class LocalSnapshotRepository(
 
   override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> {
     if (packageNames.isEmpty()) return emptyList()
-    return try {
+    return runCatching {
       dao.getSnapshots(timestamp, packageNames)
-    } catch (e: SQLiteBlobTooBigException) {
+    }.getOrElse { e ->
+      if (e !is SQLiteBlobTooBigException) throw e
       // Preserve the per-row summary fallback for oversized archive rows.
       packageNames.mapNotNull { getSnapshot(timestamp, it) }
     }
@@ -105,9 +107,10 @@ class LocalSnapshotRepository(
   }
 
   override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? {
-    return try {
+    return runCatching {
       dao.getSnapshot(timestamp, packageName)
-    } catch (e: SQLiteBlobTooBigException) {
+    }.getOrElse { e ->
+      if (e !is SQLiteBlobTooBigException) throw e
       Timber.w(e, "Snapshot row is too large, fallback to summary: $timestamp, $packageName")
       dao.getSnapshotSummary(timestamp, packageName)?.toSnapshotItem()
     }

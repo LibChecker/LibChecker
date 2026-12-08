@@ -19,8 +19,8 @@ import com.absinthe.libchecker.domain.home.ui.view.RecentVisitLists
 import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.utils.extensions.dpToDimension
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,10 +75,10 @@ class RecentVisitsViewModel(
   private suspend fun loadItems(visits: List<RecentVisit>): List<RecentVisitItem> {
     val result = mutableListOf<RecentVisitItem>()
     for (visit in visits) {
-      try {
+      runCatching {
         if (visit.isLibrary) {
           val type = requireNotNull(visit.type)
-          val rule = RulesRepository.getRule(visit.name, type, true)
+          val rule = RulesRepository.getReferenceRule(visit.name, type)
           val iconRes = resolveReferenceIcon(visit.name, type, rule)
           val icon = context.getDrawable(iconRes) ?: continue
           val permissionLabel = if (type == PERMISSION) permissionLabels.resolve(visit.name) else null
@@ -104,9 +104,7 @@ class RecentVisitsViewModel(
             app
           )
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { cancelled ->
         Timber.w("Could not prepare a recent visit")
       }
     }

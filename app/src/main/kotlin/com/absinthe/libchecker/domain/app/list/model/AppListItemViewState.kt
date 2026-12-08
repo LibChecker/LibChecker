@@ -47,6 +47,7 @@ data class AppListItemViewState(
       val buildVersionsInfo = PackageInfoFormatter.getBuildVersionsInfo(
         packageInfo = packageState.packageInfo,
         packageName = item.packageName,
+        options = options,
         isApexPackage = isApexPackage
       )
       val abiInfo = StringBuilder()

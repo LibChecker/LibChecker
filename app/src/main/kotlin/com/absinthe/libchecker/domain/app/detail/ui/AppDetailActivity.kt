@@ -189,10 +189,11 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
 // Android may discard saved state on upgrade but still replay the original task intent.
 private fun Intent.discardLegacyExtra(): Boolean {
-  return try {
+  return runCatching {
     removeExtra("EXTRA_DETAIL_BEAN")
     true
-  } catch (error: RuntimeException) {
+  }.getOrElse { error ->
+    if (error !is RuntimeException) throw error
     // Older releases eagerly unpack the whole Bundle, even when removing one key.
     Timber.w(error, "Ignoring unreadable detail extras")
     replaceExtras(null as Bundle?)

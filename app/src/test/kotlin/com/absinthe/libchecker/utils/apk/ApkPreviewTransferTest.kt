@@ -37,7 +37,7 @@ class ApkPreviewTransferTest {
   fun `range and full responses produce identical manifests and remove cache files`() = runBlocking {
     val manifest = "manifest fixture".toByteArray()
     val archive = archive(manifest)
-    for (mode in listOf("ranges", "ignored", "chunked")) {
+    for (mode in listOf("ranges", "invalid-tail", "ignored", "chunked")) {
       val gets = AtomicInteger()
       withServer({ exchange ->
         exchange.responseHeaders.add("Accept-Ranges", "bytes")
@@ -47,13 +47,14 @@ class ApkPreviewTransferTest {
         } else {
           gets.incrementAndGet()
           val range = exchange.requestHeaders.getFirst("Range")
-          if (mode == "ranges" && range != null) {
+          if ((mode == "ranges" || mode == "invalid-tail") && range != null) {
             val bounds = range.removePrefix("bytes=").split('-')
             val start = bounds[0].toInt()
             val end = bounds[1].toIntOrNull() ?: archive.lastIndex
             exchange.responseHeaders.add("Content-Range", "bytes $start-$end/${archive.size}")
             exchange.sendResponseHeaders(206, (end - start + 1).toLong())
-            exchange.responseBody.write(archive, start, end - start + 1)
+            val bytes = if (mode == "invalid-tail") ByteArray(archive.size) else archive
+            exchange.responseBody.write(bytes, start, end - start + 1)
           } else {
             exchange.sendResponseHeaders(200, if (mode == "chunked") 0 else archive.size.toLong())
             exchange.responseBody.write(archive)
@@ -61,7 +62,12 @@ class ApkPreviewTransferTest {
         }
       }) { preview ->
         assertArrayEquals(mode, manifest, preview.readManifestBytes())
-        assertEquals(mode, if (mode == "ranges") 4 else 1, gets.get())
+        val expectedGets = when (mode) {
+          "ranges" -> 4
+          "invalid-tail" -> 2
+          else -> 1
+        }
+        assertEquals(mode, expectedGets, gets.get())
         assertTrue(temporaryFolder.root.listFiles()!!.isEmpty())
       }
     }
@@ -145,12 +151,13 @@ class ApkPreviewTransferTest {
         exchange.responseBody.flush()
         started.countDown()
         sendMore.await(5, TimeUnit.SECONDS)
-        try {
+        runCatching {
           repeat(1024) {
             exchange.responseBody.write(ByteArray(8192))
             exchange.responseBody.flush()
           }
-        } catch (_: IOException) {
+        }.getOrElse { failure ->
+          if (failure !is IOException) throw failure
           disconnected.countDown()
         }
       }

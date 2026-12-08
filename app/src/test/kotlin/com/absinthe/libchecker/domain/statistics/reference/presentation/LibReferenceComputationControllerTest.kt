@@ -205,9 +205,9 @@ private class FakeLibReferenceSettingsRepository : LibReferenceSettingsRepositor
   override var pinchHintShown = false
   override val showSystemApps = true
   override val colorfulRuleIcon = true
-  override val thresholdChanges: Flow<Int> = emptyFlow()
-  override val showSystemAppsChanges: Flow<Unit> = emptyFlow()
-  override val colorfulRuleIconChanges: Flow<Boolean> = emptyFlow()
+  override val thresholdValues: Flow<Int> = emptyFlow()
+  override val showSystemAppsValues: Flow<Boolean> = emptyFlow()
+  override val colorfulRuleIconValues: Flow<Boolean> = emptyFlow()
 
   override suspend fun setThreshold(threshold: Int) = Unit
 }

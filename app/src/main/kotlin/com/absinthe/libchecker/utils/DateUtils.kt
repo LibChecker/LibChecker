@@ -41,10 +41,11 @@ object DateUtils {
       if (str.length > colonPosition) {
         str = str.substring(0, colonPosition) + str.substring(colonPosition + 1)
       }
-      try {
+      runCatching {
         val formatter = formatters?.getOrNull(i) ?: SimpleDateFormat(pattern, Locale.US)
         return formatter.parse(str)
-      } catch (e: ParseException) {
+      }.getOrElse { e ->
+        if (e !is ParseException) throw e
         // try the next one
       }
     }

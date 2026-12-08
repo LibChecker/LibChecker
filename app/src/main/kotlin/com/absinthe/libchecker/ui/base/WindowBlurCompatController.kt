@@ -276,12 +276,13 @@ internal class WindowBlurCompatController(
           val hostHeight = hostView.height
           if (hostWidth <= 0 || hostHeight <= 0) return null
 
-          val snapshot = try {
+          val snapshot = runCatching {
             Bitmap.createBitmap(hostWidth, hostHeight, Bitmap.Config.ARGB_8888).also { bitmap ->
               hostView.draw(Canvas(bitmap))
               bitmap.prepareToDraw()
             }
-          } catch (_: OutOfMemoryError) {
+          }.getOrElse { failure ->
+            if (failure !is OutOfMemoryError) throw failure
             return null
           }
           val blurBackgroundColor =

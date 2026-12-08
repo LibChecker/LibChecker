@@ -6,11 +6,11 @@ import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreview
 import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreviewSession
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.apk.font.BundledFontMetadata
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,7 +27,7 @@ internal class BundledFontPreviewLoader(private val cacheDir: File) : BundledFon
 
   override suspend fun load(entry: BundledFontEntry): BundledFontPreview = withContext(Dispatchers.IO) {
     mutex.withLock {
-      try {
+      runCatching {
         val key = entry.apkPath to entry.entryName
         val file = openedFont?.takeIf { source == key } ?: run {
           closeFile()
@@ -39,17 +39,16 @@ internal class BundledFontPreviewLoader(private val cacheDir: File) : BundledFon
         val metadata = BundledFontMetadata.read(file, entry.faceIndex)
         currentCoroutineContext().ensureActive()
         val typeface = metadata?.sample?.let {
-          try {
+          runCatching {
             file.seek(0)
             Typeface.Builder(file.fd).setTtcIndex(entry.faceIndex).build()
-          } catch (_: RuntimeException) {
+          }.getOrElse { failure ->
+            if (failure !is RuntimeException) throw failure
             null
           }
         }
         BundledFontPreview(metadata, typeface)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { e ->
         BundledFontPreview(null, null)
       }
     }
@@ -61,7 +60,7 @@ internal class BundledFontPreviewLoader(private val cacheDir: File) : BundledFon
     val path = File.createTempFile("font-preview-", ".tmp", cacheDir)
     try {
       val file = RandomAccessFile(path, "rw")
-      try {
+      runCatching {
         // Keep only the open descriptor. The kernel reclaims the file even if the app is killed.
         Files.delete(path.toPath())
         zip.getInputStream(member).use { input ->
@@ -77,7 +76,7 @@ internal class BundledFontPreviewLoader(private val cacheDir: File) : BundledFon
           }
         }
         file
-      } catch (failure: Throwable) {
+      }.getOrElse { failure ->
         file.close()
         throw failure
       }

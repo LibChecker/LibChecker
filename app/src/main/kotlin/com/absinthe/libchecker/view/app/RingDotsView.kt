@@ -274,16 +274,26 @@ class RingDotsView(context: Context, attrs: AttributeSet? = null) : View(context
     val generation = providerGeneration
     lateinit var job: Job
     job = CoroutineScope(Dispatchers.IO).launch {
-      val bitmap = try {
+      val bitmap = runCatching {
         loader()
-      } catch (_: CancellationException) {
-        return@launch
-      } catch (_: Exception) {
-        delay(HIGHLIGHT_PROVIDER_RETRY_DELAY_MS)
-        null
-      } catch (_: OutOfMemoryError) {
-        delay(HIGHLIGHT_PROVIDER_RETRY_DELAY_MS)
-        null
+      }.getOrElse { failure ->
+        when (failure) {
+          is CancellationException -> {
+            return@launch
+          }
+
+          is Exception -> {
+            delay(HIGHLIGHT_PROVIDER_RETRY_DELAY_MS)
+            null
+          }
+
+          is OutOfMemoryError -> {
+            delay(HIGHLIGHT_PROVIDER_RETRY_DELAY_MS)
+            null
+          }
+
+          else -> throw failure
+        }
       }
       val accepted = bitmap?.takeUnless { it.isRecycled || it.byteCount > MAX_HIGHLIGHT_BITMAP_BYTES }
       if (accepted !== bitmap) {

@@ -12,6 +12,25 @@ import org.junit.Test
 
 class DetailAnalysisSessionTest {
   @Test
+  fun replacingAnArchiveKeepsItsPackageModeIsolatedFromThePreview() = runBlocking {
+    val archive = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive("file"), "bundle.apks")
+    val preview = DetailAnalysisSession(this, 2, DetailAnalysisTarget.Preview("url"))
+    try {
+      archive.refreshRequired = true
+      archive.close()
+      assertTrue(archive.packageState.isApk)
+      assertEquals("bundle.apks", archive.packageState.archiveDisplayName)
+      assertTrue(preview.packageState.isApkPreview)
+      assertFalse(preview.packageState.isApk)
+      assertFalse(preview.refreshRequired)
+      assertFalse(preview.packageState.hasPackageInfo())
+    } finally {
+      archive.close()
+      preview.close()
+    }
+  }
+
+  @Test
   fun replacementCanFinishWhileCancelledReaderStillOwnsItsInput() = runBlocking {
     val target = DetailAnalysisTarget.Installed("same")
     val old = DetailAnalysisSession(this, 1, target)

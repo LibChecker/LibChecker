@@ -68,9 +68,10 @@ internal fun AppDetailPackageFile.splitKind(): AppBundleSplitKind {
   if (qualifier in STRING_ABI_MAP) return AppBundleSplitKind.NativeLibs
   if (densityQualifier.matches(qualifier)) return AppBundleSplitKind.Density
   val tag = qualifier.removePrefix("b+").replace('+', '-').replace('_', '-').replace(androidRegionQualifier, "-")
-  val locale = try {
+  val locale = runCatching {
     Locale.Builder().setLanguageTag(tag).build()
-  } catch (_: IllformedLocaleException) {
+  }.getOrElse { failure ->
+    if (failure !is IllformedLocaleException) throw failure
     return AppBundleSplitKind.Other
   }
   return if (locale.language.isNotEmpty() && locale.language in knownLanguages) {

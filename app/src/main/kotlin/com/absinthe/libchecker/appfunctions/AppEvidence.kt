@@ -11,6 +11,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
@@ -43,7 +44,7 @@ internal suspend fun BaseAppFunctionService.analyzeEvidence(
       val libraries = resolver.getNativeLibraries(info, null, false, false, item.abi.toInt())
       libraries.itemsByAbi.flatMap { (abi, libs) ->
         currentCoroutineContext().ensureActive()
-        resolver.buildChipList(info, null, false, abi, libs, false).map {
+        resolver.buildChipList(AnalysisSource.Installed(info), null, abi, libs, false).map {
           EvidenceRecord(category, it.item.name, abi, it.rule?.label.orEmpty())
         }
       }

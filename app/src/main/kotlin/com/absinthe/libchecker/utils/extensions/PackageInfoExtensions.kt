@@ -115,6 +115,12 @@ fun PackageInfo.getStatefulPermissionsList(): List<Pair<String, Boolean>> {
   }
 }
 
+/** Preserve the declared split order and visit the base once, even if repeated in the split list. */
+internal fun PackageInfo.declaredApkPaths(): List<String> {
+  val app = applicationInfo ?: return emptyList()
+  return (listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()).distinct()
+}
+
 /**
  * Check if an app uses split apks
  * @return true if it uses split apks
@@ -149,9 +155,9 @@ fun PackageInfo.getPackageSize(includeSplits: Boolean): Long {
  * @return True if is Overlay
  */
 fun PackageInfo.isOverlay(): Boolean {
-  return try {
+  return runCatching {
     Refine.unsafeCast<PackageInfoHidden>(this).isOverlayPackage
-  } catch (_: Throwable) {
+  }.getOrElse { failure ->
     if (applicationInfo?.sourceDir == null) return false
     val demands =
       ManifestReader.getManifestProperties(File(applicationInfo!!.sourceDir), arrayOf("overlay"))

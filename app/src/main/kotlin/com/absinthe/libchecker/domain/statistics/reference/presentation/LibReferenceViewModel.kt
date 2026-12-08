@@ -33,8 +33,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,8 +71,18 @@ class LibReferenceViewModel(
     }
   private var sourceRows: List<LibReference>? = null
   private val references = libReferenceComputationController.libReference
-  val thresholdChanges: Flow<Int> = libReferenceSettingsRepository.thresholdChanges
-  val showSystemAppsChanges: Flow<Unit> = libReferenceSettingsRepository.showSystemAppsChanges
+  private var observedThreshold = libReferenceSettingsRepository.threshold
+  private var observedShowSystemApps = libReferenceSettingsRepository.showSystemApps
+  val thresholdChanges = libReferenceSettingsRepository.thresholdValues.filter { threshold ->
+    val changed = threshold != observedThreshold
+    observedThreshold = threshold
+    changed
+  }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 0)
+  val showSystemAppsChanges = libReferenceSettingsRepository.showSystemAppsValues.filter { enabled ->
+    val changed = enabled != observedShowSystemApps
+    observedShowSystemApps = enabled
+    changed
+  }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 0)
 
   var pinchHintShown: Boolean
     get() = libReferenceSettingsRepository.pinchHintShown
@@ -99,7 +111,7 @@ class LibReferenceViewModel(
 
   init {
     viewModelScope.launch {
-      libReferenceSettingsRepository.colorfulRuleIconChanges.collect { enabled ->
+      libReferenceSettingsRepository.colorfulRuleIconValues.collect { enabled ->
         state.update { it.copy(colorfulRuleIcon = enabled) }
       }
     }
@@ -108,8 +120,8 @@ class LibReferenceViewModel(
       combine(references, GlobalValues.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
         if (rows !== references.value) return@collect
         sourceRows = rows.map { reference ->
-          val rule = reference.rule ?: return@map reference
-          reference.copy(rule = RulesRepository.getRule(rule.libName, rule.libType, true))
+          if (reference.rule == null) return@map reference
+          reference.copy(rule = RulesRepository.getReferenceRule(reference.libName, reference.type))
         }
         state.update { current -> current.copy(loading = null) }
         filterReferences(fromEdit = false)
@@ -254,7 +266,7 @@ class LibReferenceViewModel(
   }
 
   suspend fun getReferenceIcon(name: String, @LibType type: Int): Int {
-    return resolveReferenceIcon(name, type, RulesRepository.getRule(name, type, true))
+    return resolveReferenceIcon(name, type, RulesRepository.getReferenceRule(name, type))
   }
 
   fun setSearchLabels(labels: LibReferenceSearchLabels) {

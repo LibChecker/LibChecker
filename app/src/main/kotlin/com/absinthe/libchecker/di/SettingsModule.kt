@@ -28,7 +28,6 @@ val settingsModule = module {
       applicationId = BuildConfig.APPLICATION_ID,
       apkAnalysisActivityClassName = ApkDetailActivity::class.java.name,
       appUpdateRepository = get(),
-      appListSettingsRepository = get(),
       appearanceSettingsRepository = get(),
       cloudRulesRepository = get(),
       ruleSettingsRepository = get(),

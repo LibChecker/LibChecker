@@ -6,9 +6,9 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
 import com.absinthe.libchecker.utils.apk.readApkIdentity
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import java.io.File
-import java.util.concurrent.CancellationException
 
 object ComposeResourcesDetector {
   private const val COMPOSE_RESOURCES_ASSET_PREFIX = "assets/composeResources/"
@@ -25,7 +25,7 @@ object ComposeResourcesDetector {
   ): Boolean {
     checkCancelled()
     val sourceDir = applicationInfo?.sourceDir ?: return false
-    return try {
+    return runCatching {
       val splits = evidenceSplits(installed = true)
       fun detect(base: IZipFile): Boolean {
         return hasComposeMultiplatformResources({ base.anyMember(splits, checkCancelled, it) }, checkCancelled) {
@@ -39,9 +39,7 @@ object ComposeResourcesDetector {
         }
       }
       if (openedBaseZip != null) detect(openedBaseZip) else ZipFileCompat(File(sourceDir)).use(::detect)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       false
     }
   }

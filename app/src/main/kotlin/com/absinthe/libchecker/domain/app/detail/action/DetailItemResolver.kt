@@ -56,7 +56,7 @@ class DetailItemResolver(
 
   suspend fun getHeader(request: HeaderRequest): LibraryDetailHeaderDisplay = withContext(Dispatchers.IO) {
     val rule = if (request.isValidLib) {
-      RulesRepository.getRule(request.libName, request.type, true)
+      RulesRepository.getReferenceRule(request.libName, request.type)
     } else {
       null
     }

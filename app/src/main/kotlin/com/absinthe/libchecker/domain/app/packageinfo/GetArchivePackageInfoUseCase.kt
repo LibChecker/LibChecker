@@ -59,9 +59,10 @@ class GetArchivePackageInfoUseCase {
     unresolvedFlags: MutableMap<ComponentInfo, ArchiveComponentFlags>
   ): PackageInfo? {
     val bytes = ManifestReader.readManifest(file) ?: return null
-    val identity = try {
+    val identity = runCatching {
       ManifestReader.getApkIdentity(bytes)
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       Timber.w(e, "Invalid archive manifest")
       return null
     }
@@ -73,9 +74,10 @@ class GetArchivePackageInfoUseCase {
     if (!isOverlay && identity["split"].isNullOrBlank()) return null
     val appInfo = buildApplicationInfo(file, packageName, properties)
     val resources = lazy(LazyThreadSafetyMode.NONE) {
-      try {
+      runCatching {
         SystemServices.packageManager.getResourcesForApplication(appInfo)
-      } catch (_: PackageManager.NameNotFoundException) {
+      }.getOrElse { failure ->
+        if (failure !is PackageManager.NameNotFoundException) throw failure
         Resources.getSystem()
       }
     }
@@ -210,9 +212,10 @@ private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component
 private fun Res_value.asBoolean(resources: Lazy<Resources>): Boolean? = when (type) {
   Res_value.TYPE_INT_BOOLEAN, Res_value.TYPE_INT_DEC, Res_value.TYPE_INT_HEX -> data != 0
 
-  Res_value.TYPE_REFERENCE -> try {
+  Res_value.TYPE_REFERENCE -> runCatching {
     resources.value.getBoolean(data)
-  } catch (_: Resources.NotFoundException) {
+  }.getOrElse { failure ->
+    if (failure !is Resources.NotFoundException) throw failure
     null
   }
 
@@ -229,9 +232,10 @@ private fun Map<String, FullManifestReader.MetadataValue>?.toMetadataBundle(reso
         continue
       }
       val resolved = if (value.type == TypedValue.TYPE_REFERENCE) {
-        try {
+        runCatching {
           TypedValue().also { resources.value.getValue(value.data, it, true) }
-        } catch (_: Resources.NotFoundException) {
+        }.getOrElse { failure ->
+          if (failure !is Resources.NotFoundException) throw failure
           continue
         }
       } else {

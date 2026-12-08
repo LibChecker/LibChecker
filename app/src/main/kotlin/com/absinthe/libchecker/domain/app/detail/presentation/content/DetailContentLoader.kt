@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.presentation.content
 
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
@@ -78,23 +79,28 @@ class DetailContentLoader(
   ) {
     val packageInfo = packageState.packageInfo
     val apkPreviewInfo = packageState.apkPreviewInfo
-    val isApkPreview = packageState.isApkPreview
+    val source = when {
+      packageState.isApkPreview -> AnalysisSource.Preview(packageInfo)
+      packageState.isApk -> AnalysisSource.Archive(packageInfo)
+      else -> AnalysisSource.Installed(packageInfo)
+    }
     val sortBySizeMode = isSortBySizeMode()
     val key = DetailLoadJobsState.Key.NATIVE_CHIPS
     loadJobsState.cancel(key)
     contentState.nativeLibItems.value = contentState.cachedNativeLibItems(tab, sortBySizeMode)
     contentState.nativeLibItemsFor(tab)?.let {
+      var complete = true
       loadJobsState.launchIfNeeded(key, scope, contentState.nativeLibItems.value != null, load = {
         contentResolver.buildChipList(
-          packageInfo = packageInfo,
+          source = source,
           apkPreviewInfo = apkPreviewInfo,
-          isApkPreview = isApkPreview,
           tab = tab,
           items = it,
-          sortBySize = sortBySizeMode
+          sortBySize = sortBySizeMode,
+          onIncomplete = { complete = false }
         )
       }) { items ->
-        contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
+        if (complete) contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
         contentState.nativeLibItems.emit(items)
       }
     }

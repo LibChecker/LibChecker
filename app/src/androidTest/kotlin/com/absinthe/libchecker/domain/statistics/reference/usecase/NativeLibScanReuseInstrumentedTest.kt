@@ -13,6 +13,7 @@ import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -136,13 +137,14 @@ class NativeLibScanReuseInstrumentedTest {
         applicationInfo = ApplicationInfo().apply { sourceDir = "$directory/base.apk" }
       }
       var checks = 0
-      try {
+      runCatching {
         NativeLibraryAnalyzer.getNativeDirLibs(target, checkCancelled = {
           checks++
           if (checks == 3) throw CancellationException("stop archive scan")
         })
         throw AssertionError("Cancellation must propagate")
-      } catch (_: CancellationException) {
+      }.getOrElse { failure ->
+        if (failure !is CancellationException) throw failure
         assertEquals(3, checks)
       }
     } finally {
@@ -194,7 +196,7 @@ class NativeLibScanReuseInstrumentedTest {
     val resolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, repository)
     val items = resolver.getNativeLibraries(target!!, null, false, false, ARMV8).itemsByAbi["arm64-v8a"].orEmpty()
     assertTrue(items.any { it.name == "libflutter.so" })
-    val chips = resolver.buildChipList(target, null, false, "arm64-v8a", items, false)
+    val chips = resolver.buildChipList(AnalysisSource.Installed(target), null, "arm64-v8a", items, false)
     assertEquals("Flutter", chips.single { it.item.name == "libapp.so" }.rule?.label)
   }
 

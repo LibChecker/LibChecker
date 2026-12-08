@@ -109,12 +109,13 @@ class AnalysisMeasurementTest {
     fun collections() = Debug.getRuntimeStat("art.gc.gc-count")?.toLong() ?: 0L
     var peak = heap()
     val sampler = thread {
-      try {
+      runCatching {
         while (true) {
           peak = maxOf(peak, heap())
           Thread.sleep(20)
         }
-      } catch (_: InterruptedException) {
+      }.getOrElse { failure ->
+        if (failure !is InterruptedException) throw failure
         return@thread
       }
     }

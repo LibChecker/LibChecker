@@ -20,10 +20,11 @@ internal object DetailSavedState {
   fun compatible(saved: Bundle?, installation: String, fallback: (String) -> Unit): Bundle? {
     if (saved == null) return null
     // Older Android versions can unpack every Parcelable even for a primitive lookup.
-    val source = try {
+    val source = runCatching {
       if (saved.getString(KEY) == "$SCHEMA:$installation") return saved
       saved.getString(SOURCE)
-    } catch (error: RuntimeException) {
+    }.getOrElse { error ->
+      if (error !is RuntimeException) throw error
       Timber.w(error, "Ignoring incompatible detail state")
       null
     }

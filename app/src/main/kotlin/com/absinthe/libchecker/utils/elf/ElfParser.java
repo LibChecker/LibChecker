@@ -15,8 +15,6 @@
  */
 package com.absinthe.libchecker.utils.elf;
 
-import static com.absinthe.libchecker.annotation.ElfTypeKt.ET_NOT_ELF;
-
 import com.absinthe.libchecker.utils.elf.source.DataSource;
 import com.absinthe.libchecker.utils.elf.source.FileChannelDataSource;
 import com.absinthe.libchecker.utils.elf.source.InputStreamDataSource;
@@ -63,45 +61,19 @@ public class ElfParser implements Closeable, Elf {
     this.dataSource = new InputStreamDataSource(is, checkCancellation);
   }
 
-  public int getEType() {
+  final Elf.Header cachedHeader() throws IOException {
     if (mHeader == null) {
-      try {
-        mHeader = parseHeader();
-      } catch (IOException e) {
-        Timber.d("IOException: %s", e.getMessage());
-        return ET_NOT_ELF;
-      }
+      mHeader = parseHeader();
     }
-    return mHeader.type;
+    return mHeader;
+  }
+
+  public int getEType() {
+    return ElfHeaderQueries.readType(this);
   }
 
   public int getMinPageSize() {
-    if (mHeader == null) {
-      try {
-        mHeader = parseHeader();
-      } catch (IOException e) {
-        return 0;
-      }
-    }
-    if (mHeader.phnum == 0) {
-      return -1; // No program headers
-    }
-
-    long minAlign = Long.MAX_VALUE;
-    for (long i = 0; i < mHeader.phnum; ++i) {
-      checkCancellation.run();
-      final ProgramHeader ph;
-      try {
-        ph = mHeader.getProgramHeader(i);
-      } catch (IOException e) {
-        continue;
-      }
-      if (ph.type == ProgramHeader.PT_LOAD) {
-        minAlign = Math.min(minAlign, ph.align);
-      }
-    }
-
-    return minAlign == Long.MAX_VALUE ? -1 : (int) minAlign;
+    return ElfHeaderQueries.minimumPageSize(this, checkCancellation);
   }
 
   public Elf.Header parseHeader() throws IOException {
@@ -144,10 +116,7 @@ public class ElfParser implements Closeable, Elf {
     checkCancellation.run();
     dataSource.position(0);
     final List<String> dependencies = new ArrayList<>();
-    if (mHeader == null) {
-      mHeader = parseHeader();
-    }
-    final Elf.Header header = mHeader;
+    final Elf.Header header = cachedHeader();
 
     long numProgramHeaderEntries = header.phnum;
     if (numProgramHeaderEntries == 0xFFFF) {
@@ -206,13 +175,9 @@ public class ElfParser implements Closeable, Elf {
     }
 
     // Map to file offset
-    final long stringTableOff;
-    try {
-      stringTableOff = offsetFromVma(header, numProgramHeaderEntries, vStringTableOff);
-    } catch (java.util.concurrent.CancellationException e) {
-      throw e;
-    } catch (IllegalStateException e) {
-      Timber.w(e, "Could not map ELF string table to file offset");
+    final Long stringTableOff = ElfHeaderQueries.offsetFromVma(
+        header, numProgramHeaderEntries, vStringTableOff, checkCancellation);
+    if (stringTableOff == null) {
       return Collections.unmodifiableList(dependencies);
     }
     for (final Long strOff : neededOffsets) {
@@ -223,42 +188,23 @@ public class ElfParser implements Closeable, Elf {
     return dependencies;
   }
 
-  private long offsetFromVma(final Elf.Header header, final long numEntries, final long vma)
-    throws IOException {
-    for (long i = 0; i < numEntries; ++i) {
-      checkCancellation.run();
-      final Elf.ProgramHeader programHeader = header.getProgramHeader(i);
-      if (programHeader.type == ProgramHeader.PT_LOAD) {
-        // Within memsz instead of filesz to be more tolerant
-        if (programHeader.vaddr <= vma
-          && vma <= programHeader.vaddr + programHeader.memsz) {
-          return vma - programHeader.vaddr + programHeader.offset;
-        }
-      }
-    }
-
-    throw new IllegalStateException("Could not map vma to file offset!");
-  }
-
   public List<String> parseEntryPoints() throws IOException {
     long symtabOff = 0;
     long symtabSize = 0;
     long symtabEntSize = 0;
     long strtabOff = 0;
 
-    if (mHeader == null) {
-      mHeader = parseHeader();
-    }
+    final Elf.Header header = cachedHeader();
 
-    for (int i = 0; i < mHeader.shnum; ++i) {
+    for (int i = 0; i < header.shnum; ++i) {
       checkCancellation.run();
-      final Elf.SectionHeader sh = mHeader.getSectionHeader(i);
+      final Elf.SectionHeader sh = header.getSectionHeader(i);
       if (sh.type == Elf.SectionHeader.SHT_SYMTAB || sh.type == Elf.SectionHeader.SHT_DYNSYM) {
         symtabOff = sh.offset;
         symtabSize = sh.size;
         symtabEntSize = sh.entsize;
 
-        final Elf.SectionHeader strtabSh = mHeader.getSectionHeader(sh.link);
+        final Elf.SectionHeader strtabSh = header.getSectionHeader(sh.link);
         strtabOff = strtabSh.offset;
         break;
       }
@@ -272,7 +218,7 @@ public class ElfParser implements Closeable, Elf {
     final long numSymbols = symtabSize / symtabEntSize;
     for (long i = 0; i < numSymbols; ++i) {
       checkCancellation.run();
-      final Elf.Symbol symbol = mHeader.getSymbol(symtabOff + i * symtabEntSize);
+      final Elf.Symbol symbol = header.getSymbol(symtabOff + i * symtabEntSize);
       if (symbol.getType() == Elf.Symbol.STT_FUNC &&
         symbol.getBinding() == Elf.Symbol.STB_GLOBAL &&
         symbol.shndx != Elf.SectionHeader.SHN_UNDEF &&
@@ -288,13 +234,11 @@ public class ElfParser implements Closeable, Elf {
   }
 
   public boolean isSymbolTableStripped() throws IOException {
-    if (mHeader == null) {
-      mHeader = parseHeader();
-    }
+    final Elf.Header header = cachedHeader();
 
-    for (int i = 0; i < mHeader.shnum; ++i) {
+    for (int i = 0; i < header.shnum; ++i) {
       checkCancellation.run();
-      final Elf.SectionHeader sh = mHeader.getSectionHeader(i);
+      final Elf.SectionHeader sh = header.getSectionHeader(i);
       if (sh.type == Elf.SectionHeader.SHT_SYMTAB) {
         return false;
       }

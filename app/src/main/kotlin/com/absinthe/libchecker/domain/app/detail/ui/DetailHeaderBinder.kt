@@ -65,13 +65,14 @@ class DetailHeaderBinder(
   ) {
     val iconSize = detailsTitleView.resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size)
     val archiveIdentity = title.archiveIdentity
-    val iconBitmap = try {
+    val iconBitmap = runCatching {
       if (archiveIdentity != null) {
         archiveIdentity.icon?.toBitmap(iconSize, iconSize)
       } else {
         applicationInfo?.let { AppIconLoader(iconSize, false, detailsTitleView.context).loadIcon(it) }
       }
-    } catch (e: RuntimeException) {
+    }.getOrElse { e ->
+      if (e !is RuntimeException) throw e
       Timber.w(e, "Unable to load app detail icon")
       null
     }

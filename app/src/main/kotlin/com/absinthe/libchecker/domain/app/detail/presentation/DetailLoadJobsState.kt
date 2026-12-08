@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +48,9 @@ class DetailLoadJobsState(private val onFailure: (Key, Exception) -> Unit = { _,
     // when the background package reader itself cannot be interrupted.
     errors.value -= key
     jobs[key] = scope.launch {
-      val result = try {
+      val result = runCatching {
         withContext(dispatcher) { load() }
-      } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-      } catch (e: Exception) {
+      }.getOrElseRecoverable { e ->
         coroutineContext.ensureActive()
         errors.value += key
         onFailure(key, e)

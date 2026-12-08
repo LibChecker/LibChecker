@@ -25,8 +25,8 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.withSelectedTile
 import com.absinthe.libchecker.domain.snapshot.timenode.model.withSelectedTimestamp
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAutoRemoveThresholdUseCase
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.time.LocalDate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,11 +69,9 @@ internal class TimeNodeViewModel(
       // Updating legacy representative apps can invalidate the query while building this list.
       SnapshotWrites.revisions.collectLatest { revision ->
         repository.observeTimeStamps().conflate().collect { nodes ->
-          try {
+          runCatching {
             load(nodes, revision)
-          } catch (e: CancellationException) {
-            throw e
-          } catch (e: Exception) {
+          }.getOrElseRecoverable { e ->
             Timber.e(e, "Failed to load snapshot history")
             state.value = state.value.copy(updateFailed = true)
           }
@@ -130,13 +128,13 @@ internal class TimeNodeViewModel(
     state.value = state.value.copy(updating = true)
     viewModelScope.launch {
       try {
-        val close = withContext(Dispatchers.IO) { closeAfter() }
-        state.value = state.value.copy(closeRequested = close)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.e(e, "Failed to update snapshot history")
-        state.value = state.value.copy(updateFailed = true)
+        runCatching {
+          val close = withContext(Dispatchers.IO) { closeAfter() }
+          state.value = state.value.copy(closeRequested = close)
+        }.getOrElseRecoverable { e ->
+          Timber.e(e, "Failed to update snapshot history")
+          state.value = state.value.copy(updateFailed = true)
+        }
       } finally {
         state.value = state.value.withAutoRemoveThreshold(retention.currentThreshold).copy(updating = false)
       }

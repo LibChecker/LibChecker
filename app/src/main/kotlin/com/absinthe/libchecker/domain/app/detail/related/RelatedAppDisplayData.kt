@@ -15,7 +15,8 @@ internal suspend fun buildRelatedAppDisplayData(
   context: Context,
   installedAppRepository: InstalledAppRepository,
   packageName: String,
-  relatedApp: RelatedAppListItem
+  relatedApp: RelatedAppListItem,
+  displayOptions: Int
 ): RelatedAppDisplayData {
   val isApexPackage = withContext(Dispatchers.IO) {
     packageName in installedAppRepository.getApexPackageNames()
@@ -38,6 +39,7 @@ internal suspend fun buildRelatedAppDisplayData(
         PackageInfoFormatter.getBuildVersionsInfo(
           packageInfo = packageInfo,
           packageName = packageName,
+          options = displayOptions,
           isApexPackage = isApexPackage
         )
       )

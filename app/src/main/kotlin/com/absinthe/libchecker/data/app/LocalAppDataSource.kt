@@ -8,11 +8,11 @@ import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
-import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 class LocalAppDataSource(
@@ -71,13 +71,11 @@ class LocalAppDataSource(
   }
 
   private fun refreshApplicationsLocked() {
-    val refreshed = try {
+    val refreshed = runCatching {
       loadApplications()
         .filter { it.isVisiblePackageInfo() }
         .associateBy { it.packageName }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       throw PackageListLoadException(e)
     }
     applicationMap.clear()

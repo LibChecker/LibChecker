@@ -1,13 +1,8 @@
 package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Context
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.method.LinkMovementMethod
-import android.text.style.ClickableSpan
 import android.view.ContextThemeWrapper
 import android.view.Gravity
-import android.view.View
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -27,17 +22,6 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
 
   private var onAction: (ExportAppsDialogAction) -> Unit = {}
 
-  private val description = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-      leftMargin = 16.dp
-      rightMargin = 16.dp
-    }
-    gravity = Gravity.CENTER
-    text = buildDescriptionText(context)
-    movementMethod = LinkMovementMethod.getInstance()
-    linksClickable = true
-  }
-
   private val status = AppCompatTextView(context).apply { gravity = Gravity.CENTER }
 
   private val progressIndicator = LinearProgressIndicator(
@@ -54,7 +38,7 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
 
   private val webUiPreview = AppCompatImageView(context).apply {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, 170.dp).apply {
-      topMargin = 20.dp
+      bottomMargin = 8.dp
       leftMargin = 16.dp
       rightMargin = 16.dp
     }
@@ -81,8 +65,16 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
       (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
     )
     header.title.text = context.getString(R.string.export_apps)
-    addView(description)
     addView(webUiPreview)
+    addView(
+      MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+        setText(R.string.webui)
+        setIconResource(R.drawable.ic_open_in_new)
+        iconGravity = MaterialButton.ICON_GRAVITY_TEXT_END
+        setOnClickListener { context.openUrlInBrowser(URLManager.WEBUI_PAGE) }
+      }
+    )
     addView(status)
     addView(progressIndicator)
     addView(exportButton)
@@ -112,22 +104,13 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
         reason + "\n" + context.getString(R.string.export_apps_residual)
       }
 
-      ExportAppsDialogState.Cancelling -> context.getString(R.string.export_apps_cancelling)
-
-      is ExportAppsDialogState.Exporting -> context.getString(
-        when {
-          state.progress < 40 -> R.string.export_apps_icons
-          state.progress < 95 -> R.string.export_apps_reports
-          else -> R.string.export_apps_finishing
-        }
-      )
-
       else -> ""
     }
     status.isVisible = status.text.isNotEmpty()
     when (state) {
       ExportAppsDialogState.Ready, is ExportAppsDialogState.Incomplete -> {
         progressIndicator.isVisible = false
+        progressIndicator.isIndeterminate = false
         progressIndicator.progress = 0
         exportButton.isEnabled = true
         exportButton.setText(R.string.export_apps_start)
@@ -140,16 +123,20 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
       }
 
       is ExportAppsDialogState.Exporting -> {
-        progressIndicator.isVisible = true
         val progress = state.progress.coerceIn(0, 100)
-        progressIndicator.setProgressCompat(progress, progress > 0)
-        exportButton.isEnabled = progress < 95
+        if (progress == 0) {
+          progressIndicator.isIndeterminate = true
+        } else {
+          progressIndicator.setProgressCompat(progress, true)
+        }
+        progressIndicator.isVisible = true
+        exportButton.isEnabled = state.canCancel
         exportButton.setText(android.R.string.cancel)
       }
 
       ExportAppsDialogState.Cancelling -> {
         exportButton.isEnabled = false
-        exportButton.setText(android.R.string.cancel)
+        exportButton.setText(R.string.export_apps_cancelling)
       }
 
       is ExportAppsDialogState.Done -> {
@@ -159,28 +146,5 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
         exportButton.setText(android.R.string.ok)
       }
     }
-  }
-
-  private fun buildDescriptionText(context: Context): SpannableString {
-    val text = context.getString(R.string.export_apps_webui_tip)
-    val span = SpannableString(text)
-    val start = text.indexOf(WEBUI_TEXT)
-    if (start >= 0) {
-      span.setSpan(
-        object : ClickableSpan() {
-          override fun onClick(widget: View) {
-            widget.context.openUrlInBrowser(URLManager.WEBUI_PAGE)
-          }
-        },
-        start,
-        start + WEBUI_TEXT.length,
-        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-      )
-    }
-    return span
-  }
-
-  private companion object {
-    const val WEBUI_TEXT = "WebUI"
   }
 }

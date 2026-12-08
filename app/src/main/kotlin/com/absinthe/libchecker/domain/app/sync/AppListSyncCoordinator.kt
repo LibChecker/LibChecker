@@ -120,12 +120,15 @@ internal class AppListSyncCoordinator(
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       var failed = false
       try {
-        appListInitialized = writer.withLock {
-          withContext(io) { initialize { progress.value = it } }
+        runCatching {
+          appListInitialized = writer.withLock {
+            withContext(io) { initialize { progress.value = it } }
+          }
+        }.getOrElse { e ->
+          if (e !is PackageListLoadException) throw e
+          Timber.w(e)
+          failed = true
         }
-      } catch (e: PackageListLoadException) {
-        Timber.w(e)
-        failed = true
       } finally {
         progress.value = null
         val deferred = queue.takeDeferred()
@@ -167,24 +170,27 @@ internal class AppListSyncCoordinator(
     changeJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       var changed = false
       try {
-        writer.withLock {
-          if (!withContext(io) { hasItems() } && !appListInitialized) return@withLock
-          refreshing.value = true
-          for (input in queue.buildSyncRequests(request)) {
-            val result = withContext(io) {
-              sync(input).also { if (it == SyncAppListChangesUseCase.Result.Changed) changed = true }
+        runCatching {
+          writer.withLock {
+            if (!withContext(io) { hasItems() } && !appListInitialized) return@withLock
+            refreshing.value = true
+            for (input in queue.buildSyncRequests(request)) {
+              val result = withContext(io) {
+                sync(input).also { if (it == SyncAppListChangesUseCase.Result.Changed) changed = true }
+              }
+              if (result == SyncAppListChangesUseCase.Result.Canceled) return@withLock
             }
-            if (result == SyncAppListChangesUseCase.Result.Canceled) return@withLock
+            if (queue.isCurrent(request)) {
+              queue.consumeSyncedRequest(request)
+              featuresPending = true
+            }
           }
+        }.getOrElse { e ->
+          if (e !is PackageListLoadException) throw e
           if (queue.isCurrent(request)) {
-            queue.consumeSyncedRequest(request)
-            featuresPending = true
+            Timber.w(e)
+            emit(Effect.PackageListLoadFailed(initializing = false))
           }
-        }
-      } catch (e: PackageListLoadException) {
-        if (queue.isCurrent(request)) {
-          Timber.w(e)
-          emit(Effect.PackageListLoadFailed(initializing = false))
         }
       } finally {
         snapshots.endWrite(changed)

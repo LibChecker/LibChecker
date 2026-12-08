@@ -26,7 +26,6 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
     super.onCreatePreferences(savedInstanceState, rootKey)
     findPreference<TwoStatePreference>(Constants.PREF_COLORFUL_ICON)?.apply {
       setOnPreferenceChangeListener { _, newValue ->
-        settingsViewModel.setColorfulRuleIcon(newValue as Boolean)
         recordPreferenceEvent(Constants.PREF_COLORFUL_ICON, newValue)
         true
       }

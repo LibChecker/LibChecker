@@ -183,9 +183,10 @@ class CloudRulesDialogInstrumentedTest {
       calls.incrementAndGet()
       val result = CompletableDeferred<CloudRulesVersionInfo?>()
       requests.send(result)
-      return try {
+      return runCatching {
         result.await()
-      } catch (e: CancellationException) {
+      }.getOrElse { e ->
+        if (e !is CancellationException) throw e
         cancellations.incrementAndGet()
         throw e
       }

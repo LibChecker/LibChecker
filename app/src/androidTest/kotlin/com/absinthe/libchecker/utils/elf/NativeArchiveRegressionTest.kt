@@ -7,18 +7,23 @@ import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.constant.Constants.ARMV7
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.X86
+import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPageSize16KBChartDataUseCase
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.koin.core.context.GlobalContext
 
 class NativeArchiveRegressionTest {
   @get:Rule
@@ -88,6 +93,28 @@ class NativeArchiveRegressionTest {
     assertEquals(ET_NOT_ELF, broken.elfInfo.elfType)
     assertFalse(info.is16KBAligned(listOf(broken)))
     assertEquals(4096, libraries.getValue("libvalid.so").elfInfo.pageSize)
+  }
+
+  @Test
+  fun chartRetriesBrokenArchiveAndInvalidatesSuccessfulRead() = runBlocking {
+    val library = "lib/arm64-v8a/libsample.so"
+    val valid = apk("valid.apk", library to elf(true, 16384)).readBytes()
+    val base = temporary.newFile("base.apk").apply { writeBytes(ByteArray(valid.size)) }
+    val stamp = base.lastModified()
+    val info = packageInfo(base)
+    val repository = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+      override fun getApplicationMap(forceUpdate: Boolean) = mapOf(info.packageName to info)
+    }
+    val chart = BuildPageSize16KBChartDataUseCase(repository)
+    val item = LCItem(info.packageName, "test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 35, 0)
+    val request = BuildPageSize16KBChartDataUseCase.Request(listOf(item), showSystemApps = true)
+    assertEquals(listOf(item), checkNotNull(chart(request) {}).notSupport16KB)
+    base.writeBytes(valid)
+    assertTrue(base.setLastModified(stamp))
+    assertEquals(listOf(item), checkNotNull(chart(request) {}).support16KB)
+    base.writeBytes(apk("legacy.apk", library to elf(true, 4096)).readBytes())
+    assertTrue(base.setLastModified(stamp + 2000))
+    assertEquals(listOf(item), checkNotNull(chart(request) {}).notSupport16KB)
   }
 
   private fun packageInfo(base: File, vararg splits: File) = PackageInfo().apply {

@@ -3,9 +3,9 @@ package com.absinthe.libchecker.domain.app.packageinfo
 import android.content.ContentResolver
 import android.net.Uri
 import com.absinthe.libchecker.utils.apk.ApkArchiveCache
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.Closeable
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,39 +25,39 @@ class PrepareApkAnalysisPackageUseCase(
     var targetFile: File? = null
     var delivered = false
     try {
-      val result = withContext(Dispatchers.IO) {
-        currentCoroutineContext().ensureActive()
-        if (retained != null && retained.file.isFile) {
-          val app = retained.packageInfo.applicationInfo
-          if (app?.sourceDir?.let { File(it).isFile } == true && app.splitSourceDirs.orEmpty().all { File(it).isFile }) {
-            return@withContext retained
+      runCatching {
+        val result = withContext(Dispatchers.IO) {
+          currentCoroutineContext().ensureActive()
+          if (retained != null && retained.file.isFile) {
+            val app = retained.packageInfo.applicationInfo
+            if (app?.sourceDir?.let { File(it).isFile } == true && app.splitSourceDirs.orEmpty().all { File(it).isFile }) {
+              return@withContext retained
+            }
+            // The extracted base or splits can be evicted independently of the retained archive.
+            return@withContext readPackage(retained.file)
           }
-          // The extracted base or splits can be evicted independently of the retained archive.
-          return@withContext readPackage(retained.file)
+          val file = ApkArchiveCache.createImport(cacheDir)
+          targetFile = file
+          val input = contentResolver.openInputStream(uri) ?: return@withContext Result.Unreadable
+          input.use {
+            val fileSize = it.available()
+            val freeSize = cacheDir.usableSpace
+            if (freeSize <= fileSize * 1.5) {
+              return@withContext Result.NotEnoughStorage
+            }
+            file.sink().buffer().use { sink ->
+              sink.writeAll(it.source())
+            }
+          }
+          currentCoroutineContext().ensureActive()
+          readPackage(file)
         }
-        val file = ApkArchiveCache.createImport(cacheDir)
-        targetFile = file
-        val input = contentResolver.openInputStream(uri) ?: return@withContext Result.Unreadable
-        input.use {
-          val fileSize = it.available()
-          val freeSize = cacheDir.usableSpace
-          if (freeSize <= fileSize * 1.5) {
-            return@withContext Result.NotEnoughStorage
-          }
-          file.sink().buffer().use { sink ->
-            sink.writeAll(it.source())
-          }
-        }
-        currentCoroutineContext().ensureActive()
-        readPackage(file)
+        delivered = result.file != null
+        return result
+      }.getOrElseRecoverable { e ->
+        Timber.w(e, "Unable to prepare APK for analysis")
+        return Result.Unreadable
       }
-      delivered = result.file != null
-      return result
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Timber.w(e, "Unable to prepare APK for analysis")
-      return Result.Unreadable
     } finally {
       // This also handles cancellation when withContext cannot deliver its result.
       if (!delivered) {

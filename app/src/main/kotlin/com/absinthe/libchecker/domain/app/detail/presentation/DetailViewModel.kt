@@ -63,8 +63,7 @@ class DetailViewModel(
   private val appListSettingsRepository: AppListSettingsRepository,
   private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase
 ) : ViewModel() {
-  private val _itemDisplayOptions = MutableStateFlow(appListSettingsRepository.itemDisplayOptions)
-  val itemDisplayOptions = _itemDisplayOptions.asStateFlow()
+  val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
   fun getComponentMenuState(rulePackageName: String) = buildComponentMenuState(
     options = appListSettingsRepository.itemDisplayOptions,
@@ -75,23 +74,21 @@ class DetailViewModel(
   fun setComponentDisplayOption(option: Int, checked: Boolean) {
     val options = appListSettingsRepository.itemDisplayOptions.withOption(option, checked)
     appListSettingsRepository.setItemDisplayOptions(options)
-    _itemDisplayOptions.value = options
   }
 
   internal val contentState get() = tabs.content
 
   private var session = DetailAnalysisSession(viewModelScope, 0, null)
   val featureState get() = session.featureState
-  val tabs = DetailTabsStateHolder(viewModelScope, detailContentLoader, detailPackageLoader.packageState, featureState, filters)
+  val tabs = DetailTabsStateHolder(session, detailContentLoader, filters)
   private val analysis = MutableStateFlow<DetailAnalysisState>(DetailAnalysisState.Idle)
   internal val analysisState = analysis.asStateFlow()
   internal val rendered get() = session.rendered
-  private var refreshRequired = false
 
-  internal fun canReattach(source: String) = !refreshRequired && requestedPackageSource == source
+  internal fun canReattach(source: String) = !session.refreshRequired && requestedPackageSource == source
 
   internal fun invalidateSource() {
-    refreshRequired = true
+    session.refreshRequired = true
   }
 
   private val _appInstallSourceDetailsResults = MutableSharedFlow<AppInstallSourceDetailsResult>()
@@ -108,12 +105,11 @@ class DetailViewModel(
   private val _onlineStatisticRulesAvailable = MutableStateFlow(false)
   val onlineStatisticRulesAvailable: StateFlow<Boolean> =
     _onlineStatisticRulesAvailable.asStateFlow()
-  private var apkAnalysisFile: File? = null
   private var bundleArchiveParent: BundleArchiveParent? = null
-  internal val apkAnalysisPath: String? get() = apkAnalysisFile?.path
+  internal val apkAnalysisPath: String? get() = session.archiveFile?.path
   private var onlineStatisticRulesAvailabilityJob: Job? = null
   private val packageState: DetailPackageState
-    get() = detailPackageLoader.packageState
+    get() = session.packageState
 
   val isApk: Boolean
     get() = packageState.isApk
@@ -127,7 +123,9 @@ class DetailViewModel(
   val apkPreviewInfo: ApkPreviewInfo?
     get() = packageState.apkPreviewInfo
 
-  val packageInfoStateFlow = packageState.packageInfoStateFlow.asStateFlow()
+  // Dialog collectors stay attached across analysis replacements.
+  private val displayedPackage = MutableStateFlow<PackageInfo?>(null)
+  val packageInfoStateFlow = displayedPackage.asStateFlow()
   internal val requestedPackageSource get() = session.target?.source
 
   internal val loadedPackageSource: String?
@@ -135,16 +133,14 @@ class DetailViewModel(
 
   internal val analysisId get() = session.id
 
-  private fun beginPackageLoad(next: DetailAnalysisTarget): Long {
+  private fun beginPackageLoad(next: DetailAnalysisTarget, archiveDisplayName: String? = null): Long {
     val previous = session
-    session = DetailAnalysisSession(viewModelScope, previous.id + 1, next)
-    packageState.packageInfoStateFlow.value = null
+    session = DetailAnalysisSession(viewModelScope, previous.id + 1, next, archiveDisplayName)
+    displayedPackage.value = null
     previous.close()
-    refreshRequired = false
     packageOperations.cancelPreparation()
     _appStatisticAnalysisState.value = AppStatisticAnalysisState.Idle
-    tabs.startAnalysis(session.scope, featureState)
-    clearApkAnalysisFile()
+    tabs.startAnalysis(session)
     analysis.value = DetailAnalysisState.Loading(next)
     return analysisId
   }
@@ -152,7 +148,8 @@ class DetailViewModel(
   fun packageName(): String = packageState.packageName()
 
   internal fun initPackageInfo(pi: PackageInfo) {
-    packageState.setPackageInfo(pi)
+    packageState.packageInfo = pi
+    displayedPackage.value = pi
   }
 
   fun isPackageInfoAvailable(): Boolean {
@@ -160,15 +157,14 @@ class DetailViewModel(
   }
 
   private fun ready(target: DetailAnalysisTarget, info: PackageInfo) {
-    packageState.setPackageInfo(info)
+    initPackageInfo(info)
     analysis.value = DetailAnalysisState.Ready(target, info)
   }
 
   fun loadAppDetailPackage(packageName: String, attach: Boolean = false) {
     val next = DetailAnalysisTarget.Installed(packageName)
-    if (attach && !refreshRequired && session.target == next) return
+    if (attach && !session.refreshRequired && session.target == next) return
     val id = beginPackageLoad(next)
-    packageState.startInstalledMode()
     session.scope.launch {
       val result = detailPackageLoader.loadAppDetailPackage(packageName)
       ensureActive()
@@ -184,8 +180,8 @@ class DetailViewModel(
   fun loadApkAnalysisPackage(cacheDir: File, uri: Uri, displayName: String? = null, attach: Boolean = false) {
     val source = uri.toString()
     val next = DetailAnalysisTarget.Archive(source)
-    if (attach && !refreshRequired && session.target == next) {
-      val file = apkAnalysisFile ?: return
+    if (attach && !session.refreshRequired && session.target == next) {
+      val file = session.archiveFile ?: return
       val ready = analysis.value as? DetailAnalysisState.Ready ?: return
       val info = ready.info
       // Defer consumption of the restored page until the prepared files are validated.
@@ -207,8 +203,7 @@ class DetailViewModel(
       return
     }
     val parent = bundleArchiveParent?.takeIf { it.source == source }
-    val id = beginPackageLoad(next)
-    packageState.startApkMode(parent?.displayName ?: displayName)
+    val id = beginPackageLoad(next, parent?.displayName ?: displayName)
     // Both copying a member and reparsing a retained parent can outlive navigation.
     val parentRead = bundleArchiveParent?.prepared?.file?.retainApkAnalysisCache()
     session.scope.launch {
@@ -223,10 +218,8 @@ class DetailViewModel(
         if (!reusedParent) parent.prepared.file.releaseApkAnalysisCache()
       }
       // Take ownership before the next suspension, even if no Activity is collecting.
-      apkAnalysisFile = result.file
+      session.ownArchive(result.file)
       if (result is PrepareApkAnalysisPackageUseCase.Result.Available) {
-        val read = result.file.retainApkAnalysisCache()
-        session.releaseWhenFinished(read::close)
         val identity = parent?.identity?.takeIf { reusedParent } ?: detailPresentationLoader.loadArchiveIdentity(result.packageInfo)
         ensureActive()
         packageState.unresolvedComponentFlags = result.archive.unresolvedFlags
@@ -246,7 +239,6 @@ class DetailViewModel(
   override fun onCleared() {
     packageOperations.close()
     session.close()
-    clearApkAnalysisFile()
     discardBundleParent()
     super.onCleared()
   }
@@ -256,18 +248,13 @@ class DetailViewModel(
     if (info !== packageInfoStateFlow.value) throw CancellationException("Detail changed")
     val owner = session
     try {
-      return apkAnalysisFile?.retainApkAnalysisCache().use { read() }
+      return owner.archiveFile?.retainApkAnalysisCache().use { read() }
     } finally {
       if (owner !== session) throw CancellationException("Detail changed")
     }
   }
 
-  internal fun retainArchiveForReader() = apkAnalysisFile?.retainApkAnalysisCache()
-
-  private fun clearApkAnalysisFile() {
-    apkAnalysisFile?.releaseApkAnalysisCache()
-    apkAnalysisFile = null
-  }
+  internal fun retainArchiveForReader() = session.archiveFile?.retainApkAnalysisCache()
 
   private data class BundleArchiveParent(
     val source: String,
@@ -280,15 +267,13 @@ class DetailViewModel(
     if (!isApk || bundleArchiveParent != null) return
     val info = packageInfoStateFlow.value ?: return
     val source = loadedPackageSource ?: return
-    val file = apkAnalysisFile ?: return
+    val file = session.detachArchive() ?: return
     bundleArchiveParent = BundleArchiveParent(
       source = source,
       prepared = PrepareApkAnalysisPackageUseCase.Result.Available(file, ArchivePackage(info, packageState.unresolvedComponentFlags)),
       identity = packageState.archiveIdentity,
       displayName = packageState.archiveDisplayName
     )
-    // Transfer ownership so loading the child leaves the parent's prepared archive in place.
-    apkAnalysisFile = null
   }
 
   internal fun discardBundleParent() {
@@ -298,9 +283,8 @@ class DetailViewModel(
 
   fun loadApkPreview(url: String, attach: Boolean = false) {
     val next = DetailAnalysisTarget.Preview("preview:${url.toByteArray().sha256()}")
-    if (attach && !refreshRequired && session.target == next) return
+    if (attach && !session.refreshRequired && session.target == next) return
     val id = beginPackageLoad(next)
-    packageState.startApkPreviewMode()
     session.scope.launch {
       val result = detailPackageLoader.getApkPreviewInfo(url)
       ensureActive()
@@ -378,7 +362,7 @@ class DetailViewModel(
     val currentPackageInfo = packageInfo
     session.statistics = session.scope.launch {
       val request = this
-      val result = try {
+      val result = runCatching {
         val analyses = withContext(Dispatchers.IO) {
           analyzeAppStatisticRules(currentPackageInfo) { progress ->
             request.launch {
@@ -389,9 +373,8 @@ class DetailViewModel(
           }
         }
         if (analyses.isEmpty()) AppStatisticAnalysisState.Empty else AppStatisticAnalysisState.Results(analyses)
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Throwable) {
+      }.getOrElse { error ->
+        if (error is CancellationException) throw error
         ensureActive()
         Timber.e(error, "Unable to analyze online statistic rules")
         AppStatisticAnalysisState.Error
@@ -404,11 +387,10 @@ class DetailViewModel(
   fun refreshOnlineStatisticRulesAvailability() {
     onlineStatisticRulesAvailabilityJob?.cancel()
     onlineStatisticRulesAvailabilityJob = viewModelScope.launch(Dispatchers.IO) {
-      _onlineStatisticRulesAvailable.value = try {
+      _onlineStatisticRulesAvailable.value = runCatching {
         analyzeAppStatisticRules.hasSelectedRules()
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Throwable) {
+      }.getOrElse { error ->
+        if (error is CancellationException) throw error
         Timber.e(error, "Unable to check online statistic rule availability")
         false
       }

@@ -19,8 +19,6 @@ class DetailPackageLoader(
   private val getInstalledAppComparisonPackageUseCase: GetInstalledAppComparisonPackageUseCase,
   private val buildPackageComparisonSnapshotItemUseCase: BuildPackageComparisonSnapshotItemUseCase
 ) {
-  val packageState = DetailPackageState()
-
   suspend fun loadAppDetailPackage(packageName: String): GetAppDetailPackageUseCase.Result {
     return getAppDetailPackage(packageName)
   }

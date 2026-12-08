@@ -13,9 +13,10 @@ class GetSnapshotPackageIconSourcesUseCase(
   suspend operator fun invoke(
     packageNames: Collection<String>
   ): Map<String, SnapshotPackageIconSource> = withContext(Dispatchers.IO) {
-    val installedApps = try {
+    val installedApps = runCatching {
       installedAppRepository.getApplicationMap()
-    } catch (_: PackageListLoadException) {
+    }.getOrElse { failure ->
+      if (failure !is PackageListLoadException) throw failure
       emptyMap()
     }
     packageNames.asSequence()

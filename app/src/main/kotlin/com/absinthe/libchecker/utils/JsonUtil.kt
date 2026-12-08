@@ -8,9 +8,10 @@ object JsonUtil {
   @PublishedApi
   internal val moshi: Moshi = Moshi.Builder().build()
 
-  inline fun <reified T> fromJson(@Language("JSON") string: String): T? = try {
+  inline fun <reified T> fromJson(@Language("JSON") string: String): T? = runCatching {
     moshi.adapter(T::class.java).fromJson(string)
-  } catch (e: Exception) {
+  }.getOrElse { e ->
+    if (e !is Exception) throw e
     e.printStackTrace()
     null
   }
@@ -19,17 +20,19 @@ object JsonUtil {
     @Language("JSON") string: String,
     rawType: Class<*>,
     vararg typeArguments: Class<*>
-  ): T? = try {
+  ): T? = runCatching {
     moshi.adapter<T>(Types.newParameterizedType(rawType, *typeArguments)).fromJson(string)
-  } catch (e: Exception) {
+  }.getOrElse { e ->
+    if (e !is Exception) throw e
     e.printStackTrace()
     null
   }
 
   @Language("JSON")
-  inline fun <reified T> toJson(value: T?): String? = try {
+  inline fun <reified T> toJson(value: T?): String? = runCatching {
     moshi.adapter(T::class.java).toJson(value)
-  } catch (e: Exception) {
+  }.getOrElse { e ->
+    if (e !is Exception) throw e
     e.printStackTrace()
     null
   }

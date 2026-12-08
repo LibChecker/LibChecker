@@ -2,25 +2,16 @@ package com.absinthe.libchecker.utils.manifest;
 
 import androidx.collection.ArrayMap;
 
-import com.absinthe.libchecker.compat.IZipFile;
-import com.absinthe.libchecker.compat.ZipFileCompat;
-
-import org.apache.commons.io.IOUtils;
-
-import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.function.Supplier;
-import java.util.zip.ZipEntry;
 
 import pxb.android.Res_value;
 import pxb.android.axml.AxmlReader;
 import pxb.android.axml.AxmlVisitor;
 import pxb.android.axml.NodeVisitor;
-import timber.log.Timber;
 
 
 public class ManifestReader {
@@ -87,36 +78,11 @@ public class ManifestReader {
   }
 
   public static byte[] getBytesFromInputStream(InputStream inputStream, long entrySize) {
-    if (entrySize > MAX_MANIFEST_BYTES) return null;
-    try {
-      if (entrySize >= 0) {
-        byte[] bytes = new byte[(int) entrySize];
-        new DataInputStream(inputStream).readFully(bytes);
-        return inputStream.read() == -1 ? bytes : null;
-      }
-      ByteArrayOutputStream bos = new ByteArrayOutputStream();
-      if (IOUtils.copyLarge(inputStream, bos, 0, MAX_MANIFEST_BYTES) == MAX_MANIFEST_BYTES
-          && inputStream.read() != -1) {
-        throw new IOException("Manifest exceeds size limit");
-      }
-      return bos.toByteArray();
-    } catch (Exception e) {
-      Timber.w(e);
-    }
-    return null;
+    return XmlInputKt.readManifestBytes(inputStream, entrySize);
   }
 
   public static byte[] readManifest(File apk) {
-    try (IZipFile zip = new ZipFileCompat(apk)) {
-      ZipEntry entry = zip.getEntry("AndroidManifest.xml");
-      if (entry == null || entry.getSize() > MAX_MANIFEST_BYTES) return null;
-      try (InputStream input = zip.getInputStream(entry)) {
-        return getBytesFromInputStream(input, entry.getSize());
-      }
-    } catch (Exception e) {
-      Timber.w(e);
-      return null;
-    }
+    return XmlInputKt.readArchiveManifest(apk);
   }
 
   static void acceptManifest(File apk, Supplier<NodeVisitor> visitor) {
@@ -124,17 +90,7 @@ public class ManifestReader {
   }
 
   static void acceptManifest(byte[] bytes, Supplier<NodeVisitor> visitor) {
-    if (bytes == null || bytes.length > MAX_MANIFEST_BYTES) return;
-    try {
-      new AxmlReader(bytes).accept(new AxmlVisitor() {
-        @Override
-        public NodeVisitor child(String ns, String name) {
-          return visitor.get();
-        }
-      });
-    } catch (Exception e) {
-      Timber.w(e);
-    }
+    XmlInputKt.visitManifest(bytes, visitor);
   }
 
   private boolean contains(String name) {

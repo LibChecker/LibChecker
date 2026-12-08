@@ -64,7 +64,7 @@ internal class AppInfoPackageShareController(private val activity: FragmentActiv
   }
 
   private fun launchAction(ready: State.Ready) {
-    try {
+    runCatching {
       if (ready.export) {
         exportDocument.launch(ready.action.exportIntent)
         GlobalValues.longTapShareButtonTip = true
@@ -77,7 +77,8 @@ internal class AppInfoPackageShareController(private val activity: FragmentActiv
         val tag = AppInfoBottomSheetDialogFragment::class.java.name
         (activity.supportFragmentManager.findFragmentByTag(tag) as? AppInfoBottomSheetDialogFragment)?.dismiss()
       }
-    } catch (error: Exception) {
+    }.onFailure { error ->
+      if (error !is Exception) throw error
       if (ready.export) operations.destination(null)
       Timber.w(error, "Cannot start APK action")
       showFailure()

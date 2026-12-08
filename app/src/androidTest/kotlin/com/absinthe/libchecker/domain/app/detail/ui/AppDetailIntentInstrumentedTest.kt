@@ -540,26 +540,19 @@ class AppDetailIntentInstrumentedTest {
   }
 
   private fun clickMenuItem(text: String) {
-    val deadline = SystemClock.uptimeMillis() + 20_000
-    while (SystemClock.uptimeMillis() < deadline) {
-      val root = instrumentation.uiAutomation.rootInActiveWindow
-      for (node in root?.findAccessibilityNodeInfosByText(text).orEmpty()) {
-        if (!node.isVisibleToUser || node.text?.toString() != text) continue
-        val bounds = Rect().also(node::getBoundsInScreen)
-        val down = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-          val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
-          try {
-            instrumentation.sendPointerSync(event)
-          } finally {
-            event.recycle()
-          }
+    awaitUi("No actionable row for $text") {
+      WindowInspectorCompat.getGlobalWindowViews().asSequence()
+        .filterIsInstance<ViewGroup>()
+        .flatMap { it.descendants.filterIsInstance<ListView>() }
+        .any { menu ->
+          val row = menu.children.filterIsInstance<TextView>().firstOrNull {
+            it.isShown && it.isEnabled && it.text.toString() == text && it.getGlobalVisibleRect(Rect())
+          } ?: return@any false
+          val position = menu.getPositionForView(row)
+          position >= 0 && menu.adapter.isEnabled(position) &&
+            menu.performItemClick(row, position, menu.getItemIdAtPosition(position))
         }
-        return
-      }
-      SystemClock.sleep(100)
     }
-    error("No actionable row for $text")
   }
 
   @Test

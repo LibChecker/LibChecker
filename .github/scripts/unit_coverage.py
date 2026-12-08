@@ -63,6 +63,7 @@ def require_architecture_tests(suites):
     expected = {
         "architecture.ArchitectureTest": {
             "productionBoundaries",
+            "rejectsDataAndUiDependenciesInUseCases",
             "detectsPersistenceInsideLambda",
             "rejectsJavaViewField",
             "distinguishesRetiredPackagesAndDaoAccessFromEntityBinding",

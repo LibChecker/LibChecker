@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
@@ -12,55 +11,35 @@ import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.annotation.ET_NOT_SET
 import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.AbilityType
-import com.absinthe.libchecker.constant.Constants.ERROR
-import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
-import com.absinthe.libchecker.constant.Constants.NO_LIBS
-import com.absinthe.libchecker.constant.Constants.OVERLAY
 import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.DISABLED
 import com.absinthe.libchecker.domain.app.detail.model.EXPORTED
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.NativeLibraryItemDisplayData
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_ACTIVITY_NAMES
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_CHIP_LIST
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_LIBS
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_RULE_MATCH
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PARSE_SELECTED_ABI
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SOURCE_LIBS
-import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SUPPORTS_16KB
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.utils.IntentFilterUtils
-import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.ParsedIntentFilter
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getArchiveSignatures
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getSignatures
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import com.absinthe.libchecker.utils.extensions.getStatefulPermissionsList
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
 import com.absinthe.libchecker.utils.harmony.ApplicationDelegate
-import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import com.absinthe.rulesbundle.Rule
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -70,10 +49,7 @@ import ohos.bundle.AbilityInfo
 import ohos.bundle.IBundleManager
 import timber.log.Timber
 
-private const val NATIVE_ACTIVITY_CLASS_NAME = "android.app.NativeActivity"
-private const val NATIVE_ACTIVITY_LIB_NAME_METADATA = "android.app.lib_name"
 private const val NATIVE_ACTIVITY_LABEL = "NativeActivity"
-private const val ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY = "zygotePreloadNativeLib"
 private const val ZYGOTE_PRELOAD_NATIVE_LIB_LABEL = "PRELOAD"
 private const val LIVE_UPDATE_NOTIFICATION_PERMISSION = "android.permission.POST_PROMOTED_NOTIFICATIONS"
 
@@ -81,8 +57,10 @@ class DetailContentResolver(
   private val context: Context,
   private val installedAppRepository: InstalledAppRepository
 ) {
+  private val nativeReader = DetailNativeLibraryReader(installedAppRepository)
+  private val componentReader = DetailComponentReader(installedAppRepository)
 
-  @Volatile private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
+  internal fun fresh() = DetailContentResolver(context, installedAppRepository)
 
   fun getNativeLibraries(
     packageInfo: PackageInfo,
@@ -90,52 +68,19 @@ class DetailContentResolver(
     isApk: Boolean,
     isApkPreview: Boolean,
     abi: Int
-  ): AppDetailNativeLibraries = traceDetailSection(TRACE_DETAIL_NATIVE_LIBS) {
-    val specifiedAbi = if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) abi else null
-    val parseElf = !isApkPreview
-    val selectedAbiTab = ABI_STRING_MAP[abi % MULTI_ARCH]
-    val parseElfForAbi = abi.takeIf {
-      parseElf && specifiedAbi == null && selectedAbiTab != null
-    }
-    val itemsByAbi = traceDetailSection(TRACE_DETAIL_SOURCE_LIBS) {
-      if (!isApkPreview && apkPreviewInfo == null) {
-        NativeLibraryAnalyzer.getSourceLibs(
-          packageInfo = packageInfo,
-          specifiedAbi = specifiedAbi,
-          parseElf = false,
-          parseElfForAbi = parseElfForAbi
-        )
-      } else {
-        apkPreviewInfo?.nativeLibs.orEmpty().map {
-          ABI_STRING_MAP[it.key]!! to it.value.map { value ->
-            LibStringItem(
-              name = value.first,
-              size = value.second.toLong()
-            )
-          }
-        }.toMap()
-      }
-    }
-    val selectedAbiItems = itemsByAbi[selectedAbiTab]
-    AppDetailNativeLibraries(
-      itemsByAbi = itemsByAbi,
-      selectedAbiSupports16KbPageSize = traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
-        selectedAbiItems?.let {
-          !isApkPreview && packageInfo.is16KBAligned(libs = it, isApk = isApk)
-        } ?: false
-      }
-    )
-  }
+  ): AppDetailNativeLibraries = nativeReader.getNativeLibraries(packageInfo, apkPreviewInfo, isApk, isApkPreview, abi)
 
-  suspend fun buildChipList(
-    packageInfo: PackageInfo,
+  internal suspend fun buildChipList(
+    source: AnalysisSource,
     apkPreviewInfo: ApkPreviewInfo?,
-    isApkPreview: Boolean,
     tab: String,
     items: List<LibStringItem>,
-    sortBySize: Boolean
+    sortBySize: Boolean,
+    onIncomplete: () -> Unit = {}
   ): List<LibStringItemChip> = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_CHIP_LIST) {
-    val resolvedItems = resolveNativeLibItemsForTab(
+    val packageInfo = source.info
+    val isApkPreview = source is AnalysisSource.Preview
+    val resolvedItems = nativeReader.resolveNativeLibItemsForTab(
       packageInfo = packageInfo,
       apkPreviewInfo = apkPreviewInfo,
       isApkPreview = isApkPreview,
@@ -146,16 +91,10 @@ class DetailContentResolver(
       return@traceDetailSuspendSection emptyList()
     }
 
-    val packageName = apkPreviewInfo?.packageName ?: packageInfo.packageName
-    val metadata = getNativeMetadata(packageInfo, apkPreviewInfo, isApkPreview)
+    val metadata = nativeReader.getNativeMetadata(packageInfo, apkPreviewInfo, isApkPreview, onIncomplete)
     val nativeLibNames = resolvedItems.map { it.name }
     val rulesByNativeLibName = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_RULE_MATCH) {
-      RulesRepository.getRulesWithRegex(
-        names = nativeLibNames,
-        type = NATIVE,
-        packageName = packageName,
-        nativeLibNames = nativeLibNames
-      )
+      RulesRepository.getNativeRules(nativeLibNames, source, onIncomplete)
     }
     val chipList = resolvedItems.map {
       val rule = rulesByNativeLibName[it.name]
@@ -186,222 +125,22 @@ class DetailContentResolver(
     chipList
   }
 
-  private fun resolveNativeLibItemsForTab(
-    packageInfo: PackageInfo,
-    apkPreviewInfo: ApkPreviewInfo?,
-    isApkPreview: Boolean,
-    tab: String,
-    items: List<LibStringItem>
-  ): List<LibStringItem> {
-    if (
-      isApkPreview ||
-      apkPreviewInfo != null ||
-      items.none { it.elfInfo.elfType == ET_NOT_SET }
-    ) {
-      return items
-    }
-
-    val abi = STRING_ABI_MAP[tab] ?: return items
-    return traceDetailSection(TRACE_DETAIL_PARSE_SELECTED_ABI) {
-      NativeLibraryAnalyzer.getSourceLibs(
-        packageInfo = packageInfo,
-        specifiedAbi = abi,
-        parseElf = true
-      )[tab]?.takeIf { it.isNotEmpty() } ?: items
-    }
-  }
-
-  private fun getNativeActivityLibNames(packageInfo: PackageInfo, isApkPreview: Boolean): Set<String> {
-    if (isApkPreview) {
-      return emptySet()
-    }
-    val activityPackageInfo = if (packageInfo.activities != null) {
-      packageInfo
-    } else {
-      installedAppRepository.getPackageInfo(
-        packageInfo.packageName,
-        PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA,
-        resolveFrozenArchiveInfo = false
-      )
-    } ?: return emptySet()
-
-    return activityPackageInfo.activities.orEmpty()
-      .asSequence()
-      .filter { it.name == NATIVE_ACTIVITY_CLASS_NAME }
-      .mapNotNull { it.metaData?.getString(NATIVE_ACTIVITY_LIB_NAME_METADATA) }
-      .filter { it.isNotBlank() }
-      .map { it.toNativeLibFileName() }
-      .toSet()
-  }
-
-  private fun getNativeMetadata(
-    packageInfo: PackageInfo,
-    apkPreviewInfo: ApkPreviewInfo?,
-    isApkPreview: Boolean
-  ): NativeMetadata {
-    val sourceFile = packageInfo.applicationInfo?.sourceDir?.let(::File)
-    val cacheKey = NativeMetadataCacheKey(
-      packageName = apkPreviewInfo?.packageName ?: packageInfo.packageName,
-      lastUpdateTime = packageInfo.lastUpdateTime,
-      sourcePath = sourceFile?.absolutePath,
-      sourceLength = sourceFile?.length() ?: 0L,
-      sourceLastModified = sourceFile?.lastModified() ?: 0L,
-      isApkPreview = isApkPreview
-    )
-    nativeMetadataCache?.takeIf { it.first == cacheKey }?.let { return it.second }
-
-    val metadata = NativeMetadata(
-      nativeActivityLibNames = traceDetailSection(TRACE_DETAIL_NATIVE_ACTIVITY_NAMES) {
-        getNativeActivityLibNames(packageInfo, isApkPreview)
-      },
-      preloadNativeLibNames = traceDetailSection(TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES) {
-        getZygotePreloadNativeLibNames(packageInfo, apkPreviewInfo)
-      }
-    )
-    nativeMetadataCache = cacheKey to metadata
-    return metadata
-  }
-
-  internal fun fresh() = DetailContentResolver(context, installedAppRepository)
-
-  private fun getZygotePreloadNativeLibNames(
-    packageInfo: PackageInfo,
-    apkPreviewInfo: ApkPreviewInfo?
-  ): Set<String> {
-    if (!OsUtils.atLeastCinnamonBun()) {
-      return emptySet()
-    }
-
-    val preloadNativeLib = apkPreviewInfo?.appProps?.get(ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY)
-      ?: packageInfo.applicationInfo?.sourceDir?.let { sourceDir ->
-        runCatching {
-          ApplicationReader.getManifestProperties(File(sourceDir))[ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY]?.toString()
-        }.onFailure {
-          Timber.e(it)
-        }.getOrNull()
-      }
-      ?: return emptySet()
-
-    return preloadNativeLib
-      .takeIf { it.isNotBlank() }
-      ?.let { setOf(it.toNativeLibFileName()) }
-      ?: emptySet()
-  }
-
-  private fun String.toNativeLibFileName(): String {
-    val normalizedName = trim()
-      .substringAfterLast('/')
-      .removePrefix("lib")
-      .removeSuffix(".so")
-    return "lib$normalizedName.so"
-  }
-
-  private data class NativeMetadata(
-    val nativeActivityLibNames: Set<String>,
-    val preloadNativeLibNames: Set<String>
-  )
-
-  private data class NativeMetadataCacheKey(
-    val packageName: String,
-    val lastUpdateTime: Long,
-    val sourcePath: String?,
-    val sourceLength: Long,
-    val sourceLastModified: Long,
-    val isApkPreview: Boolean
-  )
-
   suspend fun getComponentChips(
     packageInfo: PackageInfo,
     isApk: Boolean,
     unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   ): AppDetailComponentChips {
-    return getComponents(packageInfo, isApk, unresolvedFlags).toChips(
+    return componentReader.getComponents(packageInfo, isApk, unresolvedFlags).toChips(
       packageName = packageInfo.packageName,
       useIntentFilterRules = true
     )
   }
 
   suspend fun getComponentChips(previewInfo: ApkPreviewInfo): AppDetailComponentChips {
-    return getComponents(previewInfo).toChips(
+    return componentReader.getComponents(previewInfo).toChips(
       packageName = previewInfo.packageName,
       useIntentFilterRules = false
     )
-  }
-
-  private suspend fun getComponents(
-    packageInfo: PackageInfo,
-    isApk: Boolean,
-    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
-  ): AppDetailComponents = coroutineScope {
-    val intentFiltersDeferred = async(Dispatchers.IO) {
-      packageInfo.applicationInfo?.sourceDir
-        ?.let { sourceDir ->
-          IntentFilterUtils.parseComponentsFromApk(sourceDir)
-            .associateBy(
-              keySelector = { it.className },
-              valueTransform = { it.intentFilters }
-            )
-        }
-        .orEmpty()
-    }
-
-    // Each group performs independent per-component Binder reads. Keep the four narrow queries.
-    fun read(type: Int) = async(Dispatchers.IO) { packageInfo.getComponents(isApk, type, unresolvedFlags) }
-    val services = read(SERVICE)
-    val activities = read(ACTIVITY)
-    val receivers = read(RECEIVER)
-    val providers = read(PROVIDER)
-
-    AppDetailComponents(
-      services = services.await(),
-      activities = activities.await(),
-      receivers = receivers.await(),
-      providers = providers.await(),
-      intentFiltersByClassName = intentFiltersDeferred.await()
-    )
-  }
-
-  private fun getComponents(previewInfo: ApkPreviewInfo): AppDetailComponents {
-    return AppDetailComponents(
-      services = PackageUtils.getComponentList(previewInfo.packageName, previewInfo.services, true),
-      activities = PackageUtils.getComponentList(previewInfo.packageName, previewInfo.activities, true),
-      receivers = PackageUtils.getComponentList(previewInfo.packageName, previewInfo.receivers, true),
-      providers = PackageUtils.getComponentList(previewInfo.packageName, previewInfo.providers, true)
-    )
-  }
-
-  private fun PackageInfo.getComponents(
-    isApk: Boolean,
-    @LibType type: Int,
-    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
-  ): List<StatefulComponent> {
-    val components = componentInfoList(type)
-    val source = if (components?.isNotEmpty() == true || isApk) {
-      components
-    } else {
-      // Do not combine component flags here: huge apps can exceed Binder's
-      // transaction limit when a single PackageInfo carries every component.
-      installedAppRepository.getPackageInfo(packageName, PackageUtils.getComponentPackageInfoFlag(type))
-        ?.componentInfoList(type)
-    }
-
-    return PackageUtils.getComponentList(
-      packageName,
-      source,
-      isSimpleName = true,
-      includeEnabledOverrides = !isApk,
-      unresolvedFlags = unresolvedFlags
-    )
-  }
-
-  private fun PackageInfo.componentInfoList(@LibType type: Int): Array<out ComponentInfo>? {
-    return when (type) {
-      SERVICE -> services
-      ACTIVITY -> activities
-      RECEIVER -> receivers
-      PROVIDER -> providers
-      else -> null
-    }
   }
 
   private suspend fun AppDetailComponents.toChips(
@@ -722,19 +461,6 @@ class DetailContentResolver(
     }
   }
 }
-
-data class AppDetailNativeLibraries(
-  val itemsByAbi: Map<String, List<LibStringItem>>,
-  val selectedAbiSupports16KbPageSize: Boolean
-)
-
-data class AppDetailComponents(
-  val services: List<StatefulComponent>,
-  val activities: List<StatefulComponent>,
-  val receivers: List<StatefulComponent>,
-  val providers: List<StatefulComponent>,
-  val intentFiltersByClassName: Map<String, List<ParsedIntentFilter>> = emptyMap()
-)
 
 data class AppDetailComponentChips(
   val services: List<LibStringItemChip>,

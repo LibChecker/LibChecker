@@ -86,7 +86,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
       batchCalls++
       job.cancel()
     })
-    try {
+    runCatching {
       withContext(job) {
         ComputeLibReferenceUseCase(repository).buildIndex(
           ComputeLibReferenceUseCase.ReferenceConfig(
@@ -96,7 +96,8 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
           progress::add
         )
       }
-    } catch (_: CancellationException) {
+    }.onFailure { failure ->
+      if (failure !is CancellationException) throw failure
       // The synchronous batch completes, then cancellation must propagate.
     }
     assertEquals(1, batchCalls)

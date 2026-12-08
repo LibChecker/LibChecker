@@ -22,10 +22,10 @@ class RuleBundleStore(
   private val writePointer: (File, ByteArray) -> Unit = { file, bytes ->
     val atomic = AtomicFile(file)
     val stream = atomic.startWrite()
-    try {
+    runCatching {
       stream.write(bytes)
       atomic.finishWrite(stream)
-    } catch (failure: Throwable) {
+    }.getOrElse { failure ->
       atomic.failWrite(stream)
       throw failure
     }

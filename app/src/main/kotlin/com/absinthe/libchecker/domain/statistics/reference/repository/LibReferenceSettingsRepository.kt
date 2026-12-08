@@ -10,9 +10,9 @@ interface LibReferenceSettingsRepository {
   var pinchHintShown: Boolean
   val showSystemApps: Boolean
   val colorfulRuleIcon: Boolean
-  val thresholdChanges: Flow<Int>
-  val showSystemAppsChanges: Flow<Unit>
-  val colorfulRuleIconChanges: Flow<Boolean>
+  val thresholdValues: Flow<Int>
+  val showSystemAppsValues: Flow<Boolean>
+  val colorfulRuleIconValues: Flow<Boolean>
 
   suspend fun setThreshold(threshold: Int)
 }
