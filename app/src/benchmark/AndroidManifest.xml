@@ -6,6 +6,11 @@
     <profileable android:shell="true" />
 
     <activity
+      android:name=".SnapshotBenchmarkActivity"
+      android:exported="true"
+      android:permission="android.permission.DUMP" />
+
+    <activity
       android:name=".domain.statistics.chart.ui.ChartActivity"
       android:exported="true"
       tools:node="merge" />
