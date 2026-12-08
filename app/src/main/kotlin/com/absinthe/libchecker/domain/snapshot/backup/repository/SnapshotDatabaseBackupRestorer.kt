@@ -10,5 +10,6 @@ interface SnapshotDatabaseBackupRestorer {
 data class SnapshotDatabaseBackupRestoreResult(
   val success: Boolean,
   val message: String,
-  val exitCode: Int
+  val exitCode: Int,
+  val requiresRestart: Boolean
 )

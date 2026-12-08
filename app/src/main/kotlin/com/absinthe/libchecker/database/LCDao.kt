@@ -20,6 +20,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface LCDao {
+  @Transaction
+  suspend fun restoreSnapshotArchive(block: suspend () -> Unit) {
+    block()
+  }
 
   // Item Table
   @Query("SELECT * from item_table ORDER BY label ASC")

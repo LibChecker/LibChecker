@@ -1,0 +1,118 @@
+package com.absinthe.libchecker.domain.snapshot.detail.ui
+
+import android.content.Context
+import android.widget.TextView
+import androidx.core.content.FileProvider
+import androidx.core.view.descendants
+import androidx.room3.Room
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
+import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.LCDatabase
+import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.BackupSnapshotArchiveToUriUseCase
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArchiveFromUriUseCase
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
+import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.koin.core.context.GlobalContext
+
+class SnapshotRoundTripJourneyTest {
+  private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+  @get:Rule
+  val temporary = TemporaryFolder(context.cacheDir)
+
+  @Test
+  fun capturedVersionsRemainVisibleAfterExportAndImport() = runBlocking {
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val dao = database.lcDao()
+      val selection = object : SnapshotSelectionRepository {
+        override var currentTimestamp = 0L
+      }
+      val repository = LocalSnapshotRepository(dao, selection)
+      val refresh = RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
+      val baseline = SnapshotCaptureBaseline(File(temporary.root, "baseline"))
+      val koin = GlobalContext.get()
+      val settings = object : SnapshotSettingsRepository by koin.get<SnapshotSettingsRepository>() {
+        override var autoRemoveThreshold = 0
+      }
+      val capture = CaptureInstalledSnapshotUseCase(
+        context.packageManager,
+        repository,
+        koin.get(),
+        SnapshotSelection(selection),
+        settings,
+        refresh,
+        baseline
+      )
+      // Scan the installed APK while controlling only the update metadata.
+      val name = context.packageName
+      for (time in listOf(10L, 20L)) {
+        val info = context.packageManager.getPackageInfo(name, 0)
+        info.versionName = "fixture-$time"
+        info.lastUpdateTime = time
+        capture(CaptureInstalledSnapshotUseCase.Request(listOf(info), false, emptyMap(), time)) {}
+      }
+      suspend fun compare() = requireNotNull(
+        CompareSnapshotItemsUseCase()(repository.getSnapshot(10, name), repository.getSnapshot(20, name), emptySet())
+      )
+      val before = compare()
+      assertEquals("fixture-10", before.versionNameDiff.old)
+      assertEquals("fixture-20", before.versionNameDiff.new)
+      val archive = SnapshotArchiveUseCase(repository, ProtoSnapshotArchiveCodec(), refresh, baseline, dao::restoreSnapshotArchive)
+      val uri = FileProvider.getUriForFile(context, "$name.fileprovider", temporary.newFile("history.lcss"))
+      val export = BackupSnapshotArchiveToUriUseCase(context.contentResolver, archive)
+      val restore = RestoreSnapshotArchiveFromUriUseCase(context.contentResolver, archive)
+      assertEquals(SnapshotArchiveBackupResult.Success(2), export(uri))
+      repository.retainLatestSnapshots(0)
+      assertEquals(emptyMap<Long, Int>(), repository.getSnapshotCountsByTimestamp())
+      assertEquals(20L, restore(uri)?.latestTimeStamp)
+      val restored = compare()
+      assertEquals(before, restored)
+      verifyDetail(context, restored)
+    } finally {
+      database.close()
+    }
+  }
+
+  private suspend fun verifyDetail(context: Context, item: SnapshotDiffItem) {
+    val directory = File(context.cacheDir, "snapshot_details")
+    val id = FileSnapshotDetailPayloadRepository(directory).save(item)
+    try {
+      ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, id)).use { scenario ->
+        withTimeout(15_000) {
+          var visible = false
+          while (!visible) {
+            scenario.onActivity { activity ->
+              val text = activity.binding.root.descendants.filterIsInstance<TextView>()
+                .filter { it.isShown }.joinToString { it.text }
+              visible = activity.requirePackageName() == item.packageName && "fixture-10" in text && "fixture-20" in text
+            }
+            if (!visible) delay(50)
+          }
+        }
+      }
+    } finally {
+      File(directory, id).delete()
+    }
+  }
+}

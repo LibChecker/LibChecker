@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.database.backup
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.system.Os
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -150,7 +152,7 @@ class RoomBackup(private val context: Context) {
     }
   }
 
-  fun restore() {
+  suspend fun restore(validate: suspend (File, Int) -> Unit = { _, _ -> }) {
     if (enableLogDebug) {
       Timber.d("Starting database restore")
     }
@@ -159,7 +161,7 @@ class RoomBackup(private val context: Context) {
     }
 
     when (backupLocation) {
-      BACKUP_FILE_LOCATION_CUSTOM_FILE -> doRestore(requireNotNull(backupLocationCustomFile))
+      BACKUP_FILE_LOCATION_CUSTOM_FILE -> doRestore(requireNotNull(backupLocationCustomFile), validate)
 
       else -> complete(
         success = false,
@@ -293,7 +295,8 @@ class RoomBackup(private val context: Context) {
     }
   }
 
-  private fun doRestore(source: File) {
+  private suspend fun doRestore(source: File, validate: suspend (File, Int) -> Unit) {
+    var closed = false
     try {
       if (source.exists().not()) {
         complete(
@@ -320,12 +323,29 @@ class RoomBackup(private val context: Context) {
         return
       }
 
-      roomDatabase?.close()
-      val databaseFile = databaseFile()
-      databaseFile.parentFile?.mkdirs()
-      deleteDatabaseSidecars(databaseFile)
-      source.copyTo(databaseFile, overwrite = true)
-      deleteDatabaseSidecars(databaseFile)
+      val target = databaseFile()
+      val directory = requireNotNull(target.parentFile)
+      directory.mkdirs()
+      val staged = File.createTempFile("restore-", ".sqlite3", directory)
+      try {
+        staged.outputStream().use { output ->
+          source.inputStream().use { it.copyTo(output) }
+          output.fd.sync()
+        }
+        val version = SQLiteDatabase.openDatabase(staged.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+          if (!db.isDatabaseIntegrityOk) throw IOException("Corrupt SQLite backup")
+          db.version
+        }
+        validate(staged, version)
+        removeClosedSidecars(staged)
+        checkpointDatabase()
+        closed = true
+        requireNotNull(roomDatabase).close()
+        removeClosedSidecars(target)
+        Os.rename(staged.path, target.path)
+      } finally {
+        context.deleteDatabase(staged.name)
+      }
 
       if (enableLogDebug) {
         Timber.d("Database restored from $source")
@@ -340,7 +360,7 @@ class RoomBackup(private val context: Context) {
       complete(
         success = false,
         message = e.message ?: "Database restore failed",
-        exitCode = OnCompleteListener.EXIT_CODE_ERROR
+        exitCode = if (closed) OnCompleteListener.EXIT_CODE_REOPEN_ORIGINAL_DATABASE else OnCompleteListener.EXIT_CODE_ERROR
       )
     }
   }
@@ -388,14 +408,15 @@ class RoomBackup(private val context: Context) {
     }
   }
 
-  private fun deleteDatabaseSidecars(databaseFile: File) {
-    listOf("-wal", "-shm", "-journal")
-      .map { suffix -> File("${databaseFile.absolutePath}$suffix") }
-      .forEach { sidecar ->
-        if (sidecar.exists() && sidecar.delete().not()) {
-          Timber.w("Failed to delete database sidecar: $sidecar")
-        }
-      }
+  private fun removeClosedSidecars(database: File) {
+    val wal = File(database.path + "-wal")
+    val journal = File(database.path + "-journal")
+    if (wal.length() > 0 || journal.length() > 0) {
+      throw IOException("Database still has pending journal data")
+    }
+    for (file in listOf(wal, journal, File(database.path + "-shm"))) {
+      if (file.exists() && !file.delete()) throw IOException("Cannot remove database sidecar: $file")
+    }
   }
 
   private fun File.hasSqliteHeader(): Boolean {

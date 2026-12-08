@@ -34,24 +34,24 @@ abstract class LCDatabase : RoomDatabase() {
   companion object {
     const val DATABASE_NAME = "lc_database"
 
-    private val INSTANCE: LCDatabase by lazy {
-      Room.databaseBuilder(
-        LibCheckerApp.app,
-        LCDatabase::class.java,
-        DATABASE_NAME
+    private val INSTANCE: LCDatabase by lazy { openDatabase(DATABASE_NAME) }
+
+    internal fun openDatabase(name: String): LCDatabase = Room.databaseBuilder(
+      LibCheckerApp.app,
+      LCDatabase::class.java,
+      name
+    )
+      .setQueryCoroutineContext(Dispatchers.IO)
+      .addMigrations(
+        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+        MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
+        MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+        MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+        MIGRATION_19_20, MIGRATION_20_21, MIGRATION_22_23, MIGRATION_24_25
       )
-        .setQueryCoroutineContext(Dispatchers.IO)
-        .addMigrations(
-          MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
-          MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-          MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
-          MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
-          MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-          MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-          MIGRATION_19_20, MIGRATION_20_21, MIGRATION_22_23, MIGRATION_24_25
-        )
-        .build()
-    }
+      .build()
 
     fun getDatabase(): LCDatabase = INSTANCE
 
@@ -218,8 +218,8 @@ abstract class LCDatabase : RoomDatabase() {
 
     private val MIGRATION_13_14: Migration = object : Migration(13, 14) {
       override suspend fun migrate(connection: SQLiteConnection) {
-        // Remove the old table
-        connection.execSQL("DROP TABLE rules_table")
+        // Only databases upgraded from v12 have this table in v13.
+        connection.execSQL("DROP TABLE IF EXISTS rules_table")
       }
     }
 

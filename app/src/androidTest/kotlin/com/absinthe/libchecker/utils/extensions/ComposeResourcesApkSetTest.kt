@@ -6,7 +6,13 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.descendants
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
@@ -29,6 +35,8 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItemNameDisplay.
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
@@ -41,7 +49,9 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -69,6 +79,64 @@ class ComposeResourcesApkSetTest {
   @After
   fun tearDown() {
     shell("rm -rf ${directory.path}")
+  }
+
+  @Test
+  fun missingLabelAndIconStillExposeArchiveIdentity() {
+    val file = write("minimal.apk", apk(packageName, version = 42))
+    val info = requireNotNull(GetArchivePackageInfoUseCase()(file))
+    val manager = instrumentation.targetContext.packageManager
+    assertEquals(packageName, info.packageName)
+    assertEquals(42L, info.longVersionCode)
+    assertEquals(packageName, info.getAppName(manager))
+    assertNotNull(requireNotNull(info.applicationInfo).loadIcon(manager))
+  }
+
+  @Test
+  fun harmonyModuleWithoutAndroidManifestDoesNotMasqueradeAsAnApk() {
+    val module = zip(
+      mapOf(
+        "module.json" to """{"app":{"bundleName":"example.harmony"},"module":{"name":"entry","type":"entry"}}""".toByteArray(),
+        "ets/modules.abc" to byteArrayOf(0),
+        "libs/arm64-v8a/libflutter.so" to byteArrayOf(1)
+      )
+    )
+    assertNull(GetArchivePackageInfoUseCase()(write("entry.hap", module)))
+  }
+
+  @Test
+  fun openingApksShowsSplitLibraryAndMatchedRule() = runBlocking {
+    val expectedLabel = InstrumentationRegistry.getArguments().getString("expectedFlutterLabel", "Flutter")
+    val context = instrumentation.targetContext
+    val file = File.createTempFile("split-analysis-", ".apks", context.cacheDir)
+    try {
+      val split = apk(packageName, "config.resources", extraEntries = mapOf("lib/$ARMV8_STRING/libflutter.so" to "fixture"))
+      file.writeBytes(zip(mapOf("base.apk" to apk(packageName), "split_config.resources.apk" to split)))
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      val intent = Intent(Intent.ACTION_VIEW, uri, context, ApkDetailActivity::class.java)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+      ActivityScenario.launch<ApkDetailActivity>(intent).use { scenario ->
+        var observed = ""
+        val loaded = withTimeoutOrNull(20_000) {
+          var matched = false
+          while (!matched) {
+            scenario.onActivity { activity ->
+              val model = ViewModelProvider(activity)[DetailViewModel::class.java]
+              val content = activity.findViewById<ViewGroup>(android.R.id.content)
+              val labels = content.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+              observed = "${model.packageInfoStateFlow.value?.packageName} ${model.tabs.state.value} $labels"
+              matched = model.isPackageInfoAvailable() && model.packageName() == packageName &&
+                labels.any { "libflutter.so" in it } && labels.any { expectedLabel in it }
+            }
+            if (!matched) delay(50)
+          }
+          true
+        }
+        assertTrue(observed, loaded == true)
+      }
+    } finally {
+      file.delete()
+    }
   }
 
   @Test

@@ -42,6 +42,7 @@ class CaptureInstalledSnapshotReuseTest {
     return PackageInfo().apply {
       packageName = "com.example"
       versionCode = 1
+      firstInstallTime = 1
       lastUpdateTime = 2
       applicationInfo = ApplicationInfo().apply {
         sourceDir = apk.path
