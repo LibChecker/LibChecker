@@ -1,16 +1,22 @@
 package com.absinthe.libchecker.domain.app.list.export
 
+import android.content.pm.PackageInfo
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
+import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
+import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
+import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal suspend fun readExportBuildFeatures(
-  sourceDir: String?,
+  packageInfo: PackageInfo,
   issues: ExportIssues,
   loadHints: () -> KotlinVersionInferenceHints?
 ): BuildFeaturesExport {
@@ -18,33 +24,32 @@ internal suspend fun readExportBuildFeatures(
   context.ensureActive()
   val checkCancelled = context::ensureActive
   val features = issues.read("build metadata") {
-    val apk = File(requireNotNull(sourceDir))
-    ZipFileCompat(apk).use { zip ->
-      val usage = KotlinComposeEvidenceReader.readUsage(zip, checkCancelled)
-      if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
-      if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
-      val kotlin = KotlinComposeEvidenceReader.readKotlinMetadata(
-        apk = apk,
-        zip = zip,
-        inferVersion = usage.kotlinDetected,
-        loadInferenceHints = {
-          checkCancelled()
-          loadHints()
-        },
-        checkCancelled = checkCancelled,
+    val apk = File(requireNotNull(packageInfo.applicationInfo?.sourceDir))
+    val splits = packageInfo.evidenceSplits(installed = true)
+    val versions = PackageBuildVersions(loadHints, checkCancelled)
+    var usage = KotlinComposeUsage()
+    fun read(file: File, zip: IZipFile) {
+      usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
+      versions.readKotlin(
+        file,
+        zip,
+        inferVersion = usage.kotlinDetected || splits.isNotEmpty(),
         onReadFailure = { issues.missing.add("Kotlin metadata") }
       )
-      val compose = KotlinComposeEvidenceReader.readComposeVersion(
-        zip,
-        checkCancelled,
-        onReadFailure = { issues.missing.add("Compose version") }
-      )
+      versions.readCompose(zip) { issues.missing.add("Compose version") }
+    }
+    ZipFileCompat(apk).use { zip ->
+      read(apk, zip)
+      packageInfo.visitEvidenceSplits(zip, splits, checkCancelled, { issues.missing.add("split APK") }, ::read)
+      if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
+      if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
+      val kotlin = versions.kotlin
       BuildFeaturesExport(
         kotlinDetected = usage.kotlinDetected,
-        kotlinVersion = kotlin.kotlinVersion,
+        kotlinVersion = kotlin.kotlinVersion.takeIf { usage.kotlinDetected },
         gradleVersion = kotlin.gradleVersion,
         composeDetected = usage.composeDetected,
-        composeVersion = compose?.value,
+        composeVersion = versions.compose,
         agpVersion = issues.read("AGP version") { zip.readAgpVersion() },
         appMetadataVersion = null
       )

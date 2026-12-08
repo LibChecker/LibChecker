@@ -7,6 +7,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.utils.extensions.getVersionCode
@@ -48,7 +49,11 @@ class AppListFlipLifecycleInstrumentedTest {
           hasItems = { true },
           initialize = { installed.getApplicationList(true).any { it.packageName == target } },
           sync = { error("Reload must not fall back to incremental sync") },
-          clearInitializationMarker = {},
+          initialization = object : AppListInitializationStore {
+            override var hasInitializedList = true
+            override val needsHarmonyInitialization = false
+            override fun markHarmonyInitialized() = error("Unexpected Harmony initialization")
+          },
           observeLoading = koin.get()
         )
         store.put("reload", coordinator)

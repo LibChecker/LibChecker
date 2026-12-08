@@ -24,7 +24,7 @@ object Features {
 
 // Reserved persistence bit. Rotate it when evidence rules change so old rows are
 // refreshed in normal batches, including after restoring an older database.
-internal const val CURRENT_FEATURE_SCAN = 1 shl 29
+internal const val CURRENT_FEATURE_SCAN = 1 shl 30
 
 enum class FeatureScanStatus { COMPLETE, RETRY, BUDGET_EXHAUSTED }
 

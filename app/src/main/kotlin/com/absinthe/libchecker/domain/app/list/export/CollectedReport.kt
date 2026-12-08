@@ -52,7 +52,8 @@ internal suspend fun buildReport(
     buildComponents(packageInfo, reader, parsedActions)
   }
   val buildFeatures = profiler.measure(ExportStage.BUILD_FEATURES, packageProfile) {
-    readExportBuildFeatures(packageInfo.applicationInfo?.sourceDir, issues) { reader.inferenceHints(packageInfo) }
+    val source = if (packageInfo.applicationInfo?.sourceDir == null) basePackageInfo else packageInfo
+    readExportBuildFeatures(source, issues) { reader.inferenceHints(packageInfo) }
   }
   val signatures = profiler.measure(ExportStage.SIGNATURES, packageProfile) {
     buildSignatures(reader.signing() ?: packageInfo, issues)

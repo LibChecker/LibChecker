@@ -37,7 +37,7 @@ internal class AppListSyncCoordinator(
   private val initialize: suspend ((Int) -> Unit) -> Boolean,
   private val sync: suspend (SyncAppListChangesUseCase.Request) -> SyncAppListChangesUseCase.Result,
   observeLoading: ObserveAppListLoadingUseCase,
-  private val clearInitializationMarker: () -> Unit,
+  private val initialization: AppListInitializationStore,
   scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
   private val io: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel(scope) {
@@ -79,9 +79,31 @@ internal class AppListSyncCoordinator(
     runCatching(start).onFailure { Timber.w(it, "Feature initialization failed") }
   }
 
+  val isFirstLaunch get() = !initialization.hasInitializedList
+
+  val needsInitialScan get() = !appListInitialized && isFirstLaunch
+
+  fun initializeIfNeeded() {
+    if (needsInitialScan) initItems()
+  }
+
+  fun onListDisplayed() {
+    if (appListInitialized && isFirstLaunch) initialization.hasInitializedList = true
+  }
+
+  fun onPermissionRequired() {
+    initialization.hasInitializedList = false
+  }
+
+  fun initializeHarmonyIfNeeded(start: () -> Unit) {
+    if (!initialization.needsHarmonyInitialization) return
+    start()
+    initialization.markHarmonyInitialized()
+  }
+
   fun reloadApps() {
     if (initializing) return
-    clearInitializationMarker()
+    initialization.hasInitializedList = false
     initItems()
     emit(Effect.ShowApps)
   }

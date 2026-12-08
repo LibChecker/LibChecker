@@ -82,7 +82,6 @@ val appListModule = module {
 
   viewModel {
     val apps = get<AppListRepository>()
-    val markers = get<InstallMarkerStore>()
     val initialize = get<InitializeAppListUseCase>()
     val sync = get<SyncAppListChangesUseCase>()
     AppListSyncCoordinator(
@@ -91,7 +90,7 @@ val appListModule = module {
       hasItems = apps::hasItems,
       initialize = initialize::invoke,
       sync = sync::invoke,
-      clearInitializationMarker = { markers.clear(InstallMarkerStore.Marker.APP_LIST_INITIALIZED) },
+      initialization = get<InstallMarkerStore>(),
       observeLoading = get()
     )
   }

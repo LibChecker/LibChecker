@@ -39,6 +39,21 @@ class StreamingDexClassScannerTest {
   }
 
   @Test
+  fun reusesDescriptorStorageAcrossLongShortAndUnicodeNames() {
+    val longName = "La/${"x".repeat(512)};"
+    val dex = createDex(
+      *listOf(longName, "Lb;", "L工具/类;").map {
+        ImmutableClassDef(it, 1, "Ljava/lang/Object;", null, null, null, null, null)
+      }.toTypedArray()
+    )
+    val patterns = listOf(longName, "Lb;", "Lb;x*", "L工具/*", "*")
+    assertEquals(
+      listOf(longName, "Lb;", "L工具/*", "*"),
+      StreamingDexClassScanner.findClasses(dex.inputStream(), patterns)
+    )
+  }
+
+  @Test
   fun findsDefinedExactAndPrefixClassesButNotReferencedTypes() {
     val dex = createDex(
       ImmutableClassDef(

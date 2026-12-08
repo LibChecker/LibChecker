@@ -6,9 +6,9 @@ import android.os.SystemClock
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.OutputStream
 import java.util.Date
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,6 +29,9 @@ object LcAppsExporter {
     val exportStartedAt = SystemClock.elapsedRealtime()
     val appContext = context.applicationContext
     val packages = installedAppRepository.getApplicationList()
+    // Scale the window down on smaller heaps. This is a scheduling heuristic,
+    // since DEX and icon allocations vary by package.
+    val parallelism = (Runtime.getRuntime().maxMemory() / (64L * 1024 * 1024)).coerceIn(1L, 8L).toInt()
     val profiler = ExportProfiler(packages.size)
     currentCoroutineContext().ensureActive()
     if (packages.isEmpty()) throw NoAppsToExport()
@@ -46,7 +49,7 @@ object LcAppsExporter {
     updateProgress(0)
     LcAppsArchiveWriter(outputStream).use { archive ->
       val iconEntries = profiler.measure(ExportStage.ICONS) {
-        writeIcons(icons, archive, packages, profiler) {
+        writeIcons(icons, archive, packages, parallelism, profiler) {
           completed++
           updateProgress(completed * 40 / packages.size)
         }
@@ -54,31 +57,23 @@ object LcAppsExporter {
 
       archive.writeReports { jsonWriter ->
         val analyzedAt = Date(System.currentTimeMillis()).toIsoString()
-        packages.withIndex().chunked(REPORT_BATCH_SIZE).forEach { batch ->
-          currentCoroutineContext().ensureActive()
-          val reports = coroutineScope {
-            batch.map { (index, packageInfo) ->
-              async {
-                buildReport(
-                  context = appContext,
-                  packageSource = packageSource,
-                  buildAppExportNativeLibraries = buildAppExportNativeLibraries,
-                  basePackageInfo = packageInfo,
-                  iconEntry = iconEntries[index],
-                  analyzedAt = analyzedAt,
-                  profiler = profiler
-                )
-              }
-            }.awaitAll()
+        processInOrder(packages, parallelism, { index, packageInfo ->
+          buildReport(
+            context = appContext,
+            packageSource = packageSource,
+            buildAppExportNativeLibraries = buildAppExportNativeLibraries,
+            basePackageInfo = packageInfo,
+            iconEntry = iconEntries[index],
+            analyzedAt = analyzedAt,
+            profiler = profiler
+          )
+        }) { report ->
+          profiler.measure(ExportStage.WRITE_JSON) {
+            writeReport(jsonWriter, report.report)
+            if (report.partial) partialCount++
           }
-          reports.forEach { report ->
-            profiler.measure(ExportStage.WRITE_JSON) {
-              writeReport(jsonWriter, report.report)
-              if (report.partial) partialCount++
-            }
-            completed++
-            updateProgress(40 + (completed - packages.size) * 55 / packages.size)
-          }
+          completed++
+          updateProgress(40 + (completed - packages.size) * 55 / packages.size)
         }
       }
     }
@@ -94,33 +89,44 @@ object LcAppsExporter {
     icons: ExportIconSource,
     archive: LcAppsArchiveWriter,
     packages: List<PackageInfo>,
+    parallelism: Int,
     profiler: ExportProfiler,
     onIconProcessed: suspend () -> Unit
   ): List<IconEntry?> {
     val entries = MutableList<IconEntry?>(packages.size) { null }
 
-    packages.withIndex().chunked(ICON_BATCH_SIZE).forEach { batch ->
-      currentCoroutineContext().ensureActive()
-      val encodedIcons = coroutineScope {
-        batch.map { (index, packageInfo) ->
-          async {
-            encodeIcon(icons, index, packageInfo, profiler)
-          }
-        }.awaitAll()
-      }
-
-      encodedIcons.forEach { icon ->
-        currentCoroutineContext().ensureActive()
-        if (icon != null) {
-          entries[icon.index] = profiler.measure(ExportStage.ICON_WRITE) {
-            archive.writeIcon(icon.packageName, icon.index, icon.bytes)
-          }
+    processInOrder(packages, parallelism, { index, packageInfo ->
+      encodeIcon(icons, index, packageInfo, profiler)
+    }) { icon ->
+      if (icon != null) {
+        entries[icon.index] = profiler.measure(ExportStage.ICON_WRITE) {
+          archive.writeIcon(icon.packageName, icon.index, icon.bytes)
         }
-        onIconProcessed()
       }
+      onIconProcessed()
     }
 
     return entries
+  }
+
+  // Bound both active work and completed results waiting for the single ZIP writer.
+  internal suspend fun <P, T> processInOrder(
+    packages: List<P>,
+    limit: Int,
+    prepare: suspend (Int, P) -> T,
+    consume: suspend (T) -> Unit
+  ) = coroutineScope {
+    require(limit > 0)
+    val pending = ArrayDeque<Deferred<T>>()
+    for ((index, pkg) in packages.withIndex()) {
+      currentCoroutineContext().ensureActive()
+      pending.addLast(async { prepare(index, pkg) })
+      if (pending.size == limit) consume(pending.removeFirst().await())
+    }
+    while (pending.isNotEmpty()) {
+      currentCoroutineContext().ensureActive()
+      consume(pending.removeFirst().await())
+    }
   }
 
   private suspend fun encodeIcon(
@@ -154,8 +160,6 @@ object LcAppsExporter {
   }
 
   private const val SLOW_ICON_THRESHOLD_MS = 500L
-  private const val ICON_BATCH_SIZE = 8
-  private const val REPORT_BATCH_SIZE = 8
   data class ExportResult(val appCount: Int, val partialCount: Int)
   private data class EncodedIcon(
     val index: Int,
