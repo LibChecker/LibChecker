@@ -214,6 +214,10 @@ Important `:app` boundaries:
 - Keep the detail back stack bounded when users follow references from one app
   to another. Reuse the `singleTask` detail host and keep only lightweight
   return locations. Display bundle members in place with one return to their parent.
+- Scope target-specific work to `DetailAnalysisSession`. Reattach on configuration
+  changes and keep tab render generations separate from analysis identity.
+  Retain imported archives for readers outside the session. Preserve pending
+  document exports across view recreation and prune only inactive owned files.
 - Keep full-width selectable or hoverable list rows edge-to-edge. Put horizontal
   page spacing in each row's content padding, not item margins or parent-list
   horizontal padding, so selector and hover feedback have no side gaps.

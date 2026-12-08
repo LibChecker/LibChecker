@@ -21,6 +21,8 @@ COMMON = (
     "domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#backReturnsToTheAppThatOpenedReferences",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationPreservesNestedReferenceHistory",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationReattachesButExplicitReloadStartsANewAnalysis",
+    "domain.app.detail.presentation.AppPackageExportInstrumentedTest",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#unrelatedDetailRequestClearsReferenceHistory",
     "database.HistoricalMigrationInstrumentedTest",
     "database.backup.RoomBackupInstrumentedTest",
@@ -35,6 +37,7 @@ COMMON = (
 def selectors(api):
     suites = list(COMMON)
     if api >= 29:
+        suites.append("domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationResolvesStaleMemberAgainstItsParentAndFallsBackWhenMissing")
         suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")
     if api >= 31:
         suites.append("utils.extensions.ComposeResourcesApkSetTest")

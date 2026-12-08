@@ -12,7 +12,11 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
 import java.io.InputStream
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -28,6 +32,7 @@ class ExtractNativeLibraryUseCase(
   ): Result<Unit> = withContext(Dispatchers.IO) {
     Timber.d("Extract ELF: $item")
 
+    val operation = currentCoroutineContext()
     runCatching {
       if (isApkPreview) {
         error("not available in apk preview mode")
@@ -42,11 +47,12 @@ class ExtractNativeLibraryUseCase(
             packageName = packageInfo.packageName,
             elfSourcePath = elfSourcePath,
             elfFileName = item.name,
-            inputStream = inputStream
+            inputStream = inputStream,
+            operation = operation
           )
         }
       }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
   }
 
   private fun getSourceFile(packageInfo: PackageInfo, sourceApkName: String?): File {
@@ -65,15 +71,17 @@ class ExtractNativeLibraryUseCase(
     packageName: String,
     elfSourcePath: String,
     elfFileName: String,
-    inputStream: InputStream
+    inputStream: InputStream,
+    operation: CoroutineContext
   ) {
+    require(File(elfFileName).name == elfFileName && elfFileName.isNotBlank())
     val dir = buildTargetDir(packageName, elfSourcePath)
-    Timber.d("dir = $dir")
+    require(dir.split(File.separatorChar).none { it == ".." })
 
     if (OsUtils.atLeastQ()) {
-      writeElfWithMediaStore(dir, elfFileName, inputStream)
+      writeElfWithMediaStore(dir, elfFileName, inputStream, operation)
     } else {
-      writeElfToDownloads(dir, elfFileName, inputStream)
+      writeElfToDownloads(dir, elfFileName, inputStream, operation = operation)
     }
   }
 
@@ -88,9 +96,11 @@ class ExtractNativeLibraryUseCase(
   private fun writeElfWithMediaStore(
     dir: String,
     elfFileName: String,
-    inputStream: InputStream
+    inputStream: InputStream,
+    operation: CoroutineContext
   ) {
     val contentValues = ContentValues().apply {
+      put(MediaStore.MediaColumns.IS_PENDING, 1)
       put(MediaStore.MediaColumns.DISPLAY_NAME, elfFileName)
       put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
       put(
@@ -104,16 +114,24 @@ class ExtractNativeLibraryUseCase(
       contentValues
     ) ?: error("Failed to create MediaStore entry")
 
-    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-      inputStream.copyTo(outputStream)
-    } ?: error("Failed to open output stream")
+    try {
+      context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+        inputStream.copyPackageTo(outputStream, operation)
+      } ?: error("Failed to open output stream")
+      val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+      check(context.contentResolver.update(uri, published, null, null) == 1) { "Failed to publish MediaStore entry" }
+    } catch (error: Throwable) {
+      runCatching { context.contentResolver.delete(uri, null, null) }.exceptionOrNull()?.let(error::addSuppressed)
+      throw error
+    }
   }
 
   internal fun writeElfToDownloads(
     dir: String,
     elfFileName: String,
     inputStream: InputStream,
-    downloadsDir: File = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    downloadsDir: File = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+    operation: CoroutineContext = EmptyCoroutineContext
   ): File {
     val parentDir = downloadsDir.resolve(dir).takeIf { it.exists() || it.mkdirs() }
       ?: (context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(context.filesDir, Environment.DIRECTORY_DOWNLOADS))
@@ -125,10 +143,13 @@ class ExtractNativeLibraryUseCase(
         }
 
     val targetFile = parentDir.resolve(elfFileName)
-    targetFile.createNewFile()
-    targetFile.outputStream().use { outputStream ->
-      inputStream.copyTo(outputStream)
+    val temporary = File.createTempFile("elf-", ".partial", parentDir)
+    try {
+      temporary.outputStream().use { outputStream -> inputStream.copyPackageTo(outputStream, operation) }
+      check(temporary.renameTo(targetFile)) { "Failed to publish extracted library" }
+      return targetFile
+    } finally {
+      temporary.delete()
     }
-    return targetFile
   }
 }

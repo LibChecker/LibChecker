@@ -40,7 +40,6 @@ class DetailPresentationLoader(
   private val getAppDetailFeaturesUseCase: GetAppDetailFeaturesUseCase,
   private val buildAppDetailFeatureItemUseCase: BuildAppDetailFeatureItemUseCase
 ) {
-  val featureState = DetailFeatureState()
 
   fun buildAppDetailAbiLabelData(
     abi: Int,
@@ -72,20 +71,24 @@ class DetailPresentationLoader(
     packageState: DetailPackageState,
     packageInfo: PackageInfo,
     showAndroidVersion: Boolean
-  ): AppDetailHeaderExtraInfo = withContext(Dispatchers.IO) {
+  ): AppDetailHeaderExtraInfo {
     val apkPreviewInfo = packageState.apkPreviewInfo
-    val targetSdkVersion = apkPreviewInfo?.targetSdkVersion ?: packageInfo.applicationInfo?.targetSdkVersion ?: 0
-    val minSdkVersion = apkPreviewInfo?.minSdkVersion ?: packageInfo.applicationInfo?.minSdkVersion ?: 0
-    val compileSdkVersion = apkPreviewInfo?.compileSdkVersion ?: packageInfo.getCompileSdkVersion()
-    val packageSize = getAppDetailPackageSize(packageInfo, apkPreviewInfo, packageState.isApkPreview, isApk = packageState.isApk)
-    AppDetailHeaderExtraInfo(
-      targetSdkInfo = AndroidVersions.formatSdkInfo(targetSdkVersion, showAndroidVersion),
-      minSdkInfo = AndroidVersions.formatSdkInfo(minSdkVersion, showAndroidVersion),
-      compileSdkInfo = AndroidVersions.formatSdkInfo(compileSdkVersion, showAndroidVersion),
-      sizeInfo = packageSize.totalSize.sizeToString(context, showBytes = false),
-      hasSplits = packageSize.hasSplits,
-      sharedUserId = packageInfo.sharedUserId
-    )
+    val preview = packageState.isApkPreview
+    val archive = packageState.isApk
+    return withContext(Dispatchers.IO) {
+      val targetSdkVersion = apkPreviewInfo?.targetSdkVersion ?: packageInfo.applicationInfo?.targetSdkVersion ?: 0
+      val minSdkVersion = apkPreviewInfo?.minSdkVersion ?: packageInfo.applicationInfo?.minSdkVersion ?: 0
+      val compileSdkVersion = apkPreviewInfo?.compileSdkVersion ?: packageInfo.getCompileSdkVersion()
+      val packageSize = getAppDetailPackageSize(packageInfo, apkPreviewInfo, preview, isApk = archive)
+      AppDetailHeaderExtraInfo(
+        targetSdkInfo = AndroidVersions.formatSdkInfo(targetSdkVersion, showAndroidVersion),
+        minSdkInfo = AndroidVersions.formatSdkInfo(minSdkVersion, showAndroidVersion),
+        compileSdkInfo = AndroidVersions.formatSdkInfo(compileSdkVersion, showAndroidVersion),
+        sizeInfo = packageSize.totalSize.sizeToString(context, showBytes = false),
+        hasSplits = packageSize.hasSplits,
+        sharedUserId = packageInfo.sharedUserId
+      )
+    }
   }
 
   internal suspend fun loadArchiveIdentity(packageInfo: PackageInfo): ArchiveHeaderIdentity = withContext(Dispatchers.IO) {
@@ -122,6 +125,7 @@ class DetailPresentationLoader(
   }
 
   fun buildAppDetailFeatureItem(
+    featureState: DetailFeatureState,
     feature: VersionedFeature,
     currentFeatureCount: Int,
     apkAnalyticsMode: Boolean,
@@ -140,6 +144,7 @@ class DetailPresentationLoader(
 
   fun initFeatures(
     scope: CoroutineScope,
+    featureState: DetailFeatureState,
     isApk: Boolean,
     packageInfo: PackageInfo,
     features: Int
@@ -176,6 +181,7 @@ class DetailPresentationLoader(
 
   fun initAbiInfo(
     scope: CoroutineScope,
+    featureState: DetailFeatureState,
     packageInfo: PackageInfo,
     apkAnalyticsMode: Boolean
   ) = scope.launch {
@@ -186,6 +192,7 @@ class DetailPresentationLoader(
 
   fun initAbiInfo(
     scope: CoroutineScope,
+    featureState: DetailFeatureState,
     apkPreviewInfo: ApkPreviewInfo
   ) = scope.launch {
     val abiSet = apkPreviewInfo.abiSet

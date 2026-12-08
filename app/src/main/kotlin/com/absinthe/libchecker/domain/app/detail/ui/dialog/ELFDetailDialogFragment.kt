@@ -49,7 +49,7 @@ class ELFDetailDialogFragment : BaseBottomSheetViewDialogFragment<ELFInfoBottomS
   }
 
   private fun handleElfDetailResult(loadResult: ElfDetailResult) {
-    if (loadResult.packageName != packageName || loadResult.elfPath != elfPath) {
+    if (loadResult.analysisId != viewModel.analysisId || loadResult.packageName != packageName || loadResult.elfPath != elfPath) {
       return
     }
     loadResult.result.onFailure {

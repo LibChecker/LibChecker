@@ -2,12 +2,12 @@ package com.absinthe.libchecker.domain.app.packageinfo
 
 import android.content.ContentResolver
 import android.net.Uri
-import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.utils.apk.ApkArchiveCache
+import java.io.Closeable
 import java.io.File
-import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -35,17 +35,12 @@ class PrepareApkAnalysisPackageUseCase(
           // The extracted base or splits can be evicted independently of the retained archive.
           return@withContext readPackage(retained.file)
         }
-        // Keep the recognized APK filename, with a directory owned by this request.
-        val directory = File(cacheDir, "apk-${UUID.randomUUID()}")
-        if (!directory.mkdir()) {
-          throw IOException("Unable to create APK cache directory")
-        }
-        val file = File(directory, Constants.TEMP_PACKAGE)
+        val file = ApkArchiveCache.createImport(cacheDir)
         targetFile = file
         val input = contentResolver.openInputStream(uri) ?: return@withContext Result.Unreadable
         input.use {
           val fileSize = it.available()
-          val freeSize = directory.usableSpace
+          val freeSize = cacheDir.usableSpace
           if (freeSize <= fileSize * 1.5) {
             return@withContext Result.NotEnoughStorage
           }
@@ -66,7 +61,9 @@ class PrepareApkAnalysisPackageUseCase(
     } finally {
       // This also handles cancellation when withContext cannot deliver its result.
       if (!delivered) {
-        targetFile?.deleteApkAnalysisCache()
+        targetFile?.let { file ->
+          withContext(NonCancellable + Dispatchers.IO) { file.deleteApkAnalysisCache() }
+        }
       }
     }
   }
@@ -89,15 +86,8 @@ class PrepareApkAnalysisPackageUseCase(
   }
 }
 
-internal fun File.deleteApkAnalysisCache() {
-  try {
-    if (exists() && !delete()) {
-      Timber.w("Unable to delete cached APK")
-      return
-    }
-    // Never recursively remove files that this request did not create.
-    parentFile?.delete()
-  } catch (e: SecurityException) {
-    Timber.w(e, "Unable to delete cached APK")
-  }
-}
+internal fun File.retainApkAnalysisCache(): Closeable = ApkArchiveCache.retain(this)
+
+internal fun File.releaseApkAnalysisCache() = ApkArchiveCache.releaseOwner(this)
+
+internal fun File.deleteApkAnalysisCache() = ApkArchiveCache.releaseOwner(this, synchronous = true)

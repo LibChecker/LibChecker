@@ -33,6 +33,7 @@ import com.absinthe.libchecker.di.snapshotTimeNodeModule
 import com.absinthe.libchecker.di.snapshotTrackModule
 import com.absinthe.libchecker.di.statisticsChartModule
 import com.absinthe.libchecker.di.statisticsReferenceModule
+import com.absinthe.libchecker.domain.app.detail.action.PackageShareCache
 import com.absinthe.libchecker.ui.base.PackageIconFetcherFactory
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
@@ -164,7 +165,7 @@ class LibCheckerApp : Application() {
   }
 
   private fun clearCache() {
-    File(cacheDir, "shared_apk").takeIf { it.isDirectory }?.deleteRecursively()
+    PackageShareCache.prune(cacheDir)
     File(cacheDir, "shared_snapshot_reports").takeIf { it.isDirectory }?.deleteRecursively()
   }
 

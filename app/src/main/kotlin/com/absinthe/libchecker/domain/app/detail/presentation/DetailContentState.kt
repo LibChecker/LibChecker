@@ -56,23 +56,6 @@ class DetailContentState {
     }
   }
 
-  fun reset() {
-    nativeLibItemsByTab = emptyMap()
-    synchronized(nativeChipItemsByTab) {
-      nativeChipItemsByTab.clear()
-    }
-    nativeLibTabs.value = null
-    nativeLibItems.value = null
-    staticLibItems.value = null
-    metaDataItems.value = null
-    permissionsItems.value = null
-    dexLibItems.value = null
-    signatures.value = null
-    componentsMap.forEach { _, value -> value.value = null }
-    abilitiesMap.forEach { _, value -> value.value = null }
-    processes.value = emptyMap()
-  }
-
   suspend fun emitNativeLibTabs(itemsByTab: Map<String, List<LibStringItem>>) {
     nativeLibItemsByTab = itemsByTab
     nativeLibTabs.emit(itemsByTab.keys)

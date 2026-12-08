@@ -1,8 +1,5 @@
 package com.absinthe.libchecker.domain.app.detail.ui.dialog
 
-import android.content.Intent
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.AppInfoActionItem
@@ -27,20 +24,6 @@ class AppInfoBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<AppIn
   private val viewModel: DetailViewModel by activityViewModel()
   private val packageName by lazy { arguments?.getString(EXTRA_PACKAGE_NAME) }
 
-  private val exportApkLauncher: ActivityResultLauncher<Intent> =
-    registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      shareController.onExportResult(result.resultCode, result.data?.data)
-    }
-  private val shareControllerDelegate: Lazy<AppInfoPackageShareController> = lazy {
-    AppInfoPackageShareController(
-      fragment = this,
-      viewModel = viewModel,
-      coroutineScope = lifecycleScope,
-      exportDocument = { intent -> exportApkLauncher.launch(intent) },
-      dismiss = ::dismiss
-    )
-  }
-  private val shareController: AppInfoPackageShareController by shareControllerDelegate
   private val primaryActionController: AppInfoPrimaryActionController by lazy {
     AppInfoPrimaryActionController(
       fragment = this,
@@ -52,13 +35,6 @@ class AppInfoBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<AppIn
 
   override fun initRootView(): AppInfoBottomSheetView {
     return AppInfoBottomSheetView(requireContext())
-  }
-
-  override fun onDestroyView() {
-    if (shareControllerDelegate.isInitialized()) {
-      shareController.clear()
-    }
-    super.onDestroyView()
   }
 
   override fun init() {
@@ -78,9 +54,17 @@ class AppInfoBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<AppIn
     when (action) {
       is AppInfoBottomSheetAction.Launch -> primaryActionController.launch(action)
       is AppInfoBottomSheetAction.OpenSettings -> primaryActionController.openSettings(action)
-      is AppInfoBottomSheetAction.Share -> shareController.sharePackage(activity, action.packageName)
-      is AppInfoBottomSheetAction.Export -> shareController.exportPackage(activity, action.packageName)
+      is AppInfoBottomSheetAction.Share -> preparePackage(action.packageName, export = false)
+      is AppInfoBottomSheetAction.Export -> preparePackage(action.packageName, export = true)
       is AppInfoBottomSheetAction.OpenExternal -> openAction(action.item)
+    }
+  }
+
+  private fun preparePackage(packageName: String?, export: Boolean) {
+    val context = context ?: return
+    if (packageName == null || !viewModel.isPackageInfoAvailable() || viewModel.packageName() != packageName) return
+    if (!viewModel.packageOperations.prepare(context.cacheDir, packageName, export)) {
+      Toasty.showShort(context, R.string.package_operation_busy)
     }
   }
 

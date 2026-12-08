@@ -125,6 +125,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
                 isPackageInfoAvailable = viewModel.isPackageInfoAvailable()
               )
             ) {
+              insightViewModel.retainInput(viewModel)
               insightViewModel.load(
                 libraryUuid = result.libraryUuid,
                 packageInfo = viewModel.packageInfo,
@@ -156,6 +157,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
 
   private fun loadNativeInsightIfEnabled() {
     if (type == NATIVE && shouldLoadLibraryInsight(isLibraryInsightEnabled, viewModel.isPackageInfoAvailable())) {
+      insightViewModel.retainInput(viewModel)
       insightViewModel.loadNativeLibrary(libName, viewModel.packageInfo, Locale.getDefault().toLanguageTag())
     }
   }

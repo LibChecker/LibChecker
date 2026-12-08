@@ -13,7 +13,6 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.isComponentType
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.action.AppInstallSourceDisplayRequest
-import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareFile
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemElfInfoAction
@@ -126,12 +125,13 @@ class DetailActionLoader(
   }
 
   suspend fun extractNativeLibrary(
-    packageState: DetailPackageState,
+    packageInfo: PackageInfo,
+    preview: Boolean,
     item: LibStringItem
   ) = extractNativeLibraryUseCase(
-    packageState.packageInfo,
+    packageInfo,
     item,
-    packageState.isApkPreview
+    preview
   )
 
   suspend fun prepareAppPackageShareAction(
@@ -140,7 +140,7 @@ class DetailActionLoader(
   ) = prepareAppPackageShareActionUseCase(cacheDir, packageName)
 
   suspend fun exportAppPackageShareFile(
-    shareFile: AppPackageShareFile,
+    shareFile: File,
     destinationUri: Uri
   ) = exportAppPackageShareFileUseCase(shareFile, destinationUri)
 

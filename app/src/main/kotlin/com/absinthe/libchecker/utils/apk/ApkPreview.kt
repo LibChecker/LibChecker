@@ -92,7 +92,7 @@ class ApkPreview internal constructor(
 
   private fun parseArchive(): ApkPreviewInfo {
     if (httpUrl == null) {
-      throw IllegalArgumentException("Invalid URL: $url")
+      throw IllegalArgumentException("Invalid preview URL")
     }
     val recorder = TimeRecorder().apply { start() }
     val metadata = fetchMetadata()
@@ -105,7 +105,7 @@ class ApkPreview internal constructor(
     val manifestProperties = manifestReader.properties as Map<String, Any?>
 
     recorder.end()
-    Timber.d("Parsed manifest preview from %s in %s", url, recorder)
+    Timber.d("Parsed manifest preview in %s", recorder)
     Timber.d("Parsed manifest preview  %s", manifestProperties["minSdkVersion"])
 
     return ApkPreviewInfo(
@@ -138,7 +138,7 @@ class ApkPreview internal constructor(
         fetchManifestWithFullArchive()
       }
     } catch (e: RangeNotSupportedException) {
-      Timber.w(e, "Falling back to full download for %s", url)
+      Timber.w("Falling back to full preview download")
       elfMap.clear()
       fetchManifestWithFullArchive()
     }
@@ -473,7 +473,7 @@ class ApkPreview internal constructor(
 
   private fun fetchMetadata(): FileMetadata {
     if (httpUrl == null) {
-      throw IllegalArgumentException("Invalid URL: $url")
+      throw IllegalArgumentException("Invalid preview URL")
     }
     val isAwsPresignedUrl = httpUrl.queryParameterNames.any { it.startsWith("X-Amz-") }
 
@@ -500,7 +500,7 @@ class ApkPreview internal constructor(
           response.code != HttpURLConnection.HTTP_BAD_METHOD &&
           response.code != HttpURLConnection.HTTP_NOT_IMPLEMENTED
         ) {
-          error("Failed to fetch metadata for $url with HEAD: ${response.code}")
+          error("Failed to fetch preview metadata with HEAD: ${response.code}")
         }
       }
     }
@@ -738,10 +738,10 @@ class ApkPreview internal constructor(
     call.execute()
   } catch (e: SocketTimeoutException) {
     checkCancelled()
-    throw ApkPreviewNetworkException("Request to $url timed out", e)
+    throw ApkPreviewNetworkException("Preview request timed out", e)
   } catch (e: IOException) {
     checkCancelled()
-    throw ApkPreviewNetworkException("Request to $url failed", e)
+    throw ApkPreviewNetworkException("Preview request failed", e)
   }
 
   private companion object {

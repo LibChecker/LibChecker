@@ -106,6 +106,7 @@ class DetailHeaderController(
           isHarmonyMode = isHarmonyMode,
           packageName = initialState.packageName
         )
+        if (viewModel.tabs.session != initialState.renderId) return@launch
         val currentState = state ?: return@launch
         val updatedState = currentState.withExtraInfo(initialState.renderId, extraInfo)
         if (updatedState === currentState) {
@@ -116,7 +117,7 @@ class DetailHeaderController(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        handleBindingError(e)
+        if (viewModel.tabs.session == initialState.renderId) handleBindingError(e)
       }
     }
   }

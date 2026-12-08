@@ -94,6 +94,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
     val actions = DetailTabActions.forTab(type, ability)
     if (actions.click != Click.NONE) {
       adapter.setOnItemClickListener { _, view, position ->
+        if (session != viewModel.tabs.session) return@setOnItemClickListener
         val item = adapter.data.getOrNull(position) ?: return@setOnItemClickListener
         if (AntiShakeUtils.isInvalidClick(view)) return@setOnItemClickListener
         if (actions.click == Click.SIGNATURE) {
@@ -105,6 +106,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       }
     }
     adapter.setOnItemLongClickListener { _, _, position ->
+      if (session != viewModel.tabs.session) return@setOnItemLongClickListener false
       val item = adapter.data.getOrNull(position) ?: return@setOnItemLongClickListener false
       when (actions.hold) {
         Hold.COPY_NAME -> requireContext().copyToClipboard(item.item.name)
@@ -157,7 +159,6 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
   }
 
   override fun onDestroyView() {
-    longClickController?.clear()
     longClickController = null
     renderer?.dispose()
     renderer = null
@@ -195,17 +196,17 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
     val resource = display.resource ?: return
 
     viewLifecycleOwner.lifecycleScope.launch {
-      when (
-        val resourceValue = withContext(Dispatchers.IO) {
-          resolveAppResourceValue(
-            ResolveAppResourceValueUseCase.Request(
-              packageName = packageName,
-              resourceId = resource.id,
-              resourceType = resource.type
-            )
+      val resourceValue = withContext(Dispatchers.IO) {
+        resolveAppResourceValue(
+          ResolveAppResourceValueUseCase.Request(
+            packageName = packageName,
+            resourceId = resource.id,
+            resourceType = resource.type
           )
-        }
-      ) {
+        )
+      }
+      if (session != viewModel.tabs.session) return@launch
+      when (resourceValue) {
         is AppResourceValue.Text -> adapter.setMetadataPreview(
           item,
           AppResourcePreview.Text(resourceValue.value)
