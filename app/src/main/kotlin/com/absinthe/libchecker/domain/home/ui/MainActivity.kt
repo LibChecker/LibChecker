@@ -64,6 +64,8 @@ import timber.log.Timber
 
 class MainActivity :
   BaseActivity<ActivityMainBinding>(),
+  AppListHost,
+  StatisticsHost,
   INavViewContainer,
   ListInsetsHost,
   IAppBarContainer,
@@ -94,13 +96,13 @@ class MainActivity :
   private val cloudRulesRepository: CloudRulesRepository by inject()
   private lateinit var pages: HomePagerController
   private val imeController get() = appearance.imeController
-  val keyboardNavigationOffset: Float get() = imeController?.navigationOffset ?: 0f
+  override val keyboardNavigationOffset: Float get() = imeController?.navigationOffset ?: 0f
 
   override fun registerHomeListInsets(view: View, owner: LifecycleOwner) {
     imeController?.registerList(view, owner)
   }
 
-  fun observeKeyboardInsets(owner: LifecycleOwner, frame: (WindowInsetsCompat) -> Unit, end: () -> Unit) {
+  override fun observeKeyboardInsets(owner: LifecycleOwner, frame: (WindowInsetsCompat) -> Unit, end: () -> Unit) {
     imeController?.observe(owner, frame, end)
   }
 
@@ -243,17 +245,17 @@ class MainActivity :
 
   override fun setFloatingNavBarEnabled(enabled: Boolean) = appearance.navigation.setFloatingNavBarEnabled(enabled)
 
-  internal fun appListVisibleBottom(list: View): Int = appearance.appListVisibleBottom(list)
+  override fun appListVisibleBottom(list: View): Int = appearance.appListVisibleBottom(list)
 
-  internal fun showAppListLight(color: Int, bottom: Boolean) = appearance.showAppListLight(color, bottom)
+  override fun showAppListLight(color: Int, bottom: Boolean) = appearance.showAppListLight(color, bottom)
 
-  internal fun clearAppListLight() = appearance.clearAppListLight()
+  override fun clearAppListLight() = appearance.clearAppListLight()
 
   override fun setLiftOnScrollTargetView(targetView: View) = appearance.appBar.setLiftOnScrollTargetView(targetView)
 
   override fun prepareAppbarContentInset(targetView: View) = appearance.appBar.prepareAppbarContentInset(targetView)
 
-  fun updateStatisticsIcon(treemap: Boolean) {
+  override fun updateStatisticsIcon(treemap: Boolean) {
     (binding.navView as NavigationBarView).menu.findItem(R.id.navigation_classify)
       .setIcon(if (treemap) R.drawable.ic_reference_treemap else R.drawable.ic_reference_list)
   }
@@ -297,7 +299,7 @@ class MainActivity :
     appearance.bind(navView)
   }
 
-  fun pinListItem(source: View, touch: PointF?, item: RecentVisitItem): Boolean = recentVisits.pinListItem(source, touch, item)
+  override fun pinListItem(source: View, touch: PointF?, item: RecentVisitItem): Boolean = recentVisits.pinListItem(source, touch, item)
 
   private fun openRecentVisit(item: RecentVisitItem) {
     val visit = item.visit

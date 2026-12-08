@@ -14,14 +14,14 @@ class ApplicationDelegate(val context: Context) {
   private fun initApplication() {
     val applicationContext = context.applicationContext
     val classLoader = applicationContext.classLoader
-    try {
+    runCatching {
       sOhosApplication = Application()
       val contextDeal = ContextDeal(applicationContext, classLoader)
       if (!setApplication(contextDeal, sOhosApplication!!)) {
         contextDeal.setApplication(sOhosApplication)
       }
       sOhosApplication!!.attachBaseContext(contextDeal)
-    } catch (e: Throwable) {
+    }.getOrElse { e ->
       Timber.w(e)
     }
   }
@@ -48,9 +48,9 @@ class ApplicationDelegate(val context: Context) {
     }
   val ohosContext: ohos.app.Context?
     get() {
-      try {
+      runCatching {
         return sOhosApplication!!.context
-      } catch (e: Throwable) {
+      }.getOrElse { e ->
         Timber.w(e)
       }
       return null

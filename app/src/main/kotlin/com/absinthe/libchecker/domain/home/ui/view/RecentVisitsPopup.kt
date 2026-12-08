@@ -611,13 +611,13 @@ class RecentVisitsPopup(
       }
       val location = IntArray(2).also(host::getLocationInWindow)
       val source = Rect(location[0], location[1], location[0] + host.width, location[1] + host.height)
-      try {
+      runCatching {
         // Freeze the composed window pixels, not live RenderNodes owned by another renderer.
         PixelCopy.request(window, source, snapshot, { result ->
           if (!isShowing || closing || result != PixelCopy.SUCCESS) {
             snapshot.recycle()
           } else {
-            try {
+            runCatching {
               // Fixed kernels keep sample positions stable; animate only adjacent layer alphas.
               blurLayers = FIXED_BLUR_RADII.map { radius ->
                 ImageView(context).apply {
@@ -639,13 +639,15 @@ class RecentVisitsPopup(
                   )
                 }
               }
-            } catch (_: RuntimeException) {
+            }.getOrElse { failure ->
+              if (failure !is RuntimeException) throw failure
               release()
             }
           }
           onReady()
         }, Handler(Looper.getMainLooper()))
-      } catch (_: RuntimeException) {
+      }.getOrElse { failure ->
+        if (failure !is RuntimeException) throw failure
         snapshot.recycle()
         onReady()
       }

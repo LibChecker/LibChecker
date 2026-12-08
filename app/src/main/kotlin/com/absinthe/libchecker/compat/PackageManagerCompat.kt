@@ -49,13 +49,14 @@ object PackageManagerCompat {
   }
 
   fun getInstalledPackages(flags: Long): List<PackageInfo> {
-    return try {
+    return runCatching {
       if (OsUtils.atLeastT()) {
         SystemServices.packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags))
       } else {
         SystemServices.packageManager.getInstalledPackages(flags.toInt())
       }
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       if (e is CancellationException) throw e
       Timber.w(e, "Batch package lookup failed; reading packages individually")
       val applications = if (OsUtils.atLeastT()) {

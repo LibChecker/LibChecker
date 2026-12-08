@@ -8,8 +8,9 @@ import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -28,13 +29,13 @@ class AndroidKotlinVersionRepository(
   override suspend fun getVersion(packageName: String): String? = scanLocks[packageName.hashCode() and 15].withLock {
     val coroutineContext = currentCoroutineContext()
     coroutineContext.ensureActive()
-    try {
+    runCatching {
       val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@withLock null
       val appInfo = packageInfo.applicationInfo ?: return@withLock null
       val apk = File(appInfo.sourceDir ?: return@withLock null)
       if (!apk.isFile) return@withLock null
       val splits = packageInfo.evidenceSplits(installed = true)
-      val key = CacheKey(packageName, packageInfo.lastUpdateTime, (listOf(apk) + splits).map { Source(it.path, it.length(), it.lastModified()) })
+      val key = CacheKey(packageName, ArtifactRevision.capture(packageInfo.lastUpdateTime, listOf(apk) + splits))
       synchronized(cache) { cache[key] }?.let { return@withLock it.version }
       var readFailed = false
       val versions = PackageBuildVersions(
@@ -59,16 +60,14 @@ class AndroidKotlinVersionRepository(
       }
       val version = versions.kotlin.kotlinVersion
       coroutineContext.ensureActive()
-      if (!readFailed) {
+      if (!readFailed && key.revision.isCurrent()) {
         synchronized(cache) {
           cache.keys.removeAll { it.packageName == packageName && it != key }
           cache[key] = CachedVersion(version)
         }
       }
       version
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       Timber.w(e)
       null
     }
@@ -76,11 +75,5 @@ class AndroidKotlinVersionRepository(
 
   private data class CachedVersion(val version: String?)
 
-  private data class CacheKey(
-    val packageName: String,
-    val lastUpdateTime: Long,
-    val sources: List<Source>
-  )
-
-  private data class Source(val path: String, val length: Long, val modified: Long)
+  private data class CacheKey(val packageName: String, val revision: ArtifactRevision)
 }

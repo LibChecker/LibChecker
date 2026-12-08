@@ -18,9 +18,9 @@ import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.DownloadUtils
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.showToast
 import com.jakewharton.processphoenix.ProcessPhoenix
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onStart
@@ -56,20 +56,16 @@ class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDia
   private suspend fun loadVersionInfo() {
     versionInfo = null
     root.bind(CloudRulesDialogState.Loading, ::handleAction)
-    val localVersion = try {
+    val localVersion = runCatching {
       viewModel.getCloudRulesLocalVersion()
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       Timber.w(e)
       null
     }
-    val state = try {
+    val state = runCatching {
       viewModel.getCloudRulesVersionInfo().also { versionInfo = it }
         ?.toCloudRulesDialogState() ?: CloudRulesDialogState.Error(localVersion)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       Timber.w(e)
       CloudRulesDialogState.Error(localVersion)
     }

@@ -275,7 +275,7 @@ object NativeLibraryAnalyzer {
     val timeRecorder = TimeRecorder()
 
     if (ENABLE_GET_APK_FILE_LIBS_LOG) timeRecorder.start()
-    try {
+    runCatching {
       tracePackageUtilsSection(TRACE_APK_LIBS_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
         val nativeEntries = collectNativeZipEntries(
           zipFile = zipFile,
@@ -332,14 +332,24 @@ object NativeLibraryAnalyzer {
           map.getOrPut(dir) { mutableListOf() }.add(item)
         }
       }
-    } catch (e: OutOfMemoryError) {
-      logApkFileLibsFailure(file, parseElf = true, e)
-      return emptyMap()
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      logApkFileLibsFailure(file, parseElf = true, e)
-      return getApkFileLibsWithoutParsingElf(file, specifiedAbi, checkCancelled)
+    }.getOrElse { e ->
+      when (e) {
+        is OutOfMemoryError -> {
+          logApkFileLibsFailure(file, parseElf = true, e)
+          return emptyMap()
+        }
+
+        is CancellationException -> {
+          throw e
+        }
+
+        is Exception -> {
+          logApkFileLibsFailure(file, parseElf = true, e)
+          return getApkFileLibsWithoutParsingElf(file, specifiedAbi, checkCancelled)
+        }
+
+        else -> throw e
+      }
     }
     if (ENABLE_GET_APK_FILE_LIBS_LOG) {
       timeRecorder.end()
@@ -415,7 +425,7 @@ object NativeLibraryAnalyzer {
     val sourceDir = specifiedAbi?.let { libDir + File.separator + ABI_STRING_MAP[it % MULTI_ARCH] }
     val map = mutableMapOf<String, MutableList<LibStringItem>>()
 
-    try {
+    runCatching {
       ZipFileCompat(file).use { zipFile ->
         zipFile.getZipEntries()
           .asSequence()
@@ -434,14 +444,24 @@ object NativeLibraryAnalyzer {
             map.getOrPut(dir) { mutableListOf() }.add(item)
           }
       }
-    } catch (e: OutOfMemoryError) {
-      logApkFileLibsFailure(file, parseElf = false, e)
-      return emptyMap()
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      logApkFileLibsFailure(file, parseElf = false, e)
-      return emptyMap()
+    }.getOrElse { e ->
+      when (e) {
+        is OutOfMemoryError -> {
+          logApkFileLibsFailure(file, parseElf = false, e)
+          return emptyMap()
+        }
+
+        is CancellationException -> {
+          throw e
+        }
+
+        is Exception -> {
+          logApkFileLibsFailure(file, parseElf = false, e)
+          return emptyMap()
+        }
+
+        else -> throw e
+      }
     }
 
     return map
@@ -558,9 +578,10 @@ object NativeLibraryAnalyzer {
       if (isApk) {
         // Feature and XAPK splits can contain native code under arbitrary file names.
         for (path in packageInfo.applicationInfo?.splitSourceDirs.orEmpty()) {
-          try {
+          runCatching {
             scanArchive(File(path))
-          } catch (e: Exception) {
+          }.getOrElse { e ->
+            if (e !is Exception) throw e
             if (e is CancellationException) throw e
             Timber.w(e, "Failed to scan split ABI: $path")
           }

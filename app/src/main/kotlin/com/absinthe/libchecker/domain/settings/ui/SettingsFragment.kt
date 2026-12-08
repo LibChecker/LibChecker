@@ -129,25 +129,27 @@ class SettingsFragment : BaseSettingsFragment() {
       requireContext().openUrlInBrowser(URLManager.DOCS_PAGE)
     }
     findPreference<Preference>(Constants.PREF_RATE)?.bindClick {
-      try {
+      runCatching {
         startActivity(
           Intent(Intent.ACTION_VIEW).apply {
             data = URLManager.PLAY_STORE_DETAIL_PAGE.toUri()
           }
         )
         recordPreferenceEvent(Constants.PREF_RATE)
-      } catch (e: ActivityNotFoundException) {
+      }.getOrElse { e ->
+        if (e !is ActivityNotFoundException) throw e
         Timber.e(e)
       }
     }
     findPreference<Preference>(Constants.PREF_TELEGRAM)?.bindClick {
-      try {
+      runCatching {
         startActivity(
           Intent(Intent.ACTION_VIEW, URLManager.TELEGRAM_GROUP.toUri())
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         recordPreferenceEvent(Constants.PREF_TELEGRAM)
-      } catch (e: ActivityNotFoundException) {
+      }.getOrElse { e ->
+        if (e !is ActivityNotFoundException) throw e
         Timber.e(e)
       }
     }

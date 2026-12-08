@@ -11,10 +11,10 @@ object FreezeUtils {
   private const val FLAG_HIDDEN = 1 shl 27
 
   private fun isAppHidden(ai: ApplicationInfo): Boolean {
-    return try {
+    return runCatching {
       val flags: Int = Refine.unsafeCast<ApplicationInfoHidden>(ai).privateFlags
       flags or ApplicationInfoHidden.PRIVATE_FLAG_HIDDEN == flags
-    } catch (_: Throwable) {
+    }.getOrElse { failure ->
       ai.flags or FLAG_HIDDEN == ai.flags
     }
   }

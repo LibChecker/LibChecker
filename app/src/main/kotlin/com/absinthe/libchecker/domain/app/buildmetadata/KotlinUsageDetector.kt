@@ -57,7 +57,7 @@ object KotlinUsageDetector {
           checkCancelled()
           if (remainingScanBytes <= 0) throw StreamingDexClassScanner.ScanLimitExceeded("Kotlin runtime scan budget exhausted")
           val remainingMarkers = KOTLIN_RUNTIME_ALL_MARKERS.filterNot(foundMarkers::contains)
-          val scanResult = try {
+          val scanResult = runCatching {
             zipFile.getInputStream(entry).use { inputStream ->
               StreamingDexClassScanner.findStringMatches(
                 inputStream = inputStream,
@@ -69,11 +69,10 @@ object KotlinUsageDetector {
                 checkCancelled = checkCancelled
               )
             }
-          } catch (e: CancellationException) {
-            throw e
-          } catch (e: StreamingDexClassScanner.ScanLimitExceeded) {
-            throw e
-          } catch (e: Exception) {
+          }.getOrElse { e ->
+            if (e is CancellationException) throw e
+            if (e is StreamingDexClassScanner.ScanLimitExceeded) throw e
+            if (e !is Exception) throw e
             onFailure(e)
             // Charge the whole damaged entry because the scanner cannot report partial consumption.
             if (entry.size < 0 || entry.size >= remainingScanBytes) return@runCatching false

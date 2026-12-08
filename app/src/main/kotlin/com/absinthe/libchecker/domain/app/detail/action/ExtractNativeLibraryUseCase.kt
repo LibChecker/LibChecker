@@ -114,13 +114,13 @@ class ExtractNativeLibraryUseCase(
       contentValues
     ) ?: error("Failed to create MediaStore entry")
 
-    try {
+    runCatching {
       context.contentResolver.openOutputStream(uri)?.use { outputStream ->
         inputStream.copyPackageTo(outputStream, operation)
       } ?: error("Failed to open output stream")
       val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
       check(context.contentResolver.update(uri, published, null, null) == 1) { "Failed to publish MediaStore entry" }
-    } catch (error: Throwable) {
+    }.getOrElse { error ->
       runCatching { context.contentResolver.delete(uri, null, null) }.exceptionOrNull()?.let(error::addSuppressed)
       throw error
     }

@@ -43,17 +43,15 @@ class AndroidAppUpdateRepository(
   override suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
     val requestValue = channel.requestValue
     val authorization = GlobalValues.githubApiAuthorizationHeaderFor(ApiManager.ASSETS_REPO_BASE_URL)
-    return try {
+    return runCatching {
       request.requestAppUpdateInfo(requestValue, authorization)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Throwable) {
+    }.getOrElse { e ->
+      if (e is CancellationException) throw e
       if (!e.isUpdateRequestFailure()) throw e
-      try {
+      runCatching {
         request.requestDirectAppUpdateInfo(requestValue)
-      } catch (directError: CancellationException) {
-        throw directError
-      } catch (directError: Throwable) {
+      }.getOrElse { directError ->
+        if (directError is CancellationException) throw directError
         if (!directError.isUpdateRequestFailure()) throw directError
         request.requestFallbackAppUpdateInfo(requestValue)
       }
@@ -72,7 +70,7 @@ class AndroidAppUpdateRepository(
       return@withContext AppUpdateInstallResult.Unsupported
     }
 
-    try {
+    runCatching {
       okHttpClient.newCall(url.toApkRequest()).execute().use { response ->
         if (!response.isSuccessful) {
           return@withContext AppUpdateInstallResult.Failure("HTTP ${response.code}")
@@ -86,7 +84,7 @@ class AndroidAppUpdateRepository(
           installWithSystemInstaller(body)
         }
       }
-    } catch (throwable: Throwable) {
+    }.getOrElse { throwable ->
       if (throwable is CancellationException) {
         throw throwable
       }
@@ -99,17 +97,19 @@ class AndroidAppUpdateRepository(
     val session = packageInstaller.openSession(sessionId)
     val previousVersionInfo = context.getAppUpdateNotificationVersionInfo()
     try {
-      body.byteStream().use { input ->
-        session.openWrite(APK_SESSION_NAME, 0, sizeBytes).use { output ->
-          input.copyTo(output)
-          session.fsync(output)
+      runCatching {
+        body.byteStream().use { input ->
+          session.openWrite(APK_SESSION_NAME, 0, sizeBytes).use { output ->
+            input.copyTo(output)
+            session.fsync(output)
+          }
         }
+        session.commit(createStatusIntentSender(sessionId, previousVersionInfo))
+        return AppUpdateInstallResult.Started
+      }.getOrElse { throwable ->
+        runCatching { session.abandon() }
+        throw throwable
       }
-      session.commit(createStatusIntentSender(sessionId, previousVersionInfo))
-      return AppUpdateInstallResult.Started
-    } catch (throwable: Throwable) {
-      runCatching { session.abandon() }
-      throw throwable
     } finally {
       session.close()
     }
@@ -146,9 +146,10 @@ class AndroidAppUpdateRepository(
       putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    try {
+    runCatching {
       context.startActivity(intent)
-    } catch (e: ActivityNotFoundException) {
+    }.getOrElse { e ->
+      if (e !is ActivityNotFoundException) throw e
       return AppUpdateInstallResult.Failure(e.message ?: e::class.java.simpleName)
     }
     return AppUpdateInstallResult.Started

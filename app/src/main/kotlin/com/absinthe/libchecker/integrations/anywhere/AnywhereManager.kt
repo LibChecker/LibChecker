@@ -21,13 +21,14 @@ object AnywhereManager {
     } else {
       className
     }
-    try {
+    runCatching {
       context.startActivity(
         Intent(ACTION_EDITOR)
           .putExtra(EXTRA_PACKAGE_NAME, packageName)
           .putExtra(EXTRA_CLASS_NAME, fullClassName)
       )
-    } catch (e: ActivityNotFoundException) {
+    }.getOrElse { e ->
+      if (e !is ActivityNotFoundException) throw e
       Timber.e(e)
     }
   }

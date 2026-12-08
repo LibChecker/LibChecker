@@ -11,7 +11,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.Toasty
-import kotlinx.coroutines.CancellationException
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
@@ -27,14 +27,12 @@ internal fun snapshotDetailIntent(context: Context, id: String, icon: Bitmap? = 
 }
 
 suspend fun Context.launchSnapshotDetail(owner: LifecycleOwner, item: SnapshotDiffItem, icon: Bitmap? = null) {
-  try {
+  runCatching {
     whileSnapshotNavigationResumed(owner.lifecycle) {
       val id = (applicationContext as Application).getKoin().get<SnapshotDetailPayloadRepository>().save(item)
       startActivity(snapshotDetailIntent(this, id, icon))
     }
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
+  }.getOrElseRecoverable { e ->
     Timber.e(e, "Failed to open snapshot detail")
     Toasty.showLong(this, R.string.toast_cant_open_app)
   }

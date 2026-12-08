@@ -5,52 +5,20 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
-import kotlinx.coroutines.flow.MutableStateFlow
 
-class DetailPackageState {
-  var isApk = false
-    private set
-  var isApkPreview = false
-    private set
-  var archiveDisplayName: String? = null
-    private set
+class DetailPackageState internal constructor(
+  target: DetailAnalysisTarget?,
+  val archiveDisplayName: String? = null
+) {
+  val isApk = target is DetailAnalysisTarget.Archive
+  val isApkPreview = target is DetailAnalysisTarget.Preview
   var unresolvedComponentFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   var archiveIdentity: ArchiveHeaderIdentity? = null
-
-  val packageInfo: PackageInfo get() = checkNotNull(packageInfoStateFlow.value)
-
   var apkPreviewInfo: ApkPreviewInfo? = null
-  val packageInfoStateFlow = MutableStateFlow<PackageInfo?>(null)
+  lateinit var packageInfo: PackageInfo
+    internal set
 
-  fun setPackageInfo(packageInfo: PackageInfo) {
-    packageInfoStateFlow.value = packageInfo
-  }
+  fun hasPackageInfo() = ::packageInfo.isInitialized
 
-  fun startInstalledMode() {
-    isApk = false
-    isApkPreview = false
-    apkPreviewInfo = null
-    archiveDisplayName = null
-    unresolvedComponentFlags = emptyMap()
-    archiveIdentity = null
-  }
-
-  fun startApkMode(displayName: String? = null) {
-    startInstalledMode()
-    isApk = true
-    archiveDisplayName = displayName
-  }
-
-  fun startApkPreviewMode() {
-    startInstalledMode()
-    isApkPreview = true
-  }
-
-  fun hasPackageInfo(): Boolean {
-    return packageInfoStateFlow.value != null
-  }
-
-  fun packageName(): String {
-    return apkPreviewInfo?.packageName ?: packageInfo.packageName
-  }
+  fun packageName(): String = apkPreviewInfo?.packageName ?: packageInfo.packageName
 }

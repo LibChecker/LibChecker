@@ -66,7 +66,7 @@ object DexArchiveScanner {
           .forEach { entry ->
             checkCancelled()
             val remainingClasses = classes.filterNot(foundClasses::contains)
-            try {
+            runCatching {
               zipFile.getInputStream(entry).use { inputStream ->
                 foundClasses += StreamingDexClassScanner.findClasses(
                   inputStream = inputStream,
@@ -76,7 +76,8 @@ object DexArchiveScanner {
                   checkCancelled = checkCancelled
                 )
               }
-            } catch (e: Exception) {
+            }.getOrElse { e ->
+              if (e !is Exception) throw e
               if (e is java.util.concurrent.CancellationException || onFailure == null) throw e
               onFailure(e)
             }

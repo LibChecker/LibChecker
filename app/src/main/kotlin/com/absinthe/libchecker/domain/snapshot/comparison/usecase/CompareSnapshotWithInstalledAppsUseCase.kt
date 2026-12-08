@@ -8,13 +8,13 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getPackageSize
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.fromJson
 import com.absinthe.libchecker.utils.toJson
 import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import timber.log.Timber
@@ -68,21 +68,22 @@ class CompareSnapshotWithInstalledAppsUseCase(
       }
 
       try {
-        val newInfo = snapshotItemFactory.create(packageManager, packageInfo)
-        diffList.add(compareSnapshotItems(null, newInfo, trackPackageNames)!!)
-      } catch (e: Exception) {
-        Timber.e(e)
+        runCatching {
+          val newInfo = snapshotItemFactory.create(packageManager, packageInfo)
+          diffList.add(compareSnapshotItems(null, newInfo, trackPackageNames)!!)
+        }.onFailure { e ->
+          if (e !is Exception) throw e
+          Timber.e(e)
+        }
       } finally {
         progressCount++
         updateProgress()
       }
     }
 
-    val storedDiffMap = try {
+    val storedDiffMap = runCatching {
       snapshotRepository.getSnapshotDiffs().associateBy { it.packageName }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       Timber.w(e, "Failed to read snapshot diff cache")
       emptyMap()
     }
@@ -94,17 +95,20 @@ class CompareSnapshotWithInstalledAppsUseCase(
       }
       val presentItem = currentMap[snapshotItem.packageName] ?: continue
       try {
-        addChangedSnapshotDiff(
-          packageManager = packageManager,
-          snapshotItem = snapshotItem,
-          presentItem = presentItem,
-          trackPackageNames = trackPackageNames,
-          storedDiffItem = storedDiffMap[snapshotItem.packageName],
-          diffList = diffList,
-          pendingDiffStoreItems = pendingDiffStoreItems
-        )
-      } catch (e: Exception) {
-        Timber.e(e)
+        runCatching {
+          addChangedSnapshotDiff(
+            packageManager = packageManager,
+            snapshotItem = snapshotItem,
+            presentItem = presentItem,
+            trackPackageNames = trackPackageNames,
+            storedDiffItem = storedDiffMap[snapshotItem.packageName],
+            diffList = diffList,
+            pendingDiffStoreItems = pendingDiffStoreItems
+          )
+        }.getOrElse { e ->
+          if (e !is Exception) throw e
+          Timber.e(e)
+        }
       } finally {
         progressCount++
         updateProgress()
@@ -112,11 +116,9 @@ class CompareSnapshotWithInstalledAppsUseCase(
     }
 
     if (pendingDiffStoreItems.isNotEmpty()) {
-      try {
+      runCatching {
         snapshotRepository.insertSnapshotDiffs(pendingDiffStoreItems)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
+      }.getOrElseRecoverable { e ->
         Timber.w(e, "Failed to write snapshot diff cache")
       }
     }
@@ -153,11 +155,12 @@ class CompareSnapshotWithInstalledAppsUseCase(
       return
     }
 
-    try {
+    runCatching {
       storedDiffItem.diffContent.fromJson<SnapshotDiffItem>()?.let { item ->
         diffList.add(item)
       }
-    } catch (e: IOException) {
+    }.onFailure { e ->
+      if (e !is IOException) throw e
       Timber.e(e, "diffContent parsing failed")
 
       createDiffItem(packageManager, snapshotItem, presentItem, trackPackageNames)?.let { item ->

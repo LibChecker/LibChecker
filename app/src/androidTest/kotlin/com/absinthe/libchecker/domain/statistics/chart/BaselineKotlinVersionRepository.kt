@@ -15,7 +15,7 @@ internal class BaselineKotlinVersionRepository(
   private val installedAppRepository: InstalledAppRepository
 ) : KotlinVersionRepository {
   override suspend fun getVersion(packageName: String): String? {
-    return try {
+    return runCatching {
       val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return null
       val apk = File(packageInfo.applicationInfo?.sourceDir ?: return null)
       val components = installedAppRepository.getPackageInfo(
@@ -31,9 +31,8 @@ internal class BaselineKotlinVersionRepository(
           inferenceHints = KotlinVersionInferenceHints.from(packageInfo, components)
         ).kotlinVersion
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e is CancellationException || e !is Exception) throw e
       Timber.w(e)
       null
     }

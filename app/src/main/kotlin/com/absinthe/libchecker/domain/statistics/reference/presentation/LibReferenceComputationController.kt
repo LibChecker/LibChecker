@@ -56,11 +56,12 @@ class LibReferenceComputationController(
     computationJob = scope.launch(Dispatchers.IO) {
       computationMutex.withLock {
         currentCoroutineContext().ensureActive()
-        val index = try {
+        val index = runCatching {
           computeLibReferenceUseCase.buildIndex(referenceConfig) {
             publish(request) { updateLoadingState(LibReferenceLoadingState.Scanning(it)) }
           }
-        } catch (e: PackageListLoadException) {
+        }.getOrElse { e ->
+          if (e !is PackageListLoadException) throw e
           Timber.w(e)
           publish(request) { updateLoadingState(LibReferenceLoadingState.Failed) }
           return@withLock

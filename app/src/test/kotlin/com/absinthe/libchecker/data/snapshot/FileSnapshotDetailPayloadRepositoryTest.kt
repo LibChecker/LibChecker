@@ -46,10 +46,11 @@ class FileSnapshotDetailPayloadRepositoryTest {
     val directory = temporaryFolder.newFolder()
     val repository = FileSnapshotDetailPayloadRepository(directory)
     val id = repository.save(snapshotDiffItem())
-    try {
+    runCatching {
       repository.save(snapshotDiffItem().copy(metadataDiff = SnapshotDiffItem.DiffNode("x".repeat(33 * 1024 * 1024))))
       fail("Expected oversized payload rejection")
-    } catch (_: java.io.IOException) {
+    }.getOrElse { failure ->
+      if (failure !is java.io.IOException) throw failure
       assertEquals(listOf(id), directory.listFiles()!!.map { it.name })
       assertEquals(snapshotDiffItem(), repository.load(id))
     }
@@ -92,10 +93,11 @@ class FileSnapshotDetailPayloadRepositoryTest {
 
   @Test fun failedWriteDoesNotReturnAnId() = runBlocking {
     val repository = FileSnapshotDetailPayloadRepository(temporaryFolder.newFile())
-    try {
+    runCatching {
       repository.save(snapshotDiffItem())
       fail("Expected an unwritable cache to fail")
-    } catch (_: IllegalStateException) {
+    }.getOrElse { failure ->
+      if (failure !is IllegalStateException) throw failure
       // No navigation token is returned for a failed write.
     }
   }
@@ -105,10 +107,11 @@ class FileSnapshotDetailPayloadRepositoryTest {
     val repository = FileSnapshotDetailPayloadRepository(directory)
     val id = repository.save(snapshotDiffItem())
     File(directory, id).writeText("{")
-    try {
+    runCatching {
       repository.load(id)
       fail("Expected a corrupt payload to fail")
-    } catch (_: java.io.IOException) {
+    }.getOrElse { failure ->
+      if (failure !is java.io.IOException) throw failure
       // The activity handles failed loads by showing an error and finishing.
     }
   }

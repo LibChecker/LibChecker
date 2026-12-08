@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.squareup.moshi.Moshi
 import java.io.File
-import kotlinx.coroutines.CancellationException
 
 internal object R8BuildMetadataDetector {
   private const val MAX_MARKER_LENGTH = 16_384
@@ -29,7 +29,7 @@ internal object R8BuildMetadataDetector {
     checkCancelled: () -> Unit = {}
   ): List<String> {
     val results = linkedSetOf<String>()
-    try {
+    runCatching {
       val strings = dex.stringSection
       var low = 0
       var high = strings.size
@@ -43,9 +43,7 @@ internal object R8BuildMetadataDetector {
         if (readString(dex, low, prefixOnly = true) != R8_MARKER_PREFIX) break
         readString(dex, low++, prefixOnly = false)?.let(::parseMarker)?.let(results::add)
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       onReadFailure()
     }
     return results.toList()
@@ -67,7 +65,7 @@ internal object R8BuildMetadataDetector {
 
   internal fun parseMarker(string: String): String? {
     if (!string.startsWith(R8_MARKER_PREFIX) || string.length > MAX_MARKER_LENGTH) return null
-    return try {
+    return runCatching {
       val fields = adapter.fromJson(string.substring(4)) ?: return null
       val version = (fields["version"] as? String)?.takeIf {
         it.length <= 128 && it.matches(Regex("[0-9][A-Za-z0-9._+\\-]*"))
@@ -77,7 +75,8 @@ internal object R8BuildMetadataDetector {
         "compatibility" -> "$version (Compatibility)"
         else -> version
       }
-    } catch (_: Exception) {
+    }.getOrElse { failure ->
+      if (failure !is Exception) throw failure
       null
     }
   }

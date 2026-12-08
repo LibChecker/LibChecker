@@ -20,6 +20,29 @@ class ExportDocumentTest {
   @get:Rule val files = TemporaryFolder()
 
   @Test
+  fun cancellationAtCommitBoundaryLeavesDestinationUntouched() = runBlocking {
+    val staged = CompletableDeferred<Unit>()
+    var opened = false
+    val job = launch {
+      writeStagedDocument(
+        cacheDirectory = { files.root },
+        open = {
+          opened = true
+          ByteArrayOutputStream()
+        },
+        beforeCommit = {
+          staged.complete(Unit)
+          awaitCancellation()
+        }
+      ) { it.write(42) }
+    }
+    withTimeout(10000) { staged.await() }
+    job.cancelAndJoin()
+    assertTrue(!opened)
+    assertTrue(files.root.listFiles()!!.isEmpty())
+  }
+
+  @Test
   fun cancellationDuringSuccessfulCloseKeepsCommittedDocument() = runBlocking {
     val closing = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)

@@ -11,18 +11,20 @@ import timber.log.Timber
 /** Only rows from the last completed capture on this installation are eligible for incremental capture. */
 class SnapshotCaptureBaseline(private val file: File) {
   suspend fun <T> capture(timestamp: Long, block: suspend (previous: Long?) -> T): T = SnapshotWrites.mutate {
-    val previous = try {
+    val previous = runCatching {
       DataInputStream(file.inputStream()).use { it.readLong() }
-    } catch (_: IOException) {
+    }.getOrElse { failure ->
+      if (failure !is IOException) throw failure
       null
     }
     // A failed staged scan leaves the previous node intact. A retry of the same
     // timestamp cannot prove that its existing rows belong to this installation.
     if (previous == timestamp) invalidate()
     val result = block(previous)
-    try {
+    runCatching {
       DataOutputStream(file.outputStream()).use { it.writeLong(timestamp) }
-    } catch (e: IOException) {
+    }.getOrElse { e ->
+      if (e !is IOException) throw e
       Timber.w(e, "Could not cache the local snapshot timestamp")
     }
     result

@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.graphics.drawable.toBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
@@ -52,8 +53,7 @@ class ArchiveHeaderIdentityInstrumentedTest {
           pm.getDrawable(info.packageName, app.icon, app)
         }
         val loader = GlobalContext.get().get<DetailPresentationLoader>()
-        val state = DetailPackageState().apply {
-          startApkMode()
+        val state = DetailPackageState(DetailAnalysisTarget.Archive(name)).apply {
           archiveIdentity = loader.loadArchiveIdentity(info)
         }
         val title = loader.buildAppDetailHeaderTitleData(state, info, apkAnalyticsMode = true)

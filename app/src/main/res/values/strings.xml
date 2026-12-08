@@ -1,5 +1,5 @@
 <resources>
-  <string name="package_list_load_failed">Unable to load installed apps. Please try again.</string>
+  <string name="package_list_load_failed">Couldn’t load apps</string>
   <!--  General  -->
   <string name="title_app_list">Apps</string>
   <string name="title_statistics">Statistics</string>
@@ -7,11 +7,11 @@
   <string name="title_settings">Settings</string>
   <string name="title_album">Album</string>
   <string name="loading">Loading…</string>
-  <string name="chart_no_data">No chart data available</string>
-  <string name="lib_permission_label_not_provided">No label provided</string>
-  <string name="lib_permission_description_not_provided">No description provided</string>
-  <string name="detail_tab_load_failed">Couldn’t load this section</string>
-  <string name="lib_permission_load_failed">Unable to load permission details</string>
+  <string name="chart_no_data">No data</string>
+  <string name="lib_permission_label_not_provided">No label</string>
+  <string name="lib_permission_description_not_provided">No description</string>
+  <string name="detail_tab_load_failed">Couldn’t load section</string>
+  <string name="lib_permission_load_failed">Couldn’t load permissions</string>
   <string name="channel_shoot">Save snapshots</string>
   <string name="noti_shoot_title">Saving current snapshot</string>
   <string name="noti_shoot_title_saved">A snapshot has saved</string>
@@ -114,7 +114,7 @@
   <string name="about_contributors">Contributors</string>
   <string name="about_credits">Credits</string>
   <string name="about_libraries">Open-source licenses</string>
-  <string name="about_libraries_unavailable">Library information is unavailable</string>
+  <string name="about_libraries_unavailable">Licenses unavailable</string>
   <string name="about_website">Website</string>
   <string name="about_acknowledgement">Acknowledgement</string>
   <string name="about_declaration">Declaration</string>
@@ -153,14 +153,11 @@
   <string name="reload_apps_summary">Recommended to use when the app list is shown abnormally</string>
   <string name="export_log_summary">Export the log file of the app</string>
   <string name="export_apps_webui_tip">Exported apps can be viewed on the WebUI</string>
-  <string name="export_apps_partial">Exported %1$d apps. Some details were unavailable for %2$d apps.</string>
-  <string name="export_apps_empty">There are no apps to export.</string>
-  <string name="export_apps_cancelled">Export cancelled.</string>
-  <string name="export_apps_residual">Check the selected file. It may be empty or incomplete.</string>
-  <string name="export_apps_cancelling">Cancelling export…</string>
-  <string name="export_apps_icons">Saving app icons…</string>
-  <string name="export_apps_reports">Collecting app details…</string>
-  <string name="export_apps_finishing">Finishing export…</string>
+  <string name="export_apps_partial">Exported %1$d apps · %2$d incomplete</string>
+  <string name="export_apps_empty">No apps to export</string>
+  <string name="export_apps_cancelled">Cancelled</string>
+  <string name="export_apps_residual">File may be incomplete</string>
+  <string name="export_apps_cancelling">Cancelling…</string>
   <string name="export_apps_start">Start</string>
   <string name="export_apps_success">Exported %1$d apps</string>
   <string name="export_apps_failed">Failed to export apps: %1$s</string>
@@ -227,9 +224,9 @@
   <string name="app_detail_online_rules_detected_features">Detected features:</string>
   <string name="app_info_launch">Launch</string>
   <string name="app_info_settings">Settings</string>
-  <string name="apk_preview_failed">Could not preview this APK. Check the link and try again.</string>
-  <string name="package_operation_failed">Could not complete the file operation. Please try again.</string>
-  <string name="package_operation_busy">Finish the current file operation first.</string>
+  <string name="apk_preview_failed">Preview failed. Check the APK link.</string>
+  <string name="package_operation_failed">File operation failed</string>
+  <string name="package_operation_busy">File operation in progress</string>
   <string name="app_info_share">Share</string>
   <string name="lib_detail_dialog_title">Library details</string>
   <string name="lib_permission_dialog_title">Permission details</string>
@@ -329,10 +326,10 @@
   <string name="feature_live_update_notification_summary">The system promotes Live Update notifications. Promoted notifications appear more prominently on system surfaces, including at the top of the notification drawer and the lock screen, and as a chip in the status bar.</string>
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">Copied to clipboard</string>
-  <string name="snapshot_history_update_failed">Couldn’t update snapshot history. Please try again.</string>
+  <string name="snapshot_history_update_failed">Snapshot update failed</string>
   <string name="snapshot_report_share_failed">Failed to share snapshot report</string>
   <string name="toast_use_another_file_manager">Please use another file manager to open the APK</string>
-  <string name="toast_document_picker_unavailable">No system file picker is available. Enable a document provider and try again.</string>
+  <string name="toast_document_picker_unavailable">Enable a system file picker</string>
   <string name="toast_cant_open_app">Can\'t open this app</string>
   <string name="toast_cloud_rules_update_error">Failed to update cloud rules. Please try again</string>
   <string name="toast_not_enough_storage_space">Not enough storage space</string>
@@ -416,11 +413,11 @@
   <string name="album_backup_sheet_backup_description">Save a local file that can be restored later</string>
   <string name="album_backup_detail">Backed up %1$d items</string>
   <string name="album_backup_database_detail">Database backup completed</string>
-  <string name="album_merge_archive">Import snapshots</string>
-  <string name="album_merge_archive_message">Import snapshots from this external file? They will be merged with the snapshots already on this device.</string>
+  <string name="album_merge_archive">Merge snapshots</string>
+  <string name="album_merge_archive_message">Add these snapshots to your existing history?</string>
   <string name="album_replace_database">Replace database</string>
-  <string name="album_replace_database_message">This file contains a full database backup. Restoring it will replace all current database records, including snapshots and tracked apps. This cannot be undone. LibChecker will restart.</string>
-  <string name="album_restore_failed">Could not restore this backup.</string>
+  <string name="album_replace_database_message">Permanently replace all database records, including snapshots and tracked apps? LibChecker will restart.</string>
+  <string name="album_restore_failed">Restore failed</string>
   <string name="album_restore">Restore</string>
   <string name="album_restore_from_file">Restore from file</string>
   <string name="album_restore_auto_detect_summary">Detect backup format automatically</string>

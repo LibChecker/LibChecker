@@ -24,9 +24,11 @@ import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
@@ -34,11 +36,14 @@ import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUse
 import com.absinthe.libchecker.domain.app.detail.feature.archiveLauncherIconIds
 import com.absinthe.libchecker.domain.app.detail.model.EXPORTED
 import com.absinthe.libchecker.domain.app.detail.model.LibStringComponentItemDisplay
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemNameDisplay.Decoration
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.list.export.ExportIssues
@@ -48,6 +53,11 @@ import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageU
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
+import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
+import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
@@ -55,6 +65,7 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -256,6 +267,48 @@ class ComposeResourcesApkSetTest {
       assertFalse(Features.Ext.APPLICATION_ICONS in types)
       assertTrue(result.appIcons.isEmpty())
     }
+  }
+
+  @Test
+  fun nativeValidationUsesOnlyMatchingDeclaredSplitsAndSkipsPreviewFiles() {
+    val owner = instrumentation.targetContext.packageName
+    val info = packageInfo(write("base.apk", apk(owner)))
+    val valid = write("split_feature.apk", flutterSplit(owner))
+    val foreign = write("foreign.apk", flutterSplit("other.app"))
+    fun matches(source: AnalysisSource) = RulesRepository.checkNativeLibValidations(source, listOf("libapp.so")).getValue("libapp.so")
+
+    info.applicationInfo!!.splitSourceDirs = arrayOf(foreign.path)
+    assertFalse(matches(AnalysisSource.Archive(info)))
+    info.applicationInfo!!.splitSourceDirs = arrayOf(foreign.path, valid.path)
+    assertTrue(matches(AnalysisSource.Archive(info)))
+    assertTrue(matches(AnalysisSource.Installed(info)))
+    assertFalse(matches(AnalysisSource.Preview(info)))
+  }
+
+  @Test
+  fun detailRetriesMissingSplitInSameSession() = runBlocking {
+    val owner = instrumentation.targetContext.packageName
+    val base = write("base.apk", apk(owner))
+    val info = checkNotNull(GetArchivePackageInfoUseCase()(base))
+    info.applicationInfo!!.splitSourceDirs = arrayOf(File(directory, "feature.apk").path)
+    val state = DetailPackageState(DetailAnalysisTarget.Archive(base.path)).apply { packageInfo = info }
+    val loader = GlobalContext.get().get<DetailContentLoader>()
+    loader.contentState.emitNativeLibTabs(mapOf(ARMV8_STRING to listOf(LibStringItem("libapp.so"))))
+    suspend fun load() = coroutineScope {
+      loader.loadSoAnalysisData(this, state, ARMV8_STRING)
+    }
+    load()
+    assertNull(loader.contentState.nativeLibItems.value!!.single().rule)
+    write("feature.apk", flutterSplit(owner))
+    load()
+    assertNotNull(loader.contentState.nativeLibItems.value!!.single().rule)
+  }
+
+  private fun flutterSplit(owner: String): ByteArray {
+    val definition = ImmutableClassDef("Lio/flutter/FlutterInjector;", 1, "Ljava/lang/Object;", null, null, null, null, null)
+    val dex = MemoryDataStore()
+    DexPool.writeTo(dex, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
+    return apk(owner, "feature", dex = dex.data)
   }
 
   @Test
@@ -545,9 +598,8 @@ class ComposeResourcesApkSetTest {
     suspend fun nativeLibraryLabels(archive: PackageInfo): List<String> {
       val rows = content.getNativeLibraries(archive, null, isApk = true, isApkPreview = false, abi = ARMV8)
       val chips = content.buildChipList(
-        archive,
+        AnalysisSource.Archive(archive),
         null,
-        isApkPreview = false,
         tab = ARMV8_STRING,
         items = rows.itemsByAbi.getValue(ARMV8_STRING),
         sortBySize = false
@@ -634,7 +686,7 @@ class ComposeResourcesApkSetTest {
         } else {
           assertTrue(parsed.activities.isNullOrEmpty())
           assertTrue(parsed.services.isNullOrEmpty())
-          val state = DetailPackageState().apply { startApkMode(selected.name) }
+          val state = DetailPackageState(DetailAnalysisTarget.Archive(selected.name), selected.name)
           for (showAndroidVersion in listOf(false, true)) {
             val extra = header.buildAppDetailHeaderExtraInfo(state, parsed, showAndroidVersion)
             assertEquals("?", extra.targetSdkInfo)
@@ -770,6 +822,7 @@ class ComposeResourcesApkSetTest {
     targetSdk: Int? = 36,
     extraEntries: Map<String, String> = emptyMap(),
     resourceTable: ByteArray? = null,
+    dex: ByteArray? = null,
     configureApplication: NodeVisitor.(String) -> Unit = {}
   ): ByteArray {
     val android = "http://schemas.android.com/apk/res/android"
@@ -806,6 +859,7 @@ class ComposeResourcesApkSetTest {
     writer.end()
     return zip(
       buildMap {
+        if (dex != null) put("classes.dex", dex)
         if (resourceTable != null) put("resources.arsc", resourceTable)
         put("AndroidManifest.xml", writer.toByteArray())
         if (payload) put("assets/composeResources/example/files/config.json", "{}".toByteArray())

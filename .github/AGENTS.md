@@ -1,0 +1,34 @@
+# CI and verification
+
+- CI runs workflow-script tests, `spotlessCheck`, and separate
+  `assembleFossRelease`/`assembleMarketRelease` builds.
+  Nightly CI runs checks and both emulator suites. Release builds and publishing
+  run only on their existing push, PR or manual paths.
+
+## JVM coverage
+
+- Generate coverage with `./gradlew -PunitCoverage :app:createFossDebugUnitTestCoverageReport`.
+- JVM coverage summaries include executable changed lines on PRs. For a local
+  comparison run `python3 .github/scripts/unit_coverage.py HEAD` after generating
+  the coverage report. Instrumentation coverage is separate.
+- Keep required architecture test names in `.github/scripts/unit_coverage.py` aligned with [app checks](../app/AGENTS.md).
+
+## Managed Android tests
+
+- CI core instrumentation uses isolated Android 10 (API 29) and Android 17
+  (API 37, 16 KB pages) emulators. Set `API=29` or `API=37`, then run
+  `./gradlew ":app:coreApi${API}FossDebugAndroidTest" "-Pandroid.testInstrumentationRunnerArguments.class=$(python3 .github/scripts/core_android_tests.py "$API")"`.
+  If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
+  exists on disk, retry with `--no-daemon` to refresh SDK discovery.
+  Keep the selected suites self-contained. Missing suites and skipped cases fail CI.
+  Use generated APK fixtures and exported Room schemas for deterministic inputs.
+  After the managed suite, run `python3 .github/scripts/restart_restore.py --managed "$API"`
+  with ANDROID_HOME set. It boots a disposable copy for first launch and real
+  ProcessPhoenix restore. The debug restore activity is disabled by default.
+  API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.
+  After a mismatch, run `python3 .github/scripts/core_android_tests.py 37
+  app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi37`.
+  Inspect the actual PNG and same-size pixel diff under the report's
+  `screenshots/` directory before updating a baseline. CI archives these files.
+
+For benchmark scripts and device output permissions, see [macrobenchmark guidance](../macrobenchmark/AGENTS.md).

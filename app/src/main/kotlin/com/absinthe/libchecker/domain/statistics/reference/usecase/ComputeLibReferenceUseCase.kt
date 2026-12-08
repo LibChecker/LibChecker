@@ -6,7 +6,6 @@ import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.annotation.ACTION
-import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.LibType
@@ -20,6 +19,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_BUILD_INDEX
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_LOAD_BATCH
@@ -31,9 +31,8 @@ import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSuspend
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -155,7 +154,6 @@ class ComputeLibReferenceUseCase(
     currentCoroutineContext().ensureActive()
     val references = index.snapshotReferences()
     val refList = mutableListOf<LibReferenceItem>()
-    val ruleCache = HashMap<String, Rule?>()
     var progressCount = 0
 
     fun updateProgress(count: Int = progressCount, allowComplete: Boolean = true) {
@@ -176,19 +174,7 @@ class ComputeLibReferenceUseCase(
       val referredList = entry.packageNames
       val type = entry.type
       if (referredList.size >= config.threshold && libName.isNotBlank()) {
-        val ruleType = if (type == ACTION) ACTION_IN_RULES else type
-        val rule = if (type != PERMISSION && type != METADATA) {
-          val cacheKey = "$ruleType:$libName"
-          if (ruleCache.containsKey(cacheKey)) {
-            ruleCache[cacheKey]
-          } else {
-            RulesRepository.getRule(libName, ruleType, true).also {
-              ruleCache[cacheKey] = it
-            }
-          }
-        } else {
-          null
-        }
+        val rule = RulesRepository.getReferenceRule(libName, type)
 
         if (!config.onlyNotMarked || rule == null) {
           refList.add(
@@ -242,14 +228,15 @@ class ComputeLibReferenceUseCase(
     getPackageInfo: (String) -> PackageInfo?,
     checkCancelled: () -> Unit
   ) {
-    try {
+    runCatching {
       when (type) {
         NATIVE -> {
           val packageInfo = getPackageInfo(packageName) ?: return
           val list = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled)
           val nativeLibNames = list.map { it.name }
           val validationResults = RulesRepository.checkNativeLibValidations(
-            packageName = packageName,
+            source = AnalysisSource.Installed(packageInfo),
+            checkCancelled = checkCancelled,
             nativeLibs = nativeLibNames,
             otherNativeLibNames = nativeLibNames
           )
@@ -335,14 +322,9 @@ class ComputeLibReferenceUseCase(
 
         ACTION -> {
           val packageInfo = getPackageInfo(packageName) ?: return
-          val list =
-            IntentFilterUtils.parseComponentsFromApk(packageInfo.applicationInfo!!.sourceDir)
-              .asSequence()
-              .flatMap { component ->
-                component.intentFilters.asSequence()
-                  .flatMap { filter -> filter.actions }
-              }
-          // .filter { !it.startsWith("android.") }
+          val list = IntentFilterUtils.parseComponentsFromApk(packageInfo.applicationInfo!!.sourceDir)
+            .asSequence()
+            .flatMap { it.actions }
           computeReferenceInternal(
             index,
             packageName,
@@ -353,9 +335,7 @@ class ComputeLibReferenceUseCase(
 
         else -> {}
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       Timber.e(e)
     }
   }
@@ -401,18 +381,18 @@ class ComputeLibReferenceUseCase(
   class ReferenceIndex internal constructor(
     internal val packageInfoByName: Map<String, PackageInfo>
   ) {
-    private val references = HashMap<String, ReferenceBucket>()
+    private val references = HashMap<ReferenceKey, MutableSet<String>>()
 
     internal fun addReference(reference: String, packageName: String, @LibType type: Int) {
       synchronized(references) {
-        references.getOrPut(reference) { ReferenceBucket(HashSet(), type) }.packageNames.add(packageName)
+        references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
       }
     }
 
     internal fun snapshotReferences(): List<ReferenceEntry> {
       return synchronized(references) {
-        references.map { (name, bucket) ->
-          ReferenceEntry(name, bucket.packageNames, bucket.type)
+        references.map { (key, packages) ->
+          ReferenceEntry(key.name, packages.toSet(), key.type)
         }
       }
     }
@@ -423,10 +403,7 @@ class ComputeLibReferenceUseCase(
       }
     }
 
-    private data class ReferenceBucket(
-      val packageNames: MutableSet<String>,
-      @LibType val type: Int
-    )
+    private data class ReferenceKey(@LibType val type: Int, val name: String)
 
     internal data class ReferenceEntry(
       val name: String,

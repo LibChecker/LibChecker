@@ -3,12 +3,13 @@ package com.absinthe.libchecker.domain.app.detail.insight
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -29,7 +30,7 @@ class LibraryInsightProbeEngine {
     val files = archives + definition.probes.mapNotNull { probe ->
       probe.source.fileName?.let { name -> nativeDir?.let { File(it, name) } }
     }
-    val cacheKey = ProbeCacheKey(definition.probes, files.map(::fileStamp))
+    val cacheKey = ProbeCacheKey(definition.probes, ArtifactRevision.capture(packageInfo.lastUpdateTime, files))
     cachedProbe?.takeIf { it.first == cacheKey }?.let { return@withContext it.second }
     val values = linkedMapOf<String, LinkedHashSet<String>>()
     var evidenceFound = false
@@ -80,12 +81,10 @@ class LibraryInsightProbeEngine {
       var directSourceScanned = false
       if (directFile != null) {
         evidenceFound = true
-        try {
+        runCatching {
           directFile.inputStream().buffered().use(::scan)
           directSourceScanned = true
-        } catch (exception: CancellationException) {
-          throw exception
-        } catch (_: Exception) {
+        }.getOrElseRecoverable { exception ->
           readFailed = true
           // Fall back to the packaged copy below.
         }
@@ -100,7 +99,7 @@ class LibraryInsightProbeEngine {
           if (remainingTotal <= 0 || captures.all { (capture, output) -> output.size >= capture.maxResults }) {
             break
           }
-          try {
+          runCatching {
             ZipFileCompat(archive).use { zip ->
               for (path in probe.source.archivePaths) {
                 val entry = zip.getEntry(path) ?: continue
@@ -108,9 +107,7 @@ class LibraryInsightProbeEngine {
                 zip.getInputStream(entry).buffered().use(::scan)
               }
             }
-          } catch (exception: CancellationException) {
-            throw exception
-          } catch (_: Exception) {
+          }.getOrElseRecoverable { exception ->
             readFailed = true
             // A broken split must not prevent checking the remaining package files.
           }
@@ -122,7 +119,7 @@ class LibraryInsightProbeEngine {
       evidenceFound = evidenceFound,
       values = values.mapValues { it.value.toList() }
     ).also { result ->
-      if (!readFailed && result.values.values.any { it.isNotEmpty() } && cacheKey.files == files.map(::fileStamp)) {
+      if (!readFailed && result.values.values.any { it.isNotEmpty() } && cacheKey.revision.isCurrent(requireReadable = false)) {
         cachedProbe = cacheKey to result
       }
     }
@@ -138,7 +135,7 @@ class LibraryInsightProbeEngine {
     var complete = true
     for (archive in archives) {
       context.ensureActive()
-      try {
+      runCatching {
         ZipFileCompat(archive).use { zip ->
           probes.forEachIndexed { index, probe ->
             for (path in probe.source.archivePaths) {
@@ -148,15 +145,18 @@ class LibraryInsightProbeEngine {
               zip.getInputStream(entry).use { stream ->
                 val input = ProbeInputStream(stream, limit, context)
                 try {
-                  val prefix = readEntryPrefix(input, entry.size, probe.source.container) ?: return@use
-                  for (capture in probe.captures) {
-                    val output = values.getOrPut(capture.output, ::linkedSetOf)
-                    if (output.size < capture.maxResults) {
-                      BinaryHeaderReader.read(prefix.bytes, prefix.size, probe.reader.layouts, capture.formats)?.let(output::add)
+                  runCatching {
+                    val prefix = readEntryPrefix(input, entry.size, probe.source.container) ?: return@use
+                    for (capture in probe.captures) {
+                      val output = values.getOrPut(capture.output, ::linkedSetOf)
+                      if (output.size < capture.maxResults) {
+                        BinaryHeaderReader.read(prefix.bytes, prefix.size, probe.reader.layouts, capture.formats)?.let(output::add)
+                      }
                     }
+                  }.getOrElse { error ->
+                    if (error !is java.io.IOException) throw error
+                    complete = false
                   }
-                } catch (error: java.io.IOException) {
-                  complete = false
                 } finally {
                   remaining[index] -= input.consumed
                 }
@@ -164,9 +164,7 @@ class LibraryInsightProbeEngine {
             }
           }
         }
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { exception ->
         complete = false
       }
     }
@@ -191,11 +189,7 @@ class LibraryInsightProbeEngine {
     return ArchiveEntryPrefix(if (used == bytes.size) bytes else bytes.copyOf(used), size)
   }
 
-  private fun fileStamp(file: File) = FileStamp(file.absolutePath, file.length(), file.lastModified(), file.canRead())
-
-  private data class ProbeCacheKey(val probes: List<LibraryInsightDefinition.Probe>, val files: List<FileStamp>)
-
-  private data class FileStamp(val path: String, val size: Long, val modified: Long, val readable: Boolean)
+  private data class ProbeCacheKey(val probes: List<LibraryInsightDefinition.Probe>, val revision: ArtifactRevision)
 
   private fun scanAsciiStrings(
     input: InputStream,

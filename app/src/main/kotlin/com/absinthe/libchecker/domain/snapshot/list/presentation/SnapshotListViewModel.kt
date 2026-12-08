@@ -102,8 +102,13 @@ internal class SnapshotListViewModel(
     viewModelScope.launch { packageChanges.collect(::handlePackageChanged) }
   }
 
-  fun onVisible() {
-    if (snapshotTrackChangeRepository.consumeChanged()) refreshSelectedSnapshot()
+  val trackRevisions = snapshotTrackChangeRepository.revisions
+  private var observedTrackRevision = trackRevisions.value
+
+  fun onTrackRevision(revision: Long) {
+    if (revision == observedTrackRevision) return
+    observedTrackRevision = revision
+    refreshSelectedSnapshot()
   }
 
   fun handlePackageChanged(change: PackageChangeState) = sync.changed(change.packageName)
@@ -138,7 +143,7 @@ internal class SnapshotListViewModel(
   private suspend fun compare(target: Target) {
     val timestamp = target.timestamp
     if (timestamp != selectedSnapshotTimestamp) return
-    try {
+    runCatching {
       val source = SnapshotWrites.target(timestamp)
       val timer = TimeRecorder().apply { start() }
       val result = withContext(Dispatchers.IO) {
@@ -151,13 +156,14 @@ internal class SnapshotListViewModel(
           }
         }
       }
-      if (selectedSnapshotTimestamp != timestamp || source != SnapshotWrites.target(timestamp)) return
+      if (selectedSnapshotTimestamp != timestamp || !SnapshotWrites.isCurrent(source, timestamp)) return
       timer.end()
       Timber.d("compareDiff: $timer")
       comparedTarget = source.takeIf { timestamp > 0 }
       items = result.orEmpty()
       currentTimeStamp = timestamp
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       currentCoroutineContext().ensureActive()
       Timber.w(e)
       val previous = state.value.timestamp
@@ -165,7 +171,7 @@ internal class SnapshotListViewModel(
         previous != 0L && repository.getTimeStamps().any { it.timestamp == previous }
       }
       if (selectedSnapshotTimestamp != timestamp) return
-      if (exists && state.value.dropTarget == SnapshotWrites.target(previous)) {
+      if (exists && SnapshotWrites.isCurrent(state.value.dropTarget, previous)) {
         currentTimeStamp = previous
         comparedTarget = state.value.dropTarget
         items = displayedItems
@@ -183,9 +189,9 @@ internal class SnapshotListViewModel(
 
   private suspend fun updatePackage(name: String) {
     val timestamp = currentTimeStamp
-    fun canMerge() = timestamp != 0L && timestamp == selectedSnapshotTimestamp && comparedTarget == SnapshotWrites.target(timestamp)
+    fun canMerge() = timestamp != 0L && timestamp == selectedSnapshotTimestamp && SnapshotWrites.isCurrent(comparedTarget, timestamp)
     if (!canMerge()) return
-    try {
+    runCatching {
       val item = withContext(Dispatchers.IO) {
         SnapshotDiffCache.exclusive { repository.deleteSnapshotDiff(name) }
         compareSnapshotItemWithInstalledApp(timestamp, name)
@@ -195,7 +201,8 @@ internal class SnapshotListViewModel(
       items = if (item == null) remaining else remaining + item
       dashboardDirty = true
       buildRows()
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       currentCoroutineContext().ensureActive()
       Timber.w(e)
       reportLoadFailure()
@@ -218,9 +225,10 @@ internal class SnapshotListViewModel(
     rowsJob = viewModelScope.launch {
       val timestamp = currentTimeStamp
       val sameTarget = state.value.timestamp == timestamp && state.value.dropTarget == comparedTarget
-      val rows = try {
+      val rows = runCatching {
         buildSnapshotListUpdatePlanUseCase(items, state.value.query)
-      } catch (e: Exception) {
+      }.getOrElse { e ->
+        if (e !is Exception) throw e
         ensureActive()
         Timber.w(e)
         reportLoadFailure()
@@ -228,7 +236,7 @@ internal class SnapshotListViewModel(
           ?: SnapshotListContent(emptyList(), SnapshotListRenderState(highlightText = state.value.query), false)
       }
       ensureActive()
-      if (timestamp != 0L && comparedTarget != SnapshotWrites.target(timestamp)) return@launch
+      if (timestamp != 0L && !SnapshotWrites.isCurrent(comparedTarget, timestamp)) return@launch
       val previous = state.value.takeIf { sameTarget }
         ?: state.value.copy(timestamp = timestamp, count = null, systemProps = emptyList())
       displayedItems = items
@@ -244,13 +252,14 @@ internal class SnapshotListViewModel(
     dashboardJob?.cancel()
     if (timestamp == 0L) return
     dashboardJob = viewModelScope.launch {
-      try {
+      runCatching {
         val props = withContext(Dispatchers.IO) { buildSnapshotSystemPropDisplayDataUseCase(timestamp) }
         val knownCount = observedTarget?.takeIf { it.timestamp == timestamp }?.count
         val count = withContext(Dispatchers.IO) { snapshotDashboardCounter(timestamp, knownCount) }
-        if (state.value.dropTarget != SnapshotWrites.target(timestamp)) return@launch
+        if (!SnapshotWrites.isCurrent(state.value.dropTarget, timestamp)) return@launch
         state.value = state.value.copy(systemProps = props, count = count)
-      } catch (e: Exception) {
+      }.getOrElse { e ->
+        if (e !is Exception) throw e
         ensureActive()
         Timber.w(e)
         reportLoadFailure()

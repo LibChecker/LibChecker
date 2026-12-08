@@ -131,10 +131,11 @@ internal fun Bundle?.discardIfContainsUnreadableParcelable(classLoader: ClassLoa
   if (this == null) {
     return null
   }
-  return try {
+  return runCatching {
     validateParcelableContents(classLoader)
     this
-  } catch (exception: BadParcelableException) {
+  }.getOrElse { exception ->
+    if (exception !is BadParcelableException) throw exception
     Timber.w(exception, "Discarding activity state that cannot be restored")
     null
   }

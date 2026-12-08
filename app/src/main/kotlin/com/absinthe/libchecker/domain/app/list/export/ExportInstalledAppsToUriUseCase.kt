@@ -15,11 +15,13 @@ class ExportInstalledAppsToUriUseCase(
 
   suspend fun exportDocument(
     uri: Uri,
+    beforeCommit: suspend () -> Unit = {},
     progress: suspend (Int) -> Unit
   ): LcAppsExporter.ExportResult {
     val result = writeStagedDocument(
       cacheDirectory = { context.cacheDir },
-      open = { documents.open(uri) }
+      open = { documents.open(uri) },
+      beforeCommit = beforeCommit
     ) { stream ->
       LcAppsExporter.export(
         context = context,

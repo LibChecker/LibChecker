@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.os.SystemClock
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.OutputStream
 import java.util.Date
 import kotlinx.coroutines.Deferred
@@ -138,7 +139,7 @@ object LcAppsExporter {
     currentCoroutineContext().ensureActive()
     val appInfo = packageInfo.applicationInfo ?: return null
     val startedAt = SystemClock.elapsedRealtime()
-    return try {
+    return runCatching {
       val bytes = profiler.measure(ExportStage.ICON_ENCODE) {
         icons.png(appInfo)
       }
@@ -151,9 +152,7 @@ object LcAppsExporter {
         packageName = packageInfo.packageName,
         bytes = bytes
       )
-    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
+    }.getOrElseRecoverable { failure ->
       Timber.w(failure, "Failed to export icon: ${packageInfo.packageName}")
       null
     }

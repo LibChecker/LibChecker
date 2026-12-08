@@ -212,9 +212,10 @@ class DetailAppInfoResolver(
   }
 
   private fun queryDefaultActivities(intent: Intent): List<ResolveInfo> {
-    return try {
+    return runCatching {
       queryActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-    } catch (_: SecurityException) {
+    }.getOrElse { failure ->
+      if (failure !is SecurityException) throw failure
       // Some profiles restrict queries for otherwise visible activity handlers.
       emptyList()
     }

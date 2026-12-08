@@ -7,11 +7,13 @@ import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUs
 import com.absinthe.libchecker.domain.app.list.export.NoAppsToExport
 import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState as State
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class ExportAppsViewModel(private val export: ExportInstalledAppsToUriUseCase) : ViewModel() {
@@ -31,23 +33,35 @@ class ExportAppsViewModel(private val export: ExportInstalledAppsToUriUseCase) :
     }
     mutableState.value = State.Exporting(0)
     job = viewModelScope.launch {
-      try {
-        val result = export.exportDocument(uri) { percent ->
-          mutableState.update { if (it is State.Exporting) State.Exporting(percent) else it }
+      runCatching {
+        val result = export.exportDocument(uri, beforeCommit = {
+          withContext(Dispatchers.Main.immediate) {
+            mutableState.update { if (it is State.Exporting) it.copy(canCancel = false) else it }
+          }
+        }) { percent ->
+          mutableState.update { if (it is State.Exporting) it.copy(progress = percent) else it }
         }
         mutableState.value = State.Done(result.appCount, result.partialCount)
-      } catch (cancelled: CancellationException) {
-        mutableState.value = State.Incomplete(null, empty = false)
-        throw cancelled
-      } catch (failure: Exception) {
-        Timber.w(failure, "Application export failed")
-        mutableState.value = State.Incomplete(failure.localizedMessage ?: failure.toString(), failure is NoAppsToExport)
+      }.getOrElse { failure ->
+        when (failure) {
+          is CancellationException -> {
+            mutableState.value = State.Incomplete(null, empty = false)
+            throw failure
+          }
+
+          is Exception -> {
+            Timber.w(failure, "Application export failed")
+            mutableState.value = State.Incomplete(failure.localizedMessage ?: failure.toString(), failure is NoAppsToExport)
+          }
+
+          else -> throw failure
+        }
       }
     }
   }
 
   fun cancel() {
-    if (state.value is State.Exporting) {
+    if ((state.value as? State.Exporting)?.canCancel == true) {
       mutableState.value = State.Cancelling
       job?.cancel()
     }

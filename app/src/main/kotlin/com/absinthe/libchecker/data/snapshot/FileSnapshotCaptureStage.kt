@@ -15,14 +15,14 @@ class FileSnapshotCaptureStage(private val file: File) : SnapshotCaptureStage {
 
   // Android keeps an unlinked file alive while descriptors are open. No partial
   // payload is addressable through FileProvider, and process death releases it.
-  private val input = try {
+  private val input = runCatching {
     val reader = file.inputStream().buffered()
     if (!file.delete()) {
       reader.close()
       throw IOException("Cannot unlink snapshot stage")
     }
     reader
-  } catch (failure: Throwable) {
+  }.getOrElse { failure ->
     output.close()
     throw failure
   }

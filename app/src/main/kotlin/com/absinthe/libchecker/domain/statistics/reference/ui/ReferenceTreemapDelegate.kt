@@ -13,7 +13,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.FragmentLibReferenceBinding
-import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.home.ui.StatisticsHost
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceUiState
 import com.absinthe.libchecker.utils.extensions.dp
 
@@ -54,7 +54,7 @@ internal class ReferenceTreemapDelegate(
 
   init {
     binding.apply {
-      (activity as? MainActivity)?.observeKeyboardInsets(
+      (activity as? StatisticsHost)?.observeKeyboardInsets(
         owner,
         frame = { insets ->
           animatedTreemapInsets = insets
@@ -117,7 +117,7 @@ internal class ReferenceTreemapDelegate(
     activity.findViewById<View>(R.id.nav_view)?.takeIf { it.isShown }?.let { nav ->
       layoutLocation(nav, chromeLocation)
       if (nav.width > nav.height) {
-        chromeLocation[1] += (activity as? MainActivity)?.keyboardNavigationOffset?.toInt() ?: 0
+        chromeLocation[1] += (activity as? StatisticsHost)?.keyboardNavigationOffset?.toInt() ?: 0
         bottom = maxOf(bottom, contentLocation[1] + container.height - chromeLocation[1])
       } else if (chromeLocation[0] < contentLocation[0] + container.width / 2) {
         left = maxOf(left, chromeLocation[0] + nav.width - contentLocation[0])

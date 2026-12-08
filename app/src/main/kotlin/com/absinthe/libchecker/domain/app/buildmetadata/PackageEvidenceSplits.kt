@@ -6,8 +6,8 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
 import com.absinthe.libchecker.utils.apk.readApkIdentity
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
-import java.util.concurrent.CancellationException
 
 // Imported archives own only their declared members. Frozen installed apps may
 // need recovery from the installation directory when PackageManager omits splits.
@@ -29,19 +29,17 @@ internal fun PackageInfo.visitEvidenceSplits(
   visit: (File, IZipFile) -> Unit
 ) {
   if (splits.isEmpty()) return
-  val identity = try {
+  val identity = runCatching {
     checkCancelled()
     base.readApkIdentity()
-  } catch (e: CancellationException) {
-    throw e
-  } catch (_: Exception) {
+  }.getOrElseRecoverable { e ->
     onReadFailure()
     return
   }
   val seen = mutableSetOf<String>()
   for (apk in splits) {
     checkCancelled()
-    try {
+    runCatching {
       ZipFileCompat(apk).use { zip ->
         val split = zip.readApkIdentity()
         if (listOf(identity, split).isMatchingApkSet(packageName) && seen.add(split.getValue("split"))) {
@@ -50,9 +48,7 @@ internal fun PackageInfo.visitEvidenceSplits(
           onReadFailure()
         }
       }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       onReadFailure()
     }
   }

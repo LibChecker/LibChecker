@@ -160,9 +160,10 @@ class CoreScreenshotTest(private val variant: String, private val locale: Locale
       actual = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
       view.draw(Canvas(actual))
     }
-    val expected = try {
+    val expected = runCatching {
       instrumentation.context.assets.open("screenshots/$name.png").use { requireNotNull(BitmapFactory.decodeStream(it)) }
-    } catch (_: FileNotFoundException) {
+    }.getOrElse { failure ->
+      if (failure !is FileNotFoundException) throw failure
       throw AssertionError("Missing baseline: $name\n" + actual.attachment("$name-actual"))
     }
     if (expected.width != actual.width || expected.height != actual.height) {

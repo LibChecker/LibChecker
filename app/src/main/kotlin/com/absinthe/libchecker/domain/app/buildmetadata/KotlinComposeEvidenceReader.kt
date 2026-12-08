@@ -4,10 +4,10 @@ import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadataDetector.isKotlinModuleMetadataEntry
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import java.io.File
-import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 
 internal enum class UsageFailure { READ, BUDGET }
@@ -47,7 +47,7 @@ internal object KotlinComposeEvidenceReader {
     onReadFailure: () -> Unit = {},
     onR8Dex: ((DexBackedDexFile) -> Unit)? = null
   ): KotlinBuildMetadata {
-    return try {
+    return runCatching {
       KotlinBuildMetadataDetector.detect(
         apk,
         zip,
@@ -57,9 +57,7 @@ internal object KotlinComposeEvidenceReader {
         onReadFailure = onReadFailure,
         onR8Dex = onR8Dex
       ).also { checkCancelled() }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       onReadFailure()
       KotlinBuildMetadata()
     }
@@ -74,11 +72,9 @@ internal object KotlinComposeEvidenceReader {
     fun failed(error: Exception) {
       failures += if (error is StreamingDexClassScanner.ScanLimitExceeded) UsageFailure.BUDGET else UsageFailure.READ
     }
-    fun present(name: String): Boolean = try {
+    fun present(name: String): Boolean = runCatching {
       zip.getEntry(name)?.isDirectory == false
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
+    }.getOrElseRecoverable { e ->
       failed(e)
       false
     }
@@ -87,7 +83,7 @@ internal object KotlinComposeEvidenceReader {
     var knownEntries: List<ZipEntry>? = null
     if (kotlin == null || compose == null) {
       val dexEntries = mutableListOf<ZipEntry>()
-      try {
+      runCatching {
         for (entry in zip.getZipEntries()) {
           checkCancelled()
           if (DexArchiveScanner.isDexEntryName(entry.name)) dexEntries.add(entry)
@@ -100,9 +96,7 @@ internal object KotlinComposeEvidenceReader {
           if (kotlin != null && compose != null) break
         }
         knownEntries = dexEntries
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
+      }.getOrElseRecoverable { e ->
         failed(e)
       }
     }

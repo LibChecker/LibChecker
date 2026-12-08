@@ -14,8 +14,11 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOper
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.dex.FastDexFileFactory
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
+import com.absinthe.libchecker.utils.extensions.declaredApkPaths
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -33,9 +36,9 @@ class AndroidStatisticEvidenceRepository(
   private val dexMatchCache = LruCache<DexMatchCacheKey, Boolean>(DEX_CACHE_SIZE)
   private val archiveEntryMatchCache =
     LruCache<ArchiveEntryMatchCacheKey, Boolean>(ARCHIVE_ENTRY_CACHE_SIZE)
-  private val manifestActionCache = LruCache<ArtifactVersion, Set<String>>(MANIFEST_CACHE_SIZE)
+  private val manifestActionCache = LruCache<ArtifactRevision, Set<String>>(MANIFEST_CACHE_SIZE)
   private val manifestAttributeCache =
-    LruCache<ArtifactVersion, Map<String, Any>>(MANIFEST_CACHE_SIZE)
+    LruCache<ArtifactRevision, Map<String, Any>>(MANIFEST_CACHE_SIZE)
 
   override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
     return matchesAll(packageName, setOf(query))[query] == true
@@ -101,7 +104,7 @@ class AndroidStatisticEvidenceRepository(
       onProgress(100)
       return emptyMap()
     }
-    return try {
+    return runCatching {
       checkCancellation()
       onProgress(0)
       val results = LinkedHashMap<StatisticArtifactQuery, Boolean>(queries.size)
@@ -168,11 +171,13 @@ class AndroidStatisticEvidenceRepository(
             }
           }
           if (pendingNames.isNotEmpty()) {
-            val foundNames = readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation)
+            var complete = true
+            val foundNames = readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
+            val cacheable = complete && version.isCurrent()
             pendingNames.forEach { name ->
               val matched = name in foundNames
               matches[name] = matched
-              archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(version, name), matched)
+              if (cacheable) archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(version, name), matched)
             }
           }
           archiveQueries.forEach { query ->
@@ -186,8 +191,9 @@ class AndroidStatisticEvidenceRepository(
       val manifestQueries = queries.filterIsInstance<StatisticArtifactQuery.ManifestReceiverActions>()
       if (manifestQueries.isNotEmpty()) {
         val actions = version?.let {
-          manifestActionCache[it] ?: readManifestReceiverActions(it.sourcePaths, checkCancellation)
-            .also { actions -> manifestActionCache.put(it, actions) }
+          var complete = true
+          manifestActionCache[it] ?: readManifestReceiverActions(it.sourcePaths, checkCancellation) { complete = false }
+            .also { actions -> if (complete && it.isCurrent()) manifestActionCache.put(it, actions) }
         }.orEmpty()
         manifestQueries.forEach { query ->
           results[query] = query.actions.any(actions::contains)
@@ -198,8 +204,9 @@ class AndroidStatisticEvidenceRepository(
         queries.filterIsInstance<StatisticArtifactQuery.ManifestAttribute>()
       if (manifestAttributeQueries.isNotEmpty()) {
         val properties = version?.let {
-          manifestAttributeCache[it] ?: readApplicationManifestProperties(it.sourcePaths, checkCancellation)
-            .also { properties -> manifestAttributeCache.put(it, properties) }
+          var complete = true
+          manifestAttributeCache[it] ?: readApplicationManifestProperties(it.sourcePaths, checkCancellation) { complete = false }
+            .also { properties -> if (complete && it.isCurrent()) manifestAttributeCache.put(it, properties) }
         }.orEmpty()
         val resources = packageInfo.applicationInfo?.let { applicationInfo ->
           runCatching { packageManager.getResourcesForApplication(applicationInfo) }
@@ -240,7 +247,9 @@ class AndroidStatisticEvidenceRepository(
             }
           }
           if (pending.isNotEmpty()) {
-            matchesDexClassGroups(
+            var complete = true
+            val matches = matchesDexClassGroups(
+              onIncomplete = { complete = false },
               sourceFiles = version.sourcePaths.map(::File),
               queryGroups = pending,
               checkCancellation = checkCancellation,
@@ -251,9 +260,11 @@ class AndroidStatisticEvidenceRepository(
                     dexProgress * (DEX_PROGRESS - MANIFEST_PROGRESS) / 100
                 )
               }
-            ).forEach { (query, matched) ->
+            )
+            val cacheable = complete && version.isCurrent()
+            matches.forEach { (query, matched) ->
               results[query] = matched
-              dexMatchCache.put(DexMatchCacheKey(version, query.queries), matched)
+              if (cacheable) dexMatchCache.put(DexMatchCacheKey(version, query.queries), matched)
             }
           }
         }
@@ -265,9 +276,8 @@ class AndroidStatisticEvidenceRepository(
         checkCancellation()
         onProgress(100)
       }
-    } catch (error: CancellationException) {
-      throw error
-    } catch (error: Throwable) {
+    }.getOrElse { error ->
+      if (error is CancellationException) throw error
       Timber.e(error)
       checkCancellation()
       onProgress(100)
@@ -275,16 +285,15 @@ class AndroidStatisticEvidenceRepository(
     }
   }
 
-  private inline fun <T> readPackageEvidence(packageName: String, read: () -> T): T? = try {
+  private inline fun <T> readPackageEvidence(packageName: String, read: () -> T): T? = runCatching {
     read()
-  } catch (error: CancellationException) {
-    throw error
-  } catch (error: Exception) {
+  }.getOrElseRecoverable { error ->
     Timber.w(error, "Unable to read statistic evidence for %s", packageName)
     null
   }
 
   private fun matchesDexClassGroups(
+    onIncomplete: () -> Unit,
     sourceFiles: List<File>,
     queryGroups: List<StatisticArtifactQuery.DexClasses>,
     checkCancellation: () -> Unit,
@@ -294,6 +303,7 @@ class AndroidStatisticEvidenceRepository(
     val results = queryGroups.associateWithTo(LinkedHashMap()) { false }
     val unmatchedGroups = queryGroups.toMutableSet()
     val readableSourceFiles = sourceFiles.filter(File::isFile)
+    if (readableSourceFiles.size != sourceFiles.size) onIncomplete()
     if (readableSourceFiles.isEmpty()) {
       checkCancellation()
       onProgress(100)
@@ -329,12 +339,12 @@ class AndroidStatisticEvidenceRepository(
         return results
       }
       checkCancellation()
-      val (container, entryNames) = try {
+      val (container, entryNames) = runCatching {
         val loaded = FastDexFileFactory.loadDexContainer(sourceFile, Opcodes.getDefault(), checkCancellation)
         loaded to loaded.dexEntryNames.toList()
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Throwable) {
+      }.getOrElse { error ->
+        if (error is CancellationException) throw error
+        onIncomplete()
         Timber.w(error, "Unable to scan statistic DEX evidence from %s", sourceFile)
         reportProgress(fileIndex, 0, 1, 0, 1)
         return@sourceLoop
@@ -350,9 +360,10 @@ class AndroidStatisticEvidenceRepository(
           return results
         }
         checkCancellation()
-        try {
+        runCatching {
           val dexFile = container.getEntry(entryName)?.dexFile
           if (dexFile == null) {
+            onIncomplete()
             reportProgress(fileIndex, entryIndex, entryNames.size, 0, 1)
             return@entryLoop
           }
@@ -373,7 +384,7 @@ class AndroidStatisticEvidenceRepository(
           for ((classIndex, classDef) in dexFile.classes.withIndex()) {
             if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
             eligibleQueries.forEach { (group, queries) ->
-              if (group !in matchedGroups && queries.any { query -> classDef.matches(query, checkCancellation) }) {
+              if (group !in matchedGroups && queries.any { query -> classDef.matches(query, checkCancellation, onIncomplete) }) {
                 matchedGroups += group
               }
             }
@@ -387,9 +398,9 @@ class AndroidStatisticEvidenceRepository(
             results[group] = true
             unmatchedGroups -= group
           }
-        } catch (error: CancellationException) {
-          throw error
-        } catch (error: Throwable) {
+        }.getOrElse { error ->
+          if (error is CancellationException) throw error
+          onIncomplete()
           Timber.w(error, "Unable to scan statistic DEX entry %s from %s", entryName, sourceFile)
           reportProgress(fileIndex, entryIndex, entryNames.size, 0, 1)
         }
@@ -399,7 +410,7 @@ class AndroidStatisticEvidenceRepository(
     return results
   }
 
-  private fun ClassDef.matches(query: StatisticDexClassQuery, checkCancellation: () -> Unit): Boolean {
+  private fun ClassDef.matches(query: StatisticDexClassQuery, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Boolean {
     val nameMatches = query.name?.let { pattern ->
       when (pattern.operator) {
         StatisticStringOperator.EQUAL -> type == pattern.value
@@ -416,7 +427,10 @@ class AndroidStatisticEvidenceRepository(
       method.implementation?.instructions?.forEachIndexed { instructionIndex, instruction ->
         if (instructionIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
         val reference = (instruction as? ReferenceInstruction)?.let {
-          runCatching { it.reference }.getOrNull()
+          runCatching { it.reference }.onFailure { error ->
+            if (error is CancellationException) throw error
+            onIncomplete()
+          }.getOrNull()
         } ?: return@forEachIndexed
         when (reference) {
           is StringReference -> {
@@ -439,31 +453,21 @@ class AndroidStatisticEvidenceRepository(
       matchesParameterTypes(parameterTypes, expected.parameterTypes)
   }
 
-  private fun readManifestReceiverActions(sourcePaths: List<String>, checkCancellation: () -> Unit): Set<String> {
-    return sourcePaths.asSequence()
-      .flatMap { sourcePath ->
-        checkCancellation()
-        runCatching {
-          IntentFilterUtils.parseComponentsFromApk(sourcePath)
-        }.onFailure { error ->
-          if (error is CancellationException) throw error
-          Timber.w(error, "Unable to scan statistic manifest evidence from %s", sourcePath)
-        }.getOrDefault(emptyList()).asSequence()
-      }
+  private fun readManifestReceiverActions(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Set<String> {
+    return IntentFilterUtils.readComponents(sourcePaths, checkCancellation, onIncomplete)
       .filter { it.type == RECEIVER }
-      .flatMap { it.intentFilters.asSequence() }
-      .flatMap { it.actions.asSequence() }
+      .flatMap { it.actions }
       .toSet()
   }
 
-  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit): Map<String, Any> {
+  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Map<String, Any> {
     checkCancellation()
-    val baseApk = sourcePaths.firstOrNull()?.let(::File)?.takeIf(File::isFile)
-      ?: return emptyMap()
+    val baseApk = File(sourcePaths.first())
     return runCatching {
       ApplicationReader.getManifestProperties(baseApk).mapValues { it.value }
     }.onFailure { error ->
       if (error is CancellationException) throw error
+      onIncomplete()
       Timber.w(error, "Unable to scan statistic application manifest attributes from %s", baseApk)
     }.getOrDefault(emptyMap())
   }
@@ -471,13 +475,13 @@ class AndroidStatisticEvidenceRepository(
   private fun readArchiveEntries(
     sourcePaths: List<String>,
     requestedNames: Set<String>,
-    checkCancellation: () -> Unit
+    checkCancellation: () -> Unit,
+    onIncomplete: () -> Unit
   ): Set<String> {
     val foundNames = mutableSetOf<String>()
     val pendingNames = requestedNames.toMutableSet()
     sourcePaths.asSequence()
       .map(::File)
-      .filter(File::isFile)
       .forEach { sourceFile ->
         checkCancellation()
         if (pendingNames.isEmpty()) return foundNames
@@ -493,38 +497,26 @@ class AndroidStatisticEvidenceRepository(
           }
         }.onFailure { error ->
           if (error is CancellationException) throw error
+          onIncomplete()
           Timber.w(error, "Unable to scan statistic archive evidence from %s", sourceFile)
         }
       }
     return foundNames
   }
 
-  private fun PackageInfo.artifactVersion(): ArtifactVersion? {
-    val appInfo = applicationInfo ?: return null
-    val sourcePaths = buildList {
-      appInfo.sourceDir?.let(::add)
-      appInfo.splitSourceDirs?.let(::addAll)
-    }.distinct()
+  private fun PackageInfo.artifactVersion(): ArtifactRevision? {
+    val sourcePaths = declaredApkPaths()
     if (sourcePaths.isEmpty()) return null
-    val versionToken = sourcePaths.fold(lastUpdateTime) { token, sourcePath ->
-      val sourceFile = File(sourcePath)
-      31 * token + sourceFile.lastModified() + sourceFile.length()
-    }
-    return ArtifactVersion(sourcePaths, versionToken)
+    return ArtifactRevision.capture(lastUpdateTime, sourcePaths.map(::File))
   }
 
-  private data class ArtifactVersion(
-    val sourcePaths: List<String>,
-    val versionToken: Long
-  )
-
   private data class DexMatchCacheKey(
-    val version: ArtifactVersion,
+    val version: ArtifactRevision,
     val queries: List<StatisticDexClassQuery>
   )
 
   private data class ArchiveEntryMatchCacheKey(
-    val version: ArtifactVersion,
+    val version: ArtifactRevision,
     val name: String
   )
 

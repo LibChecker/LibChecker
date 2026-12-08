@@ -16,8 +16,8 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDat
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +122,7 @@ class SnapshotBackupViewModel(
     restoreResultAction = resultAction
     completedRestore = null
     restoreJob = viewModelScope.launch(Dispatchers.IO) {
-      val result = try {
+      val result = runCatching {
         buildSnapshotRestorePlanUseCase.withStagedBackup(uri, cacheDir) { plan, file ->
           if ((!fromPicker || plan == SnapshotRestorePlan.DatabaseBackup) && !confirmRestore(plan)) {
             return@withStagedBackup RestoreBackupResult.Cancelled
@@ -136,9 +136,7 @@ class SnapshotBackupViewModel(
             SnapshotRestorePlan.ArchiveBackup -> RestoreBackupResult.ArchiveBackup(restoreArchive(Uri.fromFile(file)))
           }
         }
-      } catch (cancelled: CancellationException) {
-        throw cancelled
-      } catch (failure: Exception) {
+      }.getOrElseRecoverable { failure ->
         Timber.e(failure)
         RestoreBackupResult.Failed
       }

@@ -18,15 +18,17 @@ internal class NoAppsToExport : Exception()
 internal suspend fun <T : Any> writeStagedDocument(
   cacheDirectory: () -> File,
   open: () -> OutputStream,
+  beforeCommit: suspend () -> Unit = {},
   write: suspend (OutputStream) -> T
 ): T {
   var committed: T? = null
-  try {
+  runCatching {
     return withContext(Dispatchers.IO) {
       val archive = File.createTempFile("lcapps-", ".tmp", cacheDirectory())
       try {
         val result = archive.outputStream().use { write(it) }
         archive.inputStream().use { input ->
+          beforeCommit()
           currentCoroutineContext().ensureActive()
           // CreateDocument can return an existing file. Once truncated, finish the copy
           // even if cancellation arrives. Only the private staging file belongs to us.
@@ -38,7 +40,8 @@ internal suspend fun <T : Any> writeStagedDocument(
         archive.delete()
       }
     }
-  } catch (cancelled: CancellationException) {
+  }.getOrElse { cancelled ->
+    if (cancelled !is CancellationException) throw cancelled
     // Cancellation can race dispatch back to the caller after a successful close.
     return committed ?: throw cancelled
   }

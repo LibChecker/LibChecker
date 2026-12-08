@@ -74,6 +74,7 @@
       android:layout_height="wrap_content"
       android:background="?android:colorBackground"
       app:tabGravity="start"
+      app:tabUnboundedRipple="false"
       app:tabMode="scrollable">
 
     </com.google.android.material.tabs.TabLayout>

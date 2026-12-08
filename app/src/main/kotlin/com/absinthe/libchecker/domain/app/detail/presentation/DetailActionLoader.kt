@@ -40,6 +40,7 @@ import com.absinthe.libchecker.domain.app.detail.model.XposedInfoBottomSheetDisp
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.detail.related.buildRelatedAppDisplayData
+import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ import kotlinx.coroutines.withContext
 
 class DetailActionLoader(
   private val context: Context,
+  private val appListSettingsRepository: AppListSettingsRepository,
   private val installedAppRepository: InstalledAppRepository,
   private val getAppDetailPackageSize: GetAppDetailPackageSizeUseCase,
   private val appInfoResolver: DetailAppInfoResolver,
@@ -200,7 +202,7 @@ class DetailActionLoader(
 
   private suspend fun getRelatedAppDisplayData(packageName: String): RelatedAppDisplayData? {
     val relatedApp = appInfoResolver.getRelatedAppListItem(packageName) ?: return null
-    return buildRelatedAppDisplayData(context, installedAppRepository, packageName, relatedApp)
+    return buildRelatedAppDisplayData(context, installedAppRepository, packageName, relatedApp, appListSettingsRepository.displayOptions)
   }
 
   fun buildDetailItemDialogRequest(

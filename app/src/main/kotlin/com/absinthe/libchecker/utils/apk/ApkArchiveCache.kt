@@ -76,14 +76,15 @@ internal object ApkArchiveCache {
   }
 
   private fun deleteImport(file: File) {
-    try {
+    runCatching {
       if (file.exists() && !file.delete()) {
         Timber.w("Unable to delete cached APK")
         return
       }
       // Preserve unrelated files, including unexpected siblings in an orphan directory.
       file.parentFile?.delete()
-    } catch (e: SecurityException) {
+    }.onFailure { e ->
+      if (e !is SecurityException) throw e
       Timber.w(e, "Unable to delete cached APK")
     }
   }

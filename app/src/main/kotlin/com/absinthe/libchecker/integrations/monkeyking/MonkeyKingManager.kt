@@ -23,11 +23,11 @@ class MonkeyKingManager {
   fun queryBlockedComponent(context: Context, packageName: String): List<ShareCmpInfo.Component> {
     val contentResolver = context.contentResolver
     val uri = URI_AUTHORIZATION.toUri()
-    return try {
+    return runCatching {
       val bundle = contentResolver.call(uri, "cmps", packageName, null)
       val shareCmpInfoString = bundle?.getString("cmp_list") ?: return emptyList()
       shareCmpInfoString.fromJson<ShareCmpInfo>()?.components ?: emptyList()
-    } catch (e: Throwable) {
+    }.getOrElse { e ->
       emptyList()
     }
   }
@@ -57,9 +57,10 @@ class MonkeyKingManager {
     val bundle = Bundle().apply {
       putString("cmp_list", shareCmpInfo.toJson())
     }
-    try {
+    runCatching {
       context.contentResolver.call(URI_AUTHORIZATION.toUri(), "blocks", packageName, bundle)
-    } catch (e: Exception) {
+    }.onFailure { e ->
+      if (e !is Exception) throw e
       context.showToast(e.message.toString())
     }
   }

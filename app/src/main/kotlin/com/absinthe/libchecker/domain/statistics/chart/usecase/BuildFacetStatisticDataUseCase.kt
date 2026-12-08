@@ -3,55 +3,22 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetsSpec
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 class BuildFacetStatisticDataUseCase(
-  private val evidenceRepository: StatisticEvidenceRepository
+  evidenceRepository: StatisticEvidenceRepository
 ) {
-  private val conditionEvaluator = StatisticConditionEvaluator()
+  private val scanner = StatisticAppScanner(evidenceRepository)
 
   suspend operator fun invoke(
     request: Request,
     onProgress: suspend (Int) -> Unit = {}
   ): FacetStatisticData? {
-    val targets = if (request.showSystemApps) {
-      request.items
-    } else {
-      request.items.filter { !it.isSystem }
-    }
-    val matched = mutableListOf<LCItem>()
-    val unmatched = mutableListOf<LCItem>()
+    val facets = request.facets.items
     val matchedFacetIds = LinkedHashMap<String, List<String>>()
-    val coroutineContext = currentCoroutineContext()
-    val itemCount = targets.size
-    var progress = 0
-
-    targets.forEachIndexed { index, item ->
-      coroutineContext.ensureActive()
-      val matches = conditionEvaluator.evaluateStaged(item, request.facets.items.map { it.condition }) { queries ->
-        evidenceRepository.matchesAll(item.packageName, queries, coroutineContext::ensureActive)
-      }
-      val facetIds = request.facets.items.filterIndexed { facetIndex, _ -> matches[facetIndex] }.map { it.id }
-      if (facetIds.isEmpty()) {
-        unmatched += item
-      } else {
-        matched += item
-        matchedFacetIds[item.packageName] = facetIds
-      }
-      if (itemCount > 0) {
-        val nextProgress = (index + 1) * LAST_COMPUTATION_PROGRESS / itemCount
-        if (nextProgress > progress) {
-          progress = nextProgress
-          onProgress(progress)
-        }
-      }
+    val result = scanner.scan(request.items, request.showSystemApps, facets.map { it.condition }, onProgress) { item, matches ->
+      matchedFacetIds[item.packageName] = facets.filterIndexed { index, _ -> matches[index] }.map { it.id }
     }
-    return FacetStatisticData(
-      matched = matched,
-      unmatched = unmatched,
-      matchedFacetIds = matchedFacetIds
-    )
+    return FacetStatisticData(result.matched, result.unmatched, matchedFacetIds)
   }
 
   data class Request(
@@ -59,10 +26,6 @@ class BuildFacetStatisticDataUseCase(
     val facets: StatisticFacetsSpec,
     val showSystemApps: Boolean
   )
-
-  private companion object {
-    const val LAST_COMPUTATION_PROGRESS = 99
-  }
 }
 
 data class FacetStatisticData(

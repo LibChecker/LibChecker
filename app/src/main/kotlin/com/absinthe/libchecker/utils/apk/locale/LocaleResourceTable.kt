@@ -76,9 +76,10 @@ internal object LocaleResourceTable {
           visitEntries(type, entries) { entryId, valueType, value ->
             val id = (prefix shl 16) or entryId
             val text = if (valueType == 3) {
-              try {
+              runCatching {
                 poolString(requireNotNull(globalStrings), value, maxChars = 255)
-              } catch (_: IllegalArgumentException) {
+              }.getOrElse { failure ->
+                if (failure !is IllegalArgumentException) throw failure
                 null
               }
             } else {
@@ -130,17 +131,19 @@ internal object LocaleResourceTable {
 
     private fun readType(type: Chunk, pkgId: Int, key: ResourceType, typeName: String) {
       val tag = locale(type.start + 20, type.body)
+      val owner = xmlOwner
       var bits: BitSet? = null
       var present = false
       visitEntries(type) { entryId, valueType, valueData ->
-        if (xmlOwner != null && typeName == "xml" && !xml.truncated) {
+        if (owner != null && typeName == "xml" && !xml.truncated) {
           val id = (pkgId shl 24) or (key.typeId shl 16) or entryId
           val target = when (valueType) {
             1 -> LocaleConfigIndex.Reference(valueData)
 
-            3 -> try {
-              LocaleConfigIndex.File(xmlOwner, poolString(requireNotNull(globalStrings), valueData))
-            } catch (_: IllegalArgumentException) {
+            3 -> runCatching {
+              LocaleConfigIndex.File(owner, poolString(requireNotNull(globalStrings), valueData))
+            }.getOrElse { failure ->
+              if (failure !is IllegalArgumentException) throw failure
               LocaleConfigIndex.Unknown
             }
 

@@ -77,6 +77,7 @@ val appDetailModule = module {
     DetailActionLoader(
       context = androidContext(),
       getAppDetailPackageSize = get(),
+      appListSettingsRepository = get(),
       installedAppRepository = get(),
       appInfoResolver = get(),
       itemResolver = get(),

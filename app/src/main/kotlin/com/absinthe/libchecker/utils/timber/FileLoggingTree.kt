@@ -19,17 +19,19 @@ class FileLoggingTree(context: Context) : Timber.DebugTree() {
     }
     val logTimeStamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.getDefault()).format(Date())
     logFile = File(logDir, "$logTimeStamp.log")
-    try {
+    runCatching {
       logFile.createNewFile()
-    } catch (e: Exception) {
+    }.onFailure { e ->
+      if (e !is Exception) throw e
       Timber.e(e)
     }
     // Remove old log files, keeping the latest 3
     val logFiles = logDir.listFiles { file -> file.isFile && file.name.endsWith(".log") }
     logFiles?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { file ->
-      try {
+      runCatching {
         file.delete()
-      } catch (e: Exception) {
+      }.onFailure { e ->
+        if (e !is Exception) throw e
         Timber.e(e, "Failed to delete old log file: ${file.name}")
       }
     }

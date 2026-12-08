@@ -12,21 +12,19 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.ParsedComponent
+import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 
 internal fun indexActions(components: List<ParsedComponent>): Map<Pair<Int, String>, List<String>> {
   return components.groupBy { it.type to it.className }.mapValues { (_, declarations) ->
-    declarations.flatMap { it.intentFilters }.flatMap { it.actions }.distinct().sorted()
+    declarations.flatMap { it.actions }.distinct().sorted()
   }
 }
 
 internal fun parseIntentActions(packageInfo: PackageInfo, issues: ExportIssues): Map<Pair<Int, String>, List<String>> {
-  val app = packageInfo.applicationInfo ?: return emptyMap()
-  val paths = listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()
-  return indexActions(
-    paths.distinct().flatMap { path ->
-      issues.read("manifest") { checkNotNull(IntentFilterUtils.readComponentsFromApk(path)) }.orEmpty()
-    }
-  )
+  val components = IntentFilterUtils.readComponents(packageInfo.declaredApkPaths(), onIncomplete = {
+    issues.missing.add("manifest")
+  })
+  return indexActions(components.toList())
 }
 
 internal suspend fun buildComponents(

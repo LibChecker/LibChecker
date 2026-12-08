@@ -12,12 +12,12 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isSplitsApk
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.util.Properties
-import java.util.concurrent.CancellationException
 import okio.buffer
 import okio.source
 
@@ -90,11 +90,9 @@ object PackageFeatureDetector {
   internal fun PackageInfo.scanFeatures(checkCancelled: () -> Unit = {}): FeatureUpdate {
     checkCancelled()
     val sourceDir = applicationInfo?.sourceDir ?: return featureUpdate(getNonArchiveFeatures(), FeatureScanStatus.RETRY)
-    return try {
+    return runCatching {
       ZipFileCompat(File(sourceDir)).use { scanFeatures(it, checkCancelled) }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       featureUpdate(getNonArchiveFeatures(), FeatureScanStatus.RETRY)
     }
   }
@@ -126,18 +124,14 @@ object PackageFeatureDetector {
     var complete = !splitReadFailed && UsageFailure.READ !in usage.failures
     if (usage.kotlinDetected) features = features or Features.KOTLIN_USED
     checkCancelled()
-    try {
+    runCatching {
       if (!readAGPVersion(zipFile, checkCancelled).isNullOrBlank()) features = features or Features.AGP
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       complete = false
     }
-    try {
+    runCatching {
       if (zipFile.getEntry("META-INF/xposed/module.prop") != null) features = features or Features.XPOSED_MODULE
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       complete = false
     }
     if (usage.composeDetected) features = features or Features.JETPACK_COMPOSE

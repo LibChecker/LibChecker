@@ -32,10 +32,11 @@ import com.absinthe.libchecker.utils.Toasty
 import timber.log.Timber
 
 fun <I> ActivityResultLauncher<I>.launchDocument(context: Context, input: I): Boolean {
-  return try {
+  return runCatching {
     launch(input)
     true
-  } catch (e: ActivityNotFoundException) {
+  }.getOrElse { e ->
+    if (e !is ActivityNotFoundException) throw e
     Timber.w(e)
     Toasty.showLong(context, R.string.toast_document_picker_unavailable)
     false

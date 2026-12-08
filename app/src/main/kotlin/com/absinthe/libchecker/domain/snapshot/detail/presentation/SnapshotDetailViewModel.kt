@@ -11,7 +11,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailP
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import kotlinx.coroutines.CancellationException
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,11 +33,9 @@ internal class SnapshotDetailViewModel(
   val options get() = settings.options
   val legacyDetail get() = settings.legacyDetail
 
-  suspend fun loadPayload(id: String?): SnapshotDiffItem? = try {
+  suspend fun loadPayload(id: String?): SnapshotDiffItem? = runCatching {
     id?.let { payloads.load(it) }
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
+  }.getOrElseRecoverable { e ->
     Timber.e(e, "Failed to load snapshot detail")
     null
   }

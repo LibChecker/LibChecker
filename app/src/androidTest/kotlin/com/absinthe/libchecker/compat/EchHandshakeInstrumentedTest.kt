@@ -45,9 +45,10 @@ class EchHandshakeInstrumentedTest {
 
   private fun sniOf(client: OkHttpClient): String? {
     val request = Request.Builder().url(TRACE_URL).build()
-    val body = try {
+    val body = runCatching {
       client.newCall(request).execute().use { it.body.string() }
-    } catch (e: IOException) {
+    }.getOrElse { e ->
+      if (e !is IOException) throw e
       assumeNoException("$TRACE_URL is unreachable, skipping the ECH check", e)
       return null
     }

@@ -130,10 +130,13 @@ class DetailItemLongClickController(
       loading.show()
       coroutineScope.launch {
         val items = try {
-          detailItemResolver.getPermissionProviders(actions.componentName)
-        } catch (_: PackageListLoadException) {
-          context.showToast(R.string.package_list_load_failed)
-          return@launch
+          runCatching {
+            detailItemResolver.getPermissionProviders(actions.componentName)
+          }.getOrElse { failure ->
+            if (failure !is PackageListLoadException) throw failure
+            context.showToast(R.string.package_list_load_failed)
+            return@launch
+          }
         } finally {
           loading.dismiss()
         }
