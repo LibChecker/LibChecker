@@ -31,8 +31,17 @@ packed with the current ZIP writer. It contains 17 reports and one small PNG.
 Compare parsed reports and exact integer tokens, entry order and icon bytes.
 ZIP timestamps and compression output may differ.
 
-Run `LcAppsSerializationTest`, `ExportComponentReaderTest`, `ExportDocumentTest`
+Run `LcAppsSerializationTest`, `ExportComponentReaderTest`, `ExportBuildFeaturesTest`, `ExportDocumentTest`
 and the device suite `com.absinthe.libchecker.domain.app.list.export.LcAppsExportInstrumentedTest`.
 For reader changes, also import both the fixture and fresh output through
 `packages/apk-webui/src/app/lcapps-reader.js` in tgbot. Check missing icons
 separately because historical readers may reuse the only available image.
+
+The device method `exportedEvidenceMatchesListDetailAndStatistics` compares
+serialized build fields with a fresh list scan, detail features and the Kotlin
+statistics repository. It defaults to LibChecker. Pass
+`-Pandroid.testInstrumentationRunnerArguments.exportPackage=<installed-package>`
+to repeat with a Compose app. Use the same installed version throughout the run.
+The exporter reuses normalized component names from focused queries and requests
+instrumentation only when Kotlin inference needs hints. Read failures and scan
+limits contribute to the partial result without adding fields to the archive.
