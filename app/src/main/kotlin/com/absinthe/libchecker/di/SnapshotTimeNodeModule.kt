@@ -4,5 +4,5 @@ import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAu
 import org.koin.dsl.module
 
 val snapshotTimeNodeModule = module {
-  factory { UpdateSnapshotAutoRemoveThresholdUseCase(get(), get()) }
+  factory { UpdateSnapshotAutoRemoveThresholdUseCase(get(), get(), get()) }
 }

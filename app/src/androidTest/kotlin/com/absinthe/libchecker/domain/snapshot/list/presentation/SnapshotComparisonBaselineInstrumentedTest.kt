@@ -362,7 +362,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
     private var cache = emptyList<SnapshotDiffStoringItem>()
     private val repository = fake<SnapshotRepository> { method, args ->
       when (method) {
-        "getCurrentSnapshotCount" -> emptyFlow<Int>()
+        "observeTarget" -> emptyFlow<Any>()
 
         "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
 

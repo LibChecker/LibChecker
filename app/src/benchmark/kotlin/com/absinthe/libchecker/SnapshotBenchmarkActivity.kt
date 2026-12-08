@@ -42,7 +42,7 @@ class SnapshotBenchmarkActivity : ComponentActivity() {
       val selection = object : SnapshotSelectionRepository {
         override var currentTimestamp = 0L
       }
-      val repository = LocalSnapshotRepository(database.lcDao(), selection)
+      val repository = LocalSnapshotRepository(database.lcDao())
       val koin = GlobalContext.get()
       val capture = CaptureInstalledSnapshotUseCase(
         packageManager,
