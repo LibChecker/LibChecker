@@ -6,9 +6,9 @@ import android.os.Bundle
 import com.absinthe.libchecker.domain.app.detail.action.AppPackageShareAction
 import com.absinthe.libchecker.domain.app.detail.action.PackageShareCache
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.Closeable
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -56,13 +56,11 @@ internal class DetailOperationState(
     val request = State.Preparing()
     mutableState.value = request
     preparation = scope.launch {
-      try {
+      runCatching {
         val action = loader.prepareAppPackageShareAction(cacheDir, packageName)
         ensureActive()
         if (mutableState.value === request) mutableState.value = State.Ready(action, export)
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Exception) {
+      }.getOrElseRecoverable { error ->
         if (mutableState.value === request) {
           Timber.w(error, "APK preparation failed")
           mutableState.value = State.Failed
@@ -106,12 +104,10 @@ internal class DetailOperationState(
     }
     mutableState.value = State.Writing
     scope.launch {
-      try {
+      runCatching {
         loader.exportAppPackageShareFile(current.file, uri)
         mutableState.value = State.Exported
-      } catch (error: CancellationException) {
-        throw error
-      } catch (error: Exception) {
+      }.getOrElseRecoverable { error ->
         Timber.w(error, "APK export failed")
         mutableState.value = State.Failed
       }

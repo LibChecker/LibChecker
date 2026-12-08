@@ -31,7 +31,7 @@ class FileSnapshotDetailPayloadRepository(
       directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
       val id = UUID.randomUUID().toString()
       val file = File(directory, id)
-      try {
+      runCatching {
         object : ForwardingSink(file.sink()) {
           private var written = 0L
           override fun write(source: Buffer, byteCount: Long) {
@@ -51,7 +51,8 @@ class FileSnapshotDetailPayloadRepository(
           count--
         }
         id
-      } catch (e: Exception) {
+      }.getOrElse { e ->
+        if (e !is Exception) throw e
         file.delete()
         throw e
       }

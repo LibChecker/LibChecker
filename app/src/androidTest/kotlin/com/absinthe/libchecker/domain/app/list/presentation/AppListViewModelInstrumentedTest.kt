@@ -9,15 +9,19 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase.Format
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
+import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -31,6 +35,27 @@ import org.koin.androidx.viewmodel.ext.android.getViewModel
 import org.koin.core.context.GlobalContext
 
 class AppListViewModelInstrumentedTest {
+  @Test
+  fun bothCollectorsReceiveTheSameDisplayChange() = runBlocking {
+    val settings = GlobalContext.get().get<AppListSettingsRepository>()
+    val original = settings.displayOptions
+    val model = with(GlobalContext.get()) {
+      AppListViewModel(SavedStateHandle(), { _, _ -> }, get(), get(), get(), settings)
+    }
+    val flag = AdvancedOptions.SHOW_SYSTEM_APPS
+    try {
+      withTimeout(5000) {
+        val first = async(start = CoroutineStart.UNDISPATCHED) { model.appListDisplayOptionsChanges.first() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { model.appListDisplayOptionsChanges.first() }
+        settings.setDisplayOptions(original xor flag)
+        assertEquals(flag, first.await())
+        assertEquals(flag, second.await())
+      }
+    } finally {
+      settings.setDisplayOptions(original)
+    }
+  }
+
   @Test
   fun restoredCommandDoesNotReplayAndPendingExportIsConsumedOnce() {
     val exports = LinkedBlockingQueue<Pair<Uri, Format>>()

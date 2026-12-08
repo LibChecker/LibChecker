@@ -21,7 +21,7 @@ class BuildLibReferenceDetailDialogRequestUseCase {
     LibReferenceDetailDialogRequest(
       name = name,
       type = type,
-      regexName = RulesRepository.getRule(name, type, true)?.regexName
+      regexName = RulesRepository.getReferenceRule(name, type)?.regexName
     )
   }
 }

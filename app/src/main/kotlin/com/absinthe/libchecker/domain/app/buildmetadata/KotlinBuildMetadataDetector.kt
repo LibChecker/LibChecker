@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.fromJson
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedClassDef
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
@@ -90,11 +91,9 @@ internal object KotlinBuildMetadataDetector {
     val needsInference = toolingMetadata.kotlinVersion == null && inferVersion
     if (!needsInference && onR8Dex == null) return toolingMetadata
 
-    val hints = try {
+    val hints = runCatching {
       if (needsInference) loadInferenceHints?.invoke() ?: inferenceHints else null
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       onReadFailure()
       inferenceHints
     }

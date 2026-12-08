@@ -273,7 +273,7 @@ class RoomBackup(private val context: Context) {
   }
 
   private suspend fun doBackup(destination: File) {
-    try {
+    runCatching {
       destination.parentFile?.mkdirs()
       withBackupCopy { input -> destination.outputStream().use { input.copyTo(it) } }
       deleteOldBackupsIfNeeded(destination.parentFile)
@@ -285,7 +285,8 @@ class RoomBackup(private val context: Context) {
         message = "success",
         exitCode = OnCompleteListener.EXIT_CODE_SUCCESS
       )
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       Timber.e(e, "Database backup failed")
       complete(
         success = false,
@@ -296,7 +297,7 @@ class RoomBackup(private val context: Context) {
   }
 
   private suspend fun doBackup(destination: Uri) {
-    try {
+    runCatching {
       withBackupCopy { input ->
         requireNotNull(context.contentResolver.openOutputStream(destination)) {
           "Unable to open backup destination"
@@ -310,7 +311,8 @@ class RoomBackup(private val context: Context) {
         message = "success",
         exitCode = OnCompleteListener.EXIT_CODE_SUCCESS
       )
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       Timber.e(e, "Database backup failed")
       complete(
         success = false,
@@ -322,7 +324,7 @@ class RoomBackup(private val context: Context) {
 
   private suspend fun doRestore(source: File, validate: suspend (File, Int) -> Unit) {
     var closed = false
-    try {
+    runCatching {
       if (source.exists().not()) {
         complete(
           success = false,
@@ -380,7 +382,8 @@ class RoomBackup(private val context: Context) {
         message = "success",
         exitCode = OnCompleteListener.EXIT_CODE_SUCCESS
       )
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       Timber.e(e, "Database restore failed")
       complete(
         success = false,

@@ -56,10 +56,6 @@ class SettingsViewModel(
     return settingsWorkflow.installUpdate(url)
   }
 
-  fun setColorfulRuleIcon(enabled: Boolean) = viewModelScope.launch {
-    settingsWorkflow.setColorfulRuleIcon(enabled)
-  }
-
   fun setApkAnalysisEnabled(enabled: Boolean): Result<Unit> {
     return settingsWorkflow.setApkAnalysisEnabled(enabled)
   }

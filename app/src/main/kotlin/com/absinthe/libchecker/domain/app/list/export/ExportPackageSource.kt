@@ -4,8 +4,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getVersionCode
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import timber.log.Timber
@@ -19,11 +19,9 @@ internal class ExportIssues {
   val missing = mutableSetOf<String>()
 
   inline fun <T> read(section: String, block: () -> T): T? {
-    return try {
+    return runCatching {
       block()
-    } catch (cancelled: CancellationException) {
-      throw cancelled
-    } catch (failure: Exception) {
+    }.getOrElseRecoverable { failure ->
       missing.add(section)
       Timber.w(failure, "Incomplete export section: $section")
       null

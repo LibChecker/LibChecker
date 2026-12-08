@@ -29,11 +29,11 @@ class InitializeAppListUseCase(
     onProgress(0)
 
     for (info in appList) {
-      try {
+      runCatching {
         lcItems.add(appListItemFactory.create(info, delayInitFeatures = true))
         progressCount++
         onProgress(progressCount * 100 / progressTotal)
-      } catch (e: Throwable) {
+      }.getOrElse { e ->
         Timber.e(e, "initItems: ${info.packageName}")
         continue
       }

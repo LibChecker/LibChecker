@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
@@ -203,6 +204,23 @@ class ComputeLibReferenceUseCaseTest {
     )
     index.clear()
     assertTrue(index.snapshotReferences().isEmpty())
+  }
+
+  @Test
+  fun sameNameAcrossTypesKeepsDistinctPackagesAndThresholds() = runBlocking {
+    val useCase = ComputeLibReferenceUseCase(FakeInstalledAppRepository(emptyList(), loadBatch = { emptyList() }))
+    val index = ComputeLibReferenceUseCase.ReferenceIndex(emptyMap())
+    index.addReference("shared", "one", PERMISSION)
+    index.addReference("shared", "one", PERMISSION)
+    index.addReference("shared", "two", METADATA)
+    index.addReference("shared", "three", METADATA)
+
+    suspend fun match(threshold: Int) = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(threshold, false)) {}!!
+    assertEquals(
+      mapOf(PERMISSION to setOf("one"), METADATA to setOf("two", "three")),
+      match(1).associate { it.type to it.referredList }
+    )
+    assertEquals(METADATA, match(2).single().type)
   }
 
   @Test

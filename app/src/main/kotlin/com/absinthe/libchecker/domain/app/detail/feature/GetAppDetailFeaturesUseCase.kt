@@ -36,8 +36,8 @@ import com.absinthe.libchecker.utils.apk.AppFunctionReader
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isPageSizeCompat
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -75,11 +75,9 @@ class GetAppDetailFeaturesUseCase(
 
     val featureContext = currentCoroutineContext()
     val previous = if (isApk || cachedFeatures == -1) 0 else cachedFeatures
-    val archive = try {
+    val archive = runCatching {
       packageInfo.applicationInfo?.sourceDir?.let { ZipFileCompat(File(it)) }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       null
     }
     var isPageSizeCompat = false
@@ -227,11 +225,9 @@ class GetAppDetailFeaturesUseCase(
     )
   }
 
-  private inline fun <T> readOptional(read: () -> T): T? = try {
+  private inline fun <T> readOptional(read: () -> T): T? = runCatching {
     read()
-  } catch (e: CancellationException) {
-    throw e
-  } catch (_: Exception) {
+  }.getOrElseRecoverable { e ->
     null
   }
 
@@ -239,9 +235,10 @@ class GetAppDetailFeaturesUseCase(
     val appInfo = packageInfo.applicationInfo ?: return emptyList()
     val alternateIcons = packageInfo.archiveLauncherIconIds(checkCancelled)
     if (alternateIcons.isEmpty() && (!OsUtils.atLeastT() || appInfo.icon == 0)) return emptyList()
-    val resources = try {
+    val resources = runCatching {
       SystemServices.packageManager.getResourcesForApplication(appInfo)
-    } catch (_: PackageManager.NameNotFoundException) {
+    }.getOrElse { failure ->
+      if (failure !is PackageManager.NameNotFoundException) throw failure
       return emptyList()
     }
     return buildList {
@@ -270,14 +267,16 @@ class GetAppDetailFeaturesUseCase(
     }
 
     if (!hasAddedMonochrome && OsUtils.atLeastT() && applicationInfo.icon != 0) {
-      try {
+      runCatching {
         val resources = packageManager.getResourcesForApplication(applicationInfo)
         val rawIcon = resources.getDrawable(applicationInfo.icon, null)
 
         if (rawIcon is AdaptiveIconDrawable && rawIcon.monochrome != null) {
           icons.add(AppIconItem(rawIcon, true))
         }
-      } catch (_: Exception) {
+      }.getOrElse { failure ->
+        if (failure !is Exception) throw failure
+        Unit
       }
     }
 

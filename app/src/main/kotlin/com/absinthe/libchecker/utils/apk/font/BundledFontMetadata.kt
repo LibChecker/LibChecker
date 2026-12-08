@@ -44,17 +44,19 @@ object BundledFontMetadata {
     }
   }
 
-  fun read(file: File, faceIndex: Int): FontFaceMetadata? = try {
+  fun read(file: File, faceIndex: Int): FontFaceMetadata? = runCatching {
     RandomAccessFile(file, "r").use { input -> read(input, faceIndex) }
-  } catch (_: IOException) {
+  }.getOrElse { failure ->
+    if (failure !is IOException) throw failure
     null
   }
 
   /** Reads from the caller-owned file. Concurrent reads must use independent file handles. */
-  fun read(input: RandomAccessFile, faceIndex: Int): FontFaceMetadata? = try {
+  fun read(input: RandomAccessFile, faceIndex: Int): FontFaceMetadata? = runCatching {
     input.seek(0)
     readFace(input, faceIndex)
-  } catch (_: IOException) {
+  }.getOrElse { failure ->
+    if (failure !is IOException) throw failure
     null
   }
 

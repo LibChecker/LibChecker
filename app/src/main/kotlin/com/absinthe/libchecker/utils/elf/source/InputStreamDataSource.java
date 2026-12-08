@@ -35,37 +35,11 @@ public class InputStreamDataSource implements DataSource {
     public InputStreamDataSource(InputStream inputStream, Runnable checkCancellation) throws IOException {
         this.checkCancellation = checkCancellation;
         this.inputStream = inputStream;
-        try {
-            readInitialBuffer();
-        } catch (IOException | RuntimeException | Error error) {
-            try { inputStream.close(); } catch (IOException closeError) { error.addSuppressed(closeError); }
-            throw error;
-        }
-    }
-
-    private void readInitialBuffer() throws IOException {
-        checkCancellation.run();
-        byte[] initialBytes = new byte[INITIAL_BUFFER_SIZE];
-        int bytesRead;
-        while (validLength < INITIAL_BUFFER_SIZE
-                && (bytesRead = inputStream.read(initialBytes, validLength, INITIAL_BUFFER_SIZE - validLength)) != -1) {
-            checkCancellation.run();
-            if (bytesRead == 0) {
-                int value = inputStream.read();
-                if (value == -1) {
-                    break;
-                }
-                initialBytes[validLength++] = (byte) value;
-                continue;
-            }
-            validLength += bytesRead;
-        }
-
-        if (validLength < INITIAL_BUFFER_SIZE) {
-            allDataRead = true;
-        }
-        this.buffer = ByteBuffer.wrap(initialBytes);
-        this.buffer.order(order);
+        this.buffer = ElfStreamFiles.readInitialBuffer(inputStream, INITIAL_BUFFER_SIZE, checkCancellation);
+        validLength = buffer.position();
+        allDataRead = validLength < INITIAL_BUFFER_SIZE;
+        buffer.clear();
+        buffer.order(order);
     }
 
     private void ensureAvailable(long offset, int length) throws IOException {
@@ -133,31 +107,14 @@ public class InputStreamDataSource implements DataSource {
     }
 
     private void spillToOverflowFile() throws IOException {
+        byte[] transfer = new byte[INITIAL_BUFFER_SIZE];
         File tempFile = File.createTempFile("libchecker-elf-", ".bin");
-        RandomAccessFile raf = null;
-        try {
-            raf = new RandomAccessFile(tempFile, "rw");
-            //noinspection ResultOfMethodCallIgnored
-            tempFile.delete();
-            FileChannel channel = raf.getChannel();
-            ByteBuffer initial = ByteBuffer.wrap(buffer.array(), 0, validLength);
-            while (initial.hasRemaining()) {
-                checkCancellation.run();
-                channel.write(initial);
-            }
-            this.overflowFile = tempFile;
-            this.overflowAccessFile = raf;
-            this.overflowChannel = channel;
-            this.transferBuffer = new byte[INITIAL_BUFFER_SIZE];
-            this.buffer = null;
-        } catch (IOException | RuntimeException | Error error) {
-            if (raf != null) {
-                try { raf.close(); } catch (IOException closeError) { error.addSuppressed(closeError); }
-            }
-            //noinspection ResultOfMethodCallIgnored
-            tempFile.delete();
-            throw error;
-        }
+        RandomAccessFile file = ElfStreamFiles.spill(tempFile, buffer, validLength, checkCancellation);
+        overflowFile = tempFile;
+        overflowAccessFile = file;
+        overflowChannel = file.getChannel();
+        transferBuffer = transfer;
+        buffer = null;
     }
 
     private void readNextChunkToOverflow() throws IOException {
@@ -300,26 +257,6 @@ public class InputStreamDataSource implements DataSource {
 
     @Override
     public void close() throws IOException {
-        IOException failure = null;
-        try {
-            inputStream.close();
-        } catch (IOException e) {
-            failure = e;
-        }
-        if (overflowAccessFile != null) {
-            try {
-                overflowAccessFile.close();
-            } catch (IOException e) {
-                if (failure == null) failure = e;
-                else failure.addSuppressed(e);
-            }
-        }
-        if (overflowFile != null) {
-            //noinspection ResultOfMethodCallIgnored
-            overflowFile.delete();
-        }
-        if (failure != null) {
-            throw failure;
-        }
+        ElfStreamFiles.closeFiles(inputStream, overflowAccessFile, overflowFile);
     }
 }

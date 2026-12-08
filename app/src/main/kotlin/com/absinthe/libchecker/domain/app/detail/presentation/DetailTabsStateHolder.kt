@@ -20,7 +20,6 @@ import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailCont
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -66,13 +65,14 @@ class DetailTabUiState internal constructor(
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-class DetailTabsStateHolder(
-  private var scope: CoroutineScope,
+class DetailTabsStateHolder internal constructor(
+  private var analysis: DetailAnalysisSession,
   private var loader: DetailContentLoader,
-  private val pkg: DetailPackageState,
-  private var features: DetailFeatureState,
   private val filters: DetailFilterController
 ) {
+  private val scope get() = analysis.scope
+  private val pkg get() = analysis.packageState
+  private val features get() = analysis.featureState
   internal val content get() = loader.contentState
   private val mutableState = MutableStateFlow(DetailTabsUiState())
   val state = mutableState.asStateFlow()
@@ -85,9 +85,8 @@ class DetailTabsStateHolder(
   private var observations: Job? = null
   private val pages = mutableMapOf<Pair<Key, Int>, DetailTabUiState>()
 
-  internal fun startAnalysis(scope: CoroutineScope, features: DetailFeatureState) {
-    this.features = features
-    this.scope = scope
+  internal fun startAnalysis(analysis: DetailAnalysisSession) {
+    this.analysis = analysis
     reset()
   }
 

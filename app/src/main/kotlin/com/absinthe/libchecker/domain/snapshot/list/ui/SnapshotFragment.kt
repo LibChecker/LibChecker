@@ -27,7 +27,9 @@ import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.content.ContextCompat
 import androidx.core.view.marginBottom
 import androidx.core.view.marginTop
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentSnapshotBinding
@@ -64,11 +66,11 @@ import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -118,6 +120,11 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
     val adapter = SnapshotAdapter(buildSnapshotItemDisplayData)
     val scope = viewLifecycleOwner.lifecycleScope
+    scope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        viewModel.trackRevisions.collect(viewModel::onTrackRevision)
+      }
+    }
     val manager = context.supportFragmentManager
     manager.setFragmentResultListener(TimeNodeBottomSheetDialogFragment.RESULT, viewLifecycleOwner) { _, result ->
       val timestamp = result.getLong(TimeNodeBottomSheetDialogFragment.TIMESTAMP)
@@ -218,15 +225,13 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
         val item = getItem(position)
         if (item.shouldShowSnapshotNoDiffPopup()) {
           viewLifecycleOwner.lifecycleScope.launch {
-            try {
+            runCatching {
               whileSnapshotNavigationResumed(viewLifecycleOwner.lifecycle) {
                 val id = payloadRepository.save(item)
                 SnapshotNoDiffBSDFragment.newInstance(id)
                   .show(context.supportFragmentManager, SnapshotNoDiffBSDFragment::class.java.name)
               }
-            } catch (e: CancellationException) {
-              throw e
-            } catch (e: Exception) {
+            }.getOrElseRecoverable { e ->
               Timber.e(e, "Failed to open snapshot popup")
               Toasty.showLong(context, R.string.toast_cant_open_app)
             }
@@ -297,7 +302,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
   override fun onResume() {
     super.onResume()
     renderer?.adapter?.setSpaceFooterView()
-    viewModel.onVisible()
     renderControls(viewModel.uiState.value)
   }
 

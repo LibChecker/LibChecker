@@ -8,10 +8,10 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepositor
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.absinthe.libchecker.domain.app.detail.insight.isSafeLibraryInsightRemotePath
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Types
 import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -48,11 +48,9 @@ class RemoteLibraryInsightRepository(
     if (!isSafePath(path)) return@withContext RemoteDocumentResult.Failure
     var foundFailure = false
     for (root in rulesRoots()) {
-      val response = try {
+      val response = runCatching {
         request.get(root + path)
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { exception ->
         foundFailure = true
         continue
       }
@@ -70,11 +68,9 @@ class RemoteLibraryInsightRepository(
         body.close()
         return@withContext RemoteDocumentResult.Failure
       }
-      val bytes = try {
+      val bytes = runCatching {
         body.readAtMost(maxBytes + 1)
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { exception ->
         foundFailure = true
         continue
       }

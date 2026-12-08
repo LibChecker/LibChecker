@@ -11,6 +11,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import pxb.android.Res_value
 import pxb.android.axml.AxmlReader
 import pxb.android.axml.AxmlVisitor
@@ -23,7 +24,10 @@ data class ParsedComponent(
   val intentFilters: List<ParsedIntentFilter>,
   val icon: Int = 0,
   val targetActivity: String? = null
-)
+) {
+  internal val actions: Sequence<String>
+    get() = intentFilters.asSequence().flatMap { it.actions }
+}
 
 data class ParsedIntentFilter(
   val actions: List<String>,
@@ -35,6 +39,23 @@ data class ParsedIntentFilter(
 object IntentFilterUtils {
 
   fun parseComponentsFromApk(apkPath: String): List<ParsedComponent> = readComponentsFromApk(apkPath).orEmpty()
+
+  internal fun readComponents(
+    paths: List<String>,
+    checkCancellation: () -> Unit = {},
+    onIncomplete: () -> Unit = {},
+    readApk: (String) -> List<ParsedComponent>? = ::readComponentsFromApk
+  ): Sequence<ParsedComponent> = paths.asSequence().flatMap { path ->
+    checkCancellation()
+    val components = runCatching { readApk(path) }.getOrElse { failure ->
+      // The hidden PackageParser fallback may be unavailable on this system.
+      if (failure is CancellationException || (failure !is Exception && failure !is LinkageError)) throw failure
+      Timber.w(failure, "Unable to read components from %s", path)
+      null
+    }
+    if (components == null) onIncomplete()
+    components.orEmpty()
+  }
 
   // A missing manifest or failed fallback is distinct from a valid manifest without filters.
   internal fun readComponentsFromApk(apkPath: String): List<ParsedComponent>? {
@@ -287,6 +308,7 @@ object IntentFilterUtils {
   }
 
   private fun logParseFailure(source: String, apkPath: String, throwable: Throwable) {
+    if (throwable is CancellationException) throw throwable
     Timber.d(
       "Failed to parse intent filters from $source: $apkPath " +
         "(${throwable::class.java.simpleName}: ${throwable.message})"

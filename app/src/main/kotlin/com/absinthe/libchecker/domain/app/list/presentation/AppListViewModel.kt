@@ -17,8 +17,12 @@ import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -32,10 +36,14 @@ internal class AppListViewModel(
   private val appListSettingsRepository: AppListSettingsRepository
 ) : ViewModel() {
 
-  val appListDisplayOptionsChanges = appListSettingsRepository.displayOptionsChanges
+  private var observedOptions = appListSettingsRepository.displayOptions
+  val appListDisplayOptionsChanges: Flow<Int> = appListSettingsRepository.displayOptionsValues.mapNotNull { options ->
+    val diff = observedOptions xor options
+    observedOptions = options
+    diff.takeIf { it != 0 }
+  }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 0)
 
   val searchQuery = savedState.getStateFlow("query", "")
-  val displayOptions get() = appListSettingsRepository.displayOptions
   var permissionCheckPending: Boolean
     get() = savedState["permissionPending"] ?: false
     set(value) {
@@ -111,19 +119,6 @@ internal class AppListViewModel(
       }
       previousRows = rows
       state.value = content.completed(rows)
-    }
-  }
-
-  fun setAppListDisplayOptions(options: Int): Int {
-    appListSettingsRepository.setDisplayOptions(options)
-    return options
-  }
-
-  fun onAppListAdvancedMenuDismissed(displayOptionsDiff: Int) {
-    if (displayOptionsDiff > 0) {
-      viewModelScope.launch {
-        appListSettingsRepository.notifyDisplayOptionsChanged(displayOptionsDiff)
-      }
     }
   }
 

@@ -5,7 +5,6 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.LibCheckerApp
 import com.absinthe.libchecker.LibCheckerApp.Companion.app
 import com.absinthe.libchecker.app.SystemServices
-import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.constant.options.SnapshotOptions
 import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
@@ -17,7 +16,6 @@ import com.absinthe.libchecker.utils.SPDelegates
 import com.absinthe.libchecker.utils.SPUtils
 import java.util.Locale
 import java.util.UUID
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
@@ -32,12 +30,6 @@ object GlobalValues {
     }
     return (uuid.hashCode() + PackageUtils.getPackageInfo(app.packageName).firstInstallTime).mod(90000) + 10000
   }
-
-  val preferencesFlow = MutableSharedFlow<Pair<String, Any>>()
-
-  var advancedOptions: Int by SPDelegates(Constants.PREF_ADVANCED_OPTIONS, AdvancedOptions.DEFAULT_OPTIONS)
-
-  var itemAdvancedOptions: Int by SPDelegates(Constants.PREF_ITEM_ADVANCED_OPTIONS, AdvancedOptions.ITEM_DEFAULT_OPTIONS)
 
   var libReferencePinchHintShown: Boolean by SPDelegates(Constants.PREF_LIB_REF_PINCH_HINT_SHOWN, false)
   var libReferenceTreemap: Boolean by SPDelegates(Constants.PREF_LIB_REF_TREEMAP, false)
@@ -60,13 +52,6 @@ object GlobalValues {
   var libSortMode: Int by SPDelegates(Constants.PREF_LIB_SORT_MODE, MODE_SORT_BY_SIZE)
 
   var processMode: Boolean by SPDelegates(Constants.PREF_PROCESS_MODE, false)
-
-  var libReferenceThreshold: Int by SPDelegates(Constants.PREF_LIB_REF_THRESHOLD, 2)
-
-  val isShowSystemApps: Boolean
-    get() = (advancedOptions and AdvancedOptions.SHOW_SYSTEM_APPS) > 0
-
-  var isColorfulIcon: Boolean by SPDelegates(Constants.PREF_COLORFUL_ICON, true)
 
   var isBlurDesign: Boolean by SPDelegates(Constants.PREF_BLUR_DESIGN, false)
   var isFloatingNavBar: Boolean by SPDelegates(Constants.PREF_FLOATING_NAV_BAR, false)
@@ -137,9 +122,10 @@ object GlobalValues {
   var locale: Locale = Locale.getDefault()
     get() {
       if (OsUtils.atLeastT()) {
-        val locale = try {
+        val locale = runCatching {
           SystemServices.localeManager.getApplicationLocales(LibCheckerApp.app.packageName).get(0) ?: Locale.getDefault()
-        } catch (e: SecurityException) {
+        }.getOrElse { e ->
+          if (e !is SecurityException) throw e
           Timber.w(e, "Unable to read application locales")
           Locale.getDefault()
         }
@@ -163,8 +149,6 @@ object GlobalValues {
   var uuid: String by SPDelegates(Constants.PREF_UUID, String())
 
   var isGitHubReachable = true
-
-  var trackItemsChanged = false
 
   var snapshotAutoRemoveThreshold: Int by SPDelegates(Constants.PREF_SNAPSHOT_AUTO_REMOVE_THRESHOLD, -1)
 

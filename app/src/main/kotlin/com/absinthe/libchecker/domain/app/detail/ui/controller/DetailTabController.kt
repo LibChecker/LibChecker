@@ -1,5 +1,8 @@
 package com.absinthe.libchecker.domain.app.detail.ui.controller
 
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
 import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
@@ -27,6 +30,11 @@ class DetailTabController(
   private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
 
   private var updatingTabs = false
+  private val tabOutline = object : ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: Outline) {
+      outline.setRoundRect(0, 0, view.width, view.height, view.height / 2f)
+    }
+  }
 
   fun setup(
     packageName: String,
@@ -82,6 +90,8 @@ class DetailTabController(
     tabLayoutMediator =
       TabLayoutMediator(tabLayout, viewPager, true, true) { tab, position ->
         tab.text = state.itemAt(position)?.title
+        tab.view.outlineProvider = tabOutline
+        tab.view.clipToOutline = true
       }.also { it.attach() }
   }
 

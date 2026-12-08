@@ -12,10 +12,10 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
 import com.absinthe.libchecker.utils.Toasty
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,7 +63,7 @@ class DetailHeaderController(
     renderId: Int
   ): DetailHeaderRenderState? {
     extraInfoJob?.cancel()
-    return try {
+    return runCatching {
       val renderState = DetailHeaderRenderState(
         renderId = renderId,
         title = viewModel.buildAppDetailHeaderTitleData(packageInfo, apkAnalyticsMode)
@@ -78,7 +78,8 @@ class DetailHeaderController(
       headerBinder.bind(renderState, applicationInfo)
       bindExtraInfo(packageInfo, extraBean, isHarmonyMode, renderState)
       renderState
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       handleBindingError(e)
       null
     }
@@ -99,7 +100,7 @@ class DetailHeaderController(
     initialState: DetailHeaderRenderState
   ) {
     extraInfoJob = coroutineScope.launch {
-      try {
+      runCatching {
         val extraInfo = loadExtraInfo(
           packageInfo = packageInfo,
           extraBean = extraBean,
@@ -114,9 +115,7 @@ class DetailHeaderController(
         }
         state = updatedState
         headerBinder.bind(updatedState, applicationInfo)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
+      }.getOrElseRecoverable { e ->
         if (viewModel.tabs.session == initialState.renderId) handleBindingError(e)
       }
     }

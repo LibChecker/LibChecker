@@ -33,7 +33,6 @@ import com.absinthe.libchecker.constant.Constants.RISCV32
 import com.absinthe.libchecker.constant.Constants.RISCV64
 import com.absinthe.libchecker.constant.Constants.X86
 import com.absinthe.libchecker.constant.Constants.X86_64
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.OsUtils
@@ -130,19 +129,20 @@ object PackageInfoFormatter {
   fun getBuildVersionsInfo(
     packageInfo: PackageInfo?,
     packageName: String,
+    options: Int,
     isApexPackage: Boolean = false
   ): CharSequence {
     if (packageInfo == null && packageName != Constants.EXAMPLE_PACKAGE) {
       return ""
     }
     val showAndroidVersion =
-      (GlobalValues.advancedOptions and AdvancedOptions.SHOW_ANDROID_VERSION) > 0
+      (options and AdvancedOptions.SHOW_ANDROID_VERSION) > 0
     val showTarget =
-      (GlobalValues.advancedOptions and AdvancedOptions.SHOW_TARGET_API) > 0
+      (options and AdvancedOptions.SHOW_TARGET_API) > 0
     val showMin =
-      (GlobalValues.advancedOptions and AdvancedOptions.SHOW_MIN_API) > 0
+      (options and AdvancedOptions.SHOW_MIN_API) > 0
     val showCompile =
-      (GlobalValues.advancedOptions and AdvancedOptions.SHOW_COMPILE_API) > 0
+      (options and AdvancedOptions.SHOW_COMPILE_API) > 0
     val target = packageInfo?.applicationInfo?.targetSdkVersion ?: Build.VERSION.SDK_INT
     val min = packageInfo?.applicationInfo?.minSdkVersion ?: Build.VERSION.SDK_INT
     val compile = packageInfo?.getCompileSdkVersion() ?: Build.VERSION.SDK_INT

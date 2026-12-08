@@ -18,9 +18,10 @@ class GetAppListPackageStatesUseCase(
   fun createSnapshot(): PackageStateSnapshot {
     return PackageStateSnapshot(
       applicationMap = traceAppListSection(TRACE_APP_LIST_GET_APPLICATION_MAP) {
-        try {
+        runCatching {
           installedAppRepository.getApplicationMap()
-        } catch (_: PackageListLoadException) {
+        }.getOrElse { failure ->
+          if (failure !is PackageListLoadException) throw failure
           emptyMap()
         }
       }

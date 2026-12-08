@@ -132,15 +132,22 @@ class SnapshotComparisonWorkflow(
     onNotEnoughStorageSpace: () -> Unit
   ): ArchiveSnapshotItem? {
     if (!input.isArchive || input.uri == null) return null
-    return try {
+    return runCatching {
       buildArchiveSnapshotItem(input.uri, destinationFile, iconSize)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: BuildArchiveSnapshotItemUseCase.NotEnoughStorageSpaceException) {
-      onNotEnoughStorageSpace()
-      null
-    } catch (_: Exception) {
-      null
+    }.getOrElse { e ->
+      if (e is CancellationException) throw e
+      when (e) {
+        is BuildArchiveSnapshotItemUseCase.NotEnoughStorageSpaceException -> {
+          onNotEnoughStorageSpace()
+          null
+        }
+
+        is Exception -> {
+          null
+        }
+
+        else -> throw e
+      }
     }
   }
 

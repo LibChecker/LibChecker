@@ -170,7 +170,6 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
           val action = if (database) R.string.album_replace_database else R.string.album_merge_archive
           val message = if (database) R.string.album_replace_database_message else R.string.album_merge_archive_message
           confirmationDialog = BaseAlertDialogBuilder(requireContext())
-            .setTitle(action)
             .setMessage(message)
             .setPositiveButton(action) { _, _ ->
               showLoadingDialog()

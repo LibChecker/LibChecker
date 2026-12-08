@@ -7,9 +7,9 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun acceptsNativeLibsThatDoNotRequireValidationWithoutResolvingPackage() {
-    val result = RulesRepository.checkNativeLibValidations(
+    val result = RulesRepository.validateNativeLibraries(
       nativeLibs = listOf("libexample.so", "libanother.so"),
-      sourceProvider = { error("Source should not be resolved") }
+      findClasses = { error("Source should not be resolved") }
     )
 
     assertEquals(
@@ -20,9 +20,9 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun preservesValidationFailureWhenPackageCannotBeResolved() {
-    val result = RulesRepository.checkNativeLibValidations(
+    val result = RulesRepository.validateNativeLibraries(
       nativeLibs = listOf("libexample.so", "libjiagu.so"),
-      sourceProvider = { null }
+      findClasses = { emptySet() }
     )
 
     assertEquals(
@@ -33,10 +33,10 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun acceptsCompanionValidatedNativeLibWithoutResolvingSource() {
-    val result = RulesRepository.checkNativeLibValidations(
+    val result = RulesRepository.validateNativeLibraries(
       nativeLibs = listOf("libapp.so", "libflutter.so"),
       otherNativeLibNames = listOf("libapp.so", "libflutter.so"),
-      sourceProvider = { error("Source should not be resolved") }
+      findClasses = { error("Source should not be resolved") }
     )
 
     assertEquals(
@@ -47,10 +47,10 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun preservesCompanionValidationWhenAnotherNativeLibNeedsMissingSource() {
-    val result = RulesRepository.checkNativeLibValidations(
+    val result = RulesRepository.validateNativeLibraries(
       nativeLibs = listOf("libapp.so", "libflutter.so", "libjiagu.so"),
       otherNativeLibNames = listOf("libapp.so", "libflutter.so", "libjiagu.so"),
-      sourceProvider = { null }
+      findClasses = { emptySet() }
     )
 
     assertEquals(
@@ -61,9 +61,9 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun rejectsUnityMarkerWithoutCompanionWithoutResolvingSource() {
-    val result = RulesRepository.checkNativeLibValidations(
+    val result = RulesRepository.validateNativeLibraries(
       nativeLibs = listOf("libmain.so"),
-      sourceProvider = { error("Source should not be resolved") }
+      findClasses = { error("Source should not be resolved") }
     )
 
     assertEquals(mapOf("libmain.so" to false), result)

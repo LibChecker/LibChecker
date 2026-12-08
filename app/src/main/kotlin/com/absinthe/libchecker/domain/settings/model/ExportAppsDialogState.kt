@@ -5,7 +5,8 @@ sealed interface ExportAppsDialogState {
   data object Preparing : ExportAppsDialogState
 
   data class Exporting(
-    val progress: Int
+    val progress: Int,
+    val canCancel: Boolean = true
   ) : ExportAppsDialogState
 
   data object Cancelling : ExportAppsDialogState

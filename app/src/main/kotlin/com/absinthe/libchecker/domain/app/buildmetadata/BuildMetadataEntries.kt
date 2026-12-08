@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.InputStreamReader
 import java.util.Properties
 import java.util.concurrent.CancellationException
@@ -31,7 +32,7 @@ internal fun IZipFile.readComponentVersion(
 ): ComponentVersion? {
   for (name in entries) {
     checkCancelled()
-    try {
+    runCatching {
       val entry = getEntry(name) ?: continue
       if (entry.isDirectory) continue
       val line = getInputStream(entry).bufferedReader(Charsets.UTF_8).use { reader ->
@@ -47,9 +48,7 @@ internal fun IZipFile.readComponentVersion(
       }
       checkCancelled()
       if (line.isNotBlank()) return ComponentVersion(line, name)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElseRecoverable { e ->
       onReadFailure()
     }
   }

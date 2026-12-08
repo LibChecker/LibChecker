@@ -66,12 +66,13 @@ class LocalRecentVisitsRepository(private val preferences: () -> SharedPreferenc
 
   private fun read(libraries: Boolean, pinned: Boolean = false): List<RecentVisit> {
     val json = preferences().getString(key(libraries, pinned), null) ?: return emptyList()
-    return try {
+    return runCatching {
       adapter.fromJson(json).orEmpty()
         .filter { it.isLibrary == libraries && it.isValid() }
         .distinctBy { it.type to it.name }
         .let { if (pinned) it else it.take(LIMIT) }
-    } catch (_: Exception) {
+    }.getOrElse { failure ->
+      if (failure !is Exception) throw failure
       Timber.w("Ignoring invalid recent visits")
       emptyList()
     }

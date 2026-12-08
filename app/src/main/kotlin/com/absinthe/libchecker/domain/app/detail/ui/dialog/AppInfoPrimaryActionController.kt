@@ -72,18 +72,21 @@ class AppInfoPrimaryActionController(
 
   private suspend fun openSettingsPage(action: AppInfoBottomSheetAction.OpenSettings) {
     try {
-      val settingsIntent = action.preloadedIntent
-        ?: viewModel.getAppInfoPrimaryActions(action.packageName).settingsIntent
-      fragment.startActivity(settingsIntent)
-      Telemetry.recordEvent(
-        Constants.Event.APP_INFO_BOTTOM_SHEET,
-        mapOf(
-          Telemetry.Param.CONTENT to "Unknown",
-          "Action" to "Setting"
+      runCatching {
+        val settingsIntent = action.preloadedIntent
+          ?: viewModel.getAppInfoPrimaryActions(action.packageName).settingsIntent
+        fragment.startActivity(settingsIntent)
+        Telemetry.recordEvent(
+          Constants.Event.APP_INFO_BOTTOM_SHEET,
+          mapOf(
+            Telemetry.Param.CONTENT to "Unknown",
+            "Action" to "Setting"
+          )
         )
-      )
-    } catch (_: Exception) {
-      fragment.context?.showToast(R.string.toast_cant_open_app)
+      }.onFailure { failure ->
+        if (failure !is Exception) throw failure
+        fragment.context?.showToast(R.string.toast_cant_open_app)
+      }
     } finally {
       dismiss()
     }

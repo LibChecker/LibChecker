@@ -7,13 +7,45 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class PackageEvidenceInstrumentedTest {
+  @get:Rule
+  val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun retriesCorruptArchiveEvenWhenRepairPreservesRevision() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val repository = AndroidStatisticEvidenceRepository(context.packageManager, GlobalContext.get().get())
+    val file = temporaryFolder.newFile("base.apk")
+    ZipOutputStream(file.outputStream()).use { zip ->
+      zip.putNextEntry(ZipEntry("assets/evidence"))
+      zip.closeEntry()
+    }
+    val valid = file.readBytes()
+    file.writeBytes(ByteArray(valid.size))
+    val modified = file.lastModified()
+    val info = PackageInfo().apply {
+      packageName = context.packageName
+      applicationInfo = ApplicationInfo().apply { sourceDir = file.path }
+    }
+    val query = StatisticArtifactQuery.ArchiveEntries(listOf("assets/evidence"))
+    assertEquals(false, repository.matchesAll(info, setOf(query))[query])
+
+    file.writeBytes(valid)
+    check(file.setLastModified(modified))
+    assertEquals(modified, file.lastModified())
+    assertEquals(true, repository.matchesAll(info, setOf(query))[query])
+  }
+
   @Test
   fun batchesPermissionLookupsAndResolvesOnlyThePrimaryIcon() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -111,10 +111,11 @@ internal object PackagedLocaleXml {
 
 internal fun canonicalLanguageTag(value: String): String? {
   if (value.length !in 1..255 || value.any { it.code > 127 }) return null
-  return try {
+  return runCatching {
     // Locale preserves variant case, but BCP 47 compares every subtag case-insensitively.
     Locale.Builder().setLanguageTag(value.lowercase(Locale.ROOT)).build().toLanguageTag()
-  } catch (_: IllformedLocaleException) {
+  }.getOrElse { failure ->
+    if (failure !is IllformedLocaleException) throw failure
     null
   }
 }

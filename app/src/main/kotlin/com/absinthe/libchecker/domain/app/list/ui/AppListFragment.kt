@@ -28,7 +28,7 @@ import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUse
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase.Result as SearchCommand
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
-import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.home.ui.AppListHost
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.installRecentVisitDrag
 import com.absinthe.libchecker.ui.base.BaseActivity
@@ -74,7 +74,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   private val buildUpdatePlan: BuildAppListUpdatePlanUseCase by inject()
   private val appAdapter = AppAdapter().apply { setHasStableIds(true) }
   private var renderer: AppListRecyclerRenderer? = null
-  private var advancedMenuBSDFragment: AdvancedMenuBSDFragment? = null
+  private val advancedMenuTag = AdvancedMenuBSDFragment::class.java.name
   private var hasInitializedItems = false
   private var suppressImeOnNextSearchRestore = false
 
@@ -102,7 +102,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
       it.isStateViewEnable = true
     }
 
-    val host = activity as? MainActivity
+    val host = activity as? AppListHost
     val listView = binding.list
     val listRenderer = AppListRecyclerRenderer(
       list = listView,
@@ -130,7 +130,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
           val rowItem = appAdapter.data.getOrNull(position) ?: return@installRecentVisitDrag false
           val item = appSync.currentAppItem(rowItem)
           val icon = (row as? AppItemView)?.container?.icon?.drawable ?: return@installRecentVisitDrag false
-          (activity as? MainActivity)?.pinListItem(row, touch, RecentVisitItem(RecentVisit(item.packageName), item.label, icon, item)) == true
+          (activity as? AppListHost)?.pinListItem(row, touch, RecentVisitItem(RecentVisit(item.packageName), item.label, icon, item)) == true
         }
         wireListScreenChrome(this)
         layoutManager = createListScreenLayoutManager(resources.configuration)
@@ -158,11 +158,12 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
         }
       }
       rejectView.setOnClickListener {
-        try {
+        runCatching {
           if (::queryAllPackagesPermissionLauncher.isInitialized && vfContainer.displayedChild == VF_REJECT) {
             queryAllPackagesPermissionLauncher.launch(Constants.GET_INSTALLED_APPS)
           }
-        } catch (e: Exception) {
+        }.getOrElse { e ->
+          if (e !is Exception) throw e
           Timber.e(e)
         }
       }
@@ -206,8 +207,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   override fun onPause() {
     renderer?.hideLight()
     super.onPause()
-    advancedMenuBSDFragment?.dismiss()
-    advancedMenuBSDFragment = null
+    (activity?.supportFragmentManager?.findFragmentByTag(advancedMenuTag) as? AdvancedMenuBSDFragment)?.dismiss()
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -272,23 +272,9 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
     when (menuItem.itemId) {
       R.id.advanced -> {
-        activity?.let {
-          advancedMenuBSDFragment?.dismiss()
-          advancedMenuBSDFragment = AdvancedMenuBSDFragment().apply {
-            setOptionChangeListener(
-              displayOptions = appListViewModel.displayOptions,
-              onDisplayOptionsChanged = appListViewModel::setAppListDisplayOptions
-            )
-            setOnDismissListener { advancedDiff ->
-              appListViewModel.onAppListAdvancedMenuDismissed(advancedDiff)
-              advancedMenuBSDFragment = null
-            }
-          }.also { bsd ->
-            bsd.show(
-              it.supportFragmentManager,
-              AdvancedMenuBSDFragment::class.java.name
-            )
-          }
+        val manager = requireActivity().supportFragmentManager
+        if (manager.findFragmentByTag(advancedMenuTag) == null) {
+          AdvancedMenuBSDFragment().show(manager, advancedMenuTag)
         }
       }
     }

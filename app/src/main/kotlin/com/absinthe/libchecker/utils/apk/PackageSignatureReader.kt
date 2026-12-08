@@ -105,9 +105,10 @@ object PackageSignatureReader {
   }
 
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  private fun platformArchiveSigners(file: File): Array<Signature>? = try {
+  private fun platformArchiveSigners(file: File): Array<Signature>? = runCatching {
     PackageManager.getVerifiedSigningInfo(file.path, SigningInfo.VERSION_JAR).signerCertificates()
-  } catch (_: SigningInfoException) {
+  }.getOrElse { failure ->
+    if (failure !is SigningInfoException) throw failure
     null
   }
 

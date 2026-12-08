@@ -21,12 +21,14 @@ internal object PackageShareCache {
     val target = File(directory, name)
     retain(directory.name)
     try {
-      write(temporary)
-      check(temporary.length() > 0 && temporary.renameTo(target)) { "Cannot publish APK" }
-      return target
-    } catch (error: Throwable) {
-      directory.deleteRecursively()
-      throw error
+      runCatching {
+        write(temporary)
+        check(temporary.length() > 0 && temporary.renameTo(target)) { "Cannot publish APK" }
+        return target
+      }.getOrElse { error ->
+        directory.deleteRecursively()
+        throw error
+      }
     } finally {
       release(directory.name)
     }

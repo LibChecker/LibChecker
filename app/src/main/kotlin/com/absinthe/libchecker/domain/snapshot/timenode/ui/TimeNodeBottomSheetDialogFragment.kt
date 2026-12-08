@@ -23,8 +23,8 @@ import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.UiUtils
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.putArguments
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -205,12 +205,12 @@ class TimeNodeBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<Time
       val dialog = UiUtils.createLoadingDialog(ctw)
       dialog.show()
       val diffItem = try {
-        viewModel.diffFor(app)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.w(e, "Failed to open contribution detail")
-        null
+        runCatching {
+          viewModel.diffFor(app)
+        }.getOrElseRecoverable { e ->
+          Timber.w(e, "Failed to open contribution detail")
+          null
+        }
       } finally {
         dialog.dismiss()
       }

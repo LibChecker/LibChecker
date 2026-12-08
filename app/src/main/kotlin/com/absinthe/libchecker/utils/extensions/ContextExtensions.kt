@@ -35,10 +35,11 @@ val Context.activity: Activity?
 fun Context.copyToClipboard(text: CharSequence?) = copyToClipboard(ClipData.newPlainText("label", text))
 
 fun Context.copyToClipboard(clip: ClipData) {
-  try {
+  runCatching {
     val clipboard = getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(clip)
-  } catch (e: RuntimeException) {
+  }.getOrElse { e ->
+    if (e !is RuntimeException) throw e
     Timber.w(e, "Failed to copy to clipboard")
     return
   }

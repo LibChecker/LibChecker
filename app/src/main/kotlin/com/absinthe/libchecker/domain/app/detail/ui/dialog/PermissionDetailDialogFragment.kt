@@ -10,8 +10,8 @@ import com.absinthe.libchecker.domain.app.detail.model.PermissionDetailBottomShe
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.view.PermissionInfoBottomSheetView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.putArguments
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
@@ -36,13 +36,11 @@ class PermissionDetailDialogFragment : BaseBottomSheetViewDialogFragment<Permiss
     super.onViewCreated(view, savedInstanceState)
 
     viewLifecycleOwner.lifecycleScope.launch {
-      val state = try {
+      val state = runCatching {
         PermissionDetailBottomSheetState.Content(
           viewModel.getPermissionDetail(origPermName)
         )
-      } catch (exception: CancellationException) {
-        throw exception
-      } catch (exception: Exception) {
+      }.getOrElseRecoverable { exception ->
         Timber.e(exception)
         PermissionDetailBottomSheetState.Unavailable(
           origPermName,

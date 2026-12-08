@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.utils.dex.ZipDexContainer2
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
@@ -41,9 +42,10 @@ internal class DexReadBudget(private val capacity: Int) {
   fun withEntry(size: Long, checkCancelled: () -> Unit, read: () -> Unit) {
     if (size !in 0..MAX_BUILD_METADATA_DEX_BYTES) throw IOException("Unsupported DEX size: $size")
     val weight = size.coerceIn(1L, capacity.toLong()).toInt()
-    try {
+    runCatching {
       while (!bytes.tryAcquire(weight, 50, TimeUnit.MILLISECONDS)) checkCancelled()
-    } catch (interrupted: InterruptedException) {
+    }.getOrElse { interrupted ->
+      if (interrupted !is InterruptedException) throw interrupted
       Thread.currentThread().interrupt()
       throw CancellationException("Interrupted waiting for DEX memory", interrupted)
     }
@@ -68,10 +70,10 @@ internal fun visitBuildMetadataDexFiles(
   val markers = listOfNotNull(kotlinMarker.takeIf { readKotlin }, r8Marker.takeIf { readR8 })
   val container = ZipDexContainer2(apk, Opcodes.getDefault(), zip, MAX_BUILD_METADATA_DEX_BYTES, checkCancelled)
   var complete = true
-  try {
+  runCatching {
     for (name in container.dexEntryNames) {
       checkCancelled()
-      try {
+      runCatching {
         val entry = zip.getEntry(name) ?: continue
         if (entry.size in (DIRECT_READ_BYTES + 1)..MAX_BUILD_METADATA_DEX_BYTES &&
           !zip.mayContainMetadata(entry, markers, checkCancelled)
@@ -81,16 +83,12 @@ internal fun visitBuildMetadataDexFiles(
         dexBudget.withEntry(entry.size, checkCancelled) {
           container.getEntry(name)?.dexFile?.let(visit)
         }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { e ->
         complete = false
         onReadFailure()
       }
     }
-  } catch (e: CancellationException) {
-    throw e
-  } catch (_: Exception) {
+  }.getOrElseRecoverable { e ->
     complete = false
     onReadFailure()
   }

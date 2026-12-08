@@ -16,9 +16,9 @@ object MainLooperFilter {
   fun start() {
     handler.post {
       while (true) {
-        try {
+        runCatching {
           Looper.loop()
-        } catch (e: Throwable) {
+        }.getOrElse { e ->
           dealStackTraceException(e)
         }
       }

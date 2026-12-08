@@ -133,6 +133,11 @@
   <string name="reload_apps_summary">当应用列表显示不正常时尝试此选项</string>
   <string name="export_log_summary">导出应用的日志文件</string>
   <string name="export_apps_webui_tip">导出的应用可以在 WebUI 查看</string>
+  <string name="export_apps_partial">已导出 %1$d 个应用，其中 %2$d 个应用的信息不完整</string>
+  <string name="export_apps_empty">没有可导出的应用</string>
+  <string name="export_apps_cancelled">已取消导出</string>
+  <string name="export_apps_residual">文件可能不完整</string>
+  <string name="export_apps_cancelling">正在取消…</string>
   <string name="export_apps_start">开始</string>
   <string name="export_apps_success">已导出 %1$d 个应用</string>
   <string name="export_apps_failed">导出应用失败：%1$s</string>
@@ -196,6 +201,9 @@
   <string name="app_detail_online_rules_detected_features">当前应用检测到以下特性：</string>
   <string name="app_info_launch">启动</string>
   <string name="app_info_settings">设置</string>
+  <string name="apk_preview_failed">预览失败，请检查 APK 链接</string>
+  <string name="package_operation_failed">文件操作失败</string>
+  <string name="package_operation_busy">正在处理文件</string>
   <string name="app_info_share">分享</string>
   <string name="lib_detail_dialog_title">库详情</string>
   <string name="lib_permission_dialog_title">权限详情</string>
@@ -295,6 +303,7 @@
   <string name="feature_live_update_notification_summary">系统会提升实时更新通知的优先级。升级的通知在系统界面上会更醒目地显示，包括在通知抽屉顶部、锁屏上以及状态栏中以微件形式显示。</string>
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">已复制到剪贴板</string>
+  <string name="snapshot_history_update_failed">快照更新失败</string>
   <string name="snapshot_report_share_failed">分享快照报告失败</string>
   <string name="toast_use_another_file_manager">请使用其它文件管理器打开此 APK</string>
   <string name="toast_cant_open_app">无法启动此应用</string>
@@ -375,6 +384,11 @@
   <string name="album_backup_sheet_backup_description">保存一份可在之后恢复的本地文件</string>
   <string name="album_backup_detail">已备份 %1$d 项</string>
   <string name="album_backup_database_detail">数据库备份完成</string>
+  <string name="album_merge_archive">合并快照</string>
+  <string name="album_merge_archive_message">将文件中的快照并入现有记录？</string>
+  <string name="album_replace_database">替换数据库</string>
+  <string name="album_replace_database_message">将覆盖全部数据库记录，包括快照和追踪列表。此操作无法撤销，LibChecker 将重启。</string>
+  <string name="album_restore_failed">恢复失败</string>
   <string name="album_restore">恢复</string>
   <string name="album_restore_from_file">从文件恢复</string>
   <string name="album_restore_auto_detect_summary">自动识别备份格式</string>

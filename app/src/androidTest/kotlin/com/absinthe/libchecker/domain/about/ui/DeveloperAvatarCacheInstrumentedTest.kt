@@ -40,9 +40,10 @@ class DeveloperAvatarCacheInstrumentedTest {
       val key = "developer_avatar:$url"
       val worker = thread(isDaemon = true) {
         while (!server.isClosed) {
-          val socket = try {
+          val socket = runCatching {
             server.accept()
-          } catch (e: SocketException) {
+          }.getOrElse { e ->
+            if (e !is SocketException) throw e
             if (server.isClosed) break else throw e
           }
           socket.use {

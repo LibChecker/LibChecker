@@ -1,0 +1,209 @@
+package com.absinthe.libchecker.domain.app.detail.content
+
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import com.absinthe.libchecker.annotation.ET_NOT_SET
+import com.absinthe.libchecker.constant.Constants.ERROR
+import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
+import com.absinthe.libchecker.constant.Constants.NO_LIBS
+import com.absinthe.libchecker.constant.Constants.OVERLAY
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_ACTIVITY_NAMES
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_LIBS
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PARSE_SELECTED_ABI
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SOURCE_LIBS
+import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SUPPORTS_16KB
+import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
+import com.absinthe.libchecker.utils.manifest.ApplicationReader
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
+
+private const val NATIVE_ACTIVITY_CLASS_NAME = "android.app.NativeActivity"
+private const val NATIVE_ACTIVITY_LIB_NAME_METADATA = "android.app.lib_name"
+private const val ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY = "zygotePreloadNativeLib"
+
+internal class DetailNativeLibraryReader(private val installedAppRepository: InstalledAppRepository) {
+  @Volatile private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
+
+  fun getNativeLibraries(
+    packageInfo: PackageInfo,
+    apkPreviewInfo: ApkPreviewInfo?,
+    isApk: Boolean,
+    isApkPreview: Boolean,
+    abi: Int
+  ): AppDetailNativeLibraries = traceDetailSection(TRACE_DETAIL_NATIVE_LIBS) {
+    val specifiedAbi = if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) abi else null
+    val parseElf = !isApkPreview
+    val selectedAbiTab = ABI_STRING_MAP[abi % MULTI_ARCH]
+    val parseElfForAbi = abi.takeIf {
+      parseElf && specifiedAbi == null && selectedAbiTab != null
+    }
+    val itemsByAbi = traceDetailSection(TRACE_DETAIL_SOURCE_LIBS) {
+      if (!isApkPreview && apkPreviewInfo == null) {
+        NativeLibraryAnalyzer.getSourceLibs(
+          packageInfo = packageInfo,
+          specifiedAbi = specifiedAbi,
+          parseElf = false,
+          parseElfForAbi = parseElfForAbi
+        )
+      } else {
+        apkPreviewInfo?.nativeLibs.orEmpty().map {
+          ABI_STRING_MAP[it.key]!! to it.value.map { value ->
+            LibStringItem(
+              name = value.first,
+              size = value.second.toLong()
+            )
+          }
+        }.toMap()
+      }
+    }
+    val selectedAbiItems = itemsByAbi[selectedAbiTab]
+    AppDetailNativeLibraries(
+      itemsByAbi = itemsByAbi,
+      selectedAbiSupports16KbPageSize = traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
+        selectedAbiItems?.let {
+          !isApkPreview && packageInfo.is16KBAligned(libs = it, isApk = isApk)
+        } ?: false
+      }
+    )
+  }
+
+  fun resolveNativeLibItemsForTab(
+    packageInfo: PackageInfo,
+    apkPreviewInfo: ApkPreviewInfo?,
+    isApkPreview: Boolean,
+    tab: String,
+    items: List<LibStringItem>
+  ): List<LibStringItem> {
+    if (
+      isApkPreview ||
+      apkPreviewInfo != null ||
+      items.none { it.elfInfo.elfType == ET_NOT_SET }
+    ) {
+      return items
+    }
+
+    val abi = STRING_ABI_MAP[tab] ?: return items
+    return traceDetailSection(TRACE_DETAIL_PARSE_SELECTED_ABI) {
+      NativeLibraryAnalyzer.getSourceLibs(
+        packageInfo = packageInfo,
+        specifiedAbi = abi,
+        parseElf = true
+      )[tab]?.takeIf { it.isNotEmpty() } ?: items
+    }
+  }
+
+  private fun getNativeActivityLibNames(packageInfo: PackageInfo, isApkPreview: Boolean): Set<String>? {
+    if (isApkPreview) {
+      return emptySet()
+    }
+    val activityPackageInfo = if (packageInfo.activities != null) {
+      packageInfo
+    } else {
+      installedAppRepository.getPackageInfo(
+        packageInfo.packageName,
+        PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA,
+        resolveFrozenArchiveInfo = false
+      )
+    } ?: return null
+
+    return activityPackageInfo.activities.orEmpty()
+      .asSequence()
+      .filter { it.name == NATIVE_ACTIVITY_CLASS_NAME }
+      .mapNotNull { it.metaData?.getString(NATIVE_ACTIVITY_LIB_NAME_METADATA) }
+      .filter { it.isNotBlank() }
+      .map { it.toNativeLibFileName() }
+      .toSet()
+  }
+
+  fun getNativeMetadata(
+    packageInfo: PackageInfo,
+    apkPreviewInfo: ApkPreviewInfo?,
+    isApkPreview: Boolean,
+    onIncomplete: () -> Unit = {}
+  ): NativeMetadata {
+    val sourceFile = packageInfo.applicationInfo?.sourceDir?.let(::File)
+    val cacheKey = NativeMetadataCacheKey(
+      packageName = apkPreviewInfo?.packageName ?: packageInfo.packageName,
+      revision = ArtifactRevision.capture(packageInfo.lastUpdateTime, listOfNotNull(sourceFile)),
+      previewPreload = apkPreviewInfo?.appProps?.get(ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY),
+      isApkPreview = isApkPreview
+    )
+    nativeMetadataCache?.takeIf { it.first == cacheKey }?.let { return it.second }
+
+    val activities = traceDetailSection(TRACE_DETAIL_NATIVE_ACTIVITY_NAMES) {
+      getNativeActivityLibNames(packageInfo, isApkPreview)
+    }
+    val preload = traceDetailSection(TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES) {
+      getZygotePreloadNativeLibNames(packageInfo, apkPreviewInfo)
+    }
+    val metadata = NativeMetadata(activities.orEmpty(), preload.orEmpty())
+    if (activities != null && preload != null && cacheKey.revision.isCurrent()) {
+      nativeMetadataCache = cacheKey to metadata
+    } else if (!isApkPreview) {
+      onIncomplete()
+    }
+    return metadata
+  }
+
+  private fun getZygotePreloadNativeLibNames(
+    packageInfo: PackageInfo,
+    apkPreviewInfo: ApkPreviewInfo?
+  ): Set<String>? {
+    if (!OsUtils.atLeastCinnamonBun()) {
+      return emptySet()
+    }
+
+    val preloadNativeLib = apkPreviewInfo?.appProps?.get(ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY)
+      ?: packageInfo.applicationInfo?.sourceDir?.let { sourceDir ->
+        runCatching {
+          ApplicationReader.getManifestProperties(File(sourceDir))[ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY]?.toString()
+        }.getOrElse { error ->
+          if (error is CancellationException) throw error
+          Timber.e(error)
+          return null
+        }
+      }
+      ?: return emptySet()
+
+    return preloadNativeLib
+      .takeIf { it.isNotBlank() }
+      ?.let { setOf(it.toNativeLibFileName()) }
+      ?: emptySet()
+  }
+
+  private fun String.toNativeLibFileName(): String {
+    val normalizedName = trim()
+      .substringAfterLast('/')
+      .removePrefix("lib")
+      .removeSuffix(".so")
+    return "lib$normalizedName.so"
+  }
+
+  data class NativeMetadata(
+    val nativeActivityLibNames: Set<String>,
+    val preloadNativeLibNames: Set<String>
+  )
+
+  private data class NativeMetadataCacheKey(
+    val packageName: String,
+    val revision: ArtifactRevision,
+    val previewPreload: String?,
+    val isApkPreview: Boolean
+  )
+}
+
+data class AppDetailNativeLibraries(
+  val itemsByAbi: Map<String, List<LibStringItem>>,
+  val selectedAbiSupports16KbPageSize: Boolean
+)

@@ -27,8 +27,8 @@ import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnap
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libraries.utils.manager.TimeRecorder
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -74,24 +74,27 @@ class ShootService : LifecycleService() {
     captureJob = lifecycleScope.launch {
       var timestamp: Long? = null
       try {
-        if (!showNotification()) return@launch
-        notificationManager.cancel(notificationIdShootSuccess)
-        areNotificationsEnabled = notificationManager.areNotificationsEnabled() && (
-          !OsUtils.atLeastT() ||
-            ContextCompat.checkSelfPermission(this@ShootService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-          )
-        withContext(Dispatchers.IO) {
-          computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious) { timestamp = it }
+        runCatching {
+          if (!showNotification()) return@launch
+          notificationManager.cancel(notificationIdShootSuccess)
+          areNotificationsEnabled = notificationManager.areNotificationsEnabled() && (
+            !OsUtils.atLeastT() ||
+              ContextCompat.checkSelfPermission(this@ShootService, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            )
+          withContext(Dispatchers.IO) {
+            computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious) { timestamp = it }
+          }
+        }.getOrElseRecoverable { e ->
+          Timber.w(e, "Snapshot capture failed")
         }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.w(e, "Snapshot capture failed")
       } finally {
         try {
-          if (requestId == id) finishShooting(timestamp)
-        } catch (e: RuntimeException) {
-          Timber.w(e, "Failed to update capture notification")
+          runCatching {
+            if (requestId == id) finishShooting(timestamp)
+          }.getOrElse { e ->
+            if (e !is RuntimeException) throw e
+            Timber.w(e, "Failed to update capture notification")
+          }
         } finally {
           coordinator.finish(id, timestamp)
           if (requestId == id) {
@@ -170,10 +173,11 @@ class ShootService : LifecycleService() {
         if (requestId != id) return@withContext
         coordinator.progress(id, progress.percent)
         if (areNotificationsEnabled) {
-          try {
+          runCatching {
             builder.setProgress(progress.total, progress.count, false)
             notificationManager.notify(notificationIdShoot, builder.build())
-          } catch (e: RuntimeException) {
+          }.getOrElse { e ->
+            if (e !is RuntimeException) throw e
             areNotificationsEnabled = false
             Timber.w(e, "Failed to update snapshot progress notification")
           }
@@ -238,7 +242,7 @@ class ShootService : LifecycleService() {
 
     internal fun request(context: Context, dropPrevious: SnapshotDropTarget?): String? {
       val id = coordinator.reserve() ?: return null
-      try {
+      runCatching {
         context.startForegroundService(
           Intent(context, ShootService::class.java).apply {
             action = ACTION_SHOOT_AND_STOP_AUTO
@@ -250,7 +254,8 @@ class ShootService : LifecycleService() {
           }
         ) ?: coordinator.finish(id, null)
         Handler(Looper.getMainLooper()).postDelayed({ coordinator.expireLaunch(id) }, 30000L)
-      } catch (e: RuntimeException) {
+      }.onFailure { e ->
+        if (e !is RuntimeException) throw e
         Timber.w(e, "Failed to launch snapshot capture")
         coordinator.finish(id, null)
       }

@@ -20,7 +20,7 @@ import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.ui.INavViewContainer
-import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.home.ui.StatisticsHost
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.installRecentVisitDrag
 import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
@@ -83,7 +83,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
     get() = libReferenceViewModel.treemapEnabled
     set(value) {
       libReferenceViewModel.treemapEnabled = value
-      (activity as? MainActivity)?.updateStatisticsIcon(value)
+      (activity as? StatisticsHost)?.updateStatisticsIcon(value)
     }
   private var displayed: LibReferenceUiState.Rows? = null
   private var treemapDelegate: ReferenceTreemapDelegate? = null
@@ -120,7 +120,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
           val iconRes = resolveReferenceIcon(item.libName, item.type, item.rule)
           val icon = context.getDrawable(iconRes) ?: return@installRecentVisitDrag false
           val visit = RecentVisit(item.libName, item.type, label, item.referredList.toList())
-          (activity as? MainActivity)?.pinListItem(
+          (activity as? StatisticsHost)?.pinListItem(
             row,
             touch,
             RecentVisitItem(visit, label, icon, tintIcon = item.rule?.isSimpleColorIcon == true || iconRes == R.drawable.ic_question)

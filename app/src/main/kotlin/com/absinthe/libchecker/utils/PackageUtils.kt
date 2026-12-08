@@ -111,7 +111,7 @@ object PackageUtils {
    */
   fun getStaticLibs(packageInfo: PackageInfo): List<LibStringItem> {
     val sharedLibs = packageInfo.applicationInfo?.sharedLibraryFiles ?: return emptyList()
-    try {
+    runCatching {
       val demands =
         StaticLibraryReader.getStaticLibrary(File(packageInfo.applicationInfo!!.sourceDir))
       if (demands.isNullOrEmpty() || sharedLibs.isEmpty()) {
@@ -122,7 +122,8 @@ object PackageUtils {
         it.value.path = sharedLibs.find { shared -> shared.contains(it.key) }.orEmpty()
         LibStringItem(name = it.key, size = 0L, source = it.value.toJson())
       }
-    } catch (e: Exception) {
+    }.getOrElse { e ->
+      if (e !is Exception) throw e
       Timber.e(e)
       return emptyList()
     }

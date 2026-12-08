@@ -325,9 +325,10 @@ class DetailFiltersInstrumentedTest {
   fun alignedPackageShowsHeaderBadgeBeforeNativePageAndAfterRecreation() {
     val candidates = listOf(target, "com.android.chrome", "com.google.android.apps.maps", "com.google.android.apps.photos", context.packageName)
     val aligned = candidates.firstOrNull { name ->
-      val info = try {
+      val info = runCatching {
         context.packageManager.getPackageInfo(name, 0)
-      } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+      }.getOrElse { failure ->
+        if (failure !is android.content.pm.PackageManager.NameNotFoundException) throw failure
         return@firstOrNull false
       }
       info.is16KBAligned().also { result ->

@@ -135,7 +135,7 @@ class CaptureInstalledSnapshotUseCase(
     val node = TimeStampItem(timestamp, topApps, request.systemProps.toJson())
     SnapshotDiffCache.exclusive {
       var readyToCommit = false
-      try {
+      runCatching {
         snapshotRepository.publish(snapshotSelection) {
           check(!snapshotRepository.containsSnapshotTimestamp(timestamp)) { "Snapshot timestamp already exists" }
           stage.publish(BATCH_SIZE, snapshotRepository::insertSnapshots)
@@ -143,7 +143,7 @@ class CaptureInstalledSnapshotUseCase(
           if (
             currentSnapshotTimestamp > 0L &&
             snapshotSelection.getCurrentTimestamp() == currentSnapshotTimestamp &&
-            request.dropPrevious == SnapshotWrites.target(currentSnapshotTimestamp)
+            SnapshotWrites.isCurrent(request.dropPrevious, currentSnapshotTimestamp)
           ) {
             snapshotRepository.deleteSnapshotsAndTimeStamp(currentSnapshotTimestamp)
           }
@@ -151,7 +151,8 @@ class CaptureInstalledSnapshotUseCase(
           readyToCommit = true
           timestamp
         }
-      } catch (failure: Exception) {
+      }.getOrElse { failure ->
+        if (failure !is Exception) throw failure
         // Room can commit before cancellation or selection recovery fails. The timestamp
         // was absent inside this transaction and SnapshotWrites still excludes other writers.
         if (readyToCommit) {

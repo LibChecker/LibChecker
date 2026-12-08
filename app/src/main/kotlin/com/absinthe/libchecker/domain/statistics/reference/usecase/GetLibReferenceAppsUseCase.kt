@@ -12,6 +12,7 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.PackageUtils
@@ -103,7 +104,12 @@ class GetLibReferenceAppsUseCase(
     return runCatching {
       val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@runCatching false
       val nativeLibNames = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled).map { it.name }
-      name in nativeLibNames && RulesRepository.checkNativeLibValidation(packageName, name, nativeLibNames)
+      name in nativeLibNames && RulesRepository.checkNativeLibValidations(
+        AnalysisSource.Installed(packageInfo),
+        listOf(name),
+        nativeLibNames,
+        checkCancelled
+      )[name] == true
     }.onFailure {
       if (it is CancellationException) throw it
       Timber.e(it)
@@ -148,17 +154,10 @@ class GetLibReferenceAppsUseCase(
 
     return runCatching {
       IntentFilterUtils.parseComponentsFromApk(packageInfo.applicationInfo!!.sourceDir)
-        .forEach { component ->
-          component.intentFilters.forEach { filter ->
-            filter.actions.forEach { action ->
-              if (action == actionName) {
-                return ActionTarget(component.className, component.type)
-              }
-            }
-          }
-        }
-      null
+        .firstOrNull { actionName in it.actions }
+        ?.let { ActionTarget(it.className, it.type) }
     }.onFailure {
+      if (it is CancellationException) throw it
       Timber.e(it, "Failed to parse intent filters for $packageName")
     }.getOrNull()
   }

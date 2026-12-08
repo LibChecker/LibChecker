@@ -8,6 +8,7 @@ import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.apk.ZipDataOffsetReader
 import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -15,6 +16,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_VALUE_TO_INSTRUCTION_SET_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -24,7 +26,7 @@ import timber.log.Timber
 class BuildPageSize16KBChartDataUseCase(
   private val installedAppRepository: InstalledAppRepository
 ) {
-  private val alignmentCache = mutableMapOf<PageSize16KBCacheKey, Boolean>()
+  private val alignmentCache = ConcurrentHashMap<PageSize16KBCacheKey, Alignment>()
 
   suspend operator fun invoke(
     request: Request,
@@ -94,51 +96,53 @@ class BuildPageSize16KBChartDataUseCase(
       return false
     }
 
-    val cacheKey = PageSize16KBCacheKey(
-      packageName = packageInfo.packageName,
-      lastUpdateTime = packageInfo.lastUpdateTime,
-      abi = abi,
-      sourceDir = sourceDir,
-      splitSourceDirs = PackageUtils.getSplitsSourceDir(packageInfo)?.toList().orEmpty()
-    )
-    return alignmentCache.getOrPut(cacheKey) {
-      checkSource16KBAlignment(packageInfo, abi, sourceFile, checkCancellation)
+    val splits = getAbiSplitFiles(packageInfo, abi)
+    val revision = ArtifactRevision.capture(packageInfo.lastUpdateTime, listOf(sourceFile) + splits)
+    val key = PageSize16KBCacheKey(packageInfo.packageName, abi)
+    alignmentCache[key]?.takeIf { it.revision == revision }?.let { return it.aligned }
+
+    var complete = true
+    val aligned = traceSection(TRACE_CHECK_SOURCE) {
+      checkSource16KBAlignment(packageInfo, abi, sourceFile, splits, checkCancellation) { complete = false }
     }
+    if (complete && revision.isCurrent()) alignmentCache[key] = Alignment(revision, aligned)
+    return aligned
   }
 
   private fun checkSource16KBAlignment(
     packageInfo: PackageInfo,
     abi: Int,
     sourceFile: File,
-    checkCancellation: () -> Unit
+    abiSplitFiles: List<File>,
+    checkCancellation: () -> Unit,
+    onIncomplete: () -> Unit
   ): Boolean {
-    return traceSection(TRACE_CHECK_SOURCE) {
-      val abiSplitFiles = getAbiSplitFiles(packageInfo, abi)
-      when (
-        traceSection(TRACE_CHECK_BASE_SOURCE) {
-          checkApk16KBAlignment(sourceFile, abi, checkCancellation)
-        }
-      ) {
-        PageSize16KBScanResult.Compatible -> return@traceSection true
-        PageSize16KBScanResult.Incompatible -> return@traceSection false
+    when (
+      traceSection(TRACE_CHECK_BASE_SOURCE) {
+        checkApk16KBAlignment(sourceFile, abi, checkCancellation, onIncomplete)
+      }
+    ) {
+      PageSize16KBScanResult.Compatible -> return true
+      PageSize16KBScanResult.Incompatible -> return false
+      PageSize16KBScanResult.NoNativeLibs -> Unit
+    }
+
+    var hasSplitNativeLibs = false
+    abiSplitFiles.forEach { split ->
+      checkCancellation()
+      when (traceSection(TRACE_CHECK_SPLIT_SOURCE) { checkApk16KBAlignment(split, abi, checkCancellation, onIncomplete) }) {
+        PageSize16KBScanResult.Compatible -> hasSplitNativeLibs = true
+        PageSize16KBScanResult.Incompatible -> return false
         PageSize16KBScanResult.NoNativeLibs -> Unit
       }
-
-      var hasSplitNativeLibs = false
-      abiSplitFiles.forEach { split ->
-        checkCancellation()
-        when (traceSection(TRACE_CHECK_SPLIT_SOURCE) { checkApk16KBAlignment(split, abi, checkCancellation) }) {
-          PageSize16KBScanResult.Compatible -> hasSplitNativeLibs = true
-          PageSize16KBScanResult.Incompatible -> return@traceSection false
-          PageSize16KBScanResult.NoNativeLibs -> Unit
-        }
-      }
-      if (hasSplitNativeLibs) {
-        return@traceSection true
-      }
-
-      checkNativeLibraryDir16KBAlignment(packageInfo, checkCancellation)
     }
+    if (hasSplitNativeLibs) {
+      return true
+    }
+
+    // Extracted libraries can change independently of the APK revision.
+    onIncomplete()
+    return checkNativeLibraryDir16KBAlignment(packageInfo, checkCancellation)
   }
 
   private fun getAbiSplitFiles(packageInfo: PackageInfo, abi: Int): List<File> {
@@ -154,10 +158,12 @@ class BuildPageSize16KBChartDataUseCase(
   private fun checkApk16KBAlignment(
     file: File,
     abi: Int,
-    checkCancellation: () -> Unit
+    checkCancellation: () -> Unit,
+    onIncomplete: () -> Unit
   ): PageSize16KBScanResult {
     checkCancellation()
     if (file.exists().not() || file.canRead().not()) {
+      onIncomplete()
       return PageSize16KBScanResult.NoNativeLibs
     }
     val abiString = ABI_STRING_MAP[abi % MULTI_ARCH] ?: return PageSize16KBScanResult.NoNativeLibs
@@ -165,7 +171,7 @@ class BuildPageSize16KBChartDataUseCase(
     return traceSection(TRACE_SCAN_APK) {
       var hasNativeLibs = false
 
-      try {
+      runCatching {
         traceSection(TRACE_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
           val nativeEntries = traceSection(TRACE_MATCH_ZIP_ENTRIES) {
             zipFile.getZipEntries().asSequence()
@@ -189,6 +195,7 @@ class BuildPageSize16KBChartDataUseCase(
             checkCancellation()
             val pageSize = parseElfMinPageSize(zipFile, entry, checkCancellation)
             if (pageSize <= 0) {
+              onIncomplete()
               return@forEach
             }
             hasNativeLibs = true
@@ -196,8 +203,10 @@ class BuildPageSize16KBChartDataUseCase(
               return@traceSection PageSize16KBScanResult.Incompatible
             }
             val zipAlignment = if (entry.method == ZipEntry.STORED) {
-              val dataOffset = storedEntryOffsets[entry.name]
-                ?: return@traceSection PageSize16KBScanResult.Incompatible
+              val dataOffset = storedEntryOffsets[entry.name] ?: run {
+                onIncomplete()
+                return@traceSection PageSize16KBScanResult.Incompatible
+              }
               getZipAlignment(dataOffset)
             } else {
               -1L
@@ -207,14 +216,25 @@ class BuildPageSize16KBChartDataUseCase(
             }
           }
         }
-      } catch (e: OutOfMemoryError) {
-        Timber.w(e, "Failed to check 16 KB page-size alignment from ${file.absolutePath}")
-        return@traceSection PageSize16KBScanResult.Incompatible
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Timber.w(e, "Failed to check 16 KB page-size alignment from ${file.absolutePath}")
-        return@traceSection PageSize16KBScanResult.Incompatible
+      }.getOrElse { e ->
+        onIncomplete()
+        when (e) {
+          is OutOfMemoryError -> {
+            Timber.w(e, "Failed to check 16 KB page-size alignment from ${file.absolutePath}")
+            return@traceSection PageSize16KBScanResult.Incompatible
+          }
+
+          is CancellationException -> {
+            throw e
+          }
+
+          is Exception -> {
+            Timber.w(e, "Failed to check 16 KB page-size alignment from ${file.absolutePath}")
+            return@traceSection PageSize16KBScanResult.Incompatible
+          }
+
+          else -> throw e
+        }
       }
 
       if (hasNativeLibs) {
@@ -291,13 +311,8 @@ class BuildPageSize16KBChartDataUseCase(
     }
   }
 
-  private data class PageSize16KBCacheKey(
-    val packageName: String,
-    val lastUpdateTime: Long,
-    val abi: Int,
-    val sourceDir: String,
-    val splitSourceDirs: List<String>
-  )
+  private data class PageSize16KBCacheKey(val packageName: String, val abi: Int)
+  private data class Alignment(val revision: ArtifactRevision, val aligned: Boolean)
 
   private enum class PageSize16KBScanResult {
     Compatible,

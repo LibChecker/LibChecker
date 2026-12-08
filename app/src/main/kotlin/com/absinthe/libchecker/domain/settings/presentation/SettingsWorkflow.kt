@@ -9,7 +9,6 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.constant.URLManager
-import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
@@ -42,7 +41,6 @@ class SettingsWorkflow(
   private val applicationId: String,
   private val apkAnalysisActivityClassName: String,
   private val appUpdateRepository: AppUpdateRepository,
-  private val appListSettingsRepository: AppListSettingsRepository,
   private val appearanceSettingsRepository: AppearanceSettingsRepository,
   private val cloudRulesRepository: CloudRulesRepository,
   private val ruleSettingsRepository: RuleSettingsRepository,
@@ -51,12 +49,11 @@ class SettingsWorkflow(
 ) {
 
   suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
-    return try {
+    return runCatching {
       appUpdateRepository.requestUpdateInfo(channel)
         .also { Timber.d("requestUpdateSuccess: %s", it) }
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Throwable) {
+    }.getOrElse { e ->
+      if (e is CancellationException) throw e
       Timber.e("requestUpdateFail: %s", e.stackTraceToString())
       null
     }
@@ -73,10 +70,6 @@ class SettingsWorkflow(
     return requestUpdateInfo(AppSelfUpdatePolicy.defaultUpdateChannel(BuildConfig.IS_DEV_VERSION))
       ?.appForFlavor(BuildConfig.IS_FOSS)?.versionCode
       ?.let { it > BuildConfig.VERSION_CODE } == true
-  }
-
-  suspend fun setColorfulRuleIcon(enabled: Boolean) {
-    appListSettingsRepository.notifyColorfulRuleIconChanged(enabled)
   }
 
   fun setApkAnalysisEnabled(enabled: Boolean): Result<Unit> {

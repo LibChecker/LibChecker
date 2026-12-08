@@ -15,16 +15,24 @@ internal object UnityFsArchive {
   private const val MAX_TAIL_DATA = 4 * 1024 * 1024
   private const val MAX_BLOCKS = 32_768
 
-  fun readEntryPrefix(input: InputStream, size: Long, entry: String, maxBytes: Int): ArchiveEntryPrefix? = try {
+  fun readEntryPrefix(input: InputStream, size: Long, entry: String, maxBytes: Int): ArchiveEntryPrefix? = runCatching {
     if (maxBytes in 1..MAX_PREFIX) {
       readDirectoryEntry(DataInputStream(input), size, entry, maxBytes)
     } else {
       null
     }
-  } catch (_: EOFException) {
-    null
-  } catch (_: IllegalArgumentException) {
-    null
+  }.getOrElse { failure ->
+    when (failure) {
+      is EOFException -> {
+        null
+      }
+
+      is IllegalArgumentException -> {
+        null
+      }
+
+      else -> throw failure
+    }
   }
 
   private data class Block(val size: Int, val packed: Int, val method: Int)

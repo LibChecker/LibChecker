@@ -90,12 +90,13 @@ class ExportBuildFeaturesTest {
     val issues = ExportIssues()
     var propagated = false
     val job = launch {
-      try {
+      runCatching {
         readExportBuildFeatures(packageInfo(apk), issues) {
           cancel()
           null
         }
-      } catch (cancelled: CancellationException) {
+      }.onFailure { cancelled ->
+        if (cancelled !is CancellationException) throw cancelled
         propagated = true
         throw cancelled
       }

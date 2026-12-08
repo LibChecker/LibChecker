@@ -6,9 +6,9 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.ParsedComponent
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.File
-import kotlinx.coroutines.CancellationException
 
 internal fun PackageInfo.archiveLauncherIconIds(checkCancelled: () -> Unit): Set<Int> {
   val app = applicationInfo ?: return emptySet()
@@ -16,7 +16,7 @@ internal fun PackageInfo.archiveLauncherIconIds(checkCancelled: () -> Unit): Set
   val paths = (listOf(basePath) + app.splitSourceDirs.orEmpty()).distinct()
   val manifests = mutableListOf<Map<String, String>>()
   val components = mutableListOf<ParsedComponent>()
-  try {
+  runCatching {
     for (path in paths) {
       checkCancelled()
       val bytes = ManifestReader.readManifest(File(path)) ?: return emptySet()
@@ -24,9 +24,7 @@ internal fun PackageInfo.archiveLauncherIconIds(checkCancelled: () -> Unit): Set
       IntentFilterUtils.parseComponentsFromManifest(bytes).filterTo(components) { it.type == ACTIVITY }
     }
     if (paths.size > 1 && !manifests.isMatchingApkSet(packageName)) return emptySet()
-  } catch (e: CancellationException) {
-    throw e
-  } catch (_: Exception) {
+  }.getOrElseRecoverable { e ->
     return emptySet()
   }
   val activityIcons = components.associate { it.className to it.icon }.toMutableMap()

@@ -6,11 +6,11 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
 import com.absinthe.libchecker.utils.apk.readApkIdentity
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.EOFException
 import java.util.BitSet
 import java.util.zip.ZipEntry
-import kotlinx.coroutines.CancellationException
 
 data class PackagedLanguageCoverage(
   val defaultStringCount: Int,
@@ -53,7 +53,7 @@ internal object PackagedLanguageScanner {
     for (path in listOf(basePath) + (splitPaths.toSet() - basePath)) {
       checkCancelled()
       val isBase = path == basePath
-      try {
+      runCatching {
         ZipFileCompat(path).use { zip ->
           if (isBase) {
             val manifest = zip.getEntry("AndroidManifest.xml")?.let {
@@ -69,9 +69,10 @@ internal object PackagedLanguageScanner {
             if (manifest == null) {
               result.declarationsIncomplete = true
             } else {
-              try {
+              runCatching {
                 configId = PackagedLocaleXml.configReference(manifest)
-              } catch (_: Exception) {
+              }.getOrElse { failure ->
+                if (failure !is Exception) throw failure
                 result.declarationsIncomplete = true
               }
             }
@@ -92,9 +93,7 @@ internal object PackagedLanguageScanner {
           if (configId != null) admittedTables[path] = entry.size
           xmlIndex.merge(table.xml)
         }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
+      }.getOrElseRecoverable { e ->
         result.incomplete = true
         if (isBase) result.declarationsIncomplete = true
       }
@@ -194,11 +193,9 @@ internal object PackagedLanguageScanner {
     }
   }
 
-  private inline fun <T> readOptional(block: () -> T): T? = try {
+  private inline fun <T> readOptional(block: () -> T): T? = runCatching {
     block()
-  } catch (e: CancellationException) {
-    throw e
-  } catch (_: Exception) {
+  }.getOrElseRecoverable { e ->
     null
   }
 

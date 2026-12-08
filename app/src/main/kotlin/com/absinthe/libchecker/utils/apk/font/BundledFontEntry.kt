@@ -37,9 +37,10 @@ internal class BundledFontScanner(
       checkCancelled()
       val name = entry.name
       if (entry.isDirectory || EXTENSIONS.none { name.endsWith(it, ignoreCase = true) } || name in names) continue
-      try {
+      runCatching {
         DataInputStream(zip.getInputStream(entry)).use { it.readFully(header) }
-      } catch (_: IOException) {
+      }.getOrElse { failure ->
+        if (failure !is IOException) throw failure
         continue
       }
       val count = BundledFontMetadata.faceCount(header).coerceAtMost(limit - size)

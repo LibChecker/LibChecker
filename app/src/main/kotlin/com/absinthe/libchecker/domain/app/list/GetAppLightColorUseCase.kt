@@ -9,14 +9,22 @@ import timber.log.Timber
 
 class GetAppLightColorUseCase(private val packageManager: PackageManager) {
   suspend operator fun invoke(packageName: String): Int? = withContext(Dispatchers.IO) {
-    try {
+    runCatching {
       val icon = packageManager.getApplicationIcon(packageName).toBitmap(48, 48)
       DynamicColorsOptions.Builder().setContentBasedSource(icon).build().contentBasedSeedColor
-    } catch (e: PackageManager.NameNotFoundException) {
-      null
-    } catch (e: RuntimeException) {
-      Timber.w(e, "Unable to sample app icon")
-      null
+    }.getOrElse { e ->
+      when (e) {
+        is PackageManager.NameNotFoundException -> {
+          null
+        }
+
+        is RuntimeException -> {
+          Timber.w(e, "Unable to sample app icon")
+          null
+        }
+
+        else -> throw e
+      }
     }
   }
 }

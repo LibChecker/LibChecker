@@ -5,21 +5,25 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
 import com.absinthe.libchecker.LibCheckerApp
+import com.absinthe.libchecker.annotation.ACTION
+import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.LibType
+import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.data.rules.RuleBundleStore
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
-import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.dex.DexArchiveScanner
-import com.absinthe.libchecker.utils.extensions.isTempApk
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.absinthe.rulesbundle.LCRemoteRepo
 import com.absinthe.rulesbundle.LCRules
 import com.absinthe.rulesbundle.Rule
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -107,17 +111,24 @@ object RulesRepository {
     return stack.contains(MISSING_RULES_TABLE_MESSAGE)
   }
 
+  internal suspend fun getReferenceRule(name: String, @LibType type: Int): Rule? {
+    if (type == PERMISSION || type == METADATA) return null
+    return getRule(name, if (type == ACTION) ACTION_IN_RULES else type, true)
+  }
+
   suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
     return withContext(Dispatchers.IO) {
       init(LibCheckerApp.app)
-      try {
+      runCatching {
         LCRules.getRule(name, type, regex, GlobalValues.preferredRuleLanguage)
-      } catch (e: SQLiteException) {
+      }.getOrElse { e ->
+        if (e !is SQLiteException) throw e
         if (!e.isRecoverableRulesDatabaseFailure()) throw e
         recover(e)
-        try {
+        runCatching {
           LCRules.getRule(name, type, regex, GlobalValues.preferredRuleLanguage)
-        } catch (retryFailure: SQLiteException) {
+        }.getOrElse { retryFailure ->
+          if (retryFailure !is SQLiteException) throw retryFailure
           if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure
           Timber.e(retryFailure)
           null
@@ -126,32 +137,13 @@ object RulesRepository {
     }
   }
 
-  suspend fun getRuleWithRegex(
-    name: String,
-    @LibType type: Int,
-    packageName: String? = null,
-    nativeLibNames: Collection<String>? = null
-  ): Rule? {
-    return getRulesWithRegex(
-      names = listOf(name),
-      type = type,
-      packageName = packageName,
-      nativeLibNames = nativeLibNames
-    )[name]
-  }
-
-  suspend fun getRulesWithRegex(
+  internal suspend fun getNativeRules(
     names: Collection<String>,
-    @LibType type: Int,
-    packageName: String? = null,
-    nativeLibNames: Collection<String>? = null
+    source: AnalysisSource,
+    onIncomplete: () -> Unit
   ): Map<String, Rule?> {
     val distinctNames = if (names is Set<String>) names else names.toSet()
-    val rules = distinctNames.associateWith { getRule(it, type, true) }
-    if (type != NATIVE || packageName == null) {
-      return rules
-    }
-
+    val rules = distinctNames.associateWith { getRule(it, NATIVE, true) }
     val namesToValidate = rules
       .filterValues { it != null }
       .keys
@@ -160,11 +152,12 @@ object RulesRepository {
       return rules
     }
 
-    val source = getPackageSourceFile(packageName) ?: return rules
     val validationResults = checkNativeLibValidations(
       source = source,
       nativeLibs = namesToValidate,
-      otherNativeLibNames = nativeLibNames
+      otherNativeLibNames = names,
+      onIncomplete = onIncomplete,
+      checkCancelled = currentCoroutineContext()::ensureActive
     )
     return rules.mapValues { (name, rule) ->
       rule?.takeIf { validationResults[name] != false }
@@ -198,84 +191,20 @@ object RulesRepository {
     }
   }
 
-  private fun requiresNativeLibValidationSource(
-    nativeLib: String,
-    otherNativeLibNames: Collection<String>?
-  ): Boolean {
-    if (hasCompanionNativeLibValidation(nativeLib, otherNativeLibNames)) {
-      return false
-    }
-    return nativeLib in NATIVE_SET_QIHOO ||
-      nativeLib in NATIVE_SET_SECNEO ||
-      nativeLib in NATIVE_SET_FLUTTER
-  }
-
-  private fun getPackageSourceFile(packageName: String): File? {
-    return if (packageName.isTempApk()) {
-      File(packageName)
-    } else {
-      runCatching {
-        File(PackageUtils.getPackageInfo(packageName).applicationInfo!!.sourceDir)
-      }.getOrNull()
-    }
-  }
-
-  fun checkNativeLibValidation(
-    packageName: String,
-    nativeLib: String,
-    otherNativeLibNames: Collection<String>? = null
-  ): Boolean {
-    if (!requiresNativeLibValidation(nativeLib)) return true
-    return checkNativeLibValidations(
-      packageName = packageName,
-      nativeLibs = listOf(nativeLib),
-      otherNativeLibNames = otherNativeLibNames
-    )[nativeLib] == true
-  }
-
-  fun checkNativeLibValidations(
-    packageName: String,
-    nativeLibs: Collection<String>,
-    otherNativeLibNames: Collection<String>? = null
-  ): Map<String, Boolean> {
-    return checkNativeLibValidations(
-      nativeLibs = nativeLibs,
-      otherNativeLibNames = otherNativeLibNames,
-      sourceProvider = { getPackageSourceFile(packageName) }
-    )
-  }
-
   internal fun checkNativeLibValidations(
+    source: AnalysisSource,
     nativeLibs: Collection<String>,
     otherNativeLibNames: Collection<String>? = null,
-    sourceProvider: () -> File?
-  ): Map<String, Boolean> {
-    val distinctNativeLibs = if (nativeLibs is Set<String>) nativeLibs else nativeLibs.toSet()
-    val namesToValidate = distinctNativeLibs.filter(::requiresNativeLibValidation)
-    if (namesToValidate.isEmpty()) {
-      return distinctNativeLibs.associateWith { true }
-    }
-    if (namesToValidate.none { requiresNativeLibValidationSource(it, otherNativeLibNames) }) {
-      return distinctNativeLibs.associateWith { nativeLib ->
-        nativeLib !in namesToValidate || hasCompanionNativeLibValidation(nativeLib, otherNativeLibNames)
-      }
-    }
-    val source = sourceProvider()
-      ?: return distinctNativeLibs.associateWith { nativeLib ->
-        nativeLib !in namesToValidate || hasCompanionNativeLibValidation(nativeLib, otherNativeLibNames)
-      }
-    val validationResults = checkNativeLibValidations(
-      source = source,
-      nativeLibs = namesToValidate,
-      otherNativeLibNames = otherNativeLibNames
-    )
-    return distinctNativeLibs.associateWith { validationResults[it] ?: true }
+    onIncomplete: () -> Unit = {},
+    checkCancelled: () -> Unit = {}
+  ): Map<String, Boolean> = validateNativeLibraries(nativeLibs, otherNativeLibNames) { patterns ->
+    source.findClasses(patterns, checkCancelled, onIncomplete)
   }
 
-  private fun checkNativeLibValidations(
-    source: File,
+  internal fun validateNativeLibraries(
     nativeLibs: Collection<String>,
-    otherNativeLibNames: Collection<String>? = null
+    otherNativeLibNames: Collection<String>? = null,
+    findClasses: (Set<String>) -> Set<String>
   ): Map<String, Boolean> {
     val patterns = buildSet {
       nativeLibs.forEach { nativeLib ->
@@ -288,13 +217,7 @@ object RulesRepository {
         }
       }
     }
-    val foundClasses = if (patterns.isEmpty()) {
-      emptySet()
-    } else {
-      runCatching {
-        DexArchiveScanner.findDexClasses(source, patterns.toList()).toSet()
-      }.getOrDefault(emptySet())
-    }
+    val foundClasses = if (patterns.isEmpty()) emptySet() else findClasses(patterns)
 
     return nativeLibs.associateWith { nativeLib ->
       when {

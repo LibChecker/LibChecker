@@ -4,10 +4,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.absinthe.libchecker.compat.IZipFile;
-import com.absinthe.libchecker.compat.ZipFileCompat;
 import com.android.tools.smali.dexlib2.Opcodes;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
-import com.android.tools.smali.dexlib2.dexbacked.ZipDexContainer;
 import com.android.tools.smali.dexlib2.iface.MultiDexContainer;
 
 import java.io.File;
@@ -126,11 +124,7 @@ public class ZipDexContainer2 implements MultiDexContainer<DexBackedDexFile> {
   }
 
   protected IZipFile getZipFile() {
-    try {
-      return new ZipFileCompat(zipFilePath);
-    } catch (Exception ex) {
-      throw new ZipDexContainer.NotAZipFileException();
-    }
+    return DexArchiveOpenKt.openDexArchive(zipFilePath);
   }
 
   @NonNull

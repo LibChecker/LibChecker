@@ -4,6 +4,7 @@ import android.content.pm.PackageInfo
 import android.util.Xml
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
+import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.InputStream
@@ -17,10 +18,10 @@ import pxb.android.axml.NodeVisitor
 /** Reads declarations rather than the privileged, device-specific AppFunction registry. */
 internal object AppFunctionReader {
   fun read(packageInfo: PackageInfo): List<AppFunctionInfo> {
-    val app = packageInfo.applicationInfo ?: return emptyList()
-    return try {
-      readPaths((listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()).distinct())
-    } catch (_: ScanLimitExceeded) {
+    return runCatching {
+      readPaths(packageInfo.declaredApkPaths())
+    }.getOrElse { failure ->
+      if (failure !is ScanLimitExceeded) throw failure
       emptyList()
     }
   }
@@ -201,13 +202,12 @@ internal object AppFunctionReader {
   }
 
   private inline fun readOptional(block: () -> Unit) {
-    try {
+    runCatching {
       block()
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: ScanLimitExceeded) {
-      throw e
-    } catch (_: Exception) {
+    }.getOrElse { e ->
+      if (e is CancellationException) throw e
+      if (e is ScanLimitExceeded) throw e
+      if (e !is Exception) throw e
       // Missing or malformed metadata must not prevent other detail features from loading.
     }
   }
