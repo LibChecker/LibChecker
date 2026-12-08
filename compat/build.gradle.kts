@@ -21,6 +21,8 @@ setupLibraryModule {
   }
 }
 
+registerLibraryBoundaries()
+
 dependencies {
   api(libs.androidX.annotation)
   api(libs.androidX.recyclerView)
