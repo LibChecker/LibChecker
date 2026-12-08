@@ -186,14 +186,20 @@ class DetailViewModel(
     val next = DetailAnalysisTarget.Archive(source)
     if (attach && !refreshRequired && session.target == next) {
       val file = apkAnalysisFile ?: return
-      val info = packageInfoStateFlow.value ?: return
+      val ready = analysis.value as? DetailAnalysisState.Ready ?: return
+      val info = ready.info
+      // Defer consumption of the restored page until the prepared files are validated.
+      analysis.value = DetailAnalysisState.Loading(next)
       session.scope.launch {
         val valid = withContext(Dispatchers.IO) {
           val app = info.applicationInfo
           file.isFile && app?.sourceDir?.let { File(it).isFile } == true &&
             app.splitSourceDirs.orEmpty().all { File(it).isFile }
         }
-        if (!valid && info === packageInfoStateFlow.value) {
+        if (!isActive || info !== packageInfoStateFlow.value) return@launch
+        if (valid) {
+          analysis.value = ready
+        } else {
           retainBundleArchiveParent()
           loadApkAnalysisPackage(cacheDir, uri, displayName)
         }
