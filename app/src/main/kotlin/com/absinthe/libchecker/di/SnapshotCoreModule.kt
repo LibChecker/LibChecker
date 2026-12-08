@@ -28,10 +28,10 @@ val snapshotCoreModule = module {
   single<SnapshotItemFactory> { AndroidSnapshotItemFactory() }
   single<SnapshotSelectionRepository> { GlobalSnapshotSelectionRepository() }
   single<SnapshotSettingsRepository> { GlobalSnapshotSettingsRepository() }
-  single<SnapshotRepository> { LocalSnapshotRepository(get(), get()) }
+  single<SnapshotRepository> { LocalSnapshotRepository(get()) }
 
   factory { SnapshotDashboardCounter(get(), get()) }
-  factory { SnapshotSelection(get()) }
+  single { SnapshotSelection(get()) }
   factory { SelectSnapshotRepresentativeAppsUseCase() }
   factory { RefreshSnapshotRepresentativeAppsUseCase(get(), get()) }
   factory { ComputeSnapshotContributionsUseCase(get(), getOrNull()) }

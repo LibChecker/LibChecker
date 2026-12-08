@@ -33,7 +33,6 @@ import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotC
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAutoRemoveThresholdUseCase
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
 import com.absinthe.libraries.utils.manager.TimeRecorder
-import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
 
 class SnapshotListWorkflow(
@@ -59,7 +58,7 @@ class SnapshotListWorkflow(
   private val computeSnapshotContributionsUseCase: ComputeSnapshotContributionsUseCase
 ) {
 
-  val currentSnapshotCount: Flow<Int> = repository.currentSnapshotCount
+  val targets = snapshotSelection.observeTarget(repository)
 
   private var snapshotDiffItems: List<SnapshotDiffItem> = emptyList()
 
@@ -214,6 +213,8 @@ class SnapshotListWorkflow(
   fun consumeTrackItemsChanged(): Boolean {
     return snapshotTrackChangeRepository.consumeChanged()
   }
+
+  fun restoreSelection(expected: Long, previous: Long) = snapshotSelection.replaceIfSelected(expected, previous)
 
   fun setSelectedSnapshotTimestamp(timestamp: Long) {
     snapshotSelection.setCurrentTimestamp(timestamp)

@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.snapshot.timenode.usecase
 
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
@@ -26,7 +27,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     private val updatesByTimestamp: Map<Long, List<Long>> = emptyMap()
   ) : SnapshotRepository {
     val queriedTimestamps = mutableListOf<Long>()
-    override val currentSnapshotCount: Flow<Int> = emptyFlow()
+    override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = emptyFlow()
     override suspend fun getTimeStamps(): List<TimeStampItem> = emptyList()
     override suspend fun getTimeStamp(timestamp: Long): TimeStampItem? = null
     override suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int> = emptyMap()

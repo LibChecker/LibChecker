@@ -94,8 +94,14 @@ interface LCDao {
   @Query("SELECT id, packageName, timeStamp, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime, isSystem, abi, targetApi, packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable from snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY packageName ASC")
   suspend fun getSnapshotSummary(timestamp: Long, packageName: String): SnapshotSummaryItem?
 
-  @Query("SELECT COUNT(*) from snapshot_table WHERE timeStamp = :timestamp")
-  fun getSnapshotsCountFlow(timestamp: Long): Flow<Int>
+  @Query(
+    """
+    SELECT t.timestamp, (SELECT COUNT(*) FROM snapshot_table s WHERE s.timeStamp = t.timestamp) AS count
+    FROM timestamp_table t WHERE t.timestamp > 0
+    ORDER BY (t.timestamp = :requested) DESC, t.timestamp DESC LIMIT 1
+    """
+  )
+  fun observeSnapshotTarget(requested: Long): Flow<SnapshotTimestampCount?>
 
   @Query("SELECT timeStamp AS timestamp, COUNT(*) AS count FROM snapshot_table GROUP BY timeStamp")
   suspend fun getSnapshotCountsByTimestamp(): List<SnapshotTimestampCount>

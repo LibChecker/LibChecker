@@ -48,7 +48,7 @@ class SnapshotRoundTripJourneyTest {
       val selection = object : SnapshotSelectionRepository {
         override var currentTimestamp = 0L
       }
-      val repository = LocalSnapshotRepository(dao, selection)
+      val repository = LocalSnapshotRepository(dao)
       val refresh = RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase())
       val baseline = SnapshotCaptureBaseline(File(temporary.root, "baseline"))
       val koin = GlobalContext.get()

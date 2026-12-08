@@ -4,21 +4,19 @@ import android.database.sqlite.SQLiteBlobTooBigException
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
-import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import kotlinx.coroutines.flow.Flow
 import timber.log.Timber
 
 class LocalSnapshotRepository(
-  private val dao: LCDao,
-  private val selectionRepository: SnapshotSelectionRepository
+  private val dao: LCDao
 ) : SnapshotRepository {
 
-  override val currentSnapshotCount: Flow<Int> =
-    dao.getSnapshotsCountFlow(selectionRepository.currentTimestamp)
+  override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = dao.observeSnapshotTarget(requested)
 
   override suspend fun getTimeStamps(): List<TimeStampItem> {
     return dao.getTimeStamps()

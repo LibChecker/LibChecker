@@ -2,13 +2,14 @@ package com.absinthe.libchecker.domain.snapshot
 
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import kotlinx.coroutines.flow.Flow
 
 interface SnapshotRepository {
-  val currentSnapshotCount: Flow<Int>
+  fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?>
 
   suspend fun getTimeStamps(): List<TimeStampItem>
   suspend fun getTimeStamp(timestamp: Long): TimeStampItem?
