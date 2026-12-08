@@ -243,7 +243,9 @@ Important `:app` boundaries:
   service stops. Reuse displayed rows only for the same snapshot revision.
   Stage transfers privately and access document providers outside these locks.
 - Keep snapshot archive batches, deduplication, and timestamp updates in one
-  Room transaction. For whole-database restores, validate and migrate a staged
+  Room transaction. Confirm external imports and all database replacements.
+  Detect and restore from the same privately staged bytes.
+  For whole-database restores, validate and migrate a staged
   copy before closing the live database. Replace the file atomically and restart
   after closing the shared Room instance, including when replacement fails.
 - UI controllers should not call `Repositories.lcRepository` directly for new

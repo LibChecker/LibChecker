@@ -9,6 +9,7 @@ from pathlib import Path
 
 COMMON = (
     "domain.app.list.ui.AppItemMeasureParityTest",
+    "domain.snapshot.backup.ui.SnapshotRestoreConfirmationInstrumentedTest",
     "domain.snapshot.detail.ui.view.SnapshotDetailHorizontalAlignmentInstrumentedTest",
     "view.drawable.G2ComponentRenderingInstrumentedTest#chipsAndSegmentedControlsDrawAtCompactAndExpandedWidths",
     "utils.elf.NativeArchiveRegressionTest",

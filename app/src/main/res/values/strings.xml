@@ -416,6 +416,11 @@
   <string name="album_backup_sheet_backup_description">Save a local file that can be restored later</string>
   <string name="album_backup_detail">Backed up %1$d items</string>
   <string name="album_backup_database_detail">Database backup completed</string>
+  <string name="album_merge_archive">Import snapshots</string>
+  <string name="album_merge_archive_message">Import snapshots from this external file? They will be merged with the snapshots already on this device.</string>
+  <string name="album_replace_database">Replace database</string>
+  <string name="album_replace_database_message">This file contains a full database backup. Restoring it will replace all current database records, including snapshots and tracked apps. This cannot be undone. LibChecker will restart.</string>
+  <string name="album_restore_failed">Could not restore this backup.</string>
   <string name="album_restore">Restore</string>
   <string name="album_restore_from_file">Restore from file</string>
   <string name="album_restore_auto_detect_summary">Detect backup format automatically</string>

@@ -7,7 +7,6 @@ import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.model.SnapshotBackupTarget
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExportResult
-import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.BackupSnapshotArchiveToUriUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotRestorePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.CreateSnapshotDatabaseBackupUseCase
@@ -18,8 +17,12 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBac
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -74,28 +77,34 @@ class SnapshotBackupViewModel(
     }
   }
 
-  private suspend fun restoreDatabaseBackup(
-    roomBackup: RoomBackup,
-    uri: Uri,
-    cacheDir: File
-  ): SnapshotDatabaseBackupRestoreResult? {
-    return runCatching {
-      restoreSnapshotDatabaseBackupUseCaseFactory(roomBackup)(uri, cacheDir)
-    }.onSuccess { result ->
-      result?.let {
-        Timber.d(
-          "success: ${it.success}, message: ${it.message}, exitCode: ${it.exitCode}"
-        )
-      }
-    }.onFailure {
-      Timber.e(it)
-    }.getOrNull()
+  internal class RestoreConfirmation(val plan: SnapshotRestorePlan) {
+    private val decision = CompletableDeferred<Boolean>()
+
+    fun respond(approved: Boolean) {
+      decision.complete(approved)
+    }
+
+    suspend fun await(): Boolean = decision.await()
+  }
+
+  private val pendingConfirmation = MutableStateFlow<RestoreConfirmation?>(null)
+  internal val restoreConfirmation = pendingConfirmation.asStateFlow()
+
+  private suspend fun confirmRestore(plan: SnapshotRestorePlan): Boolean {
+    val request = RestoreConfirmation(plan)
+    pendingConfirmation.value = request
+    return try {
+      request.await()
+    } finally {
+      pendingConfirmation.value = null
+    }
   }
 
   fun restoreBackup(
     roomBackup: RoomBackup,
     uri: Uri,
     cacheDir: File,
+    fromPicker: Boolean,
     resultAction: (RestoreBackupResult) -> Unit
   ) {
     completedRestore?.takeIf { it.uri == uri }?.let {
@@ -113,13 +122,25 @@ class SnapshotBackupViewModel(
     restoreResultAction = resultAction
     completedRestore = null
     restoreJob = viewModelScope.launch(Dispatchers.IO) {
-      val result = when (buildSnapshotRestorePlanUseCase(uri)) {
-        SnapshotRestorePlan.DatabaseBackup -> {
-          val result = restoreDatabaseBackup(roomBackup, uri, cacheDir)
-          RestoreBackupResult.DatabaseBackup(success = result?.success == true)
-        }
+      val result = try {
+        buildSnapshotRestorePlanUseCase.withStagedBackup(uri, cacheDir) { plan, file ->
+          if ((!fromPicker || plan == SnapshotRestorePlan.DatabaseBackup) && !confirmRestore(plan)) {
+            return@withStagedBackup RestoreBackupResult.Cancelled
+          }
+          when (plan) {
+            SnapshotRestorePlan.DatabaseBackup -> {
+              val restored = restoreSnapshotDatabaseBackupUseCaseFactory(roomBackup).restoreStaged(file)
+              RestoreBackupResult.DatabaseBackup(restored.success)
+            }
 
-        SnapshotRestorePlan.ArchiveBackup -> RestoreBackupResult.ArchiveBackup(restoreArchive(uri))
+            SnapshotRestorePlan.ArchiveBackup -> RestoreBackupResult.ArchiveBackup(restoreArchive(Uri.fromFile(file)))
+          }
+        }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (failure: Exception) {
+        Timber.e(failure)
+        RestoreBackupResult.Failed
       }
 
       withContext(Dispatchers.Main) {
@@ -165,6 +186,8 @@ class SnapshotBackupViewModel(
   }
 
   sealed interface RestoreBackupResult {
+    data object Cancelled : RestoreBackupResult
+    data object Failed : RestoreBackupResult
     data class DatabaseBackup(val success: Boolean) : RestoreBackupResult
 
     data class ArchiveBackup(
