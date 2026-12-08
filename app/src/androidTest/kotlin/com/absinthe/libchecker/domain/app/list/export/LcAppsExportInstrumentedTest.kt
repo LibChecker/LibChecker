@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.list.export
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
@@ -12,6 +13,7 @@ import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState
 import com.absinthe.libchecker.domain.settings.presentation.ExportAppsViewModel
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -64,21 +66,31 @@ class LcAppsExportInstrumentedTest {
   }
 
   @Test
+  fun replacingLongerDocumentTruncatesOldContent() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val documents = GlobalContext.get().get<ExportDocumentStore>()
+    val target = File.createTempFile("existing-", ".lcapps", context.cacheDir)
+    try {
+      target.writeText("old document with trailing bytes")
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
+      writeStagedDocument({ context.cacheDir }, { documents.open(uri) }) { it.write("new".toByteArray()) }
+      assertEquals("new", target.readText())
+    } finally {
+      target.delete()
+    }
+  }
+
+  @Test
   fun cancellationWaitsForCleanupBeforeAllowingRetry() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val koin = GlobalContext.get()
     val installed = koin.get<InstalledAppRepository>()
     val started = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
-    val deleted = mutableListOf<Uri>()
     val opened = mutableListOf<Uri>()
-    val documents = object : ExportDocumentStore {
-      override fun open(uri: Uri): ByteArrayOutputStream {
-        opened.add(uri)
-        return ByteArrayOutputStream()
-      }
-
-      override fun delete(uri: Uri) = deleted.add(uri)
+    val documents = ExportDocumentStore { uri ->
+      opened.add(uri)
+      ByteArrayOutputStream()
     }
     val blocked = object : InstalledAppRepository by installed {
       override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
@@ -103,13 +115,12 @@ class LcAppsExportInstrumentedTest {
       } finally {
         release.countDown()
       }
-      model.state.first { it == ExportAppsDialogState.Ready }
-      assertEquals(listOf(first), opened)
-      assertEquals(listOf(first), deleted)
+      model.state.first { it == ExportAppsDialogState.Incomplete(null, empty = false) }
+      assertTrue(opened.isEmpty())
       withContext(Dispatchers.Main) { model.destination(second) }
-      val failed = model.state.first { it is ExportAppsDialogState.Failed } as ExportAppsDialogState.Failed
+      val failed = model.state.first { it is ExportAppsDialogState.Incomplete } as ExportAppsDialogState.Incomplete
       assertTrue(failed.empty)
-      assertEquals(listOf(first, second), deleted)
+      assertTrue(opened.isEmpty())
     }
     Unit
   }
