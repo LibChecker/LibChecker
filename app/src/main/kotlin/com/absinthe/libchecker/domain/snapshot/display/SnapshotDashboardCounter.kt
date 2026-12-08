@@ -8,9 +8,9 @@ class SnapshotDashboardCounter(
   private val installedAppRepository: InstalledAppRepository
 ) {
 
-  suspend operator fun invoke(timestamp: Long): SnapshotDashboardCount {
+  suspend operator fun invoke(timestamp: Long, knownCount: Int? = null): SnapshotDashboardCount {
     return SnapshotDashboardCount(
-      snapshotCount = snapshotRepository.getSnapshots(timestamp).size,
+      snapshotCount = knownCount ?: snapshotRepository.getSnapshotCountsByTimestamp()[timestamp] ?: 0,
       appCount = installedAppRepository.getApplicationCount()
     )
   }

@@ -220,7 +220,7 @@ class ShootService : LifecycleService() {
 
   companion object {
     private const val EXTRA_REQUEST_ID = "request_id"
-    internal val coordinator = SnapshotCaptureCoordinator()
+    internal val coordinator = SnapshotCaptureCoordinator.process
 
     internal fun request(context: Context, dropPrevious: Boolean): String? {
       val id = coordinator.reserve() ?: return null
