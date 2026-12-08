@@ -71,7 +71,8 @@ class CompareSnapshotCacheFailureInstrumentedTest {
     val current = previous.copy(versionCode = 2L, lastUpdatedTime = 2L)
     val packageInfo = PackageInfo().apply {
       packageName = previous.packageName
-      longVersionCode = 2L
+      @Suppress("DEPRECATION")
+      versionCode = 2
       lastUpdateTime = 2L
     }
     var failureTriggered = false

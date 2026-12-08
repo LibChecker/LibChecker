@@ -24,7 +24,7 @@ class InstallMarkerStore(context: Context) {
     preferences.edit { putString(marker.key, System.currentTimeMillis().toString()) }
   }
 
-  fun clear(marker: Marker) {
-    preferences.edit { remove(marker.key) }
+  fun clear(marker: Marker, commit: Boolean = false) {
+    preferences.edit(commit = commit) { remove(marker.key) }
   }
 }

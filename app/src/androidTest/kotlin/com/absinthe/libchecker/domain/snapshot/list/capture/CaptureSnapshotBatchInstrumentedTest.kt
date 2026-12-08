@@ -47,12 +47,27 @@ class CaptureSnapshotBatchInstrumentedTest {
     captureAndVerify(hasPreviousSnapshot = true, previousIsLocal = false)
   }
 
-  private suspend fun captureAndVerify(hasPreviousSnapshot: Boolean, previousIsLocal: Boolean = hasPreviousSnapshot) {
+  @Test
+  fun reinstallAndUpdateAcrossBatchBoundaryRescanOnlyChangedPackages() = runBlocking {
+    captureAndVerify(hasPreviousSnapshot = true, expectedScans = listOf(49, 50, 100)) { packages ->
+      packages[49].firstInstallTime++
+      packages[50].lastUpdateTime++
+      packages[100].versionCode++
+    }
+  }
+
+  private suspend fun captureAndVerify(
+    hasPreviousSnapshot: Boolean,
+    previousIsLocal: Boolean = hasPreviousSnapshot,
+    expectedScans: List<Int> = if (previousIsLocal) emptyList() else (0..100).toList(),
+    changePackages: (List<PackageInfo>) -> Unit = {}
+  ) {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val packages = List(101) { index ->
       PackageInfo().apply {
         packageName = "com.example.batch$index"
         versionCode = 1
+        firstInstallTime = 1
         lastUpdateTime = 1
         applicationInfo = ApplicationInfo(context.applicationInfo)
       }
@@ -86,6 +101,7 @@ class CaptureSnapshotBatchInstrumentedTest {
         resourceStatsAvailable = true
       )
     }
+    changePackages(packages)
     val readSizes = mutableListOf<Int>()
     val writeSizes = mutableListOf<Int>()
     val saved = mutableListOf<SnapshotItem>()
@@ -130,7 +146,8 @@ class CaptureSnapshotBatchInstrumentedTest {
     if (hasPreviousSnapshot && !previousIsLocal) {
       val codec = ProtoSnapshotArchiveCodec()
       val archive = ByteArrayOutputStream().also { codec.write(oldRows.values.first(), it) }
-      val restored = SnapshotArchiveUseCase(repository, codec, refresh, baseline).restore(archive.toByteArray().inputStream())
+      val useCase = SnapshotArchiveUseCase(repository, codec, refresh, baseline) { block -> block() }
+      val restored = useCase.restore(archive.toByteArray().inputStream())
       selection.currentTimestamp = requireNotNull(restored.latestTimeStamp)
     }
     val useCase = CaptureInstalledSnapshotUseCase(
@@ -154,8 +171,12 @@ class CaptureSnapshotBatchInstrumentedTest {
 
     val expectedBatchSizes = if (previousIsLocal) listOf(50, 50, 1) else emptyList()
     assertEquals(expectedBatchSizes, readSizes)
-    assertEquals(expectedBatchSizes, writeSizes)
-    assertEquals(if (previousIsLocal) emptyList() else packages.map { it.packageName }, scannedPackages)
+    val expectedNames = expectedScans.map { packages[it].packageName }
+    assertEquals(expectedNames, scannedPackages)
+    // Lookups return null to model packages disappearing during capture.
+    val reused = packages.map { it.packageName }.filterNot { it in expectedNames }
+    assertEquals(reused, saved.map { it.packageName })
+    assertEquals(reused.chunked(50).map { it.size }, writeSizes)
     assertEquals(101, result.processedCount)
     assertEquals(2L, selection.currentTimestamp)
     saved.forEach { row ->

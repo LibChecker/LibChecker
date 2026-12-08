@@ -139,6 +139,7 @@ class SyncAppListChangesUseCase(
   private fun isItemOutdated(packageInfo: PackageInfo, dbItem: LCItem): Boolean {
     return dbItem.versionCode != packageInfo.getVersionCode() ||
       dbItem.isArchived != packageInfo.isArchivedPackage() ||
+      packageInfo.firstInstallTime != dbItem.installedTime ||
       packageInfo.lastUpdateTime != dbItem.lastUpdatedTime ||
       dbItem.lastUpdatedTime == 0L
   }

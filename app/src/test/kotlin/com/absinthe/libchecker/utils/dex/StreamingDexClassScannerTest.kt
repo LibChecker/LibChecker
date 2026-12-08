@@ -23,6 +23,22 @@ class StreamingDexClassScannerTest {
   val temporaryFolder = TemporaryFolder()
 
   @Test
+  fun obfuscatedInnerClassesMatchOnlyTheirExactPackageBoundary() {
+    val descriptors = listOf("La/b\$1;", "La/b\$c;", "Laa/b;", "La/工具;")
+    val dex = createDex(
+      *descriptors.map {
+        ImmutableClassDef(it, 1, "Lmissing/Parent;", null, null, null, null, null)
+      }.toTypedArray()
+    )
+    val found = StreamingDexClassScanner.findClasses(
+      dex.inputStream(),
+      listOf("La/*", "La/b;", "La/b\$1;", "La/工具;", "Laaa/*", "Lmissing/*"),
+      entrySize = dex.size.toLong()
+    )
+    assertEquals(setOf("La/*", "La/b\$1;", "La/工具;"), found.toSet())
+  }
+
+  @Test
   fun findsDefinedExactAndPrefixClassesButNotReferencedTypes() {
     val dex = createDex(
       ImmutableClassDef(

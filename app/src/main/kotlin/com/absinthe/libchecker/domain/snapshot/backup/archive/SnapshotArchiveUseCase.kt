@@ -12,7 +12,8 @@ class SnapshotArchiveUseCase(
   private val repository: SnapshotRepository,
   private val codec: SnapshotArchiveCodec,
   private val refreshSnapshotRepresentativeApps: RefreshSnapshotRepresentativeAppsUseCase,
-  private val baseline: SnapshotCaptureBaseline
+  private val baseline: SnapshotCaptureBaseline,
+  private val restoreTransaction: suspend (suspend () -> Unit) -> Unit
 ) {
 
   suspend fun backup(outputStream: OutputStream): Int {
@@ -30,40 +31,33 @@ class SnapshotArchiveUseCase(
     return itemCount
   }
 
-  suspend fun restore(inputStream: InputStream): RestoreResult = baseline.restore {
-    val timeStampMap = mutableMapOf<Long, Int>()
-
-    inputStream.use { stream ->
-      val list = mutableListOf<SnapshotItem>()
-
-      while (true) {
-        val snapshot = codec.read(stream) ?: break
-        list.add(snapshot)
-        timeStampMap[snapshot.timeStamp] = timeStampMap.getOrDefault(snapshot.timeStamp, 0) + 1
-        if (list.size == RESTORE_BATCH_SIZE) {
-          restoreBatch(list)
-          list.clear()
+  suspend fun restore(inputStream: InputStream): RestoreResult = inputStream.buffered().use { stream ->
+    val counts = mutableMapOf<Long, Int>()
+    baseline.restore {
+      restoreTransaction {
+        val batch = mutableListOf<SnapshotItem>()
+        while (true) {
+          val snapshot = codec.read(stream) ?: break
+          batch.add(snapshot)
+          counts[snapshot.timeStamp] = counts.getOrDefault(snapshot.timeStamp, 0) + 1
+          if (batch.size == RESTORE_BATCH_SIZE) {
+            repository.insertSnapshots(batch)
+            batch.clear()
+          }
         }
+        // Surface provider close errors before committing. The outer use also covers setup failures.
+        stream.close()
+        if (batch.isNotEmpty()) repository.insertSnapshots(batch)
+
+        repository.deleteDuplicateSnapshotItems()
+        for (timestamp in counts.keys) {
+          val existing = repository.getTimeStamp(timestamp)
+          repository.insertTimeStamp(TimeStampItem(timestamp, null, existing?.systemProps))
+        }
+        refreshSnapshotRepresentativeApps(repository.getTimeStamps())
       }
-
-      restoreBatch(list)
-      list.clear()
     }
-
-    repository.deleteDuplicateSnapshotItems()
-    timeStampMap.keys.forEach {
-      repository.insertTimeStamp(TimeStampItem(it, null, null))
-    }
-    refreshSnapshotRepresentativeApps(repository.getTimeStamps())
-
-    RestoreResult(timeStampMap)
-  }
-
-  private suspend fun restoreBatch(list: List<SnapshotItem>) {
-    if (list.isEmpty()) {
-      return
-    }
-    repository.insertSnapshots(list)
+    RestoreResult(counts)
   }
 
   data class RestoreResult(

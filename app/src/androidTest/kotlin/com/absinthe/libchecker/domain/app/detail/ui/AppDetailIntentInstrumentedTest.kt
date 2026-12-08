@@ -59,6 +59,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.domain.app.detail.ui.view.FeatureLabelView
+import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
@@ -421,6 +422,79 @@ class AppDetailIntentInstrumentedTest {
   }
 
   @Test
+  fun permissionMenuOpensScannedReferenceAndReturnsToFilteredSource() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(first)).use { scenario ->
+      awaitPackage(scenario, first)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      selectTab(host, R.string.ref_category_perm)
+      scenario.onActivity {
+        val search = it.getToolbar().menu.findItem(R.id.search)
+        search.expandActionView()
+        (search.actionView as SearchView).apply {
+          setQuery("INTERNET", false)
+          clearFocus()
+        }
+      }
+      val monitor = instrumentation.addMonitor(LibReferenceActivity::class.java.name, null, false)
+      try {
+        awaitUi("The Internet permission must be visible in the filtered list") {
+          host.findViewById<ViewGroup>(android.R.id.content).descendants.filterIsInstance<RecyclerView>()
+            .filter { it.isShown }.any { list ->
+              val label = list.descendants.filterIsInstance<TextView>().firstOrNull {
+                it.isShown && it.text.contains("INTERNET")
+              } ?: return@any false
+              list.findContainingItemView(label)?.performLongClick() == true
+            }
+        }
+        clickMenuItem(host.getString(R.string.tab_lib_reference_statistics))
+        val reference = requireNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 15_000) as? LibReferenceActivity)
+        awaitUi("The scanned reference list must include $second") {
+          val list = reference.binding.list
+          val adapter = list.adapter as AppAdapter
+          val index = adapter.data.indexOfFirst { it.packageName == second }
+          if (index < 0) return@awaitUi false
+          val row = list.findViewHolderForAdapterPosition(index)
+          if (row == null) list.scrollToPosition(index)
+          row?.itemView?.performClick() == true
+        }
+        awaitReturnedDetail(host, second)
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitReturnedDetail(host, first)
+        awaitUi("Back must restore the permission search") {
+          isSelectedTab(host, R.string.ref_category_perm) &&
+            ViewModelProvider(host)[DetailViewModel::class.java].filters.state.value.query == "INTERNET"
+        }
+      } finally {
+        instrumentation.removeMonitor(monitor)
+      }
+    }
+  }
+
+  private fun clickMenuItem(text: String) {
+    val deadline = SystemClock.uptimeMillis() + 20_000
+    while (SystemClock.uptimeMillis() < deadline) {
+      val root = instrumentation.uiAutomation.rootInActiveWindow
+      for (node in root?.findAccessibilityNodeInfosByText(text).orEmpty()) {
+        if (!node.isVisibleToUser || node.text?.toString() != text) continue
+        val bounds = Rect().also(node::getBoundsInScreen)
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+          val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+          try {
+            instrumentation.sendPointerSync(event)
+          } finally {
+            event.recycle()
+          }
+        }
+        return
+      }
+      SystemClock.sleep(100)
+    }
+    error("No actionable row for $text")
+  }
+
+  @Test
   fun backReturnsToTheAppThatOpenedReferences() {
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
       awaitPackage(scenario, second)
@@ -429,7 +503,7 @@ class AppDetailIntentInstrumentedTest {
       selectTab(host, R.string.ref_category_perm)
       selectReferencedApp(host, first)
       selectTab(host, R.string.ref_category_signatures)
-      instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
       awaitReturnedDetail(host, second)
       awaitUi("Back must restore the source app's Permissions tab") { isSelectedTab(host, R.string.ref_category_perm) }
       scenario.onActivity { assertSame("Back must reuse the same detail host", host, it) }
