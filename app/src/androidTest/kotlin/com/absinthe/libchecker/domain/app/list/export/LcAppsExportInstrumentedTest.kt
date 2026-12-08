@@ -4,9 +4,13 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState
 import com.absinthe.libchecker.domain.settings.presentation.ExportAppsViewModel
+import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -22,6 +26,43 @@ import org.junit.Test
 import org.koin.core.context.GlobalContext
 
 class LcAppsExportInstrumentedTest {
+  @Test
+  fun exportedEvidenceMatchesListDetailAndStatistics() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = InstrumentationRegistry.getArguments().getString("exportPackage") ?: context.packageName
+    val koin = GlobalContext.get()
+    val source = koin.get<ExportPackageSource>()
+    val base = source.query(name, PackageManager.GET_META_DATA)
+    val installed = koin.get<InstalledAppRepository>()
+    val single = object : InstalledAppRepository by installed {
+      override fun getApplicationList(forceUpdate: Boolean) = listOf(base)
+    }
+    val output = ByteArrayOutputStream()
+    LcAppsExporter.export(context, source, koin.get(), single, koin.get(), output) {}
+    val features = java.util.zip.ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+      while (requireNotNull(zip.nextEntry).name != "apps.json") zip.closeEntry()
+      org.json.JSONArray(zip.readBytes().decodeToString()).getJSONObject(0).getJSONObject("apkInfo").getJSONObject("buildFeatures")
+    }
+    val flags = base.scanFeatures().flags
+    val detail = koin.get<GetAppDetailFeaturesUseCase>()(base, cachedFeatures = flags, isApk = false)
+      .features.associateBy { it.featureType }
+    val kotlin = detail[Features.KOTLIN_USED]
+    if (name == context.packageName) assertTrue("Expected Kotlin in LibChecker", kotlin != null)
+    val compose = detail[Features.JETPACK_COMPOSE]
+    fun version(key: String) = if (features.has(key)) features.getString(key) else null
+    assertEquals(flags and Features.KOTLIN_USED != 0, features.getBoolean("kotlinDetected"))
+    assertEquals(flags and Features.JETPACK_COMPOSE != 0, features.getBoolean("composeDetected"))
+    assertEquals(kotlin != null, features.getBoolean("kotlinDetected"))
+    assertEquals(compose != null, features.getBoolean("composeDetected"))
+    assertEquals(kotlin?.extras?.get("Kotlin"), version("kotlinVersion"))
+    assertEquals(kotlin?.extras?.get("Gradle"), version("gradleVersion"))
+    assertEquals(compose?.version, version("composeVersion"))
+    assertEquals(detail[Features.AGP]?.version, version("agpVersion"))
+    if (kotlin != null) {
+      assertEquals(koin.get<KotlinVersionRepository>().getVersion(name), version("kotlinVersion"))
+    }
+  }
+
   @Test
   fun cancellationWaitsForCleanupBeforeAllowingRetry() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
