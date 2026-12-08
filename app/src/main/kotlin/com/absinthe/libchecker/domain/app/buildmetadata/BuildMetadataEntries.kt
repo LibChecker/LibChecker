@@ -1,8 +1,10 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.InputStreamReader
 import java.util.Properties
+import java.util.concurrent.CancellationException
 
 internal val COMPOSE_VERSION_ENTRIES = arrayOf(
   "META-INF/androidx.compose.runtime_runtime.version",
@@ -18,13 +20,37 @@ internal val DATA_BINDING_VERSION_ENTRIES = arrayOf(
   "META-INF/androidx.databinding_library.version"
 )
 
-internal fun ZipFileCompat.readFirstPresentLine(entries: Array<String>): String? {
-  entries.forEach { name ->
-    getEntry(name)?.let { entry ->
-      runCatching {
-        InputStreamReader(getInputStream(entry), Charsets.UTF_8).buffered().use { it.readLine() }
-          ?.takeIf { line -> line.isNotBlank() }
-      }.getOrNull()?.let { return it }
+internal data class ComponentVersion(val value: String, val entryName: String)
+
+internal fun IZipFile.readFirstPresentLine(entries: Array<String>): String? = readComponentVersion(entries)?.value
+
+internal fun IZipFile.readComponentVersion(
+  entries: Array<String>,
+  checkCancelled: () -> Unit = {},
+  onReadFailure: () -> Unit = {}
+): ComponentVersion? {
+  for (name in entries) {
+    checkCancelled()
+    try {
+      val entry = getEntry(name) ?: continue
+      if (entry.isDirectory) continue
+      val line = getInputStream(entry).bufferedReader(Charsets.UTF_8).use { reader ->
+        val value = StringBuilder()
+        while (true) {
+          if (value.length % 256 == 0) checkCancelled()
+          val next = reader.read()
+          if (next == -1 || next == 10 || next == 13) break
+          require(value.length < 4096) { "Oversized component version" }
+          value.append(next.toChar())
+        }
+        value.toString()
+      }
+      checkCancelled()
+      if (line.isNotBlank()) return ComponentVersion(line, name)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      onReadFailure()
     }
   }
   return null
@@ -36,7 +62,7 @@ internal fun ZipFileCompat.readAgpVersion(): String? {
       val properties = Properties()
       getInputStream(entry).use { properties.load(it) }
       properties.getProperty("androidGradlePluginVersion")?.takeIf { it.isNotBlank() }
-    }.getOrNull()?.let { return it }
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
   }
 
   getEntry("META-INF/MANIFEST.MF")?.let { entry ->
@@ -46,7 +72,7 @@ internal fun ZipFileCompat.readAgpVersion(): String? {
           ?.removePrefix("Created-By: Android Gradle ")
           ?.takeIf { it.isNotBlank() }
       }
-    }.getOrNull()?.let { return it }
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
   }
 
   return readFirstPresentLine(DATA_BINDING_VERSION_ENTRIES)

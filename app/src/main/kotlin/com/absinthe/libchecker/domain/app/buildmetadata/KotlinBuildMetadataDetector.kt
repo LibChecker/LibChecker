@@ -86,11 +86,18 @@ internal object KotlinBuildMetadataDetector {
     onR8Dex: ((DexBackedDexFile) -> Unit)? = null
   ): KotlinBuildMetadata {
     checkCancelled()
-    val toolingMetadata = readToolingMetadata(zip, onReadFailure)
+    val toolingMetadata = readToolingMetadata(zip, onReadFailure, checkCancelled)
     val needsInference = toolingMetadata.kotlinVersion == null && inferVersion
     if (!needsInference && onR8Dex == null) return toolingMetadata
 
-    val hints = if (needsInference) loadInferenceHints?.invoke() ?: inferenceHints else null
+    val hints = try {
+      if (needsInference) loadInferenceHints?.invoke() ?: inferenceHints else null
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      onReadFailure()
+      inferenceHints
+    }
     val dexMetadata = readDexMetadataVersions(apk, zip, checkCancelled, onReadFailure, needsInference, onR8Dex)
     if (!needsInference) return toolingMetadata
     val scopedDexVersions = dexMetadata.selectVersions(hints)
@@ -120,10 +127,21 @@ internal object KotlinBuildMetadataDetector {
     }
   }
 
-  private fun readToolingMetadata(zip: IZipFile, onReadFailure: () -> Unit): KotlinBuildMetadata {
-    val entry = zip.getEntry(KOTLIN_TOOLING_METADATA_ENTRY) ?: return KotlinBuildMetadata()
+  private fun readToolingMetadata(zip: IZipFile, onReadFailure: () -> Unit, checkCancelled: () -> Unit): KotlinBuildMetadata {
     return runCatching {
-      val json = InputStreamReader(zip.getInputStream(entry), Charsets.UTF_8).use { it.readText() }
+      val entry = zip.getEntry(KOTLIN_TOOLING_METADATA_ENTRY) ?: return KotlinBuildMetadata()
+      val json = InputStreamReader(zip.getInputStream(entry), Charsets.UTF_8).use { reader ->
+        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+        buildString {
+          while (true) {
+            checkCancelled()
+            val count = reader.read(buffer)
+            if (count < 0) break
+            require(length + count <= 1024 * 1024) { "Oversized Kotlin tooling metadata" }
+            append(buffer, 0, count)
+          }
+        }
+      }
       val metadata = json.fromJson<KotlinToolingMetadata>() ?: run {
         onReadFailure()
         return@runCatching KotlinBuildMetadata()
@@ -289,7 +307,7 @@ internal object KotlinBuildMetadataDetector {
     return MetadataVersion(major, minor)
   }
 
-  private fun String.isKotlinModuleMetadataEntry(): Boolean {
+  internal fun String.isKotlinModuleMetadataEntry(): Boolean {
     return startsWith(KOTLIN_MODULE_DIRECTORY) && endsWith(KOTLIN_MODULE_SUFFIX)
   }
 
@@ -320,7 +338,7 @@ internal object KotlinBuildMetadataDetector {
     val minor: Int
   )
 
-  private const val KOTLIN_TOOLING_METADATA_ENTRY = "kotlin-tooling-metadata.json"
+  internal const val KOTLIN_TOOLING_METADATA_ENTRY = "kotlin-tooling-metadata.json"
   private const val KOTLIN_ANDROID_TARGET = "org.jetbrains.kotlin.gradle.plugin.mpp.KotlinAndroidTarget"
   private const val KOTLIN_ANDROID_PLUGIN = "org.jetbrains.kotlin.gradle.plugin.KotlinAndroidPluginWrapper"
   private const val GRADLE_BUILD_SYSTEM = "Gradle"

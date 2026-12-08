@@ -83,7 +83,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
           false
         } else {
           if (feature == "compose_resources") {
-            info.usesComposeMultiplatformResources()
+            info.usesComposeMultiplatformResources(checkCancelled = currentCoroutineContext()::ensureActive)
           } else {
             val coroutineContext = currentCoroutineContext()
             info.getFeatures(coroutineContext::ensureActive) and flag != 0

@@ -2,7 +2,7 @@ package com.absinthe.libchecker.data.statistics
 
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadataDetector
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
@@ -35,7 +35,7 @@ class AndroidKotlinVersionRepository(
       synchronized(cache) { cache[key] }?.let { return@withLock it.version }
       var readFailed = false
       val version = ZipFileCompat(apk).use { zip ->
-        KotlinBuildMetadataDetector.detect(
+        KotlinComposeEvidenceReader.readKotlinMetadata(
           apk,
           zip,
           loadInferenceHints = {
