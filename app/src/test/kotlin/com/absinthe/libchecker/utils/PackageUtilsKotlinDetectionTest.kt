@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.utils
 
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinUsageDetector
@@ -14,6 +15,7 @@ import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -25,6 +27,20 @@ class PackageUtilsKotlinDetectionTest {
 
   @get:Rule
   val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun reusesDexEntriesForClassAndRuntimeFallbacks() {
+    val apk = createApk(createDex(KOTLIN_RUNTIME_PAIRS.first().first))
+    ZipFileCompat(apk).use { zip ->
+      var enumerations = 0
+      val counting = object : IZipFile by zip {
+        override fun getZipEntries() = zip.getZipEntries().also { enumerations++ }
+      }
+      val usage = KotlinComposeEvidenceReader.readUsage(counting)
+      assertTrue(usage.failures.isEmpty())
+      assertEquals(1, enumerations)
+    }
+  }
 
   @Test
   fun keepsClassEvidenceAcrossDamagedDexEntries() {

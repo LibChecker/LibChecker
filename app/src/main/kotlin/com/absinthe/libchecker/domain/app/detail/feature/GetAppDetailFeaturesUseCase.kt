@@ -5,28 +5,35 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import com.absinthe.libchecker.app.SystemServices
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
-import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.confirmComposeResources
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposePayload
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
+import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
 import com.absinthe.libchecker.domain.app.buildmetadata.R8BuildMetadataDetector
+import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
+import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.domain.app.detail.model.AppIconItem
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getNonArchiveFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.hasXposedModuleMetadata
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.isPWA
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.isPlayAppSigning
-import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.AppFunctionReader
+import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isPageSizeCompat
 import java.io.File
@@ -68,7 +75,6 @@ class GetAppDetailFeaturesUseCase(
 
     val featureContext = currentCoroutineContext()
     val previous = if (isApk || cachedFeatures == -1) 0 else cachedFeatures
-    val scan = previous and CURRENT_FEATURE_SCAN == 0
     val archive = try {
       packageInfo.applicationInfo?.sourceDir?.let { ZipFileCompat(File(it)) }
     } catch (e: CancellationException) {
@@ -79,34 +85,35 @@ class GetAppDetailFeaturesUseCase(
     var isPageSizeCompat = false
     var hasComposeResources = false
     archive.use { zip ->
-      val feat = when {
-        !scan -> cachedFeatures
-
-        zip == null -> packageInfo.getNonArchiveFeatures() or previous
-
-        else -> {
-          val update = packageInfo.scanFeatures(zip) { featureContext.ensureActive() }
-          featureContext.ensureActive()
-          if (!isApk) appListRepository.updateFeatures(listOf(update))
-          if (update.complete) update.flags else update.flags or previous
-        }
-      }
+      val evidence = zip?.let { readArchiveEvidence(packageInfo, it, previous, isApk, featureContext::ensureActive) }
+      if (!isApk && evidence?.update != null) appListRepository.updateFeatures(listOf(evidence.update))
+      val feat = evidence?.flags ?: (packageInfo.getNonArchiveFeatures() or previous)
       if (feat and Features.SPLIT_APKS != 0) emitFeature(VersionedFeature(Features.SPLIT_APKS))
-      val hasXposed = feat and Features.XPOSED_MODULE != 0 || packageInfo.hasXposedModuleMetadata()
-      if (hasXposed) emitFeature(VersionedFeature(Features.XPOSED_MODULE))
-      emitFeatureApkMetadata(
-        packageInfo = packageInfo,
-        readKotlin = feat and Features.KOTLIN_USED != 0,
-        readAgp = feat and Features.AGP != 0,
-        readCompose = feat and Features.JETPACK_COMPOSE != 0,
-        readXposedMarker = !hasXposed,
-        isApk = isApk,
-        emitFeature = ::emitFeature,
-        openedZip = zip
-      )
+      if (feat and Features.XPOSED_MODULE != 0 || packageInfo.hasXposedModuleMetadata() || evidence?.xposed == true) {
+        emitFeature(VersionedFeature(Features.XPOSED_MODULE))
+      }
+      if (feat and Features.KOTLIN_USED != 0) {
+        emitFeature(VersionedFeature(Features.KOTLIN_USED, extras = evidence?.kotlin?.toKotlinDialogEntries() ?: DEFAULT_KOTLIN_PLUGIN_INFO))
+      }
+      if (evidence != null && evidence.fonts.isNotEmpty()) {
+        emitFeature(VersionedFeature(Features.Ext.BUNDLED_FONTS, bundledFonts = evidence.fonts))
+      }
+      val r8 = evidence?.r8.orEmpty()
+      if (feat and Features.AGP != 0 || evidence?.agp != null || r8.isNotEmpty()) {
+        emitFeature(
+          VersionedFeature(
+            Features.AGP,
+            evidence?.agp,
+            extras = r8.takeIf { it.isNotEmpty() }?.let { mapOf("R8" to formatR8Versions(it)) }
+          )
+        )
+      }
+      if (feat and Features.JETPACK_COMPOSE != 0) {
+        emitFeature(VersionedFeature(Features.JETPACK_COMPOSE, evidence?.compose))
+      }
       if (zip != null) {
         if (OsUtils.atLeastBaklava()) isPageSizeCompat = packageInfo.isPageSizeCompat(zip)
-        hasComposeResources = packageInfo.usesComposeMultiplatformResources(zip, featureContext::ensureActive)
+        hasComposeResources = evidence?.hasComposeResources == true
       }
     }
     if (packageInfo.isPlayAppSigning()) {
@@ -138,118 +145,30 @@ class GetAppDetailFeaturesUseCase(
     return AppDetailFeatures(features, appIcons)
   }
 
-  private suspend fun emitFeatureApkMetadata(
+  private data class ArchiveEvidence(
+    val flags: Int,
+    val update: FeatureUpdate?,
+    val kotlin: KotlinBuildMetadata,
+    val compose: String?,
+    val agp: String?,
+    val r8: Set<String>,
+    val fonts: List<BundledFontEntry>,
+    val hasComposeResources: Boolean,
+    val xposed: Boolean
+  )
+
+  private fun readArchiveEvidence(
     packageInfo: PackageInfo,
-    readKotlin: Boolean,
-    readAgp: Boolean,
-    readCompose: Boolean,
-    readXposedMarker: Boolean,
+    base: ZipFileCompat,
+    previous: Int,
     isApk: Boolean,
-    emitFeature: suspend (VersionedFeature) -> Unit,
-    openedZip: ZipFileCompat?
-  ) {
-    val emitted = mutableSetOf<Int>()
-    suspend fun publish(feature: VersionedFeature) {
-      if (emitted.add(feature.featureType)) emitFeature(feature)
-    }
-    suspend fun emitFallbackFeatures() {
-      if (readKotlin) {
-        publish(VersionedFeature(Features.KOTLIN_USED, extras = DEFAULT_KOTLIN_PLUGIN_INFO))
-      }
-      if (readAgp) {
-        publish(VersionedFeature(Features.AGP))
-      }
-      if (readCompose) {
-        publish(VersionedFeature(Features.JETPACK_COMPOSE))
-      }
-    }
-
-    val sourceDir = packageInfo.applicationInfo?.sourceDir
-    if (sourceDir == null || openedZip == null) {
-      emitFallbackFeatures()
-      return
-    }
-
-    suspend fun emitFromZip(zip: ZipFileCompat) {
-      val context = currentCoroutineContext()
-      val checkCancelled = { context.ensureActive() }
-      val fonts = BundledFontScanner(packageInfo.packageName, sourceDir, zip, checkCancelled)
-      val r8 = linkedSetOf<String>()
-      if (readKotlin) {
-        publish(
-          VersionedFeature(
-            Features.KOTLIN_USED,
-            extras = readKotlinBuildInfo(packageInfo, File(sourceDir), zip, isApk, r8, checkCancelled)
-          )
-        )
-      } else {
-        r8.addAll(R8BuildMetadataDetector.detect(File(sourceDir), zip, checkCancelled = checkCancelled))
-      }
-      val declaredSplits = packageInfo.applicationInfo?.splitSourceDirs.orEmpty().toSet()
-      val splitPaths = if (isApk) declaredSplits else declaredSplits + PackageUtils.getSplitsSourceDir(packageInfo).orEmpty()
-      for (path in splitPaths) {
-        if (path == sourceDir) continue
-        context.ensureActive()
-        try {
-          ZipFileCompat(File(path)).use { splitZip ->
-            if (path in declaredSplits) {
-              r8.addAll(R8BuildMetadataDetector.detect(File(path), splitZip, checkCancelled = checkCancelled))
-            }
-            fonts.scanSplit(path, splitZip)
-          }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (_: Exception) {
-          // Keep base APK metadata if a split is unavailable.
-        }
-      }
-      if (fonts.entries.isNotEmpty()) {
-        publish(VersionedFeature(Features.Ext.BUNDLED_FONTS, bundledFonts = fonts.entries))
-      }
-      val agpVersion = zip.readAgpVersion()
-      if (readAgp || agpVersion != null || r8.isNotEmpty()) {
-        publish(
-          VersionedFeature(
-            Features.AGP,
-            agpVersion,
-            extras = r8.takeIf { it.isNotEmpty() }?.let { mapOf("R8" to formatR8Versions(it)) }
-          )
-        )
-      }
-      if (readCompose) {
-        publish(
-          VersionedFeature(
-            Features.JETPACK_COMPOSE,
-            KotlinComposeEvidenceReader.readComposeVersion(zip, checkCancelled)?.value
-          )
-        )
-      }
-      if (readXposedMarker && zip.getEntry(XPOSED_MODULE_PROP_ENTRY) != null) {
-        publish(VersionedFeature(Features.XPOSED_MODULE))
-      }
-    }
-
-    try {
-      emitFromZip(openedZip)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (_: Exception) {
-      emitFallbackFeatures()
-    }
-  }
-
-  private fun readKotlinBuildInfo(
-    packageInfo: PackageInfo,
-    apk: File,
-    zip: ZipFileCompat,
-    isApk: Boolean,
-    r8: MutableSet<String>,
     checkCancelled: () -> Unit
-  ): Map<String, String?> {
-    return KotlinComposeEvidenceReader.readKotlinMetadata(
-      apk = apk,
-      zip = zip,
-      loadInferenceHints = {
+  ): ArchiveEvidence {
+    val apk = File(requireNotNull(packageInfo.applicationInfo?.sourceDir))
+    val splits = packageInfo.evidenceSplits(installed = !isApk)
+    val scan = previous and CURRENT_FEATURE_SCAN == 0
+    val versions = PackageBuildVersions(
+      loadHints = {
         checkCancelled()
         val components = if (isApk) {
           null
@@ -262,9 +181,58 @@ class GetAppDetailFeaturesUseCase(
         }
         KotlinVersionInferenceHints.from(packageInfo, components)
       },
-      checkCancelled = checkCancelled,
-      onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) }
-    ).toKotlinDialogEntries()
+      checkCancelled = checkCancelled
+    )
+    val r8 = linkedSetOf<String>()
+    val fonts = readOptional { BundledFontScanner(packageInfo.packageName, apk.path, base, checkCancelled) }
+    var usage = KotlinComposeUsage()
+    var failed = false
+    var hasPayload = false
+    // A later split may supply usage for a version in an earlier member.
+    val inspectSet = scan && splits.isNotEmpty()
+    fun read(file: File, zip: IZipFile) {
+      if (!hasPayload) hasPayload = readOptional { zip.hasComposePayload(checkCancelled) } == true
+      if (scan) usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
+      if (inspectSet || usage.kotlinDetected || previous and Features.KOTLIN_USED != 0) {
+        versions.readKotlin(file, zip, onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) })
+      } else {
+        readOptional { r8.addAll(R8BuildMetadataDetector.detect(file, zip, checkCancelled = checkCancelled)) }
+      }
+      if (inspectSet || usage.composeDetected || previous and Features.JETPACK_COMPOSE != 0) {
+        versions.readCompose(zip)
+      }
+    }
+    read(apk, base)
+    packageInfo.visitEvidenceSplits(base, splits, checkCancelled, { failed = true }) { file, split ->
+      read(file, split)
+      readOptional { fonts?.scanSplit(file.path, split) }
+    }
+    checkCancelled()
+    val update = if (scan) packageInfo.collectFeatures(base, usage, failed, checkCancelled) else null
+    val flags = when {
+      update == null -> previous
+      update.complete -> update.flags
+      else -> update.flags or previous
+    }
+    return ArchiveEvidence(
+      flags,
+      update,
+      versions.kotlin,
+      versions.compose,
+      readOptional { base.readAgpVersion() },
+      r8,
+      fonts?.entries.orEmpty(),
+      hasPayload && !failed && readOptional { packageInfo.confirmComposeResources(base, splits, checkCancelled) } == true,
+      readOptional { base.getEntry(XPOSED_MODULE_PROP_ENTRY) != null } == true
+    )
+  }
+
+  private inline fun <T> readOptional(read: () -> T): T? = try {
+    read()
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    null
   }
 
   private fun getArchiveAppIcons(packageInfo: PackageInfo, checkCancelled: () -> Unit): List<AppIconItem> {

@@ -31,7 +31,13 @@ class AppListSyncCoordinatorTest {
   private val app = LCItem("one", "One", "1", 1, 1, 1, false, 0, 0, 35, 0)
   private val rows = MutableStateFlow(listOf(app))
   private val changes = MutableSharedFlow<PackageChangeState>()
-  private var markerClears = 0
+  private val markers = object : AppListInitializationStore {
+    override var hasInitializedList = false
+    override var needsHarmonyInitialization = false
+    override fun markHarmonyInitialized() {
+      needsHarmonyInitialization = false
+    }
+  }
   private val requests = mutableListOf<Request>()
   private val displayed = mutableListOf<List<LCItem>>()
   private val loading = ObserveAppListLoadingUseCase(object : FeatureInitializationRepository {
@@ -51,7 +57,7 @@ class AppListSyncCoordinatorTest {
       requests.add(it)
       sync(it)
     },
-    clearInitializationMarker = { markerClears++ },
+    initialization = markers,
     observeLoading = loading,
     scope = scope,
     io = Dispatchers.Unconfined
@@ -68,12 +74,47 @@ class AppListSyncCoordinatorTest {
       finish.await()
       true
     })
+    markers.hasInitializedList = true
     coordinator.reloadApps()
     coordinator.reloadApps()
     assertEquals(1, scans)
-    assertEquals(1, markerClears)
+    assertTrue(coordinator.isFirstLaunch)
     finish.complete(Unit)
     assertTrue(coordinator.appListInitialized)
+  }
+
+  @Test
+  fun onlyDisplayedSuccessfulInitializationSurvivesRecreation() {
+    var scans = 0
+    val first = coordinator(initialize = {
+      scans++
+      scans > 1
+    })
+    first.initializeIfNeeded()
+    first.onListDisplayed()
+    assertTrue(first.isFirstLaunch)
+    first.initializeIfNeeded()
+    first.initializeIfNeeded()
+    assertEquals(2, scans)
+    assertTrue(first.isFirstLaunch)
+    first.onListDisplayed()
+    val recreated = coordinator(initialize = { error("Already initialized") })
+    recreated.initializeIfNeeded()
+    assertFalse(recreated.isFirstLaunch)
+    recreated.onPermissionRequired()
+    assertTrue(recreated.isFirstLaunch)
+  }
+
+  @Test
+  fun harmonyInitializationRunsOnceAcrossRecreation() {
+    var starts = 0
+    val first = coordinator()
+    first.initializeHarmonyIfNeeded { starts++ }
+    assertEquals(0, starts)
+    markers.needsHarmonyInitialization = true
+    first.initializeHarmonyIfNeeded { starts++ }
+    coordinator().initializeHarmonyIfNeeded { starts++ }
+    assertEquals(1, starts)
   }
 
   @After

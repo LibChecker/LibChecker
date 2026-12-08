@@ -38,7 +38,7 @@ class ExportBuildFeaturesTest {
       "classes3.dex" to dex("Landroidx/compose/Test;")
     )
     val issues = ExportIssues()
-    val features = readExportBuildFeatures(apk.path, issues) { null }
+    val features = readExportBuildFeatures(packageInfo(apk), issues) { null }
     assertTrue("usage" in issues.missing)
     assertEquals(setOf("kotlinDetected", "composeDetected"), fields(features).keys)
     assertTrue(features.kotlinDetected)
@@ -56,7 +56,7 @@ class ExportBuildFeaturesTest {
     )
     val issues = ExportIssues()
     var hintsRequested = false
-    val features = readExportBuildFeatures(apk.path, issues) {
+    val features = readExportBuildFeatures(packageInfo(apk), issues) {
       hintsRequested = true
       null
     }
@@ -79,7 +79,7 @@ class ExportBuildFeaturesTest {
   @Test
   fun missingArchiveUsesLegacyDefaultsAndMarksReportPartial() = runBlocking {
     val issues = ExportIssues()
-    val features = readExportBuildFeatures(null, issues) { null }
+    val features = readExportBuildFeatures(PackageInfo(), issues) { null }
     assertTrue(issues.missing.isNotEmpty())
     assertEquals(mapOf("kotlinDetected" to false, "composeDetected" to false), fields(features))
   }
@@ -91,7 +91,7 @@ class ExportBuildFeaturesTest {
     var propagated = false
     val job = launch {
       try {
-        readExportBuildFeatures(apk.path, issues) {
+        readExportBuildFeatures(packageInfo(apk), issues) {
           cancel()
           null
         }
@@ -138,12 +138,13 @@ class ExportBuildFeaturesTest {
     assertEquals(listOf(PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA, PackageManager.GET_INSTRUMENTATION), calls)
   }
 
+  private fun packageInfo(apk: File) = PackageInfo().apply {
+    packageName = "example"
+    applicationInfo = ApplicationInfo().apply { sourceDir = apk.path }
+  }
+
   private fun assertListMatches(apk: File, export: BuildFeaturesExport) {
-    val info = PackageInfo().apply {
-      packageName = "example"
-      applicationInfo = ApplicationInfo().apply { sourceDir = apk.path }
-    }
-    val flags = info.scanFeatures().flags
+    val flags = packageInfo(apk).scanFeatures().flags
     assertEquals(export.kotlinDetected, flags and Features.KOTLIN_USED != 0)
     assertEquals(export.composeDetected, flags and Features.JETPACK_COMPOSE != 0)
   }

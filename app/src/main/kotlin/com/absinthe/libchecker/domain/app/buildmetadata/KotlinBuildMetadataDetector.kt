@@ -4,8 +4,8 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
 import com.absinthe.libchecker.utils.fromJson
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedClassDef
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
 import com.android.tools.smali.dexlib2.iface.value.IntEncodedValue
 import java.io.BufferedInputStream
@@ -98,9 +98,8 @@ internal object KotlinBuildMetadataDetector {
       onReadFailure()
       inferenceHints
     }
-    val dexMetadata = readDexMetadataVersions(apk, zip, checkCancelled, onReadFailure, needsInference, onR8Dex)
+    val scopedDexVersions = readDexMetadataVersions(apk, zip, checkCancelled, onReadFailure, needsInference, onR8Dex, hints)
     if (!needsInference) return toolingMetadata
-    val scopedDexVersions = dexMetadata.selectVersions(hints)
     if (scopedDexVersions != null) {
       val version = scopedDexVersions.versions.singleOrNull() ?: return toolingMetadata
       return toolingMetadata.copy(
@@ -179,73 +178,77 @@ internal object KotlinBuildMetadataDetector {
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit,
     readKotlin: Boolean,
-    onR8Dex: ((DexBackedDexFile) -> Unit)?
-  ): List<ClassMetadataVersion> {
-    val versions = mutableListOf<ClassMetadataVersion>()
+    onR8Dex: ((DexBackedDexFile) -> Unit)?,
+    hints: KotlinVersionInferenceHints?
+  ): ScopedMetadataVersions? {
+    val versions = MetadataVersions(hints)
     val complete = visitBuildMetadataDexFiles(apk, zip, readKotlin, onR8Dex != null, checkCancelled, onReadFailure) { dexFile ->
       onR8Dex?.invoke(dexFile)
       if (readKotlin) {
+        val reader = ClassMetadataReader()
         dexFile.classes.forEachIndexed { index, classDef ->
           if (index % 256 == 0) checkCancelled()
-          readClassMetadata(classDef)?.let(versions::add)
+          reader.read(classDef)?.let { versions.add(classDef.type, it) }
         }
       }
     }
     // Partial class metadata must not establish a Kotlin version, but other DEX visitors still run.
-    return if (complete) versions else emptyList()
+    return if (complete) versions.select() else null
   }
 
-  private fun readClassMetadata(classDef: ClassDef): ClassMetadataVersion? {
-    val metadata = classDef.annotations.firstOrNull { it.type == KOTLIN_METADATA_ANNOTATION } ?: return null
-    val metadataVersion = metadata.elements
-      .firstOrNull { it.name == KOTLIN_METADATA_VERSION_ELEMENT }
-      ?.value as? ArrayEncodedValue
-    val version = metadataVersion?.value
-      ?.mapNotNull { (it as? IntEncodedValue)?.value }
-      ?.toMetadataVersion() ?: return null
-    return ClassMetadataVersion(classDef.type.toClassName(), version)
+  // DEX indices are local to one file. Repeated annotations share their type
+  // and element names, but dexlib decodes the strings on every access.
+  private class ClassMetadataReader {
+    private val kotlinTypes = mutableMapOf<Int, Boolean>()
+    private val versionNames = mutableMapOf<Int, Boolean>()
+
+    fun read(classDef: DexBackedClassDef): MetadataVersion? {
+      val metadata = classDef.annotations.firstOrNull {
+        kotlinTypes.getOrPut(it.typeIndex) { it.type == KOTLIN_METADATA_ANNOTATION }
+      } ?: return null
+      val element = metadata.elements.firstOrNull {
+        versionNames.getOrPut(it.nameIndex) { it.name == KOTLIN_METADATA_VERSION_ELEMENT }
+      } ?: return null
+      val values = element.value as? ArrayEncodedValue ?: return null
+      return values.value.mapNotNull { (it as? IntEncodedValue)?.value }.toMetadataVersion()
+    }
   }
 
-  private fun List<ClassMetadataVersion>.selectVersions(
-    hints: KotlinVersionInferenceHints?
-  ): ScopedMetadataVersions? {
-    if (isEmpty()) return null
-    if (hints != null) {
-      val entryPointMetadata = filter { metadata ->
-        metadata.className in hints.entryPointClassNames
-      }
-      val appEntryPointMetadata = entryPointMetadata.filter { metadata ->
-        hints.packageName.isNotBlank() && metadata.className.isInNamespace(hints.packageName)
-      }
-      val entryPointVersions = appEntryPointMetadata.ifEmpty { entryPointMetadata }
-        .asSequence()
-        .map(ClassMetadataVersion::version)
-        .toSet()
-      if (entryPointVersions.isNotEmpty()) {
-        return ScopedMetadataVersions(entryPointVersions, KotlinVersionSource.DEX_ENTRY_POINTS)
-      }
+  // Retain only distinct versions and namespace counts across DEX files.
+  private class MetadataVersions(private val hints: KotlinVersionInferenceHints?) {
+    private val all = linkedSetOf<MetadataVersion>()
+    private val entryPoints = linkedSetOf<MetadataVersion>()
+    private val appEntryPoints = linkedSetOf<MetadataVersion>()
+    private val namespaceCounts = mutableMapOf<MetadataVersion, Int>()
+    private val namespace = hints?.packageName.orEmpty()
+    private val namespacePrefix = "$namespace."
+    private val countNamespace = namespace.isUsefulNamespace()
 
-      val appNamespaces = buildSet {
-        hints.packageName.takeIf { it.isUsefulNamespace() }?.let(::add)
+    fun add(type: String, version: MetadataVersion) {
+      all.add(version)
+      if (hints == null) return
+      val className = type.toClassName()
+      val inApp = namespace.isNotBlank() && (className == namespace || className.startsWith(namespacePrefix))
+      if (className in hints.entryPointClassNames) {
+        entryPoints.add(version)
+        if (inApp) appEntryPoints.add(version)
       }
-      val appMetadata = filter { metadata ->
-        appNamespaces.any { namespace -> metadata.className.isInNamespace(namespace) }
-      }
-      if (appMetadata.isNotEmpty()) {
-        return ScopedMetadataVersions(
-          versions = appMetadata.selectDominantVersions(),
-          source = KotlinVersionSource.DEX_APP_NAMESPACE
-        )
+      if (countNamespace && inApp) namespaceCounts[version] = (namespaceCounts[version] ?: 0) + 1
+    }
+
+    fun select(): ScopedMetadataVersions? {
+      val preferred = appEntryPoints.ifEmpty { entryPoints }
+      return when {
+        preferred.isNotEmpty() -> ScopedMetadataVersions(preferred, KotlinVersionSource.DEX_ENTRY_POINTS)
+        namespaceCounts.isNotEmpty() -> ScopedMetadataVersions(selectDominantVersions(namespaceCounts), KotlinVersionSource.DEX_APP_NAMESPACE)
+        all.isNotEmpty() -> ScopedMetadataVersions(all, KotlinVersionSource.DEX_METADATA)
+        else -> null
       }
     }
-    return ScopedMetadataVersions(
-      versions = mapTo(linkedSetOf(), ClassMetadataVersion::version),
-      source = KotlinVersionSource.DEX_METADATA
-    )
   }
 
-  private fun List<ClassMetadataVersion>.selectDominantVersions(): Set<MetadataVersion> {
-    val counts = groupingBy(ClassMetadataVersion::version).eachCount()
+  private fun selectDominantVersions(counts: Map<MetadataVersion, Int>): Set<MetadataVersion> {
+    val size = counts.values.sum()
     val dominant = counts.entries.maxWithOrNull(
       compareBy<Map.Entry<MetadataVersion, Int>> { it.value }
         .thenBy { it.key.major }
@@ -311,10 +314,6 @@ internal object KotlinBuildMetadataDetector {
     return startsWith(KOTLIN_MODULE_DIRECTORY) && endsWith(KOTLIN_MODULE_SUFFIX)
   }
 
-  private fun String.isInNamespace(namespace: String): Boolean {
-    return this == namespace || startsWith("$namespace.")
-  }
-
   private fun String.isUsefulNamespace(): Boolean {
     return isNotBlank() && count { character -> character == '.' } >= MIN_NAMESPACE_DOTS
   }
@@ -322,11 +321,6 @@ internal object KotlinBuildMetadataDetector {
   private fun String.toClassName(): String {
     return removePrefix("L").removeSuffix(";").replace('/', '.')
   }
-
-  private data class ClassMetadataVersion(
-    val className: String,
-    val version: MetadataVersion
-  )
 
   private data class ScopedMetadataVersions(
     val versions: Set<MetadataVersion>,

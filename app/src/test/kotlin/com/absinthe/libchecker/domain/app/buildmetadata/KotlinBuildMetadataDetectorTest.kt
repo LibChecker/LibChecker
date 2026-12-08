@@ -240,6 +240,27 @@ class KotlinBuildMetadataDetectorTest {
   }
 
   @Test
+  fun packageVersionsPreferToolingOverInferenceAndKeepTheFirstEqualSource() {
+    var hintReads = 0
+    val versions = PackageBuildVersions({
+      hintReads++
+      null
+    }, {})
+    val members = listOf(
+      createApk(kotlinModuleVersion = listOf(1, 8, 0)),
+      createApk(dexMetadataVersions = listOf(listOf(1, 9, 0))),
+      createApk(toolingMetadata = TOOLING_METADATA),
+      createApk(toolingMetadata = TOOLING_METADATA.replace("2.3.20", "2.4.0"))
+    )
+    for (apk in members) {
+      ZipFileCompat(apk).use { versions.readKotlin(apk, it) }
+    }
+    assertEquals(1, hintReads)
+    assertEquals("2.3.20", versions.kotlin.kotlinVersion)
+    assertEquals(KotlinVersionSource.TOOLING_METADATA, versions.kotlin.kotlinVersionSource)
+  }
+
+  @Test
   fun rejectsApkWideDexVersionWhenMoreThanOneCandidateRemains() {
     val apk = createApk(
       dexMetadataVersions = listOf(

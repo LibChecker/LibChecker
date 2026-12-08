@@ -2,8 +2,10 @@ package com.absinthe.libchecker.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
+import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 
-class InstallMarkerStore(context: Context) {
+class InstallMarkerStore(context: Context) : AppListInitializationStore {
   // Once stored installation-wide tags as timestamps in this preferences file.
   private val preferences = context.getSharedPreferences("PersistedMapTagLastSeenMap", Context.MODE_PRIVATE)
 
@@ -17,6 +19,17 @@ class InstallMarkerStore(context: Context) {
       else -> false
     }
   }
+
+  override var hasInitializedList: Boolean
+    get() = isMarked(Marker.APP_LIST_INITIALIZED)
+    set(value) {
+      if (value) mark(Marker.APP_LIST_INITIALIZED) else clear(Marker.APP_LIST_INITIALIZED)
+    }
+
+  override val needsHarmonyInitialization: Boolean
+    get() = HarmonyOsUtil.isHarmonyOs() && !isMarked(Marker.HARMONY_INITIALIZED)
+
+  override fun markHarmonyInitialized() = mark(Marker.HARMONY_INITIALIZED)
 
   fun isMarked(marker: Marker): Boolean = marker.isMarkedIn(preferences.all)
 
