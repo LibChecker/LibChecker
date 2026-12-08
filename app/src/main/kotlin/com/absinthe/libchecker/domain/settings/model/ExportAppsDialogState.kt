@@ -10,7 +10,7 @@ sealed interface ExportAppsDialogState {
 
   data object Cancelling : ExportAppsDialogState
   data class Done(val count: Int, val partial: Int) : ExportAppsDialogState
-  data class Failed(val reason: String?, val empty: Boolean, val residual: Boolean) : ExportAppsDialogState
+  data class Incomplete(val reason: String?, val empty: Boolean) : ExportAppsDialogState
 }
 
 sealed interface ExportAppsDialogAction {

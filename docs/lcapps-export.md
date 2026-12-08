@@ -1,10 +1,14 @@
 # Installed-app export
 
-Settings creates a new SAF document for each export. Only pass a freshly created
-URI to `exportCreatedDocument`. Failure or cancellation before the provider
-stream closes triggers best-effort deletion. A successful close commits the
-document even if cancellation races delivery of the result. Process death and
-providers that refuse deletion can leave incomplete files.
+The SAF picker can return an existing document when the user confirms
+replacement. Treat every returned URI as user-owned. Build the complete archive
+in private cache and check cancellation before opening the destination with
+`wt`. Once the provider can truncate the file, finish copying even if cancelled.
+A successful provider close commits the export. Only delete the private copy.
+
+A failed or cancelled export can leave an empty picker-created document. SAF
+cannot guarantee atomic replacement across providers. Transfer errors and
+process death can leave a partial destination. Tell the user to check it.
 
 ## Archive contract
 

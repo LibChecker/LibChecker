@@ -13,7 +13,7 @@ import okio.sink
 
 internal class LcAppsArchiveWriter(output: OutputStream) : Closeable {
   private val zip = ZipOutputStream(object : BufferedOutputStream(output, 64 * 1024) {
-    // The document owner closes the provider once, after the ZIP central directory.
+    // The caller closes the underlying stream once, after the ZIP central directory.
     override fun close() = flush()
   }).apply {
     setLevel(Deflater.BEST_SPEED)
