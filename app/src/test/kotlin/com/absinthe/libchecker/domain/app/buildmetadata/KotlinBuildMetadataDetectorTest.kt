@@ -41,6 +41,25 @@ class KotlinBuildMetadataDetectorTest {
   val temporaryFolder = TemporaryFolder()
 
   @Test
+  fun unavailableHintsKeepDexEvidenceAndReportAnUncacheableRead() {
+    val apk = createApk(dexMetadataVersions = listOf(listOf(2, 1, 0)))
+    ZipFileCompat(apk).use { zip ->
+      var failed = false
+      var visits = 0
+      val metadata = KotlinComposeEvidenceReader.readKotlinMetadata(
+        apk,
+        zip,
+        loadInferenceHints = { error("Component lookup failed") },
+        onReadFailure = { failed = true },
+        onR8Dex = { visits++ }
+      )
+      assertTrue(failed)
+      assertEquals(1, visits)
+      assertEquals("2.1.x", metadata.kotlinVersion)
+    }
+  }
+
+  @Test
   fun sharedR8VisitorReadsEachDexOnceWithAndWithoutToolingMetadata() {
     for (toolingMetadata in listOf(null, TOOLING_METADATA)) {
       val apk = createApk(
@@ -58,10 +77,15 @@ class KotlinBuildMetadataDetectorTest {
         }
         val markers = linkedSetOf<String>()
         var visits = 0
-        val result = KotlinBuildMetadataDetector.detect(apk, countedZip, onR8Dex = { dex ->
+        var hintLoads = 0
+        val result = KotlinComposeEvidenceReader.readKotlinMetadata(apk, countedZip, loadInferenceHints = {
+          hintLoads++
+          null
+        }, onR8Dex = { dex ->
           visits++
           markers.addAll(R8BuildMetadataDetector.detect(dex))
         })
+        assertEquals(if (toolingMetadata == null) 1 else 0, hintLoads)
         assertEquals(if (toolingMetadata == null) "2.1.x" else "2.3.20", result.kotlinVersion)
         assertEquals(setOf("9.5.28 (Full)"), markers)
         assertEquals(2, visits)

@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.repository
 
+import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.LCItem
 import kotlinx.coroutines.flow.Flow
 
@@ -23,9 +24,7 @@ interface AppListRepository {
 
   suspend fun updateItems(items: List<LCItem>)
 
-  suspend fun updateFeatures(packageName: String, features: Int)
-
-  suspend fun updateFeatures(featuresMap: Map<String, Int>)
+  suspend fun updateFeatures(updates: List<FeatureUpdate>)
 
   suspend fun deleteItemByPackageName(packageName: String)
 

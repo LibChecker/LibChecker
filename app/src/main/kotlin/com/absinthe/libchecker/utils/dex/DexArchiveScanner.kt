@@ -46,6 +46,14 @@ object DexArchiveScanner {
     classes: List<String>,
     hasAny: Boolean = false,
     checkCancelled: () -> Unit = {}
+  ): List<String> = scanDexClasses(zipFile, classes, hasAny, checkCancelled, null)
+
+  internal fun scanDexClasses(
+    zipFile: IZipFile,
+    classes: List<String>,
+    hasAny: Boolean,
+    checkCancelled: () -> Unit,
+    onFailure: ((Exception) -> Unit)?
   ): List<String> {
     if (classes.isEmpty()) return emptyList()
     val foundClasses = linkedSetOf<String>()
@@ -60,14 +68,19 @@ object DexArchiveScanner {
           .forEach { entry ->
             checkCancelled()
             val remainingClasses = classes.filterNot(foundClasses::contains)
-            zipFile.getInputStream(entry).use { inputStream ->
-              foundClasses += StreamingDexClassScanner.findClasses(
-                inputStream = inputStream,
-                classPatterns = remainingClasses,
-                hasAny = hasAny,
-                entrySize = entry.size.takeIf { it >= 0 },
-                checkCancelled = checkCancelled
-              )
+            try {
+              zipFile.getInputStream(entry).use { inputStream ->
+                foundClasses += StreamingDexClassScanner.findClasses(
+                  inputStream = inputStream,
+                  classPatterns = remainingClasses,
+                  hasAny = hasAny,
+                  entrySize = entry.size.takeIf { it >= 0 },
+                  checkCancelled = checkCancelled
+                )
+              }
+            } catch (e: Exception) {
+              if (e is java.util.concurrent.CancellationException || onFailure == null) throw e
+              onFailure(e)
             }
             if ((hasAny && foundClasses.isNotEmpty()) || foundClasses.size == distinctClassCount) {
               return@runCatching foundClasses.toList()
@@ -76,7 +89,10 @@ object DexArchiveScanner {
         foundClasses.toList()
       }.getOrElse {
         if (it is java.util.concurrent.CancellationException) throw it
-        emptyList()
+        if (onFailure == null) return@getOrElse emptyList()
+        if (it !is Exception) throw it
+        onFailure(it)
+        foundClasses.toList()
       }
     }
   }

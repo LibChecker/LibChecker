@@ -169,7 +169,7 @@ internal object StreamingDexClassScanner {
     val patterns = stringPatterns.distinct()
     val requiredMatches = stopAfterMatches.coerceIn(1, patterns.size)
     val found = BooleanArray(patterns.size)
-    val cursor = InputCursor(inputStream, checkCancelled)
+    val cursor = InputCursor(inputStream, checkCancelled, maxScanBytes)
     val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
     val version = baseHeader.readVersion()
     val headerSize = if (version == DEX_CONTAINER_VERSION) {
@@ -194,7 +194,7 @@ internal object StreamingDexClassScanner {
     if (stringIdsSize.toLong() * UINT_SIZE > MAX_INDEX_BYTES) {
       throw IOException("DEX string identifiers exceed the memory budget")
     }
-    cursor.setReadLimit(minOf(dataLimit, maxScanBytes))
+    cursor.setReadLimit(dataLimit)
 
     cursor.skipTo(stringIdsOffset)
     val stringDataOffsets = IntArray(stringIdsSize) { cursor.readIntLe() }
@@ -221,7 +221,7 @@ internal object StreamingDexClassScanner {
       if (matchCount >= requiredMatches) break
     }
 
-    return StringMatchResult(patterns.filterIndexed { index, _ -> found[index] }, cursor.position)
+    return StringMatchResult(patterns.filterIndexed { index, _ -> found[index] }, cursor.consumedBytes)
   }
 
   private fun validateHeader(header: ByteArray, version: Int, expectedHeaderSize: Int) {
@@ -331,17 +331,20 @@ internal object StreamingDexClassScanner {
     val bytesRead: Int
   )
 
-  private class InputCursor(private val inputStream: InputStream, private val checkCancelled: () -> Unit) {
+  internal class ScanLimitExceeded(message: String) : IOException(message)
+
+  private class InputCursor(private val inputStream: InputStream, private val checkCancelled: () -> Unit, private val budget: Int = Int.MAX_VALUE) {
     var position: Int = 0
       private set
-    private var readLimit: Int = Int.MAX_VALUE
+    private var readLimit: Int = budget
     private val readBuffer = ByteArray(INPUT_BUFFER_SIZE)
     private var readBufferOffset = 0
     private var readBufferSize = 0
+    val consumedBytes get() = position + readBufferSize - readBufferOffset
 
     fun setReadLimit(limit: Int) {
-      if (limit < position) throw IOException("DEX scan budget is smaller than its header")
-      readLimit = limit
+      if (limit < position) throw IOException("DEX data is smaller than its header")
+      readLimit = minOf(limit, budget)
     }
 
     fun readBytes(count: Int): ByteArray {
@@ -433,7 +436,7 @@ internal object StreamingDexClassScanner {
       if (readBufferOffset == readBufferSize) {
         do {
           checkCancelled()
-          readBufferSize = inputStream.read(readBuffer)
+          readBufferSize = inputStream.read(readBuffer, 0, minOf(readBuffer.size, readLimit - position))
         } while (readBufferSize == 0)
         if (readBufferSize < 0) throw IOException("Unexpected end of DEX")
         readBufferOffset = 0
@@ -483,7 +486,8 @@ internal object StreamingDexClassScanner {
 
     private fun requireWithinReadLimit(count: Int) {
       if (count < 0 || position.toLong() + count > readLimit) {
-        throw IOException("DEX scan exceeds its read budget")
+        if (count >= 0 && readLimit == budget && budget != Int.MAX_VALUE) throw ScanLimitExceeded("DEX scan exceeds its read budget")
+        throw IOException("DEX read exceeds its data bounds")
       }
     }
   }
