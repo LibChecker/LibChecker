@@ -5,12 +5,14 @@ import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.ExperimentalMetricApi
 import androidx.benchmark.macro.FrameTimingMetric
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.benchmark.macro.MemoryUsageMetric
 import androidx.benchmark.macro.TraceSectionMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,18 +35,24 @@ class AppDetailBenchmark {
       startActivityAndWait {
         it.flags = Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK
       }
-      check(
-        device.wait(
-          Until.hasObject(By.pkg(TARGET_PACKAGE).text(ANDROID_AUTO_LABEL)),
-          UI_TIMEOUT_MS
-        )
-      ) {
-        "App list did not show $ANDROID_AUTO_LABEL"
+      val field = By.res(TARGET_PACKAGE, "search_src_text")
+      device.waitForIdle()
+      if (!device.hasObject(field)) {
+        val search = device.wait(Until.findObject(By.res(TARGET_PACKAGE, "search")), UI_TIMEOUT_MS)
+          ?: error("App list did not show search")
+        search.click()
       }
+      val query = device.wait(Until.findObject(field), UI_TIMEOUT_MS)
+        ?: error("Search field did not open")
+      query.setText(ANDROID_AUTO_PACKAGE)
+      check(device.wait(Until.hasObject(androidAutoRow()), UI_TIMEOUT_MS)) {
+        "Search results did not show $ANDROID_AUTO_PACKAGE"
+      }
+      device.waitForIdle()
     }
   ) {
     val item = device.wait(
-      Until.findObject(By.pkg(TARGET_PACKAGE).text(ANDROID_AUTO_LABEL)),
+      Until.findObject(androidAutoRow()),
       UI_TIMEOUT_MS
     ) ?: error("Could not find $ANDROID_AUTO_LABEL in the app list")
     item.click()
@@ -104,8 +112,47 @@ class AppDetailBenchmark {
       pressHome()
     }
   ) {
-    openGooglePlayServicesDetailScreen()
-    waitForTextStartsWith(NATIVE_LIBRARY_PREFIX, "native library list")
+    measureUntilVisible("nativeAnalysisReadyMs") {
+      openGooglePlayServicesDetailScreen()
+      waitForTextStartsWith(NATIVE_LIBRARY_PREFIX, "native library list")
+    }
+  }
+
+  @Test
+  @OptIn(ExperimentalMetricApi::class)
+  fun repeatedDetailAndReturn() = benchmarkRule.measureRepeated(
+    packageName = TARGET_PACKAGE,
+    metrics = listOf(FrameTimingMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),
+    compilationMode = CompilationMode.None(),
+    iterations = 5,
+    setupBlock = {
+      requireUncontaminatedBenchmarkEnvironment()
+      killProcess()
+      startActivityAndWait()
+      check(device.wait(Until.hasObject(By.res(ANDROID_PACKAGE, APP_LIST_RES_ID).hasDescendant(By.clickable(true))), UI_TIMEOUT_MS))
+    }
+  ) {
+    val initial = residentMemoryKb()
+    repeat(3) {
+      for (target in listOf(GOOGLE_PLAY_SERVICES_PACKAGE, YOUTUBE_PACKAGE)) {
+        device.executeShellCommand(
+          "am start -W -n $TARGET_PACKAGE/$APP_DETAIL_ACTIVITY -a android.intent.action.SHOW_APP_INFO --es android.intent.extra.PACKAGE_NAME $target"
+        )
+        waitForText(target, "detail package")
+        waitForTextStartsWith(NATIVE_LIBRARY_PREFIX, "native library list")
+        measureUntilVisible("returnToListMs") {
+          device.pressBack()
+          check(device.wait(Until.gone(By.res(TARGET_PACKAGE, "tab_layout")), UI_TIMEOUT_MS))
+          check(device.wait(Until.hasObject(By.res(ANDROID_PACKAGE, APP_LIST_RES_ID)), UI_TIMEOUT_MS))
+        }
+      }
+    }
+    reportSample("residentGrowthKb", residentMemoryKb() - initial)
+  }
+
+  private fun MacrobenchmarkScope.residentMemoryKb(): Long {
+    val output = device.executeShellCommand("dumpsys meminfo $TARGET_PACKAGE")
+    return requireNotNull(Regex("""TOTAL RSS:\s*(\d+)""").find(output)) { "Missing process RSS" }.groupValues[1].toLong()
   }
 
   @Test
@@ -194,23 +241,15 @@ class AppDetailBenchmark {
     waitForTextStartsWith(NATIVE_LIBRARY_PREFIX, "native library list")
 
     selectTab(SERVICE_TAB_TITLE)
-    waitForTextContains(SERVICE_CONTENT_TEXT, "service list")
-
     selectTab(ACTIVITY_TAB_TITLE)
-    waitForTextContains(ACTIVITY_CONTENT_TEXT, "activity list")
-
     selectTab(RECEIVER_TAB_TITLE)
-    waitForTextContains(RECEIVER_CONTENT_TEXT, "receiver list")
-
     selectTab(PROVIDER_TAB_TITLE)
-    waitForTextContains(PROVIDER_CONTENT_TEXT, "provider list")
-
     selectTab(PERMISSION_TAB_TITLE)
-    waitForTextContains(PERMISSION_CONTENT_TEXT, "permission list")
-
     selectTab(METADATA_TAB_TITLE)
-    waitForTextContains(METADATA_CONTENT_TEXT, "metadata list")
   }
+
+  private fun androidAutoRow() = By.text(ANDROID_AUTO_PACKAGE)
+    .hasAncestor(By.res(ANDROID_PACKAGE, APP_LIST_RES_ID))
 
   private fun MacrobenchmarkScope.openGooglePlayServicesDetailScreen() {
     openPackageDetailScreen(
@@ -243,12 +282,26 @@ class AppDetailBenchmark {
   }
 
   private fun MacrobenchmarkScope.selectTab(tabTitle: String) {
+    val list = By.res(ANDROID_PACKAGE, APP_LIST_RES_ID)
+    val entry = By.text(Pattern.compile(".+[.].+")).hasAncestor(list)
+    val previous = device.findObject(entry)?.text
     val tab = device.wait(
       Until.findObject(By.pkg(TARGET_PACKAGE).desc(tabTitle)),
       UI_TIMEOUT_MS
     ) ?: error("Could not find the $tabTitle tab")
     tab.click()
+    check(device.wait(Until.hasObject(By.desc(tabTitle).selected(true)), UI_TIMEOUT_MS)) {
+      "Tab $tabTitle was not selected"
+    }
     device.waitForIdle()
+    if (previous != null) {
+      check(device.wait(Until.gone(By.text(previous).hasAncestor(list)), UI_TIMEOUT_MS)) {
+        "Previous list still visible after selecting $tabTitle"
+      }
+    }
+    check(device.wait(Until.hasObject(entry), UI_TIMEOUT_MS)) {
+      "No detail entries visible on $tabTitle"
+    }
   }
 
   private fun MacrobenchmarkScope.waitForText(text: String, description: String) {
@@ -273,17 +326,6 @@ class AppDetailBenchmark {
     }
   }
 
-  private fun MacrobenchmarkScope.waitForTextContains(text: String, description: String) {
-    check(
-      device.wait(
-        Until.hasObject(By.pkg(TARGET_PACKAGE).textContains(text)),
-        UI_TIMEOUT_MS
-      )
-    ) {
-      "App detail page did not show $description"
-    }
-  }
-
   private companion object {
     private const val TARGET_PACKAGE = "com.absinthe.libchecker.debug"
     private const val ANDROID_PACKAGE = "android"
@@ -301,12 +343,6 @@ class AppDetailBenchmark {
     private const val PROVIDER_TAB_TITLE = "内容提供器"
     private const val PERMISSION_TAB_TITLE = "权限"
     private const val METADATA_TAB_TITLE = "元数据"
-    private const val SERVICE_CONTENT_TEXT = "Service"
-    private const val ACTIVITY_CONTENT_TEXT = "Activity"
-    private const val RECEIVER_CONTENT_TEXT = "Receiver"
-    private const val PROVIDER_CONTENT_TEXT = "Provider"
-    private const val PERMISSION_CONTENT_TEXT = "permission"
-    private const val METADATA_CONTENT_TEXT = "stamp"
     private const val APP_LIST_RES_ID = "list"
     private const val UI_TIMEOUT_MS = 15_000L
     private const val DETAIL_SCROLL_REPEAT_COUNT = 4
