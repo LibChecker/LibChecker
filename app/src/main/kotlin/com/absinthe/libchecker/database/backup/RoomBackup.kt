@@ -10,11 +10,16 @@ import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.lifecycle.lifecycleScope
 import androidx.room3.RoomDatabase
 import androidx.room3.useWriterConnection
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 class RoomBackup(private val context: Context) {
@@ -25,6 +30,8 @@ class RoomBackup(private val context: Context) {
     const val BACKUP_FILE_LOCATION_CUSTOM_DIALOG = 3
     const val BACKUP_FILE_LOCATION_CUSTOM_FILE = 4
 
+    // Concurrent exports can share a destination and retention directory.
+    private val exportMutex = Mutex()
     private val SUPPORTED_BACKUP_LOCATIONS = setOf(
       BACKUP_FILE_LOCATION_INTERNAL,
       BACKUP_FILE_LOCATION_EXTERNAL,
@@ -239,15 +246,36 @@ class RoomBackup(private val context: Context) {
       return
     }
     activity.lifecycleScope.launch(Dispatchers.IO) {
-      block()
+      exportMutex.withLock { block() }
+    }
+  }
+
+  internal suspend fun withBackupCopy(transfer: suspend (InputStream) -> Unit) {
+    val copy = File.createTempFile("room-export-", ".sqlite3", context.cacheDir)
+    try {
+      copy.inputStream().use { input ->
+        copy.outputStream().use { output ->
+          // Unlink early so process death also releases the private copy.
+          if (!copy.delete()) throw IOException("Cannot unlink staged database export")
+          SnapshotWrites.exclusive {
+            SnapshotDiffCache.exclusive {
+              checkpointDatabase {
+                databaseFile().inputStream().use { it.copyTo(output) }
+              }
+            }
+          }
+        }
+        transfer(input)
+      }
+    } finally {
+      if (copy.exists() && !copy.delete()) Timber.w("Could not remove staged database export")
     }
   }
 
   private suspend fun doBackup(destination: File) {
     try {
       destination.parentFile?.mkdirs()
-      checkpointDatabase()
-      databaseFile().copyTo(destination, overwrite = true)
+      withBackupCopy { input -> destination.outputStream().use { input.copyTo(it) } }
       deleteOldBackupsIfNeeded(destination.parentFile)
       if (enableLogDebug) {
         Timber.d("Database backup saved to $destination")
@@ -269,13 +297,10 @@ class RoomBackup(private val context: Context) {
 
   private suspend fun doBackup(destination: Uri) {
     try {
-      checkpointDatabase()
-      requireNotNull(context.contentResolver.openOutputStream(destination)) {
-        "Unable to open backup destination"
-      }.use { output ->
-        databaseFile().inputStream().use { input ->
-          input.copyTo(output)
-        }
+      withBackupCopy { input ->
+        requireNotNull(context.contentResolver.openOutputStream(destination)) {
+          "Unable to open backup destination"
+        }.use { output -> input.copyTo(output) }
       }
       if (enableLogDebug) {
         Timber.d("Database backup saved to $destination")
@@ -365,8 +390,8 @@ class RoomBackup(private val context: Context) {
     }
   }
 
-  private suspend fun checkpointDatabase() {
-    roomDatabase?.useWriterConnection { connection ->
+  private suspend fun checkpointDatabase(afterCheckpoint: () -> Unit = {}) {
+    requireNotNull(roomDatabase).useWriterConnection { connection ->
       connection.usePrepared("PRAGMA wal_checkpoint(TRUNCATE)") { statement ->
         if (statement.step()) {
           val busy = statement.getLong(0)
@@ -375,6 +400,8 @@ class RoomBackup(private val context: Context) {
           }
         }
       }
+      // Keep the writer connection until the private copy is complete.
+      afterCheckpoint()
     }
   }
 

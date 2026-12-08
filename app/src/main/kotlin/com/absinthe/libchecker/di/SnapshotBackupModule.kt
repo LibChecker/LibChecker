@@ -3,11 +3,11 @@ package com.absinthe.libchecker.di
 import com.absinthe.libchecker.LibCheckerApp
 import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.InstallMarkerStore.Marker
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupExporter
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupRestorer
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseFileRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
-import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
@@ -21,6 +21,7 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.GetSnapshotBackupT
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArchiveFromUriUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.jakewharton.processphoenix.ProcessPhoenix
+import java.io.File
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.parameter.parametersOf
@@ -30,7 +31,12 @@ val snapshotBackupModule = module {
   single<SnapshotDatabaseFileRepository> { LocalSnapshotDatabaseFileRepository() }
   single<SnapshotArchiveCodec> { ProtoSnapshotArchiveCodec() }
 
-  factory { SnapshotArchiveUseCase(get(), get(), get(), get(), get<LCDao>()::restoreSnapshotArchive) }
+  factory {
+    val cacheDir = androidContext().cacheDir
+    SnapshotArchiveUseCase(get(), get(), get(), get(), get()) {
+      FileSnapshotCaptureStage(File.createTempFile("snapshot-archive-", ".stage", cacheDir))
+    }
+  }
   factory { BuildSnapshotRestorePlanUseCase(androidContext().contentResolver) }
   factory { GetSnapshotBackupTargetUseCase(get(), get()) }
   factory { BackupSnapshotArchiveToUriUseCase(androidContext().contentResolver, get()) }
@@ -77,8 +83,7 @@ val snapshotBackupModule = module {
           parametersOf(roomBackup)
         }
       },
-      formatSnapshotTimestampUseCase = get(),
-      snapshotSelection = get()
+      formatSnapshotTimestampUseCase = get()
     )
   }
 }

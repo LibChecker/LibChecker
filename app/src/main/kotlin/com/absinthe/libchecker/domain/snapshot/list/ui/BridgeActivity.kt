@@ -1,16 +1,18 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.LCUris
-import com.absinthe.libchecker.services.ACTION_SHOOT_AND_STOP_AUTO
-import com.absinthe.libchecker.services.EXTRA_DROP_PREVIOUS
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.services.ShootService
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 class BridgeActivity : Activity() {
+  private val selection: SnapshotSelection by inject()
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
@@ -26,7 +28,7 @@ class BridgeActivity : Activity() {
         if (authority == GlobalValues.generateAuthKey()) {
           val dropPrevious = uri.getQueryParameter(LCUris.Bridge.PARAM_DROP_PREVIOUS)?.toBoolean() == true
 
-          ShootService.request(this, dropPrevious)
+          ShootService.request(this, if (dropPrevious) SnapshotWrites.target(selection.getCurrentTimestamp()) else null)
         } else {
           Timber.w("Authority mismatch: $authority")
         }

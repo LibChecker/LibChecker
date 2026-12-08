@@ -15,6 +15,7 @@ COMMON = (
     "domain.home.HomeSearchJourneyTest",
     "domain.app.sync.SyncAppListChangesInstrumentedTest",
     "domain.snapshot.list.capture.CaptureSnapshotBatchInstrumentedTest",
+    "services.ShootServiceFailureInstrumentedTest",
     "domain.snapshot.detail.ui.SnapshotRoundTripJourneyTest",
     "domain.snapshot.comparison.usecase.CompareSnapshotCacheFailureInstrumentedTest",
     "domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest",

@@ -14,6 +14,9 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
@@ -25,8 +28,10 @@ import com.absinthe.libchecker.utils.extensions.getPermissionsList
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.toJson
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 class CaptureInstalledSnapshotUseCase(
   private val packageManager: PackageManager,
@@ -35,23 +40,30 @@ class CaptureInstalledSnapshotUseCase(
   private val snapshotSelection: SnapshotSelection,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
   private val refreshSnapshotRepresentativeApps: RefreshSnapshotRepresentativeAppsUseCase,
-  private val baseline: SnapshotCaptureBaseline
+  private val baseline: SnapshotCaptureBaseline,
+  private val openStage: () -> SnapshotCaptureStage
 ) {
 
   suspend operator fun invoke(
     request: Request,
+    onCommitted: (Long) -> Unit = {},
     onProgress: suspend (Progress) -> Unit
   ): Result = baseline.capture(request.timestamp) { previous ->
-    capture(request, previous, onProgress)
+    snapshotRepository.recoverSelection(snapshotSelection)
+    openStage().use { stage -> capture(request, previous, stage, onCommitted, onProgress) }
   }
 
   private suspend fun capture(
     request: Request,
     previousLocalTimestamp: Long?,
+    stage: SnapshotCaptureStage,
+    onCommitted: (Long) -> Unit,
     onProgress: suspend (Progress) -> Unit
   ): Result {
     val timestamp = request.timestamp
-    snapshotRepository.deleteAllSnapshotDiffItems()
+    require(timestamp > 0)
+    check(!snapshotRepository.containsSnapshotTimestamp(timestamp)) { "Snapshot timestamp already exists" }
+    val summaries = mutableListOf<SnapshotItem>()
 
     val total = request.appList.size
     val snapshotItems = mutableListOf<SnapshotItem>()
@@ -84,7 +96,21 @@ class CaptureInstalledSnapshotUseCase(
             it.timeStamp = timestamp
           }
           ?: buildInstalledSnapshotItem(packageInfo, timestamp)
-        snapshotItem?.let(snapshotItems::add)
+        if (snapshotItem != null) {
+          snapshotItems.add(snapshotItem)
+          // Match the summary projection used when rebuilding representative apps.
+          summaries.add(
+            snapshotItem.copy(
+              nativeLibs = "",
+              services = "",
+              activities = "",
+              receivers = "",
+              providers = "",
+              permissions = "",
+              metadata = ""
+            )
+          )
+        }
 
         count++
         val currentProgress = if (total == 0) 0 else count * 100 / total
@@ -94,29 +120,49 @@ class CaptureInstalledSnapshotUseCase(
         }
 
         if (snapshotItems.size >= BATCH_SIZE) {
-          snapshotRepository.insertSnapshots(snapshotItems)
+          stage.append(snapshotItems)
           snapshotItems.clear()
         }
       }
     }
 
-    snapshotRepository.insertSnapshots(snapshotItems)
-    snapshotRepository.insertTimeStamp(TimeStampItem(timestamp, null, request.systemProps.toJson()))
-    refreshSnapshotRepresentativeApps.update(
-      timestamp = timestamp,
-      previousTimestamp = currentSnapshotTimestamp
-    )
-
-    if (request.dropPrevious) {
-      snapshotRepository.deleteSnapshotsAndTimeStamp(currentSnapshotTimestamp)
+    stage.append(snapshotItems)
+    val threshold = snapshotSettingsRepository.autoRemoveThreshold
+    check(summaries.isNotEmpty() || (request.dropPrevious == null && threshold <= 0)) {
+      "Refusing to replace snapshot history with an empty scan"
     }
-
-    val autoRemoveThreshold = snapshotSettingsRepository.autoRemoveThreshold
-    if (autoRemoveThreshold > 0) {
-      snapshotRepository.retainLatestSnapshots(autoRemoveThreshold)
+    val topApps = refreshSnapshotRepresentativeApps.forCapture(summaries.sortedBy { it.packageName }, currentSnapshotTimestamp)
+    val node = TimeStampItem(timestamp, topApps, request.systemProps.toJson())
+    SnapshotDiffCache.exclusive {
+      var readyToCommit = false
+      try {
+        snapshotRepository.publish(snapshotSelection) {
+          check(!snapshotRepository.containsSnapshotTimestamp(timestamp)) { "Snapshot timestamp already exists" }
+          stage.publish(BATCH_SIZE, snapshotRepository::insertSnapshots)
+          snapshotRepository.insertTimeStamp(node)
+          if (
+            currentSnapshotTimestamp > 0L &&
+            snapshotSelection.getCurrentTimestamp() == currentSnapshotTimestamp &&
+            request.dropPrevious == SnapshotWrites.target(currentSnapshotTimestamp)
+          ) {
+            snapshotRepository.deleteSnapshotsAndTimeStamp(currentSnapshotTimestamp)
+          }
+          if (threshold > 0) snapshotRepository.retainLatestSnapshots(threshold, keep = timestamp)
+          readyToCommit = true
+          timestamp
+        }
+      } catch (failure: Exception) {
+        // Room can commit before cancellation or selection recovery fails. The timestamp
+        // was absent inside this transaction and SnapshotWrites still excludes other writers.
+        if (readyToCommit) {
+          withContext(NonCancellable) {
+            if (snapshotRepository.containsSnapshotTimestamp(timestamp)) onCommitted(timestamp)
+          }
+        }
+        throw failure
+      }
+      onCommitted(timestamp)
     }
-
-    snapshotSelection.setCurrentTimestamp(timestamp)
     return Result(
       timestamp = timestamp,
       processedCount = count,
@@ -192,7 +238,7 @@ class CaptureInstalledSnapshotUseCase(
 
   data class Request(
     val appList: List<PackageInfo>,
-    val dropPrevious: Boolean,
+    val dropPrevious: SnapshotDropTarget?,
     val systemProps: Map<String, String>,
     val timestamp: Long = System.currentTimeMillis()
   )
@@ -215,6 +261,12 @@ class CaptureInstalledSnapshotUseCase(
 }
 
 internal fun SnapshotItem.isReusableForCapture(packageInfo: PackageInfo): Boolean {
+  // Summary fallback uses empty strings. A complete capture stores even empty lists as JSON.
+  if (activities.isEmpty() && services.isEmpty() && providers.isEmpty() && receivers.isEmpty() &&
+    nativeLibs.isEmpty() && permissions.isEmpty() && metadata.isEmpty()
+  ) {
+    return false
+  }
   return versionCode == packageInfo.getVersionCode() &&
     isArchived == packageInfo.isArchivedPackage() &&
     installedTime == packageInfo.firstInstallTime &&

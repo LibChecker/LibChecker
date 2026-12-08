@@ -7,6 +7,7 @@ import androidx.core.view.descendants
 import androidx.room3.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
@@ -19,9 +20,11 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBac
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import java.io.File
@@ -29,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,30 +59,37 @@ class SnapshotRoundTripJourneyTest {
       val settings = object : SnapshotSettingsRepository by koin.get<SnapshotSettingsRepository>() {
         override var autoRemoveThreshold = 0
       }
+      val selected = SnapshotSelection(selection)
       val capture = CaptureInstalledSnapshotUseCase(
         context.packageManager,
         repository,
         koin.get(),
-        SnapshotSelection(selection),
+        selected,
         settings,
         refresh,
         baseline
-      )
+      ) { FileSnapshotCaptureStage(File(temporary.root, "stage")) }
       // Scan the installed APK while controlling only the update metadata.
       val name = context.packageName
       for (time in listOf(10L, 20L)) {
         val info = context.packageManager.getPackageInfo(name, 0)
         info.versionName = "fixture-$time"
         info.lastUpdateTime = time
-        capture(CaptureInstalledSnapshotUseCase.Request(listOf(info), false, emptyMap(), time)) {}
+        capture(CaptureInstalledSnapshotUseCase.Request(listOf(info), null, emptyMap(), time)) {}
       }
+      val duplicate = CaptureInstalledSnapshotUseCase.Request(emptyList(), SnapshotWrites.target(20), emptyMap(), 20)
+      assertTrue(runCatching { capture(duplicate) {} }.isFailure)
+      assertEquals(listOf(20L, 10L), dao.getTimeStamps().map { it.timestamp })
       suspend fun compare() = requireNotNull(
         CompareSnapshotItemsUseCase()(repository.getSnapshot(10, name), repository.getSnapshot(20, name), emptySet())
       )
       val before = compare()
       assertEquals("fixture-10", before.versionNameDiff.old)
       assertEquals("fixture-20", before.versionNameDiff.new)
-      val archive = SnapshotArchiveUseCase(repository, ProtoSnapshotArchiveCodec(), refresh, baseline, dao::restoreSnapshotArchive)
+      val staleDrop = SnapshotWrites.target(20)
+      val archive = SnapshotArchiveUseCase(repository, ProtoSnapshotArchiveCodec(), refresh, baseline, selected) {
+        FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir))
+      }
       val uri = FileProvider.getUriForFile(context, "$name.fileprovider", temporary.newFile("history.lcss"))
       val export = BackupSnapshotArchiveToUriUseCase(context.contentResolver, archive)
       val restore = RestoreSnapshotArchiveFromUriUseCase(context.contentResolver, archive)
@@ -89,6 +100,14 @@ class SnapshotRoundTripJourneyTest {
       val restored = compare()
       assertEquals(before, restored)
       verifyDetail(context, restored)
+      val delete = DeleteSnapshotTimeStampUseCase(repository, selected)
+      assertTrue(runCatching { delete(staleDrop) }.isFailure)
+      assertEquals(listOf(20L, 10L), dao.getTimeStamps().map { it.timestamp })
+      val installed = listOf(context.packageManager.getPackageInfo(name, 0))
+      capture(CaptureInstalledSnapshotUseCase.Request(installed, staleDrop, emptyMap(), 30)) {}
+      assertEquals(listOf(30L, 20L, 10L), dao.getTimeStamps().map { it.timestamp })
+      capture(CaptureInstalledSnapshotUseCase.Request(installed, SnapshotWrites.target(30), emptyMap(), 40)) {}
+      assertEquals(listOf(40L, 20L, 10L), dao.getTimeStamps().map { it.timestamp })
     } finally {
       database.close()
     }

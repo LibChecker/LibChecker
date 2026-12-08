@@ -11,6 +11,7 @@ import androidx.room3.Upsert
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
@@ -21,8 +22,57 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface LCDao {
   @Transaction
-  suspend fun restoreSnapshotArchive(block: suspend () -> Unit) {
+  suspend fun snapshotTransaction(block: suspend () -> Unit) {
     block()
+  }
+
+  @Query("SELECT * FROM snapshot_publication WHERE slot = 0")
+  suspend fun pendingPublication(): SnapshotPublication?
+
+  @Upsert
+  suspend fun recordPublication(publication: SnapshotPublication)
+
+  @Query("DELETE FROM snapshot_publication WHERE slot = 0")
+  suspend fun acknowledgePublication()
+
+  @Query("SELECT EXISTS(SELECT 1 FROM timestamp_table WHERE timestamp = :timestamp) OR EXISTS(SELECT 1 FROM snapshot_table WHERE timeStamp = :timestamp)")
+  suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean
+
+  @Transaction
+  suspend fun deleteSnapshot(timestamp: Long) {
+    if (getTimeStamp(timestamp) == null) return
+    deleteSnapshots(timestamp)
+    deleteByTimeStamp(timestamp)
+    deleteAllSnapshotDiffItems()
+  }
+
+  @Query(
+    """
+    DELETE FROM snapshot_table WHERE timeStamp IN (
+      SELECT timestamp FROM timestamp_table WHERE :keep IS NULL OR timestamp != :keep
+      ORDER BY timestamp DESC LIMIT -1 OFFSET :slots
+    )
+    """
+  )
+  suspend fun pruneRows(slots: Int, keep: Long?)
+
+  @Query(
+    """
+    DELETE FROM timestamp_table WHERE timestamp IN (
+      SELECT timestamp FROM timestamp_table WHERE :keep IS NULL OR timestamp != :keep
+      ORDER BY timestamp DESC LIMIT -1 OFFSET :slots
+    )
+    """
+  )
+  suspend fun pruneNodes(slots: Int, keep: Long?): Int
+
+  @Transaction
+  suspend fun retainLatest(count: Int, keep: Long?) {
+    require(count >= 0)
+    require(keep == null || getTimeStamp(keep) != null)
+    val slots = if (keep == null) count else (count - 1).coerceAtLeast(0)
+    pruneRows(slots, keep)
+    if (pruneNodes(slots, keep) > 0) deleteAllSnapshotDiffItems()
   }
 
   // Item Table
@@ -158,8 +208,8 @@ interface LCDao {
   @Query("DELETE from timestamp_table WHERE timestamp = :timestamp")
   suspend fun deleteByTimeStamp(timestamp: Long)
 
-  @Update
-  suspend fun update(item: TimeStampItem)
+  @Query("UPDATE timestamp_table SET topApps = :topApps WHERE timestamp = :timestamp AND topApps IS :expected")
+  suspend fun updateRepresentativeApps(timestamp: Long, expected: String?, topApps: String?)
 
   // Track table
   @Insert(onConflict = OnConflictStrategy.IGNORE)

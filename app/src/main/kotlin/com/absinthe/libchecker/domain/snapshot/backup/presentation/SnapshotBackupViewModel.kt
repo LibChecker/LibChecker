@@ -17,7 +17,6 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDat
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
-import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,8 +31,7 @@ class SnapshotBackupViewModel(
   private val buildSnapshotRestorePlanUseCase: BuildSnapshotRestorePlanUseCase,
   private val createSnapshotDatabaseBackupUseCaseFactory: (RoomBackup) -> CreateSnapshotDatabaseBackupUseCase,
   private val restoreSnapshotDatabaseBackupUseCaseFactory: (RoomBackup) -> RestoreSnapshotDatabaseBackupUseCase,
-  private val formatSnapshotTimestampUseCase: FormatSnapshotTimestampUseCase,
-  private val snapshotSelection: SnapshotSelection
+  private val formatSnapshotTimestampUseCase: FormatSnapshotTimestampUseCase
 ) : ViewModel() {
 
   private var activeRestoreUri: Uri? = null
@@ -152,7 +150,6 @@ class SnapshotBackupViewModel(
       Timber.e("restore with new format failed: $it")
     }.getOrNull() ?: return null
 
-    result.latestTimeStamp?.let(snapshotSelection::setCurrentTimestamp)
     return result.toArchiveRestoreSummary()
   }
 

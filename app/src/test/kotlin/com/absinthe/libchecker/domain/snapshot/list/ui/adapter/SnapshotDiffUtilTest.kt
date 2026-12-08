@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui.adapter
 
+import com.absinthe.libchecker.domain.snapshot.SnapshotListDisplayOptions
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListContent
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderState
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
@@ -38,6 +39,18 @@ class SnapshotDiffUtilTest {
     val filtered = state(listOf(second), "other")
     assertEquals(emptyList<Long>(), snapshotRowChanges(before, filtered).removals)
     assertEquals(listOf(0), snapshotRowChanges(before, filtered).rebind)
+  }
+
+  @Test
+  fun changingSizeUnitsRebindsUnchangedRowsWithoutRemovalAnimation() {
+    val items = listOf(snapshotDiffItem("[]"))
+    fun state(iec: Boolean): SnapshotUiState {
+      val render = SnapshotListRenderState(displayOptions = SnapshotListDisplayOptions(useIecUnits = iec))
+      return SnapshotUiState(rows = SnapshotListContent(items, render, false))
+    }
+    val changes = snapshotRowChanges(state(false), state(true))
+    assertEquals(listOf(0), changes.rebind)
+    assertEquals(emptyList<Long>(), changes.removals)
   }
 
   private fun snapshotDiffItem(dexInfo: String): SnapshotDiffItem {

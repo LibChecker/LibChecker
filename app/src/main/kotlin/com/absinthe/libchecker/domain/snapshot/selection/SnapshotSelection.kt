@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.selection
 
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
@@ -7,7 +8,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transform
 
 class SnapshotSelection(
@@ -38,9 +41,21 @@ class SnapshotSelection(
     setCurrentTimestamp(nodes.maxOfOrNull { it.timestamp }?.coerceAtLeast(0L) ?: 0L)
   }
 
+  @Synchronized
+  fun acknowledge(publication: SnapshotPublication): Boolean {
+    val persisted = repository.acknowledge(publication)
+    selected.value = repository.currentTimestamp
+    return persisted
+  }
+
+  fun observeTarget(snapshots: SnapshotRepository): Flow<SnapshotTimestampCount> = flow {
+    snapshots.recoverSelection(this@SnapshotSelection)
+    emitAll(observePublishedTarget(snapshots))
+  }
+
   // Room invalidations carry content changes even when an import keeps the same row count.
   @OptIn(ExperimentalCoroutinesApi::class)
-  fun observeTarget(snapshots: SnapshotRepository): Flow<SnapshotTimestampCount> = timestamp.flatMapLatest { requested ->
+  private fun observePublishedTarget(snapshots: SnapshotRepository): Flow<SnapshotTimestampCount> = timestamp.flatMapLatest { requested ->
     snapshots.observeTarget(requested).transform { node ->
       val target = node ?: SnapshotTimestampCount(0L, 0)
       if (target.timestamp != requested) {

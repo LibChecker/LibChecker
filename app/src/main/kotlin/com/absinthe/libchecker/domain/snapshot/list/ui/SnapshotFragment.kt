@@ -53,7 +53,6 @@ import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotDashboardVie
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.services.CaptureState
 import com.absinthe.libchecker.services.ShootService
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
@@ -101,17 +100,11 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   private lateinit var requestPermissionLauncher: ActivityResultLauncher<String>
   private var saveItem: MenuItem? = null
-  private var advancedMenuBSDFragment: SnapshotMenuBSDFragment? = null
+  private var advancedItem: MenuItem? = null
+  private val advancedMenuTag = SnapshotMenuBSDFragment::class.java.name
 
   override fun init() {
     val context = (this.context as? BaseActivity<*>) ?: return
-    ShootService.coordinator.state.onEach { capture ->
-      if (capture is CaptureState.Active) {
-        flip(VF_LOADING)
-        binding.loading.setProgress((capture as? CaptureState.Running)?.percent ?: 0, true)
-      }
-    }.launchIn(viewLifecycleOwner.lifecycleScope)
-
     val dashboard =
       SnapshotDashboardView(ContextThemeWrapper(context, R.style.AlbumMaterialCard)).apply {
         layoutParams = ViewGroup.MarginLayoutParams(
@@ -177,7 +170,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
         onChangeTimestamp = { changeTimeNode() }
       )
     }
-    renderDashboard(viewModel.uiState.value)
 
     val emptyView = SnapshotEmptyView(context).apply {
       layoutParams = FrameLayout.LayoutParams(
@@ -248,8 +240,8 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     }
 
     val listRenderer = SnapshotListRenderer(adapter, scope, ::renderDashboard) { rows ->
-      isListReady = true
-      if (viewModel.shouldAutoCompareSnapshot()) flip(VF_LIST)
+      emptyView.text.setText(if (viewModel.uiState.value.timestamp == 0L) R.string.snapshot_no_snapshot else R.string.snapshot_empty_list_title)
+      renderControls(viewModel.uiState.value)
       searchDelegate.onSearchResultsApplied(rows.renderState.highlightText, rows.items.isEmpty())
       scope.launch {
         delay(250)
@@ -278,18 +270,16 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
       loading.loadingView.setAppIconHighlightProvider { getRandomAppIcon() }
     }
 
-    viewModel.apply {
-      uiState.onEach { state ->
-        if (state.comparing) flip(VF_LOADING)
-        listRenderer.render(state)
-      }.launchIn(scope)
-      comparingProgress.onEach {
-        binding.loading.setProgress(it, it != 1)
-      }.launchIn(scope)
-    }
-    viewModel.effect.onEach {
-      flip(VF_LIST)
-      Toasty.showShort(context, R.string.package_list_load_failed)
+    viewModel.uiState.onEach { state ->
+      listRenderer.render(state)
+      renderControls(state)
+    }.launchIn(scope)
+    viewModel.effect.onEach { failure ->
+      val message = when (failure) {
+        SnapshotListViewModel.Failure.PACKAGE_LIST -> R.string.package_list_load_failed
+        SnapshotListViewModel.Failure.CAPTURE -> R.string.snapshot_history_update_failed
+      }
+      Toasty.showShort(context, message)
     }.launchIn(scope)
   }
 
@@ -308,20 +298,12 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     super.onResume()
     renderer?.adapter?.setSpaceFooterView()
     viewModel.onVisible()
-    if (viewModel.shouldAutoCompareSnapshot()) {
-      flip(
-        resolveSnapshotDisplayedChild(
-          isListReady = isListReady,
-          isComparingActive = viewModel.isComparingActive()
-        )
-      )
-    }
+    renderControls(viewModel.uiState.value)
   }
 
   override fun onPause() {
     super.onPause()
-    advancedMenuBSDFragment?.dismiss()
-    advancedMenuBSDFragment = null
+    (parentFragmentManager.findFragmentByTag(advancedMenuTag) as? SnapshotMenuBSDFragment)?.dismissAllowingStateLoss()
   }
 
   override fun onDestroyView() {
@@ -330,6 +312,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     renderer = null
     isListReady = false
     saveItem = null
+    advancedItem = null
     super.onDestroyView()
   }
 
@@ -340,20 +323,22 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
     menuInflater.inflate(R.menu.snapshot_menu, menu)
-    saveItem = menu.findItem(R.id.save).apply { isVisible = binding.vfContainer.displayedChild == VF_LIST }
-    bindSearch(menu, viewModel.searchQuery.value)
+    saveItem = menu.findItem(R.id.save)
+    advancedItem = menu.findItem(R.id.advanced)
+    bindSearch(menu, viewModel.uiState.value.query)
+    renderControls(viewModel.uiState.value)
   }
 
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
     val context = (this.context as? BaseActivity<*>) ?: return false
     if (menuItem.itemId == R.id.save) {
-      if (viewModel.isComparingActive() || ShootService.coordinator.state.value is CaptureState.Active) {
+      if (!isListReady || viewModel.uiState.value.busy) {
         return false
       }
+      val previous = viewModel.uiState.value.dropTarget
       fun computeNewSnapshot(dropPrevious: Boolean = false) {
-        flip(VF_LOADING)
         (context as INavViewContainer).showNavigationView()
-        ShootService.request(context, dropPrevious)
+        ShootService.request(context, previous.takeIf { dropPrevious })
 
         if (OsUtils.atLeastT()) {
           if (ContextCompat.checkSelfPermission(
@@ -395,20 +380,9 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
         SnapshotCapturePlan.NoAction -> Unit
       }
     } else if (menuItem.itemId == R.id.advanced) {
-      activity?.let {
-        advancedMenuBSDFragment?.dismiss()
-        advancedMenuBSDFragment = SnapshotMenuBSDFragment().apply {
-          setOnDismissListener { optionsDiff ->
-            if (optionsDiff > 0) {
-              viewModel.refreshRows()
-            }
-            advancedMenuBSDFragment = null
-          }
-        }
-        advancedMenuBSDFragment?.show(
-          it.supportFragmentManager,
-          SnapshotMenuBSDFragment::class.java.name
-        )
+      val manager = parentFragmentManager
+      if (isListReady && !viewModel.uiState.value.busy && !manager.isStateSaved && manager.findFragmentByTag(advancedMenuTag) == null) {
+        SnapshotMenuBSDFragment().show(manager, advancedMenuTag)
       }
     }
     return true
@@ -472,28 +446,22 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
       }
   }
 
-  private fun flip(child: Int) {
-    if (isDetached || !isBindingInitialized()) {
-      return
-    }
-    allowRefreshing = child == VF_LIST
-    if (binding.vfContainer.displayedChild == child) {
-      return
-    }
-    if (child == VF_LOADING) {
-      saveItem?.isVisible = false
-      searchDelegate.setVisible(false)
-    } else {
-      binding.list.scrollToPosition(0)
-      saveItem?.isVisible = true
-      searchDelegate.setVisible(true)
-    }
-
+  private fun renderControls(state: SnapshotUiState) {
+    if (isDetached || !isBindingInitialized()) return
+    isListReady = renderer?.hasCommitted(state) == true
+    val child = resolveSnapshotDisplayedChild(isListReady, state.busy)
+    val enabled = child == VF_LIST
+    allowRefreshing = enabled
+    saveItem?.isVisible = enabled
+    advancedItem?.isVisible = enabled
+    searchDelegate.setVisible(enabled)
+    if (!enabled) binding.loading.setProgress(state.progress, state.progress > 1)
+    if (binding.vfContainer.displayedChild == child) return
+    if (enabled) binding.list.scrollToPosition(0)
     binding.vfContainer.displayedChild = child
   }
 
   override fun refreshAtTop() {
-    flip(VF_LOADING)
     viewModel.refreshSelectedSnapshot()
   }
 

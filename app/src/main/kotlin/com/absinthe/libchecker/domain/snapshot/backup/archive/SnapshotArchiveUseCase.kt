@@ -4,60 +4,78 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
+import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class SnapshotArchiveUseCase(
   private val repository: SnapshotRepository,
   private val codec: SnapshotArchiveCodec,
   private val refreshSnapshotRepresentativeApps: RefreshSnapshotRepresentativeAppsUseCase,
   private val baseline: SnapshotCaptureBaseline,
-  private val restoreTransaction: suspend (suspend () -> Unit) -> Unit
+  private val selection: SnapshotSelection,
+  private val openStage: () -> SnapshotCaptureStage
 ) {
 
-  suspend fun backup(outputStream: OutputStream): Int {
-    var itemCount = 0
-    outputStream.use { os ->
-      repository.getTimeStamps().forEach { (timestamp, _, _) ->
-        val backupList = repository.getSnapshots(timestamp)
-        backupList.forEach {
-          codec.write(it, os)
-          itemCount++
-        }
+  suspend fun backup(openDestination: () -> OutputStream?): Int? = openStage().use { stage ->
+    val count = SnapshotWrites.exclusive {
+      var total = 0
+      for (node in repository.getTimeStamps()) {
+        currentCoroutineContext().ensureActive()
+        val rows = repository.getArchiveRows(node.timestamp)
+        stage.append(rows)
+        total += rows.size
       }
-      os.flush()
+      total
     }
-    return itemCount
+    currentCoroutineContext().ensureActive()
+    if (count == 0) return@use 0
+    val destination = openDestination() ?: return@use null
+    destination.use { stage.exportTo(it) }
+    count
   }
 
   suspend fun restore(inputStream: InputStream): RestoreResult = inputStream.buffered().use { stream ->
-    val counts = mutableMapOf<Long, Int>()
-    baseline.restore {
-      restoreTransaction {
-        val batch = mutableListOf<SnapshotItem>()
-        while (true) {
-          val snapshot = codec.read(stream) ?: break
-          batch.add(snapshot)
-          counts[snapshot.timeStamp] = counts.getOrDefault(snapshot.timeStamp, 0) + 1
-          if (batch.size == RESTORE_BATCH_SIZE) {
-            repository.insertSnapshots(batch)
-            batch.clear()
-          }
+    openStage().use { stage ->
+      val counts = mutableMapOf<Long, Int>()
+      val batch = mutableListOf<SnapshotItem>()
+      while (true) {
+        currentCoroutineContext().ensureActive()
+        val snapshot = codec.read(stream) ?: break
+        require(snapshot.timeStamp > 0 && snapshot.packageName.isNotBlank()) { "Invalid snapshot identity" }
+        batch.add(snapshot)
+        counts[snapshot.timeStamp] = counts.getOrDefault(snapshot.timeStamp, 0) + 1
+        if (batch.size == RESTORE_BATCH_SIZE) {
+          stage.append(batch)
+          batch.clear()
         }
-        // Surface provider close errors before committing. The outer use also covers setup failures.
-        stream.close()
-        if (batch.isNotEmpty()) repository.insertSnapshots(batch)
+      }
+      if (batch.isNotEmpty()) stage.append(batch)
+      // Surface provider close errors before invalidating the local baseline or publishing rows.
+      stream.close()
+      publish(stage, counts)
+      RestoreResult(counts)
+    }
+  }
 
+  private suspend fun publish(stage: SnapshotCaptureStage, counts: Map<Long, Int>) {
+    baseline.restore {
+      repository.publish(selection) {
+        stage.publish(RESTORE_BATCH_SIZE, repository::insertSnapshots)
         repository.deleteDuplicateSnapshotItems()
         for (timestamp in counts.keys) {
           val existing = repository.getTimeStamp(timestamp)
           repository.insertTimeStamp(TimeStampItem(timestamp, null, existing?.systemProps))
         }
-        refreshSnapshotRepresentativeApps(repository.getTimeStamps())
+        refreshSnapshotRepresentativeApps.refreshLocked()
+        counts.keys.maxOrNull()
       }
     }
-    RestoreResult(counts)
   }
 
   data class RestoreResult(

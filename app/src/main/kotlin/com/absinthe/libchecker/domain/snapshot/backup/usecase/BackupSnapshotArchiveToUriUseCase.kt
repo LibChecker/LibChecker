@@ -10,19 +10,18 @@ class BackupSnapshotArchiveToUriUseCase(
 ) {
 
   suspend operator fun invoke(uri: Uri): SnapshotArchiveBackupResult {
-    val outputStream = contentResolver.openOutputStream(uri, WRITE_TRUNCATE_MODE)
-      ?: return SnapshotArchiveBackupResult.Failed
-
+    var opened = false
     val itemCount = runCatching {
-      snapshotArchive.backup(outputStream)
+      snapshotArchive.backup {
+        contentResolver.openOutputStream(uri, WRITE_TRUNCATE_MODE).also { opened = it != null }
+      }
     }.onFailure {
-      deleteDocument(uri)
-    }.getOrThrow()
+      if (opened) deleteDocument(uri)
+    }.getOrThrow() ?: return SnapshotArchiveBackupResult.Failed
 
     return if (itemCount > 0) {
       SnapshotArchiveBackupResult.Success(itemCount)
     } else {
-      deleteDocument(uri)
       SnapshotArchiveBackupResult.Empty
     }
   }

@@ -16,8 +16,11 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotResto
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +44,39 @@ class RoomBackupInstrumentedTest {
   @After
   fun tearDown() {
     cleanTestFiles()
+  }
+
+  @Test
+  fun transferReleasesLocksAndReadsAnIsolatedCopy() = runBlocking {
+    val database = LCDatabase.openDatabase(TEST_DATABASE_NAME)
+    try {
+      database.lcDao().insert(TimeStampItem(12, null, "original"))
+      val backup = RoomBackup(context).database(database, TEST_DATABASE_NAME)
+      val exported = File.createTempFile("export-test-", ".sqlite3", context.cacheDir)
+      try {
+        backup.withBackupCopy { copy ->
+          withTimeout(3000) {
+            SnapshotWrites.exclusive {
+              SnapshotDiffCache.exclusive {
+                database.lcDao().insert(TimeStampItem(13, null, "later"))
+              }
+            }
+          }
+          exported.outputStream().use { copy.copyTo(it) }
+          SQLiteDatabase.openDatabase(exported.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("SELECT timestamp FROM timestamp_table", null).use { cursor ->
+              assertTrue(cursor.moveToFirst())
+              assertEquals(12L, cursor.getLong(0))
+              assertFalse(cursor.moveToNext())
+            }
+          }
+        }
+      } finally {
+        exported.delete()
+      }
+    } finally {
+      database.close()
+    }
   }
 
   @Test

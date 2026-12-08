@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.snapshot.detail.ui.launchSnapshotDetail
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetAction
@@ -79,7 +80,7 @@ class TimeNodeBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<Time
         root.scrollToSnapshot(timestamp)
         val header = viewModel.uiState.value.header
         when {
-          managementMode -> confirmDeletion(timestamp)
+          managementMode -> action.item.historyRevision?.let { confirmDeletion(SnapshotDropTarget(timestamp, it)) }
 
           header is TimeNodeHeaderState.AddApk -> {
             parentFragmentManager.setFragmentResult(RESULT, bundleOf(LEFT to header.isLeft, TIMESTAMP to timestamp))
@@ -163,14 +164,14 @@ class TimeNodeBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<Time
     )
   }
 
-  private fun confirmDeletion(timestamp: Long) {
+  private fun confirmDeletion(target: SnapshotDropTarget) {
     val host = requireActivity()
     BaseAlertDialogBuilder(host)
       .setTitle(R.string.dialog_title_confirm_to_delete)
-      .setMessage(getString(R.string.dialog_message_confirm_to_delete, viewModel.formatTimestamp(timestamp)))
+      .setMessage(getString(R.string.dialog_message_confirm_to_delete, viewModel.formatTimestamp(target.timestamp)))
       .setNegativeButton(android.R.string.cancel, null)
       .setPositiveButton(R.string.dialog_action_delete) { _, _ ->
-        viewModel.delete(timestamp)
+        viewModel.delete(target)
       }
       .show()
   }
