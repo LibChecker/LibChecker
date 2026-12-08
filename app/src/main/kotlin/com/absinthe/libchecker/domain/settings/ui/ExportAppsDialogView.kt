@@ -103,13 +103,13 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
         context.getString(R.string.export_apps_success, state.count)
       }
 
-      is ExportAppsDialogState.Failed -> {
+      is ExportAppsDialogState.Incomplete -> {
         val reason = when {
           state.empty -> context.getString(R.string.export_apps_empty)
           state.reason != null -> context.getString(R.string.export_apps_failed, state.reason)
-          else -> ""
+          else -> context.getString(R.string.export_apps_cancelled)
         }
-        if (state.residual) listOf(reason, context.getString(R.string.export_apps_residual)).filter { it.isNotEmpty() }.joinToString("\n") else reason
+        reason + "\n" + context.getString(R.string.export_apps_residual)
       }
 
       ExportAppsDialogState.Cancelling -> context.getString(R.string.export_apps_cancelling)
@@ -126,7 +126,7 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
     }
     status.isVisible = status.text.isNotEmpty()
     when (state) {
-      ExportAppsDialogState.Ready, is ExportAppsDialogState.Failed -> {
+      ExportAppsDialogState.Ready, is ExportAppsDialogState.Incomplete -> {
         progressIndicator.isVisible = false
         progressIndicator.progress = 0
         exportButton.isEnabled = true

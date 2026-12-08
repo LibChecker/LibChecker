@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
 import com.absinthe.libchecker.domain.app.list.export.NoAppsToExport
-import com.absinthe.libchecker.domain.app.list.export.ResidualDocument
 import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState as State
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -33,20 +32,16 @@ class ExportAppsViewModel(private val export: ExportInstalledAppsToUriUseCase) :
     mutableState.value = State.Exporting(0)
     job = viewModelScope.launch {
       try {
-        val result = export.exportCreatedDocument(uri) { percent ->
+        val result = export.exportDocument(uri) { percent ->
           mutableState.update { if (it is State.Exporting) State.Exporting(percent) else it }
         }
         mutableState.value = State.Done(result.appCount, result.partialCount)
+      } catch (cancelled: CancellationException) {
+        mutableState.value = State.Incomplete(null, empty = false)
+        throw cancelled
       } catch (failure: Exception) {
-        val residual = failure.suppressed.any { it is ResidualDocument }
-        val cancelled = failure is CancellationException
-        mutableState.value = if (cancelled && !residual) {
-          State.Ready
-        } else {
-          Timber.w(failure, "Application export failed")
-          State.Failed(if (cancelled) null else failure.localizedMessage ?: failure.toString(), failure is NoAppsToExport, residual)
-        }
-        if (cancelled) throw failure
+        Timber.w(failure, "Application export failed")
+        mutableState.value = State.Incomplete(failure.localizedMessage ?: failure.toString(), failure is NoAppsToExport)
       }
     }
   }

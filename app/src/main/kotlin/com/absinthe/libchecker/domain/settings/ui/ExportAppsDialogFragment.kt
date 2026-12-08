@@ -30,7 +30,7 @@ class ExportAppsDialogFragment : BaseBottomSheetViewDialogFragment<ExportAppsDia
     viewLifecycleOwner.lifecycleScope.launch {
       viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         export.state.collect { state ->
-          isCancelable = state is ExportAppsDialogState.Done || state is ExportAppsDialogState.Failed || state == ExportAppsDialogState.Ready
+          isCancelable = state is ExportAppsDialogState.Done || state is ExportAppsDialogState.Incomplete || state == ExportAppsDialogState.Ready
           root.bind(state) { handleAction() }
         }
       }
@@ -39,7 +39,7 @@ class ExportAppsDialogFragment : BaseBottomSheetViewDialogFragment<ExportAppsDia
 
   private fun handleAction() {
     when (export.state.value) {
-      ExportAppsDialogState.Ready, is ExportAppsDialogState.Failed -> {
+      ExportAppsDialogState.Ready, is ExportAppsDialogState.Incomplete -> {
         export.choosing()
         if (!createDocumentLauncher.launchDocument(requireContext(), viewModel.buildInstalledAppsExportFileName())) {
           export.destination(null)

@@ -1,46 +1,45 @@
 package com.absinthe.libchecker.domain.app.list.export
 
 import android.net.Uri
+import java.io.File
 import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-interface ExportDocumentStore {
+fun interface ExportDocumentStore {
   fun open(uri: Uri): OutputStream
-  fun delete(uri: Uri): Boolean
 }
 
-internal class ResidualDocument(cause: Throwable) : Exception("Unable to delete incomplete document", cause)
 internal class NoAppsToExport : Exception()
 
-// Only for a fresh CreateDocument result. Closing the provider stream commits the file.
-internal suspend fun <T : Any> writeCreatedDocument(
+internal suspend fun <T : Any> writeStagedDocument(
+  cacheDirectory: () -> File,
   open: () -> OutputStream,
-  delete: () -> Boolean,
   write: suspend (OutputStream) -> T
 ): T {
   var committed: T? = null
   try {
     return withContext(Dispatchers.IO) {
-      open().use { stream ->
-        val result = write(stream)
-        currentCoroutineContext().ensureActive()
-        result
-      }.also { committed = it }
-    }
-  } catch (failure: Throwable) {
-    // Cancellation can race the dispatch back to the caller after a successful close.
-    committed?.let { return it }
-    withContext(NonCancellable + Dispatchers.IO) {
+      val archive = File.createTempFile("lcapps-", ".tmp", cacheDirectory())
       try {
-        check(delete())
-      } catch (cleanup: Exception) {
-        failure.addSuppressed(ResidualDocument(cleanup))
+        val result = archive.outputStream().use { write(it) }
+        archive.inputStream().use { input ->
+          currentCoroutineContext().ensureActive()
+          // CreateDocument can return an existing file. Once truncated, finish the copy
+          // even if cancellation arrives. Only the private staging file belongs to us.
+          open().use { output -> input.copyTo(output) }
+          committed = result
+        }
+        result
+      } finally {
+        archive.delete()
       }
     }
-    throw failure
+  } catch (cancelled: CancellationException) {
+    // Cancellation can race dispatch back to the caller after a successful close.
+    return committed ?: throw cancelled
   }
 }

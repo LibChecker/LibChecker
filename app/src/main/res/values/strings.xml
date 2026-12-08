@@ -155,7 +155,8 @@
   <string name="export_apps_webui_tip">Exported apps can be viewed on the WebUI</string>
   <string name="export_apps_partial">Exported %1$d apps. Some details were unavailable for %2$d apps.</string>
   <string name="export_apps_empty">There are no apps to export.</string>
-  <string name="export_apps_residual">An incomplete file may remain in the selected location.</string>
+  <string name="export_apps_cancelled">Export cancelled.</string>
+  <string name="export_apps_residual">Check the selected file. It may be empty or incomplete.</string>
   <string name="export_apps_cancelling">Cancelling export…</string>
   <string name="export_apps_icons">Saving app icons…</string>
   <string name="export_apps_reports">Collecting app details…</string>
