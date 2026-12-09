@@ -7,6 +7,7 @@
 - `foss` is the default flavor. `market` adds Google/Firebase integrations.
 - Version name/code come from `baseVersionName` plus git state in
   `build-logic/src/main/kotlin/Projects.kt`; build from a real git checkout.
+  Stable requires the exact base version tag to point to HEAD.
 - Keep `TYPESAFE_PROJECT_ACCESSORS` while `app/build.gradle.kts` uses
   `projects.hiddenApi`; trace warnings to their owner before changing build
   configuration.

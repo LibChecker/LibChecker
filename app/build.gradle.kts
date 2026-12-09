@@ -14,7 +14,6 @@ plugins {
   alias(libs.plugins.firebase.crashlytics)
   id("build-logic")
   id("res-opt")
-  id("stable-manifest")
 }
 
 val rulesBundleTestData = configurations.create("rulesBundleTestData") {
@@ -35,7 +34,7 @@ room3 {
   schemaDirectory("$projectDir/schemas")
 }
 
-setupAppModule {
+android {
   namespace = "com.absinthe.libchecker"
   testOptions.managedDevices.localDevices.create("coreApi29") {
     device = "Pixel 2"
@@ -91,19 +90,16 @@ setupAppModule {
     }
   }
 
+  configureChannelFlavors()
   productFlavors {
-    flavorDimensions += "channel"
-
-    create("foss") {
+    named("foss") {
       isDefault = true
-      dimension = flavorDimensions[0]
       buildConfigField("Boolean", "IS_FOSS", "true")
       configure<CrashlyticsExtension> {
         mappingFileUploadEnabled = false
       }
     }
-    create("market") {
-      dimension = flavorDimensions[0]
+    named("market") {
       // AGP 9.5 exposes no non-deprecated flavor/variant keepRules API.
       @Suppress("DEPRECATION")
       optimization {
@@ -140,7 +136,6 @@ setupAppModule {
   dependenciesInfo.includeInApk = false
 }
 
-registerDistributionApks()
 registerAppBoundaries(rulesBundleTestData)
 
 androidComponents {
@@ -156,8 +151,6 @@ androidComponents {
 }
 
 dependencies {
-  compileOnly(dependencies.project(":hidden-api"))
-
   implementation(projects.compat)
   implementation(libs.kotlinX.coroutines)
   implementation(platform(libs.koin.bom))
@@ -174,33 +167,18 @@ dependencies {
   implementation(libs.androidX.preference)
   implementation(libs.androidX.window)
   implementation(libs.bundles.androidX.lifecycle)
-  implementation(libs.bundles.androidX.room3)
+  implementation(libs.androidX.room3.runtime)
   implementation(libs.google.material)
-  implementation(libs.coil)
-  implementation(libs.coil.cacheControl)
-  implementation(libs.coil.network)
-  implementation(libs.coil.svg)
+  implementation(libs.bundles.coil)
   implementation(libs.square.okHttp)
   implementation(libs.square.okio)
-  implementation(libs.square.retrofit)
-  implementation(libs.square.retrofit.moshi)
+  implementation(libs.bundles.retrofit)
   implementation(libs.square.moshi)
   implementation(libs.google.protobuf.javaLite)
   implementation(libs.google.dexlib2)
   implementation(libs.rikka.refine.runtime)
   implementation(libs.bundles.zhaobozhen)
   implementation(libs.lc.rules)
-  add(rulesBundleTestData.name, libs.lc.rules)
-  ksp(libs.androidX.room3.compiler)
-  ksp(libs.androidX.appfunctions.compiler)
-
-  testImplementation(libs.archunit)
-  testImplementation(libs.junit)
-
-  androidTestImplementation(libs.androidX.room3.testing)
-  androidTestImplementation(libs.androidX.test.ext.junit)
-  androidTestImplementation(libs.androidX.test.runner)
-
   implementation(libs.aboutlibraries.core)
   implementation(libs.mpAndroidChart)
   implementation(libs.timber)
@@ -210,10 +188,19 @@ dependencies {
   implementation(libs.hiddenApiBypass)
   implementation(libs.commons.io)
   implementation(libs.commons.compress)
-
   implementation(libs.rikkax.borderview)
-
   implementation(libs.bundles.shizuku)
+
+  compileOnly(projects.hiddenApi)
+  ksp(libs.androidX.room3.compiler)
+  ksp(libs.androidX.appfunctions.compiler)
+
+  add(rulesBundleTestData.name, libs.lc.rules)
+  testImplementation(libs.archunit)
+  testImplementation(libs.junit)
+  androidTestImplementation(libs.androidX.room3.testing)
+  androidTestImplementation(libs.androidX.test.ext.junit)
+  androidTestImplementation(libs.androidX.test.runner)
 
   "marketCompileOnly"(fileTree("ohos"))
   "marketImplementation"(platform(libs.firebase.bom))

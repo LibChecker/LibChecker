@@ -5,6 +5,8 @@ import com.android.build.api.variant.BuiltArtifactsLoader
 import javax.inject.Inject
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
+import org.gradle.api.Task
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileSystemOperations
 import org.gradle.api.file.RegularFileProperty
@@ -13,15 +15,17 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 
-fun Project.registerDistributionApks() {
+internal fun Project.registerDistributionApks(metadata: TaskProvider<Task>) {
   val android = extensions.getByType<ApplicationExtension>()
   val components = extensions.getByType<ApplicationAndroidComponentsExtension>()
   components.onVariants(components.selector().withBuildType("release")) { variant ->
@@ -30,8 +34,12 @@ fun Project.registerDistributionApks() {
     val tools = components.sdkComponents.sdkDirectory.map { it.dir("build-tools/$buildToolsVersion") }
     val executable = if (System.getProperty("os.name").startsWith("Windows")) "zipalign.exe" else "zipalign"
     val apkSigning = variant.signingConfig
-    tasks.register<DistributionApk>("distribute${variant.name.replaceFirstChar { it.uppercase() }}") {
-      dependsOn("assemble${variant.name.replaceFirstChar { it.uppercase() }}")
+    val suffix = variant.name.replaceFirstChar { it.uppercase() }
+    val assemble = "assemble$suffix"
+    tasks.matching { it.name == assemble }.configureEach { dependsOn(metadata) }
+    tasks.register<DistributionApk>("distribute$suffix") {
+      dependsOn(assemble)
+      releaseInfo.from(metadata)
       apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
       loader.set(variant.artifacts.getBuiltArtifactsLoader())
       output.set(layout.buildDirectory.dir("outputs/distribution/${variant.name}"))
@@ -41,29 +49,46 @@ fun Project.registerDistributionApks() {
       alias.set(signing.keyAlias)
       storePassword.set(signing.storePassword)
       keyPassword.set(signing.keyPassword)
-      signingFlags.addAll(apkSigning.enableV1Signing.zip(apkSigning.enableV2Signing) { v1, v2 ->
-        listOf("--v1-signing-enabled", v1.toString(), "--v2-signing-enabled", v2.toString())
-      })
-      signingFlags.addAll(apkSigning.enableV3Signing.zip(apkSigning.enableV4Signing) { v3, v4 ->
-        listOf("--v3-signing-enabled", v3.toString(), "--v4-signing-enabled", v4.toString())
-      })
+      signingFlags.addAll(
+        apkSigning.enableV1Signing.zip(apkSigning.enableV2Signing) { v1, v2 ->
+          listOf("--v1-signing-enabled", v1.toString(), "--v2-signing-enabled", v2.toString())
+        }
+      )
+      signingFlags.addAll(
+        apkSigning.enableV3Signing.zip(apkSigning.enableV4Signing) { v3, v4 ->
+          listOf("--v3-signing-enabled", v3.toString(), "--v4-signing-enabled", v4.toString())
+        }
+      )
     }
   }
 }
 
 @DisableCachingByDefault(because = "Produces locally signed distribution APKs")
 abstract class DistributionApk : DefaultTask() {
+  @get:InputFiles abstract val releaseInfo: ConfigurableFileCollection
+
   @get:InputDirectory abstract val apkDirectory: DirectoryProperty
+
   @get:Internal abstract val loader: Property<BuiltArtifactsLoader>
+
   @get:InputFile abstract val zipalign: RegularFileProperty
+
   @get:InputFile abstract val apkSigner: RegularFileProperty
+
   @get:InputFile abstract val keyStore: RegularFileProperty
+
   @get:Input abstract val alias: Property<String>
+
   @get:Internal abstract val storePassword: Property<String>
+
   @get:Internal abstract val keyPassword: Property<String>
+
   @get:Input abstract val signingFlags: ListProperty<String>
+
   @get:OutputDirectory abstract val output: DirectoryProperty
+
   @get:Inject abstract val exec: ExecOperations
+
   @get:Inject abstract val fs: FileSystemOperations
 
   @TaskAction
@@ -72,6 +97,7 @@ abstract class DistributionApk : DefaultTask() {
     val staged = temporaryDir.resolve("distribution")
     fs.sync {
       from(apkDirectory)
+      from(releaseInfo)
       exclude("**/*.apk", "**/*.idsig")
       into(staged)
     }

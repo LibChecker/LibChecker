@@ -16,36 +16,35 @@ import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import org.gradle.work.DisableCachingByDefault
 
-private fun Configuration.checkedGraph(app: Boolean, foss: Boolean, runtime: Boolean) =
-  incoming.resolutionResult.rootComponent.map { root ->
-    val visited = mutableSetOf(root.id)
-    val queue = ArrayDeque<Pair<ResolvedComponentResult, String>>()
-    queue.add(root to root.id.displayName)
-    while (queue.isNotEmpty()) {
-      val (parent, path) = queue.removeFirst()
-      for (dependency in parent.dependencies) {
-        check(dependency is ResolvedDependencyResult) { "Unresolved dependency via $path: $dependency" }
-        val child = dependency.selected
-        val id = child.id
-        if (!visited.add(id)) continue
-        val route = "$path -> ${id.displayName}"
-        if (id is ProjectComponentIdentifier) {
-          check(app || id.projectPath != ":app") { "ARCH-003 Library depends on product: $route" }
-          check(!app || !runtime || id.projectPath != ":hidden-api") { "ARCH-003 Compile-only stubs at runtime: $route" }
-        }
-        if (foss && id is ModuleComponentIdentifier) {
-          check(id.group !in setOf("com.google.firebase", "com.google.android.gms")) { "ARCH-005 Market dependency in FOSS: $route" }
-        }
-        queue.add(child to route)
+private fun Configuration.checkedGraph(app: Boolean, foss: Boolean, runtime: Boolean) = incoming.resolutionResult.rootComponent.map { root ->
+  val visited = mutableSetOf(root.id)
+  val queue = ArrayDeque<Pair<ResolvedComponentResult, String>>()
+  queue.add(root to root.id.displayName)
+  while (queue.isNotEmpty()) {
+    val (parent, path) = queue.removeFirst()
+    for (dependency in parent.dependencies) {
+      check(dependency is ResolvedDependencyResult) { "Unresolved dependency via $path: $dependency" }
+      val child = dependency.selected
+      val id = child.id
+      if (!visited.add(id)) continue
+      val route = "$path -> ${id.displayName}"
+      if (id is ProjectComponentIdentifier) {
+        check(app || id.projectPath != ":app") { "ARCH-003 Library depends on product: $route" }
+        check(!app || !runtime || id.projectPath != ":hidden-api") { "ARCH-003 Compile-only stubs at runtime: $route" }
       }
-    }
-    if (app && !runtime) {
-      check(visited.filterIsInstance<ProjectComponentIdentifier>().any { it.projectPath == ":hidden-api" }) {
-        "ARCH-003 Missing compile-time hidden API stubs"
+      if (foss && id is ModuleComponentIdentifier) {
+        check(id.group !in setOf("com.google.firebase", "com.google.android.gms")) { "ARCH-005 Market dependency in FOSS: $route" }
       }
+      queue.add(child to route)
     }
-    visited.map { it.displayName }.sorted()
   }
+  if (app && !runtime) {
+    check(visited.filterIsInstance<ProjectComponentIdentifier>().any { it.projectPath == ":hidden-api" }) {
+      "ARCH-003 Missing compile-time hidden API stubs"
+    }
+  }
+  visited.map { it.displayName }.sorted()
+}
 
 @DisableCachingByDefault(because = "Validates resolved graphs and asset ownership without producing files")
 abstract class CheckArchitecture : DefaultTask() {
@@ -94,10 +93,12 @@ fun Project.registerAppBoundaries(bundle: Configuration) {
     val directories = requireNotNull(variant.sources.assets).all
     verify.configure {
       graphs.addAll(compile)
-      graphs.addAll(runtime.zip(expected) { graph, rules ->
-        check(rules in graph) { "ARCH-004 $name must use the tested Rules component $rules" }
-        graph
-      })
+      graphs.addAll(
+        runtime.zip(expected) { graph, rules ->
+          check(rules in graph) { "ARCH-004 $name must use the tested Rules component $rules" }
+          graph
+        }
+      )
       assets.from(directories)
     }
   }

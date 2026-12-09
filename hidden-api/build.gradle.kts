@@ -3,7 +3,7 @@ plugins {
   id("build-logic")
 }
 
-setupLibraryModule {
+android {
   namespace = "com.absinthe.libchecker.hidden_api"
   enableKotlin = false
 }

@@ -4,11 +4,11 @@ plugins {
 
 android {
   namespace = "com.absinthe.libchecker.macrobenchmark"
-  compileSdk = 37
+  compileSdk = AndroidSdk.compileSdk
 
   defaultConfig {
-    minSdk = 26
-    targetSdk = 37
+    minSdk = AndroidSdk.minSdk
+    targetSdk = AndroidSdk.targetSdk
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -24,15 +24,7 @@ android {
     }
   }
 
-  flavorDimensions += "channel"
-  productFlavors {
-    create("foss") {
-      dimension = "channel"
-    }
-    create("market") {
-      dimension = "channel"
-    }
-  }
+  configureChannelFlavors()
 }
 
 dependencies {

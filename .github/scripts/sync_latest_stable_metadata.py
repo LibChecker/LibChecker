@@ -75,13 +75,20 @@ def latest_stable_metadata(release, args):
   return build_metadata(metadata_args)
 
 
-def sync_latest_stable(output, args, release=None):
+def pending_stable_updates(outputs, args, release=None):
   release = release or load_json_url(RELEASES_URL)
-  if current_stable_version(output) == release["tag_name"]:
-    return False
+  pending = [path for path in outputs if current_stable_version(path) != release["tag_name"]]
+  if not pending:
+    return {}
+  metadata = latest_stable_metadata(release, args)
+  return dict.fromkeys(pending, metadata)
 
-  Path(output).write_text(json.dumps(latest_stable_metadata(release, args), indent=2) + "\n")
-  return True
+
+def sync_latest_stable(output, args, release=None):
+  updates = pending_stable_updates([Path(output)], args, release)
+  for path, metadata in updates.items():
+    path.write_text(json.dumps(metadata, indent=2) + "\n")
+  return bool(updates)
 
 
 def parse_args():
