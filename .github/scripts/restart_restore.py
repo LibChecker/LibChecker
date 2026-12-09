@@ -89,6 +89,19 @@ def verify_managed(api):
                 return
             time.sleep(2)
         raise RuntimeError(f"Failed to boot {image.stem}")
+    except Exception:
+        # Capture failures before the disposable emulator and its crash buffers disappear.
+        try:
+            logs = subprocess.check_output(
+                ["adb", "-s", serial, "logcat", "-d", "-b", "crash", "-b", "system",
+                 "-b", "events", "-b", "main", "AndroidRuntime:E", "DEBUG:F", "ActivityManager:I",
+                 "am_anr:I", "am_crash:I", "am_kill:I", "TestRunner:I", "*:S"],
+                text=True, errors="replace", timeout=15,
+            )
+            print("\n".join(logs.splitlines()[-300:]))
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not collect emulator logs: {error}")
+        raise
     finally:
         process.terminate()
         process.wait(timeout=30)
