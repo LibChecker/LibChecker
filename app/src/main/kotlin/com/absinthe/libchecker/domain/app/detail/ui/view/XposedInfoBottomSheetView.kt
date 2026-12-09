@@ -16,6 +16,7 @@ import androidx.core.view.marginStart
 import androidx.core.view.marginTop
 import coil3.load
 import coil3.request.crossfade
+import coil3.request.error as errorDrawable
 import coil3.request.placeholder
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoAction
@@ -215,7 +216,7 @@ class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(cont
         } else {
           load(packageInfo) {
             placeholder(AppIconPlaceholder.resourceId)
-            error(AppIconPlaceholder.resourceId)
+            errorDrawable(AppIconPlaceholder.resourceId)
             crossfade(false)
           }
         }
