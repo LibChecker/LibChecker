@@ -9,8 +9,8 @@ import time
 
 
 def verify(serial):
-    def adb(*args):
-        return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=120)
+    def adb(*args, timeout=120):
+        return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=timeout)
 
     package = "com.absinthe.libchecker.debug"
     if not re.fullmatch(r"emulator-\d+", serial) or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
@@ -22,16 +22,18 @@ def verify(serial):
         apk, = (root / variant).glob("*.apk")
         adb("install", "--no-streaming", "-t", str(apk))
 
-    def run(selector, *arguments):
+    def run(selector, *arguments, timeout=120):
         result = adb(
             "shell", "am", "instrument", "-w", "-r", "-e", "freshEmulatorRestore", "true",
             *arguments,
             "-e", "class", f"com.absinthe.libchecker.{selector}", f"{package}.test/androidx.test.runner.AndroidJUnitRunner",
+            timeout=timeout,
         )
         if "OK (1 test)" not in result or "INSTRUMENTATION_STATUS_CODE: 0" not in result:
             raise RuntimeError(result)
 
-    run("domain.home.HomeSearchJourneyTest#searchOpensMatchingDetailAndBackRestoresResult")
+    # Allow five minutes for an advancing cold scan, three one-minute UI waits and runner overhead.
+    run("domain.home.HomeSearchJourneyTest#searchOpensMatchingDetailAndBackRestoresResult", timeout=540)
     run("domain.app.detail.ui.AppDetailIntentInstrumentedTest#permissionMenuOpensScannedReferenceAndReturnsToFilteredSource")
     if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 31:
         analyze = "utils.extensions.ComposeResourcesApkSetTest#openingApksShowsSplitLibraryAndMatchedRule"
