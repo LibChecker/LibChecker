@@ -13,3 +13,12 @@ plugins {
   alias(libs.plugins.firebase.crashlytics) apply false
   id("build-logic")
 }
+
+spotless {
+  kotlin {
+    target("src/**/*.kt", "build-logic/src/**/*.kt", "macrobenchmark/src/**/*.kt")
+  }
+  kotlinGradle {
+    target("*.gradle.kts", "build-logic/*.gradle.kts", "macrobenchmark/*.gradle.kts")
+  }
+}

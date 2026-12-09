@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - master
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+.[0-9]+'
     paths-ignore:
       - '.idea/**'
       - '.gitattributes'
@@ -33,16 +36,21 @@ on:
     - cron: '23 19 * * *'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
   
 jobs:
   check:
+    if: github.event.deleted != true
+    outputs:
+      distribute: ${{ !inputs.verify_only && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') && github.repository == 'LibChecker/LibChecker' }}
     name: Check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
       - uses: actions/setup-java@v6
         with:
           distribution: 'zulu'
@@ -52,16 +60,21 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Test workflow scripts
         run: python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py'
+      - name: Test publication queue and signing gates
+        run: ruby .github/scripts/test_publication_workflow.rb
+      - name: Test Gradle release tag transitions
+        run: python3 .github/scripts/test_release_tags.py
       - run: ./gradlew --non-interactive spotlessCheck :app:checkArchitectureBoundaries
 
   unit:
+    if: github.event.deleted != true
     name: JVM tests and coverage
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '2' }}
       - uses: actions/setup-java@v6
         with:
           distribution: zulu
@@ -83,6 +96,7 @@ jobs:
             app/build/reports/coverage/
 
   android-core:
+    if: github.event.deleted != true
     name: Android core tests (API ${{ matrix.api }})
     strategy:
       fail-fast: false
@@ -94,6 +108,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
       - uses: actions/setup-java@v6
         with:
           distribution: zulu
@@ -139,6 +155,7 @@ jobs:
             app/build/reports/androidTests/managedDevice/
 
   build:
+    needs: check
     if: github.event_name != 'schedule'
     name: Build (${{ matrix.flavor }})
     runs-on: ubuntu-latest
@@ -168,35 +185,40 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      - name: Detect dev version
-        id: version-check
-        run: |
-          base_version=$(grep 'const val baseVersionName' build-logic/src/main/kotlin/Projects.kt | sed 's/.*"\(.*\)".*/\1/')
-          if git tag -l "$base_version" | grep -q .; then
-            echo "is_dev=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "is_dev=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Write sign info
-        if: inputs.verify_only != true && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'LibChecker/LibChecker'
-        run: |
-          if [ ! -z "${{ secrets.SIGNING_KEY }}" ]; then
-            echo releaseStorePassword='${{ secrets.KEY_STORE_PASSWORD }}' >> gradle.properties
-            echo releaseKeyAlias='${{ secrets.ALIAS }}' >> gradle.properties
-            echo releaseKeyPassword='${{ secrets.KEY_PASSWORD }}' >> gradle.properties
-            echo releaseStoreFile='${{ github.workspace }}/key.jks' >> gradle.properties
-            echo ${{ secrets.SIGNING_KEY }} | base64 --decode > ${{ github.workspace }}/key.jks
-          fi
-      - name: Clean build
-        if: steps.version-check.outputs.is_dev == 'false'
-        run: ./gradlew --non-interactive clean
-      - name: Build with Gradle
+      - name: Build and verify release APK
+        shell: bash
+        env:
+          DISTRIBUTE: ${{ needs.check.outputs.distribute }}
+          SIGNING_KEY: ${{ needs.check.outputs.distribute == 'true' && secrets.SIGNING_KEY || '' }}
+          ORG_GRADLE_PROJECT_releaseStorePassword: ${{ needs.check.outputs.distribute == 'true' && secrets.KEY_STORE_PASSWORD || '' }}
+          ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ needs.check.outputs.distribute == 'true' && secrets.ALIAS || '' }}
+          ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ needs.check.outputs.distribute == 'true' && secrets.KEY_PASSWORD || '' }}
         run: |
           args=()
-          if [[ "${{ matrix.flavor }}" == market && ("${{ inputs.verify_only }}" == true || "${{ github.repository }}" != LibChecker/LibChecker || "${{ github.event_name }}" == pull_request) ]]; then
-            args+=(-x :app:uploadCrashlyticsMappingFileMarketRelease)
+          verify=()
+          if [[ "$DISTRIBUTE" == true ]]; then
+            : "${SIGNING_KEY:?}" "${ORG_GRADLE_PROJECT_releaseStorePassword:?}" "${ORG_GRADLE_PROJECT_releaseKeyAlias:?}" "${ORG_GRADLE_PROJECT_releaseKeyPassword:?}"
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              args+=("-PpublicationTag=$GITHUB_REF_NAME")
+            fi
+            export ORG_GRADLE_PROJECT_releaseStoreFile="$RUNNER_TEMP/release.jks"
+            trap 'rm -f "$ORG_GRADLE_PROJECT_releaseStoreFile"' EXIT
+            (umask 077 && printf '%s' "$SIGNING_KEY" | base64 --decode > "$ORG_GRADLE_PROJECT_releaseStoreFile")
+            unset SIGNING_KEY
+            verify+=(--publication)
+            task=${{ matrix.distribution_task }}
+            directory=${{ matrix.apk_path }}
+            info="$directory/release-info.json"
+          else
+            task=${{ matrix.assemble_task }}
+            directory=app/build/outputs/apk/${{ matrix.flavor }}/release
+            info=app/build/outputs/release-info.json
+            if [[ "${{ matrix.flavor }}" == market ]]; then
+              args+=(-x :app:uploadCrashlyticsMappingFileMarketRelease)
+            fi
           fi
-          ./gradlew --non-interactive ${{ !inputs.verify_only && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker' && matrix.distribution_task || matrix.assemble_task }} "${args[@]}"
+          ./gradlew --non-interactive "$task" "${args[@]}"
+          python3 .github/scripts/read_apk_info.py "$directory" "${{ matrix.flavor }}" --info "$info" "${verify[@]}"
       - name: Upload R8 configuration analyzer report
         if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
@@ -205,23 +227,27 @@ jobs:
           path: app/build/outputs/mapping/${{ matrix.flavor }}Release/configanalyzer.html
           if-no-files-found: error
       - name: Upload built APK
-        if: success() && !inputs.verify_only && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
+        if: success() && needs.check.outputs.distribute == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ github.workspace }}/${{ matrix.apk_path }}
+          if-no-files-found: error
       - name: Upload mappings
-        if: success() && !inputs.verify_only && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && matrix.flavor == 'market'
+        if: success() && needs.check.outputs.distribute == 'true' && matrix.flavor == 'market'
         uses: actions/upload-artifact@v7
         with:
           name: mappings
           path: "app/build/outputs/mapping/marketRelease"
 
   publish:
+    concurrency:
+      group: libchecker-assets-publish
+      queue: max
     name: Publish artifacts
     runs-on: ubuntu-latest
     needs: [check, unit, android-core, build]
-    if: success() && !inputs.verify_only && github.event_name != 'schedule' && github.event_name != 'pull_request' && github.repository == 'LibChecker/LibChecker'
+    if: success() && needs.check.outputs.distribute == 'true'
 
     steps:
       - uses: actions/checkout@v7
@@ -235,19 +261,34 @@ jobs:
         with:
           name: Market
           path: artifacts/market
-      - name: Set apk path
-        id: apk-path
-        run: |
-          foss_path=$(find artifacts/foss -name '*.apk' -type f | head -1)
-          echo "foss_path=$foss_path" >> $GITHUB_OUTPUT
-          market_path=$(find artifacts/market -name '*.apk' -type f | head -1)
-          echo "market_path=$market_path" >> $GITHUB_OUTPUT
-      - name: Read APK info
-        id: apk-info
+      - name: Checkout assets main branch
+        uses: actions/checkout@v7
+        with:
+          repository: LibChecker/assets
+          ref: main
+          path: assets-main
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          fetch-depth: 1
+      - name: Prepare assets ci worktree
+        run: bash .github/scripts/prepare_assets_worktree.sh
+      - name: Verify APK pair and prepare both assets branches
+        id: assets
         env:
-          FOSS_FILE: ${{ steps.apk-path.outputs.foss_path }}
-          MARKET_FILE: ${{ steps.apk-path.outputs.market_path }}
-        run: python3 .github/scripts/read_apk_info.py
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare_release_assets.py
+      - name: Generate APK size charts
+        working-directory: assets-main
+        run: |
+          if ! python3 "${{ github.workspace }}/.github/scripts/generate_apk_size_chart.py" \
+            --repository . \
+            --output apk-size-history-light.svg \
+            --dark-output apk-size-history-dark.svg \
+            --pending-commit "$GITHUB_SHA" \
+            --pending-date "$(git -C "${{ github.workspace }}" show -s --format=%cs "$GITHUB_SHA")"; then
+            echo "::warning::QuickChart unavailable; keeping previous APK size charts"
+          fi
+      - name: Publish both assets branches atomically
+        run: bash .github/scripts/publish_assets.sh
       - name: Build Telegram caption
         id: telegram-caption
         if: success() && github.ref == 'refs/heads/master'
@@ -263,7 +304,7 @@ jobs:
         env:
           CHANNEL_ID: ${{ secrets.TELEGRAM_TO }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          MARKET_FILE: ${{ steps.apk-path.outputs.market_path }}
+          MARKET_FILE: ${{ steps.assets.outputs.market_path }}
           TELEGRAM_CAPTION_JSON: ${{ steps.telegram-caption.outputs.json }}
         run: |
           MEDIA_JSON=$(python3 .github/scripts/build_telegram_payload.py --mode media-group)
@@ -271,167 +312,6 @@ jobs:
             -F "chat_id=${CHANNEL_ID}" \
             -F "media=${MEDIA_JSON}" \
             -F marketRelease="@$MARKET_FILE"
-      - name: Checkout assets ci branch
-        uses: actions/checkout@v7
-        with:
-          repository: LibChecker/assets
-          ref: ci
-          path: assets-ci
-          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-      - name: Update assets ci branch
-        env:
-          FOSS_FILE: ${{ github.workspace }}/${{ steps.apk-path.outputs.foss_path }}
-          MARKET_FILE: ${{ github.workspace }}/${{ steps.apk-path.outputs.market_path }}
-          APK_VERSION_NAME: ${{ steps.apk-info.outputs.version-name }}
-          APK_VERSION_CODE: ${{ steps.apk-info.outputs.version-code }}
-          MARKET_APK_VERSION_NAME: ${{ steps.apk-info.outputs.market-version-name }}
-          MARKET_APK_VERSION_CODE: ${{ steps.apk-info.outputs.market-version-code }}
-          BASE_VERSION_NAME: ${{ steps.apk-info.outputs.base-version-name }}
-          FOSS_RELEASE_APK_FILE_NAME: LibChecker-${{ steps.apk-info.outputs.version-name }}-${{ steps.apk-info.outputs.version-code }}-foss-release.apk
-          MARKET_RELEASE_APK_FILE_NAME: LibChecker-${{ steps.apk-info.outputs.market-version-name }}-${{ steps.apk-info.outputs.market-version-code }}-market-release.apk
-          TARGET_SDK_VERSION: ${{ steps.apk-info.outputs.target-sdk-version }}
-          MIN_SDK_VERSION: ${{ steps.apk-info.outputs.min-sdk-version }}
-          COMPILE_SDK_VERSION: ${{ steps.apk-info.outputs.compile-sdk-version }}
-          APK_FILE_SIZE: ${{ steps.apk-info.outputs.file-size }}
-          MARKET_APK_FILE_SIZE: ${{ steps.apk-info.outputs.market-file-size }}
-          IS_STABLE: ${{ steps.apk-info.outputs.is-stable }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          cd ${{ github.workspace }}/assets-ci
-
-          cp -f "$FOSS_FILE" ./app-release.apk
-          cp -f "$MARKET_FILE" ./app-market-release.apk
-          python3 "${{ github.workspace }}/.github/scripts/write_assets_metadata.py" \
-            --output ci.json \
-            --version "$APK_VERSION_NAME" \
-            --version-code "$APK_VERSION_CODE" \
-            --target "$TARGET_SDK_VERSION" \
-            --min "$MIN_SDK_VERSION" \
-            --compile "$COMPILE_SDK_VERSION" \
-            --package-size "$APK_FILE_SIZE" \
-            --link "https://gh.absinthe.life/github.com/LibChecker/assets/raw/refs/heads/ci/app-release.apk" \
-            --market-version "$MARKET_APK_VERSION_NAME" \
-            --market-version-code "$MARKET_APK_VERSION_CODE" \
-            --market-package-size "$MARKET_APK_FILE_SIZE" \
-            --market-link "https://gh.absinthe.life/github.com/LibChecker/assets/raw/refs/heads/ci/app-market-release.apk"
-
-          if [ "$IS_STABLE" = "true" ]; then
-            python3 "${{ github.workspace }}/.github/scripts/write_assets_metadata.py" \
-              --output stable.json \
-              --version "$BASE_VERSION_NAME" \
-              --version-code "$APK_VERSION_CODE" \
-              --target "$TARGET_SDK_VERSION" \
-              --min "$MIN_SDK_VERSION" \
-              --compile "$COMPILE_SDK_VERSION" \
-              --package-size "$APK_FILE_SIZE" \
-              --link "https://gh.absinthe.life/github.com/LibChecker/LibChecker/releases/download/$BASE_VERSION_NAME/$FOSS_RELEASE_APK_FILE_NAME" \
-              --note "https://github.com/LibChecker/LibChecker/releases" \
-              --market-version "$BASE_VERSION_NAME" \
-              --market-version-code "$MARKET_APK_VERSION_CODE" \
-              --market-package-size "$MARKET_APK_FILE_SIZE" \
-              --market-link "https://gh.absinthe.life/github.com/LibChecker/LibChecker/releases/download/$BASE_VERSION_NAME/$MARKET_RELEASE_APK_FILE_NAME"
-          else
-            python3 "${{ github.workspace }}/.github/scripts/sync_latest_stable_metadata.py" \
-              --output stable.json \
-              --target "$TARGET_SDK_VERSION" \
-              --min "$MIN_SDK_VERSION" \
-              --compile "$COMPILE_SDK_VERSION"
-          fi
-
-          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add app-release.apk app-market-release.apk ci.json stable.json
-          if git diff --cached --quiet; then
-            echo "No assets ci changes"
-          else
-            git commit -m "Update APK assets"
-            git push origin HEAD:ci
-          fi
-      - name: Checkout assets main branch
-        uses: actions/checkout@v7
-        with:
-          repository: LibChecker/assets
-          ref: main
-          path: assets-main
-          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          fetch-depth: 0
-      - name: Update assets main branch
-        env:
-          APK_VERSION_NAME: ${{ steps.apk-info.outputs.version-name }}
-          APK_VERSION_CODE: ${{ steps.apk-info.outputs.version-code }}
-          MARKET_APK_VERSION_NAME: ${{ steps.apk-info.outputs.market-version-name }}
-          MARKET_APK_VERSION_CODE: ${{ steps.apk-info.outputs.market-version-code }}
-          BASE_VERSION_NAME: ${{ steps.apk-info.outputs.base-version-name }}
-          FOSS_RELEASE_APK_FILE_NAME: LibChecker-${{ steps.apk-info.outputs.version-name }}-${{ steps.apk-info.outputs.version-code }}-foss-release.apk
-          MARKET_RELEASE_APK_FILE_NAME: LibChecker-${{ steps.apk-info.outputs.market-version-name }}-${{ steps.apk-info.outputs.market-version-code }}-market-release.apk
-          TARGET_SDK_VERSION: ${{ steps.apk-info.outputs.target-sdk-version }}
-          MIN_SDK_VERSION: ${{ steps.apk-info.outputs.min-sdk-version }}
-          COMPILE_SDK_VERSION: ${{ steps.apk-info.outputs.compile-sdk-version }}
-          APK_FILE_SIZE: ${{ steps.apk-info.outputs.file-size }}
-          MARKET_APK_FILE_SIZE: ${{ steps.apk-info.outputs.market-file-size }}
-          IS_STABLE: ${{ steps.apk-info.outputs.is-stable }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          cd ${{ github.workspace }}/assets-main
-
-          python3 "${{ github.workspace }}/.github/scripts/write_assets_metadata.py" \
-            --output ci.json \
-            --version "$APK_VERSION_NAME" \
-            --version-code "$APK_VERSION_CODE" \
-            --target "$TARGET_SDK_VERSION" \
-            --min "$MIN_SDK_VERSION" \
-            --compile "$COMPILE_SDK_VERSION" \
-            --package-size "$APK_FILE_SIZE" \
-            --link "https://gh.absinthe.life/github.com/LibChecker/assets/raw/refs/heads/ci/app-release.apk" \
-            --market-version "$MARKET_APK_VERSION_NAME" \
-            --market-version-code "$MARKET_APK_VERSION_CODE" \
-            --market-package-size "$MARKET_APK_FILE_SIZE" \
-            --market-link "https://gh.absinthe.life/github.com/LibChecker/assets/raw/refs/heads/ci/app-market-release.apk"
-
-          if [ "$IS_STABLE" = "true" ]; then
-            python3 "${{ github.workspace }}/.github/scripts/write_assets_metadata.py" \
-              --output stable.json \
-              --version "$BASE_VERSION_NAME" \
-              --version-code "$APK_VERSION_CODE" \
-              --target "$TARGET_SDK_VERSION" \
-              --min "$MIN_SDK_VERSION" \
-              --compile "$COMPILE_SDK_VERSION" \
-              --package-size "$APK_FILE_SIZE" \
-              --link "https://gh.absinthe.life/github.com/LibChecker/LibChecker/releases/download/$BASE_VERSION_NAME/$FOSS_RELEASE_APK_FILE_NAME" \
-              --note "https://github.com/LibChecker/LibChecker/releases" \
-              --market-version "$BASE_VERSION_NAME" \
-              --market-version-code "$MARKET_APK_VERSION_CODE" \
-              --market-package-size "$MARKET_APK_FILE_SIZE" \
-              --market-link "https://gh.absinthe.life/github.com/LibChecker/LibChecker/releases/download/$BASE_VERSION_NAME/$MARKET_RELEASE_APK_FILE_NAME"
-          else
-            python3 "${{ github.workspace }}/.github/scripts/sync_latest_stable_metadata.py" \
-              --output stable.json \
-              --target "$TARGET_SDK_VERSION" \
-              --min "$MIN_SDK_VERSION" \
-              --compile "$COMPILE_SDK_VERSION"
-          fi
-
-          if ! python3 "${{ github.workspace }}/.github/scripts/generate_apk_size_chart.py" \
-            --repository . \
-            --output apk-size-history-light.svg \
-            --dark-output apk-size-history-dark.svg \
-            --pending-commit "$GITHUB_SHA" \
-            --pending-date "$(git -C "${{ github.workspace }}" show -s --format=%cs "$GITHUB_SHA")"; then
-            echo "::warning::QuickChart unavailable; keeping previous APK size charts"
-          fi
-
-          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add ci.json stable.json
-          for chart in apk-size-history-light.svg apk-size-history-dark.svg; do
-            [ -f "$chart" ] && git add "$chart"
-          done
-          if git diff --cached --quiet; then
-            echo "No assets main changes"
-          else
-            git commit -m "Update APK metadata"
-            git push origin HEAD:main
-          fi
 
   skipped:
     runs-on: ubuntu-latest

@@ -3,22 +3,14 @@ plugins {
   id("build-logic")
 }
 
-setupLibraryModule {
+android {
   namespace = "com.absinthe.libchecker.compat"
 
   defaultConfig {
-    minSdk = 26
+    minSdk = AndroidSdk.minSdk
   }
 
-  flavorDimensions += "channel"
-  productFlavors {
-    create("foss") {
-      dimension = flavorDimensions[0]
-    }
-    create("market") {
-      dimension = flavorDimensions[0]
-    }
-  }
+  configureChannelFlavors()
 }
 
 registerLibraryBoundaries()

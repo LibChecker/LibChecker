@@ -3,34 +3,37 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
-import org.gradle.api.Task
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.InputFile
-import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
-import org.gradle.api.tasks.TaskProvider
+import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.named
+import org.gradle.kotlin.dsl.register
+import org.jetbrains.kotlin.gradle.tooling.BuildKotlinToolingMetadataTask
 
-fun Project.includeKotlinToolingMetadataInApk() {
-  plugins.withId("com.android.application") {
-    val metadataTask = getKotlinToolingMetadataTaskProvider()
-    val androidComponents = extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
-
-    androidComponents.onVariants { variant ->
+internal fun Project.includeKotlinToolingMetadataInApk() {
+  val name = BuildKotlinToolingMetadataTask.defaultTaskName
+  val metadata = if (name in tasks.names) {
+    tasks.named<BuildKotlinToolingMetadataTask>(name)
+  } else {
+    tasks.register<BuildKotlinToolingMetadataTask.FromKotlinExtension>(name) {
+      group = "build"
+      description = "Build metadata json file containing information about the used Kotlin tooling"
+    }
+  }
+  extensions.configure<ApplicationAndroidComponentsExtension> {
+    onVariants { variant ->
       if (!variant.debuggable) {
         val capName = variant.name.replaceFirstChar { it.uppercaseChar() }
-
-        val appendTask = tasks.register(
-          "include${capName}KotlinToolingMetadataInApk",
-          CopyKotlinToolingMetadataForApkTask::class.java
+        val appendTask = tasks.register<CopyKotlinToolingMetadataForApkTask>(
+          "include${capName}KotlinToolingMetadataInApk"
         ) {
-          dependsOn(metadataTask)
-          inputFile.set(layout.buildDirectory.file("kotlinToolingMetadata/kotlin-tooling-metadata.json"))
+          inputFile.fileProvider(metadata.map { it.outputFile })
         }
-
         variant.artifacts
           .forScope(ScopedArtifacts.Scope.PROJECT)
           .use(appendTask)
@@ -40,17 +43,8 @@ fun Project.includeKotlinToolingMetadataInApk() {
   }
 }
 
-@Suppress("UNCHECKED_CAST")
-private fun Project.getKotlinToolingMetadataTaskProvider(): TaskProvider<out Task> {
-  val holder = Class.forName("org.jetbrains.kotlin.gradle.tooling.BuildKotlinToolingMetadataTaskKt")
-  val getter = holder.getDeclaredMethod("getBuildKotlinToolingMetadataTask", Project::class.java)
-  getter.isAccessible = true
-  return getter.invoke(null, this) as TaskProvider<out Task>
-}
-
 abstract class CopyKotlinToolingMetadataForApkTask : DefaultTask() {
   @get:InputFile
-  @get:Optional
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract val inputFile: RegularFileProperty
 
@@ -60,12 +54,6 @@ abstract class CopyKotlinToolingMetadataForApkTask : DefaultTask() {
   @TaskAction
   fun run() {
     val input = inputFile.get().asFile
-    val outputDir = outputDirectory.get().asFile
-    outputDir.mkdirs()
-    if (!input.isFile) {
-      return
-    }
-    val output = outputDirectory.file("kotlin-tooling-metadata.json").get().asFile
-    input.copyTo(output, overwrite = true)
+    input.copyTo(outputDirectory.file(input.name).get().asFile, overwrite = true)
   }
 }

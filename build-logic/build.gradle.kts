@@ -12,10 +12,6 @@ gradlePlugin {
       id = "res-opt"
       implementationClass = "ResoptPlugin"
     }
-    create("stable-manifest") {
-      id = "stable-manifest"
-      implementationClass = "StableManifestPlugin"
-    }
   }
 }
 
