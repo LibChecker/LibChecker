@@ -70,6 +70,7 @@ def require_architecture_tests(suites):
             "rejectsDomainDatabaseDependencies",
             "rejectsInfrastructureAndCrossSliceUiDependencies",
             "detectsRoomBackupAccessFromController",
+            "rejectsBackupEngineLifecycleDependencies",
             "rejectsIoDispatcherInUi",
         },
         "data.rules.RuleBundleStoreTest": {"publishedBundleOwnsExactlyOneDatabaseAndMetadata"},

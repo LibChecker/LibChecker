@@ -1,0 +1,303 @@
+package com.absinthe.libchecker.domain.snapshot.backup.ui
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import androidx.core.content.FileProvider
+import androidx.core.view.descendants
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.platform.view.inspector.WindowInspectorCompat
+import com.absinthe.libchecker.R
+import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.backup.presentation.SnapshotBackupViewModel
+import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExportResult
+import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExporter
+import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseFileRepository
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.CreateSnapshotDatabaseBackupUseCase
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.GetSnapshotBackupTargetUseCase
+import com.absinthe.libchecker.ui.preference.view.PreferenceItemView
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.koin.androidx.viewmodel.ext.android.getViewModel
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.loadKoinModules
+import org.koin.dsl.module
+
+class SnapshotBackupLifecycleInstrumentedTest {
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+  @Test
+  fun queuedRestoreKeepsUnconsumedCompletionUntilThePageResumes() {
+    val context = instrumentation.targetContext
+    val first = File.createTempFile("queued-first-", ".lcss", context.cacheDir)
+    val second = File.createTempFile("queued-second-", ".lcss", context.cacheDir)
+    try {
+      first.writeText("archive")
+      second.writeText("archive")
+      val firstUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", first)
+      val secondUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", second)
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        lateinit var model: SnapshotBackupViewModel
+        scenario.onActivity { activity ->
+          val fragment = SnapshotBackupBottomSheetDialogFragment.newInstance(firstUri)
+          fragment.showNow(activity.supportFragmentManager, TAG)
+          model = fragment.getViewModel()
+        }
+        val confirmation = runBlocking {
+          withTimeout(10_000) { model.uiState.first { it.confirmation != null }.confirmation!! }
+        }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        confirmation.respond(false)
+        val completed = runBlocking {
+          withTimeout(10_000) { model.uiState.first { it.restore is SnapshotBackupViewModel.RestoreState.Completed }.restore }
+        }
+        scenario.onActivity { activity ->
+          (activity.supportFragmentManager.findFragmentByTag(TAG) as SnapshotBackupBottomSheetDialogFragment)
+            .restoreFromLaunchUri(secondUri)
+          assertSame("Queued requests must not discard a completion before it releases the active URI", completed, model.uiState.value.restore)
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        val next = runBlocking {
+          withTimeout(10_000) {
+            model.uiState.first {
+              it.restore == SnapshotBackupViewModel.RestoreState.Running(secondUri) && it.confirmation != null
+            }
+          }
+        }
+        next.confirmation!!.respond(false)
+      }
+    } finally {
+      first.delete()
+      second.delete()
+    }
+  }
+
+  @Test
+  fun databaseExportSurvivesRecreationAndPublishesWhileStopped() {
+    val release = CompletableDeferred<Unit>()
+    val started = CompletableDeferred<Unit>()
+    val calls = AtomicInteger()
+    val destination = Uri.parse("content://test/backup.sqlite3")
+    val exporter = object : SnapshotDatabaseBackupExporter {
+      override suspend fun export(destination: Uri): SnapshotDatabaseBackupExportResult {
+        calls.incrementAndGet()
+        started.complete(Unit)
+        release.await()
+        return SnapshotDatabaseBackupExportResult(true, "success", 0)
+      }
+    }
+    withExporter(exporter) {
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        lateinit var original: SnapshotBackupViewModel
+        scenario.onActivity { activity ->
+          val fragment = SnapshotBackupBottomSheetDialogFragment.newInstance()
+          fragment.showNow(activity.supportFragmentManager, TAG)
+          original = fragment.getViewModel()
+          original.createDatabaseBackup(destination)
+        }
+        runBlocking { withTimeout(10_000) { started.await() } }
+        scenario.recreate()
+        scenario.onActivity { activity ->
+          assertSame(original, activity.backupModel())
+          assertEquals(SnapshotBackupViewModel.BackupState.Running, original.uiState.value.backup)
+        }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        release.complete(Unit)
+        runBlocking {
+          withTimeout(10_000) {
+            original.uiState.first { it.backup is SnapshotBackupViewModel.BackupState.Completed }
+          }
+        }
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        scenario.awaitResultDialog()
+        scenario.onActivity {
+          assertEquals(SnapshotBackupViewModel.BackupState.Idle, original.uiState.value.backup)
+          resultWindow()?.findViewById<Button>(android.R.id.button1)?.performClick()
+        }
+        scenario.recreate()
+        scenario.onActivity { activity ->
+          assertSame(original, activity.backupModel())
+          assertFalse("Consumed completion was replayed", resultWindow() != null)
+        }
+        assertEquals(1, calls.get())
+      }
+    }
+  }
+
+  @Test
+  fun cancelledDatabasePickerDoesNotStartAnExportOrShowLoading() {
+    val calls = AtomicInteger()
+    val pickerIntents = LinkedBlockingQueue<Intent>()
+    val monitor = object : Instrumentation.ActivityMonitor() {
+      override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+        if (intent.action != Intent.ACTION_CREATE_DOCUMENT) return null
+        pickerIntents.add(intent)
+        return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+      }
+    }
+    val exporter = object : SnapshotDatabaseBackupExporter {
+      override suspend fun export(destination: Uri): SnapshotDatabaseBackupExportResult {
+        calls.incrementAndGet()
+        error("Cancelled picker must not export")
+      }
+    }
+    instrumentation.addMonitor(monitor)
+    try {
+      withExporter(exporter) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+          scenario.onActivity { activity ->
+            val fragment = SnapshotBackupBottomSheetDialogFragment.newInstance()
+            fragment.showNow(activity.supportFragmentManager, TAG)
+            val action = (fragment.requireView() as ViewGroup).descendants
+              .filterIsInstance<PreferenceItemView>()
+              .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
+            assertTrue(action.performClick())
+          }
+          val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
+          assertEquals("application/vnd.sqlite3", intent.type)
+          assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".sqlite3"))
+          instrumentation.waitForIdleSync()
+          scenario.recreate()
+          scenario.onActivity { activity ->
+            val state = activity.backupModel().uiState.value
+            assertEquals(SnapshotBackupViewModel.BackupState.Idle, state.backup)
+            assertFalse(state.loading)
+          }
+          assertEquals(0, calls.get())
+        }
+      }
+    } finally {
+      instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  @Test
+  fun pendingSystemPickerCanBeCancelledAfterCallerRecreation() {
+    val calls = AtomicInteger()
+    val pickerStarted = LinkedBlockingQueue<Intent>()
+    val monitor = object : Instrumentation.ActivityMonitor() {
+      override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+        if (intent.action == Intent.ACTION_CREATE_DOCUMENT) pickerStarted.add(intent)
+        return null // Exercise the system picker and the Fragment's real result registration.
+      }
+    }
+    val exporter = object : SnapshotDatabaseBackupExporter {
+      override suspend fun export(destination: Uri): SnapshotDatabaseBackupExportResult {
+        calls.incrementAndGet()
+        error("Cancelled picker must not export")
+      }
+    }
+    instrumentation.addMonitor(monitor)
+    try {
+      withExporter(exporter) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+          lateinit var model: SnapshotBackupViewModel
+          var originalActivity = 0
+          scenario.onActivity { activity ->
+            originalActivity = System.identityHashCode(activity)
+            val fragment = SnapshotBackupBottomSheetDialogFragment.newInstance()
+            fragment.showNow(activity.supportFragmentManager, TAG)
+            model = fragment.getViewModel()
+            val action = (fragment.requireView() as ViewGroup).descendants
+              .filterIsInstance<PreferenceItemView>()
+              .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
+            assertTrue(action.performClick())
+          }
+          checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
+          val deadline = SystemClock.elapsedRealtime() + 10_000
+          while (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.endsWith("documentsui") != true) {
+            check(SystemClock.elapsedRealtime() < deadline) { "System document picker did not open" }
+            SystemClock.sleep(50)
+          }
+          // Request recreation while the result is outstanding, without bringing the caller forward.
+          scenario.onActivity { it.recreate() }
+          instrumentation.waitForIdleSync()
+          assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+          scenario.moveToState(Lifecycle.State.RESUMED)
+          scenario.onActivity { activity ->
+            assertTrue(originalActivity != System.identityHashCode(activity))
+            assertSame(model, activity.backupModel())
+            assertEquals(SnapshotBackupViewModel.BackupState.Idle, model.uiState.value.backup)
+            assertFalse(model.uiState.value.loading)
+          }
+          assertEquals(0, calls.get())
+        }
+      }
+    } finally {
+      instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  private fun withExporter(exporter: SnapshotDatabaseBackupExporter, block: () -> Unit) {
+    val koin = GlobalContext.get()
+    val originalExport = koin.get<CreateSnapshotDatabaseBackupUseCase>()
+    val originalTarget = koin.get<GetSnapshotBackupTargetUseCase>()
+    val snapshots = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override suspend fun getTimeStamps() = listOf(TimeStampItem(1, null, "test"))
+    }
+    val largeDatabase = object : SnapshotDatabaseFileRepository {
+      override fun getDatabaseSizeBytes() = 101L * 1024 * 1024
+    }
+    loadKoinModules(
+      module {
+        factory { CreateSnapshotDatabaseBackupUseCase(exporter) }
+        factory { GetSnapshotBackupTargetUseCase(largeDatabase, snapshots) }
+      }
+    )
+    try {
+      block()
+    } finally {
+      loadKoinModules(
+        module {
+          factory { originalExport }
+          factory { originalTarget }
+        }
+      )
+    }
+  }
+
+  private fun MainActivity.backupModel(): SnapshotBackupViewModel {
+    return (supportFragmentManager.findFragmentByTag(TAG) as SnapshotBackupBottomSheetDialogFragment).getViewModel()
+  }
+
+  private fun resultWindow() = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { root ->
+    root.isShown && root.findViewById<TextView>(android.R.id.message)?.text ==
+      instrumentation.targetContext.getString(R.string.album_backup_database_detail)
+  }
+
+  private fun ActivityScenario<MainActivity>.awaitResultDialog() {
+    val deadline = SystemClock.elapsedRealtime() + 10_000
+    while (SystemClock.elapsedRealtime() < deadline) {
+      var shown = false
+      onActivity { shown = resultWindow() != null }
+      if (shown) return
+      SystemClock.sleep(50)
+    }
+    error("Backup completion was not displayed after recreation")
+  }
+
+  private companion object {
+    const val TAG = "backupLifecycleTest"
+  }
+}

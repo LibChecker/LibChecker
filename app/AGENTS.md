@@ -137,6 +137,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   services.
 - `database/` owns Room entities, DAO, repository, migrations, schemas, and
   backup helpers.
+- Database backup engines use application context and suspend file operations;
+  keep Activity Result launchers in the page and operation state in its ViewModel.
+  Never pass activity-owned backup helpers or result callbacks into retained work.
+  Once an approved database replacement starts, finish its close/restart path
+  even if the initiating page is destroyed.
 - Room schema changes require a database version bump, migration or
   auto-migration, and updated `app/schemas/`.
   Run `com.absinthe.libchecker.database.HistoricalMigrationInstrumentedTest`

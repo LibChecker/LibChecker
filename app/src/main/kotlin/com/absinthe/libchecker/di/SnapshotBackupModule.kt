@@ -24,7 +24,6 @@ import com.jakewharton.processphoenix.ProcessPhoenix
 import java.io.File
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
-import org.koin.core.parameter.parametersOf
 import org.koin.dsl.module
 
 val snapshotBackupModule = module {
@@ -40,24 +39,13 @@ val snapshotBackupModule = module {
   factory { BuildSnapshotRestorePlanUseCase(androidContext().contentResolver) }
   factory { GetSnapshotBackupTargetUseCase(get(), get()) }
   factory { BackupSnapshotArchiveToUriUseCase(androidContext().contentResolver, get()) }
-  factory { (roomBackup: RoomBackup) ->
-    CreateSnapshotDatabaseBackupUseCase(
-      databaseBackupExporter = LocalSnapshotDatabaseBackupExporter(
-        roomBackup = roomBackup,
-        databaseName = LCDatabase.DATABASE_NAME,
-        database = { LCDatabase.getDatabase() }
-      )
-    )
-  }
-  factory { (roomBackup: RoomBackup) ->
+  factory { RoomBackup(androidContext(), get<LCDatabase>(), LCDatabase.DATABASE_NAME) }
+  factory { CreateSnapshotDatabaseBackupUseCase(LocalSnapshotDatabaseBackupExporter(get())) }
+  factory {
     val installMarkers = get<InstallMarkerStore>()
     RestoreSnapshotDatabaseBackupUseCase(
       contentResolver = androidContext().contentResolver,
-      databaseBackupRestorer = LocalSnapshotDatabaseBackupRestorer(
-        roomBackup = roomBackup,
-        databaseName = LCDatabase.DATABASE_NAME,
-        database = { LCDatabase.getDatabase() }
-      ),
+      databaseBackupRestorer = LocalSnapshotDatabaseBackupRestorer(get()),
       baseline = get(),
       onDatabaseClosed = { restored ->
         if (restored) installMarkers.clear(Marker.APP_LIST_INITIALIZED, commit = true)
@@ -73,16 +61,8 @@ val snapshotBackupModule = module {
       restoreSnapshotArchiveFromUriUseCase = get(),
       getSnapshotBackupTargetUseCase = get(),
       buildSnapshotRestorePlanUseCase = get(),
-      createSnapshotDatabaseBackupUseCaseFactory = { roomBackup ->
-        get {
-          parametersOf(roomBackup)
-        }
-      },
-      restoreSnapshotDatabaseBackupUseCaseFactory = { roomBackup ->
-        get {
-          parametersOf(roomBackup)
-        }
-      },
+      createSnapshotDatabaseBackupUseCase = get(),
+      restoreSnapshotDatabaseBackupUseCase = get(),
       formatSnapshotTimestampUseCase = get()
     )
   }
