@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.snapshot.backup.presentation
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.model.SnapshotBackupTarget
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExportResult
@@ -15,14 +14,15 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArc
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.buildSnapshotBackupFileName
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -32,15 +32,13 @@ class SnapshotBackupViewModel(
   private val restoreSnapshotArchiveFromUriUseCase: RestoreSnapshotArchiveFromUriUseCase,
   private val getSnapshotBackupTargetUseCase: GetSnapshotBackupTargetUseCase,
   private val buildSnapshotRestorePlanUseCase: BuildSnapshotRestorePlanUseCase,
-  private val createSnapshotDatabaseBackupUseCaseFactory: (RoomBackup) -> CreateSnapshotDatabaseBackupUseCase,
-  private val restoreSnapshotDatabaseBackupUseCaseFactory: (RoomBackup) -> RestoreSnapshotDatabaseBackupUseCase,
+  private val createSnapshotDatabaseBackupUseCase: CreateSnapshotDatabaseBackupUseCase,
+  private val restoreSnapshotDatabaseBackupUseCase: RestoreSnapshotDatabaseBackupUseCase,
   private val formatSnapshotTimestampUseCase: FormatSnapshotTimestampUseCase
 ) : ViewModel() {
 
-  private var activeRestoreUri: Uri? = null
-  private var restoreJob: Job? = null
-  private var restoreResultAction: ((RestoreBackupResult) -> Unit)? = null
-  private var completedRestore: CompletedRestore? = null
+  private val state = MutableStateFlow(UiState())
+  internal val uiState = state.asStateFlow()
 
   suspend fun onLocalBackupRequested(isExternalStorageWritable: Boolean): LocalBackupAction = withContext(Dispatchers.IO) {
     if (!isExternalStorageWritable) {
@@ -49,7 +47,7 @@ class SnapshotBackupViewModel(
 
     when (val target = getSnapshotBackupTargetUseCase()) {
       is SnapshotBackupTarget.Archive -> LocalBackupAction.CreateArchive(target.fileName)
-      SnapshotBackupTarget.Database -> LocalBackupAction.CreateDatabase
+      SnapshotBackupTarget.Database -> LocalBackupAction.CreateDatabase(buildSnapshotBackupFileName("sqlite3"))
       SnapshotBackupTarget.Empty -> LocalBackupAction.NoSnapshot
     }
   }
@@ -58,22 +56,33 @@ class SnapshotBackupViewModel(
     return buildSnapshotRestorePlanUseCase.shouldRestoreFromLaunchUri(uri)
   }
 
-  fun getActiveRestoreUri(): Uri? {
-    return activeRestoreUri.takeIf { restoreJob?.isActive == true }
+  internal fun consumeBackupResult(result: BackupState.Completed) {
+    state.update { if (it.backup === result) it.copy(backup = BackupState.Idle) else it }
   }
 
-  fun invalidateCompletedRestoreResult() {
-    completedRestore = null
+  internal fun consumeRestoreResult(result: RestoreState.Completed) {
+    state.update { if (it.restore === result) it.copy(restore = RestoreState.Idle) else it }
   }
 
-  fun createDatabaseBackup(
-    roomBackup: RoomBackup,
-    onComplete: (SnapshotDatabaseBackupExportResult) -> Unit
-  ): Result<Unit> {
-    return runCatching {
-      createSnapshotDatabaseBackupUseCaseFactory(roomBackup)(onComplete)
-    }.onFailure {
-      Timber.e(it)
+  fun createDatabaseBackup(destination: Uri) = launchBackup {
+    BackupResult.Database(createSnapshotDatabaseBackupUseCase(destination))
+  }
+
+  fun backup(uri: Uri) = launchBackup {
+    BackupResult.Archive(backupSnapshotArchiveToUriUseCase(uri))
+  }
+
+  private fun launchBackup(export: suspend () -> BackupResult) {
+    if (state.value.backup != BackupState.Idle || state.value.restore != RestoreState.Idle) return
+    state.update { it.copy(backup = BackupState.Running) }
+    viewModelScope.launch {
+      val result = runCatching {
+        withContext(Dispatchers.IO) { export() }
+      }.getOrElseRecoverable { failure ->
+        Timber.e(failure)
+        BackupResult.Failed
+      }
+      state.update { it.copy(backup = BackupState.Completed(result)) }
     }
   }
 
@@ -87,41 +96,27 @@ class SnapshotBackupViewModel(
     suspend fun await(): Boolean = decision.await()
   }
 
-  private val pendingConfirmation = MutableStateFlow<RestoreConfirmation?>(null)
-  internal val restoreConfirmation = pendingConfirmation.asStateFlow()
-
   private suspend fun confirmRestore(plan: SnapshotRestorePlan): Boolean {
     val request = RestoreConfirmation(plan)
-    pendingConfirmation.value = request
+    state.update { it.copy(confirmation = request) }
     return try {
       request.await()
     } finally {
-      pendingConfirmation.value = null
+      state.update { it.copy(confirmation = null) }
     }
   }
 
   fun restoreBackup(
-    roomBackup: RoomBackup,
     uri: Uri,
     cacheDir: File,
-    fromPicker: Boolean,
-    resultAction: (RestoreBackupResult) -> Unit
+    fromPicker: Boolean
   ) {
-    completedRestore?.takeIf { it.uri == uri }?.let {
-      resultAction(it.result)
-      return
-    }
-    if (restoreJob?.isActive == true) {
-      if (activeRestoreUri == uri) {
-        restoreResultAction = resultAction
-      }
-      return
-    }
+    val current = state.value
+    if (current.restore is RestoreState.Running || current.backup != BackupState.Idle) return
+    if ((current.restore as? RestoreState.Completed)?.uri == uri) return
 
-    activeRestoreUri = uri
-    restoreResultAction = resultAction
-    completedRestore = null
-    restoreJob = viewModelScope.launch(Dispatchers.IO) {
+    state.update { it.copy(restore = RestoreState.Running(uri)) }
+    viewModelScope.launch {
       val result = runCatching {
         buildSnapshotRestorePlanUseCase.withStagedBackup(uri, cacheDir) { plan, file ->
           if ((!fromPicker || plan == SnapshotRestorePlan.DatabaseBackup) && !confirmRestore(plan)) {
@@ -129,7 +124,7 @@ class SnapshotBackupViewModel(
           }
           when (plan) {
             SnapshotRestorePlan.DatabaseBackup -> {
-              val restored = restoreSnapshotDatabaseBackupUseCaseFactory(roomBackup).restoreStaged(file)
+              val restored = restoreSnapshotDatabaseBackupUseCase.restoreStaged(file)
               RestoreBackupResult.DatabaseBackup(restored.success)
             }
 
@@ -141,24 +136,7 @@ class SnapshotBackupViewModel(
         RestoreBackupResult.Failed
       }
 
-      withContext(Dispatchers.Main) {
-        activeRestoreUri = null
-        restoreJob = null
-        completedRestore = CompletedRestore(uri, result)
-        restoreResultAction?.invoke(result)
-        restoreResultAction = null
-      }
-    }
-  }
-
-  fun backup(uri: Uri, resultAction: (SnapshotArchiveBackupResult) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
-    val result = runCatching {
-      backupSnapshotArchiveToUriUseCase(uri)
-    }.onFailure {
-      Timber.e(it)
-    }.getOrDefault(SnapshotArchiveBackupResult.Failed)
-    withContext(Dispatchers.Main) {
-      resultAction(result)
+      state.update { it.copy(restore = RestoreState.Completed(uri, result)) }
     }
   }
 
@@ -202,14 +180,36 @@ class SnapshotBackupViewModel(
     val count: Int
   )
 
-  private data class CompletedRestore(
-    val uri: Uri,
-    val result: RestoreBackupResult
-  )
+  internal data class UiState(
+    val backup: BackupState = BackupState.Idle,
+    val restore: RestoreState = RestoreState.Idle,
+    val confirmation: RestoreConfirmation? = null
+  ) {
+    val loading: Boolean
+      get() = confirmation == null && (backup == BackupState.Running || restore is RestoreState.Running)
+  }
+
+  internal sealed interface BackupState {
+    data object Idle : BackupState
+    data object Running : BackupState
+    data class Completed(val result: BackupResult) : BackupState
+  }
+
+  internal sealed interface BackupResult {
+    data class Database(val result: SnapshotDatabaseBackupExportResult) : BackupResult
+    data class Archive(val result: SnapshotArchiveBackupResult) : BackupResult
+    data object Failed : BackupResult
+  }
+
+  internal sealed interface RestoreState {
+    data object Idle : RestoreState
+    data class Running(val uri: Uri) : RestoreState
+    data class Completed(val uri: Uri, val result: RestoreBackupResult) : RestoreState
+  }
 
   sealed interface LocalBackupAction {
     data class CreateArchive(val fileName: String) : LocalBackupAction
-    data object CreateDatabase : LocalBackupAction
+    data class CreateDatabase(val fileName: String) : LocalBackupAction
     data object StorageUnavailable : LocalBackupAction
     data object NoSnapshot : LocalBackupAction
   }

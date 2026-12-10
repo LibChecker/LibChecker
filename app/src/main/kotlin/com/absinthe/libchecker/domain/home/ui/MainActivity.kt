@@ -24,7 +24,6 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.GlobalValues
-import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
@@ -39,7 +38,6 @@ import com.absinthe.libchecker.domain.home.ui.view.HomeToolbarTitleView
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
-import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotRoomBackupOwner
 import com.absinthe.libchecker.services.IWorkerService
 import com.absinthe.libchecker.services.WorkerService
 import com.absinthe.libchecker.ui.base.BaseActivity
@@ -68,10 +66,8 @@ class MainActivity :
   StatisticsHost,
   INavViewContainer,
   ListInsetsHost,
-  IAppBarContainer,
-  SnapshotRoomBackupOwner {
+  IAppBarContainer {
 
-  override val snapshotRoomBackup = RoomBackup(this)
   private var pendingRestoreUri: Uri? = null
   private val fragmentLifecycleCallbacks =
     object : FragmentManager.FragmentLifecycleCallbacks() {

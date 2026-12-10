@@ -62,12 +62,13 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   val controller = type.isController()
   val domain = type.name.startsWith(ROOT + "domain.")
   val reader = listOf("apk", "dex", "elf").any { type.name.startsWith(ROOT + "utils.$it.") }
+  val backupEngine = type.name.startsWith(ROOT + "database.backup.")
   val infrastructure = type.name.startsWith(ROOT + "utils.") ||
     type.name.startsWith(ROOT + "services.") ||
     type.name.startsWith(ROOT + "data.")
   val owner = type.name.substringBefore('$').removeSuffix("Kt")
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
-  if (!shared && !controller && !domain && !reader && !infrastructure) return emptyList()
+  if (!shared && !controller && !domain && !reader && !infrastructure && !backupEngine) return emptyList()
   val sourceSlice = type.domainSlice()
   val ioDispatcherViolation = if (controller) {
     type.accessesFromSelf.firstOrNull { access ->
@@ -94,6 +95,9 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
       )
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
+      backupEngine && listOf("androidx.activity.", "androidx.fragment.", "androidx.lifecycle.", "android.app.Activity").any(target::startsWith) ->
+        violation("ARCH-013", "Keep database backup independent of page lifecycle: ${edge.description}")
+
       domain && target.startsWith(ROOT + "data.") ->
         violation("ARCH-007", "Depend on domain contracts: ${edge.description}")
 
@@ -210,6 +214,14 @@ class ArchitectureTest {
   @Test fun detectsRoomBackupAccessFromController() {
     val fixture = ClassFileImporter().importClasses(BackupAdapter::class.java)
     assertTrue(violations(fixture.get(BackupAdapter::class.java)).any { it.code == "ARCH-002" })
+  }
+
+  @Test fun rejectsBackupEngineLifecycleDependencies() {
+    val fixture = ClassFileImporter().importClasses(Class.forName(ROOT + "database.backup.InvalidLifecycleBackup"))
+    val errors = fixture.flatMap(::violations)
+    assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.activity.ComponentActivity" })
+    assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.activity.result.ActivityResultLauncher" })
+    assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.lifecycle.LifecycleOwner" })
   }
 
   @Test fun rejectsIoDispatcherInUi() {

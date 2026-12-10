@@ -1,11 +1,10 @@
 package com.absinthe.libchecker.domain.snapshot.backup.repository
 
+import android.net.Uri
+
 interface SnapshotDatabaseBackupExporter {
 
-  fun export(
-    fileName: String,
-    onComplete: (SnapshotDatabaseBackupExportResult) -> Unit
-  )
+  suspend fun export(destination: Uri): SnapshotDatabaseBackupExportResult
 }
 
 data class SnapshotDatabaseBackupExportResult(
