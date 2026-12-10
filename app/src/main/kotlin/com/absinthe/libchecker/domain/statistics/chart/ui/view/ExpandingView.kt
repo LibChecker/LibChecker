@@ -12,8 +12,8 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
-import com.absinthe.libchecker.domain.statistics.chart.ui.loadStatisticIcon
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
+import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
+import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libraries.utils.extensions.paddingEndCompat

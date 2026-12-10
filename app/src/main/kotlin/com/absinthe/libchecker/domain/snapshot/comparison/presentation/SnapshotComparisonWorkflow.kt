@@ -10,6 +10,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonPlan
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotPairDiff
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -98,9 +99,11 @@ class SnapshotComparisonWorkflow(
   }
 
   private suspend fun getSnapshots(timestamp: Long, packageName: String?): List<SnapshotItem> {
-    return packageName?.let {
-      repository.getSnapshot(timestamp, it)?.let(::listOf).orEmpty()
-    } ?: repository.getSnapshots(timestamp)
+    return SnapshotDiffCache.exclusive {
+      packageName?.let {
+        repository.getSnapshot(timestamp, it)?.let(::listOf).orEmpty()
+      } ?: repository.getSnapshots(timestamp)
+    }
   }
 
   data class ArchivePreparation(

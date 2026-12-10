@@ -40,7 +40,7 @@ internal suspend fun readExportBuildFeatures(
     }
     ZipFileCompat(apk).use { zip ->
       read(apk, zip)
-      packageInfo.visitEvidenceSplits(zip, splits, checkCancelled, { issues.missing.add("split APK") }, ::read)
+      packageInfo.visitEvidenceSplits(zip, splits, checkCancelled, { issues.missing.add("split APK") }, visit = ::read)
       if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
       if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
       val kotlin = versions.kotlin

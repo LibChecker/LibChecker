@@ -8,8 +8,6 @@ package com.absinthe.libchecker.architecture
  */
 internal val LEGACY_ARCHITECTURE_VIOLATIONS = setOf(
   "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageComparisonController -> com.absinthe.libchecker.domain.snapshot.detail.ui.SnapshotDetailNavigationKt",
-  "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.dialog.AppStatisticRuleDetailsDialog -> com.absinthe.libchecker.domain.statistics.chart.ui.StatisticPresentationKt",
-  "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.view.AppStatisticAnalysisItemView -> com.absinthe.libchecker.domain.statistics.chart.ui.StatisticPresentationKt",
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.HomePagerController -> com.absinthe.libchecker.domain.app.list.ui.AppListFragment",
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.HomePagerController -> com.absinthe.libchecker.domain.settings.ui.SettingsContainerFragment",
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.HomePagerController -> com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotFragment",

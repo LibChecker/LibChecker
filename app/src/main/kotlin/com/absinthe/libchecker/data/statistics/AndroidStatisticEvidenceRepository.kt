@@ -5,7 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
-import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceArchives
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexMethodReference
@@ -163,7 +163,7 @@ class AndroidStatisticEvidenceRepository(
           val matches = LinkedHashMap<String, Boolean>(requestedNames.size)
           val pendingNames = LinkedHashSet<String>()
           requestedNames.forEach { name ->
-            val cached = archiveEntryMatchCache[ArchiveEntryMatchCacheKey(version, name)]
+            val cached = archiveEntryMatchCache[ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name)]
             if (cached == null) {
               pendingNames += name
             } else {
@@ -172,12 +172,12 @@ class AndroidStatisticEvidenceRepository(
           }
           if (pendingNames.isNotEmpty()) {
             var complete = true
-            val foundNames = readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
+            val foundNames = packageInfo.readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
             val cacheable = complete && version.isCurrent()
             pendingNames.forEach { name ->
               val matched = name in foundNames
               matches[name] = matched
-              if (cacheable) archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(version, name), matched)
+              if (cacheable) archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name), matched)
             }
           }
           archiveQueries.forEach { query ->
@@ -472,7 +472,7 @@ class AndroidStatisticEvidenceRepository(
     }.getOrDefault(emptyMap())
   }
 
-  private fun readArchiveEntries(
+  private fun PackageInfo.readArchiveEntries(
     sourcePaths: List<String>,
     requestedNames: Set<String>,
     checkCancellation: () -> Unit,
@@ -480,27 +480,17 @@ class AndroidStatisticEvidenceRepository(
   ): Set<String> {
     val foundNames = mutableSetOf<String>()
     val pendingNames = requestedNames.toMutableSet()
-    sourcePaths.asSequence()
-      .map(::File)
-      .forEach { sourceFile ->
+    visitEvidenceArchives(sourcePaths.map(::File), checkCancellation, onIncomplete, pendingNames::isNotEmpty) { archive ->
+      val iterator = pendingNames.iterator()
+      while (iterator.hasNext()) {
         checkCancellation()
-        if (pendingNames.isEmpty()) return foundNames
-        runCatching {
-          ZipFileCompat(sourceFile).use { archive ->
-            pendingNames.toList().forEach { name ->
-              checkCancellation()
-              if (archive.getEntry(name) != null) {
-                foundNames += name
-                pendingNames -= name
-              }
-            }
-          }
-        }.onFailure { error ->
-          if (error is CancellationException) throw error
-          onIncomplete()
-          Timber.w(error, "Unable to scan statistic archive evidence from %s", sourceFile)
+        val name = iterator.next()
+        if (archive.getEntry(name) != null) {
+          foundNames += name
+          iterator.remove()
         }
       }
+    }
     return foundNames
   }
 
@@ -516,6 +506,7 @@ class AndroidStatisticEvidenceRepository(
   )
 
   private data class ArchiveEntryMatchCacheKey(
+    val packageName: String?,
     val version: ArtifactRevision,
     val name: String
   )

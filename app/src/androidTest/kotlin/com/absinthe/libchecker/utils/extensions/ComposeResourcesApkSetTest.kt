@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.utils.extensions
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -56,6 +57,8 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonWorkflow
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.BuildPackageComparisonSnapshotItemUseCase
+import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
+import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -228,6 +231,18 @@ class ComposeResourcesApkSetTest {
       write("old.apk", apk(packageName, "old", version = 2, extraEntries = kotlin)).path,
       File(directory, "missing.apk").path
     )
+    val composeEntry = StatisticArtifactQuery.ArchiveEntries(listOf(compose))
+    val foreignEntry = StatisticArtifactQuery.ArchiveEntries(kotlin.keys.toList())
+    val evidence = GlobalContext.get().get<StatisticEvidenceRepository>()
+    assertEquals(
+      mapOf(composeEntry to true, foreignEntry to false),
+      evidence.matchesAll(info, setOf(composeEntry, foreignEntry))
+    )
+    val missingBase = PackageInfo().apply {
+      packageName = info.packageName
+      applicationInfo = ApplicationInfo().apply { splitSourceDirs = arrayOf(valid.path) }
+    }
+    assertEquals(false, evidence.matchesAll(missingBase, setOf(composeEntry))[composeEntry])
     val update = info.scanFeatures()
     assertTrue(update.needsRetry)
     assertEquals(0, update.flags and Features.KOTLIN_USED)

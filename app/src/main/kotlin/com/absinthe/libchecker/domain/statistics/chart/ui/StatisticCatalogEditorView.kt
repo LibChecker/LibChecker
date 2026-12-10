@@ -20,6 +20,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCatalogEdi
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
+import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
+import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr

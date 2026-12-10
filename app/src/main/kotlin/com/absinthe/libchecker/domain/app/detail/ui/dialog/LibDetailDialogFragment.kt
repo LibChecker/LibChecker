@@ -20,6 +20,8 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.utils.showToast
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -44,6 +46,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
   }
   private val viewModel: DetailViewModel by activityViewModel()
   private val insightViewModel: LibraryInsightViewModel by viewModel()
+  private var contentJob: Job? = null
   private val dialogTitle by lazy {
     if (type == ACTION) "< $libName >" else libName
   }
@@ -85,7 +88,9 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
     if (shouldLoadLibraryInsight(isLibraryInsightEnabled, viewModel.isPackageInfoAvailable())) {
       insightViewModel.preload()
     }
-    lifecycleScope.launch {
+    contentJob?.cancel()
+    val analysisId = viewModel.analysisId
+    contentJob = lifecycleScope.launch {
       runCatching {
         coroutineScope {
           val headerDeferred = async {
@@ -119,26 +124,22 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
               )
             )
             if (
-              shouldLoadLibraryInsight(
+              viewModel.analysisId == analysisId && shouldLoadLibraryInsight(
                 isEnabled = isLibraryInsightEnabled,
                 isPackageInfoAvailable = viewModel.isPackageInfoAvailable()
               )
             ) {
-              insightViewModel.retainInput(viewModel)
-              insightViewModel.load(
-                libraryUuid = result.libraryUuid,
-                packageInfo = viewModel.packageInfo,
-                localeTag = Locale.getDefault().toLanguageTag()
-              )
+              insightViewModel.load(result.libraryUuid, viewModel, Locale.getDefault().toLanguageTag(), nativeLibrary = false)
             }
           }
 
           DetailItemResolver.Result.NotFound -> {
             root.bind(LibraryDetailBottomSheetState.NotFound(dialogTitle, header))
-            loadNativeInsightIfEnabled()
+            if (viewModel.analysisId == analysisId) loadNativeInsightIfEnabled()
           }
         }
       }.onFailure {
+        if (it is CancellationException) throw it
         Timber.e(it)
         context?.showToast(it.message.toString())
       }.also {
@@ -156,8 +157,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
 
   private fun loadNativeInsightIfEnabled() {
     if (type == NATIVE && shouldLoadLibraryInsight(isLibraryInsightEnabled, viewModel.isPackageInfoAvailable())) {
-      insightViewModel.retainInput(viewModel)
-      insightViewModel.loadNativeLibrary(libName, viewModel.packageInfo, Locale.getDefault().toLanguageTag())
+      insightViewModel.load(libName, viewModel, Locale.getDefault().toLanguageTag(), nativeLibrary = true)
     }
   }
 

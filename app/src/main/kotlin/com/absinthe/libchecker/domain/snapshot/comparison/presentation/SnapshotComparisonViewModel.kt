@@ -98,21 +98,36 @@ class SnapshotComparisonViewModel(
 
   internal fun compare(iconSize: Int) {
     comparisonJob?.cancel()
-    if (!inputs.value.canCompare) {
+    val selected = inputs.value
+    if (!selected.canCompare) {
       result.value = ComparisonResult.Failed(false)
       return
     }
     result.value = ComparisonResult.Loading
     comparisonJob = viewModelScope.launch {
-      if (inputs.value.hasArchiveInput) {
-        val next = compareOnce(iconSize)
+      // Keep materialized APK data for this comparison only. History changes
+      // must not reopen a document whose temporary URI grant may have expired.
+      val archives = if (selected.hasArchiveInput) {
+        runCatching {
+          withContext(Dispatchers.IO) { comparisonWorkflow.prepareArchives(selected, iconSize) }
+        }.getOrElseRecoverable {
+          ensureActive()
+          Timber.w(it)
+          result.value = ComparisonResult.Failed(false)
+          return@launch
+        }
+      } else {
+        null
+      }
+      if (selected.left.isArchive && selected.right.isArchive) {
+        val next = compareOnce(selected, archives)
         ensureActive()
         result.value = next
         return@launch
       }
       SnapshotDiffCache.inputRevisions.collectLatest { revision ->
         result.value = ComparisonResult.Loading
-        val next = compareOnce(iconSize)
+        val next = compareOnce(selected, archives)
         SnapshotDiffCache.exclusive {
           currentCoroutineContext().ensureActive()
           if (revision == SnapshotDiffCache.inputRevisions.value) result.value = next
@@ -121,11 +136,12 @@ class SnapshotComparisonViewModel(
     }
   }
 
-  private suspend fun compareOnce(iconSize: Int): ComparisonResult = runCatching {
-    when (val action = buildCompareAction(iconSize)) {
-      is CompareAction.Invalid -> ComparisonResult.Failed(action.hasNotEnoughStorageSpace)
-      is CompareAction.Ready -> evaluate(action.plan)
-    }
+  private suspend fun compareOnce(
+    selected: SnapshotComparisonInputs,
+    archives: SnapshotComparisonWorkflow.ArchivePreparation?
+  ): ComparisonResult = runCatching {
+    val plan = comparisonWorkflow.buildPlan(selected, archives?.leftArchive, archives?.rightArchive)
+    if (plan == null) ComparisonResult.Failed(archives?.hasNotEnoughStorageSpace == true) else evaluate(plan)
   }.getOrElseRecoverable {
     Timber.w(it)
     ComparisonResult.Failed(false)
@@ -156,38 +172,7 @@ class SnapshotComparisonViewModel(
     class Failed(val insufficientSpace: Boolean) : ComparisonResult
   }
 
-  suspend fun buildCompareAction(iconSize: Int): CompareAction {
-    val currentInputs = inputs.value
-    return withContext(Dispatchers.IO) {
-      val archives = if (currentInputs.hasArchiveInput) {
-        comparisonWorkflow.prepareArchives(currentInputs, iconSize)
-      } else {
-        null
-      }
-      val plan = comparisonWorkflow.buildPlan(currentInputs, archives?.leftArchive, archives?.rightArchive)
-      val insufficientSpace = archives?.hasNotEnoughStorageSpace == true
-      if (plan == null) {
-        CompareAction.Invalid(insufficientSpace)
-      } else {
-        CompareAction.Ready(plan, insufficientSpace)
-      }
-    }
-  }
-
   fun buildSnapshotPairDiff(left: SnapshotItem, right: SnapshotItem): SnapshotDiffItem {
     return comparisonWorkflow.buildPairDiff(left, right)
-  }
-
-  sealed interface CompareAction {
-    val hasNotEnoughStorageSpace: Boolean
-
-    data class Invalid(
-      override val hasNotEnoughStorageSpace: Boolean
-    ) : CompareAction
-
-    data class Ready(
-      val plan: SnapshotComparisonPlan,
-      override val hasNotEnoughStorageSpace: Boolean
-    ) : CompareAction
   }
 }

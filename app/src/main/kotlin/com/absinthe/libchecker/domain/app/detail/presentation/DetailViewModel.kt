@@ -143,6 +143,7 @@ class DetailViewModel(
     get() = requestedPackageSource.takeIf { packageInfoStateFlow.value != null }
 
   override val analysisId get() = session.id
+  override val isInstalledTarget get() = session.target is DetailAnalysisTarget.Installed
 
   private fun beginPackageLoad(next: DetailAnalysisTarget, archiveDisplayName: String? = null): Long {
     val previous = session
@@ -254,18 +255,10 @@ class DetailViewModel(
     super.onCleared()
   }
 
-  // View-owned readers can remain in blocking IO after their analysis has been replaced.
-  internal suspend fun <T> readPackage(info: PackageInfo, read: suspend () -> T): T {
+  override suspend fun <T> readPackage(info: PackageInfo, read: suspend () -> T): T {
     if (info !== packageInfoStateFlow.value) throw CancellationException("Detail changed")
-    val owner = session
-    try {
-      return owner.archiveFile?.retainApkAnalysisCache().use { read() }
-    } finally {
-      if (owner !== session) throw CancellationException("Detail changed")
-    }
+    return session.read(read)
   }
-
-  override fun retainArchiveForReader() = session.archiveFile?.retainApkAnalysisCache()
 
   private data class BundleArchiveParent(
     val source: String,
@@ -339,7 +332,7 @@ class DetailViewModel(
 
   override fun extractNativeLibrary(item: LibStringItem): Boolean {
     val info = packageInfoStateFlow.value ?: return false
-    return packageOperations.extract(info, isApkPreview, item, retainArchiveForReader())
+    return packageOperations.extract(info, isApkPreview, item, session.archiveFile?.retainApkAnalysisCache())
   }
 
   fun loadElfDetail(packageName: String, elfPath: String) {
@@ -397,9 +390,9 @@ class DetailViewModel(
 
   fun refreshOnlineStatisticRulesAvailability() {
     onlineStatisticRulesAvailabilityJob?.cancel()
-    onlineStatisticRulesAvailabilityJob = viewModelScope.launch(Dispatchers.IO) {
+    onlineStatisticRulesAvailabilityJob = viewModelScope.launch {
       _onlineStatisticRulesAvailable.value = runCatching {
-        analyzeAppStatisticRules.hasSelectedRules()
+        withContext(Dispatchers.IO) { analyzeAppStatisticRules.hasSelectedRules() }
       }.getOrElse { error ->
         if (error is CancellationException) throw error
         Timber.e(error, "Unable to check online statistic rule availability")
@@ -584,11 +577,13 @@ class DetailViewModel(
   }
 
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
+    if (packageInfo !== packageInfoStateFlow.value) return
     session.abi?.cancel()
     session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, packageInfo, apkAnalyticsMode)
   }
 
   fun initAbiInfo(apkPreviewInfo: ApkPreviewInfo) {
+    if (apkPreviewInfo !== this.apkPreviewInfo) return
     session.abi?.cancel()
     session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, apkPreviewInfo)
   }

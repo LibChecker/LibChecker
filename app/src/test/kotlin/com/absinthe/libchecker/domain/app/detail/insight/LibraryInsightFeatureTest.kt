@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.insight
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -15,6 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import pxb.android.Res_value
+import pxb.android.axml.AxmlWriter
 
 class LibraryInsightFeatureTest {
 
@@ -42,6 +45,7 @@ class LibraryInsightFeatureTest {
     assertEquals(listOf("1.5"), content.content.summary.single().values)
     val split = File(info.applicationInfo!!.splitSourceDirs!!.single())
     ZipOutputStream(split.outputStream()).use { zip ->
+      zip.manifest("feature")
       zip.putNextEntry(ZipEntry("header"))
       zip.write(second)
     }
@@ -87,6 +91,7 @@ class LibraryInsightFeatureTest {
     assertEquals(listOf(ANDROIDX_DEFINITION_PATH), repo.requestedDefinitionPaths)
 
     ZipOutputStream(File(info.applicationInfo!!.sourceDir).outputStream()).use { zip ->
+      zip.manifest()
       zip.putNextEntry(ZipEntry("header"))
       zip.write("X2.0\u0000".toByteArray())
     }
@@ -184,6 +189,70 @@ class LibraryInsightFeatureTest {
   }
 
   @Test
+  fun ignoresForeignAndBrokenSplitsWithoutLosingValidEvidence() = runBlocking {
+    val info = packageInfoWithEngine(ENGINE_REVISION)
+    val foreign = temporaryFolder.newFile("a.apk")
+    ZipOutputStream(foreign.outputStream()).use { zip ->
+      zip.manifest("foreign", "other.app")
+      zip.putNextEntry(ZipEntry(ENGINE_ARCHIVE_PATH))
+      zip.write("1".repeat(40).toByteArray())
+    }
+    val app = checkNotNull(info.applicationInfo)
+    app.splitSourceDirs = arrayOf(foreign.path, temporaryFolder.newFile("broken.apk").path, app.splitSourceDirs!!.single())
+    val result = LibraryInsightProbeEngine().probe(info, definition(), installed = false)
+    assertEquals(listOf(ENGINE_REVISION), result.values["engine_revisions"])
+  }
+
+  @Test
+  fun boundedProbeKeepsDeclaredSplitOrder() = runBlocking {
+    val info = packageInfoWithEngine(ENGINE_REVISION)
+    val earlierName = temporaryFolder.newFile("a.apk")
+    ZipOutputStream(earlierName.outputStream()).use { zip ->
+      zip.manifest("extra")
+      zip.putNextEntry(ZipEntry(ENGINE_ARCHIVE_PATH))
+      zip.write("1".repeat(40).toByteArray())
+    }
+    val app = checkNotNull(info.applicationInfo)
+    app.splitSourceDirs = arrayOf(app.splitSourceDirs!!.single(), earlierName.path)
+    val definition = definition()
+    val probe = definition.probes.single()
+    val bounded = probe.copy(captures = listOf(probe.captures.first().copy(maxResults = 1)))
+    val result = LibraryInsightProbeEngine().probe(info, definition.copy(probes = listOf(bounded)))
+    assertEquals(listOf(ENGINE_REVISION), result.values["engine_revisions"])
+  }
+
+  @Test
+  fun sharedOutputKeepsEarlierProbePriorityAcrossSplits() = runBlocking {
+    val info = packageInfoWithEntries(
+      mapOf("fallback" to "1".repeat(40).toByteArray()),
+      mapOf(ENGINE_ARCHIVE_PATH to ENGINE_REVISION.toByteArray())
+    )
+    val definition = definition()
+    val probe = definition.probes.single()
+    val first = probe.copy(captures = listOf(probe.captures.first().copy(maxResults = 1)))
+    val second = first.copy(id = "fallback", source = first.source.copy(archivePaths = listOf("fallback")))
+    val result = LibraryInsightProbeEngine().probe(info, definition.copy(probes = listOf(first, second)))
+    assertEquals(listOf(ENGINE_REVISION), result.values["engine_revisions"])
+  }
+
+  @Test
+  fun independentProbesShareEachArchive() = runBlocking {
+    val info = packageInfoWithEngine("$ENGINE_REVISION 3.22.1 (stable)")
+    val definition = definition()
+    val probe = definition.probes.single()
+    val probes = probe.captures.map { capture -> probe.copy(id = capture.output, captures = listOf(capture)) }
+    val opened = mutableListOf<String>()
+    val engine = LibraryInsightProbeEngine { file ->
+      opened += file.name
+      ZipFileCompat(file)
+    }
+    val result = engine.probe(info, definition.copy(probes = probes))
+    assertEquals(listOf(ENGINE_REVISION), result.values["engine_revisions"])
+    assertEquals(listOf("3.22.1"), result.values["dart_versions"])
+    assertEquals(listOf("base.apk", "split_config.arm64_v8a.apk"), opened)
+  }
+
+  @Test
   fun `reuses probes until the split or capture definition changes`() = runBlocking {
     val otherRevision = "1".repeat(40)
     val packageInfo = packageInfoWithEngine("\u0000$ENGINE_REVISION\u0000$otherRevision\u0000")
@@ -200,6 +269,7 @@ class LibraryInsightFeatureTest {
 
     val split = File(packageInfo.applicationInfo!!.splitSourceDirs!!.single())
     ZipOutputStream(split.outputStream()).use { output ->
+      output.manifest("feature")
       output.putNextEntry(ZipEntry(ENGINE_ARCHIVE_PATH))
       output.write("\u0000$otherRevision\u0000".toByteArray())
       output.closeEntry()
@@ -618,6 +688,7 @@ class LibraryInsightFeatureTest {
       entries = mapOf(ENGINE_ARCHIVE_PATH to content.toByteArray())
     )
     return PackageInfo().apply {
+      packageName = "example.app"
       splitNames = arrayOf("config.arm64_v8a")
       applicationInfo = ApplicationInfo().apply {
         sourceDir = base.path
@@ -642,6 +713,7 @@ class LibraryInsightFeatureTest {
       )
     }
     return PackageInfo().apply {
+      packageName = "example.app"
       if (split != null) {
         splitNames = arrayOf("config")
       }
@@ -653,12 +725,25 @@ class LibraryInsightFeatureTest {
     }
   }
 
+  private fun ZipOutputStream.manifest(split: String? = null, owner: String = "example.app") {
+    val writer = AxmlWriter()
+    val root = writer.child(null, "manifest")
+    root.attr(null, "package", -1, owner, Res_value.newStringValue(owner))
+    if (split != null) root.attr(null, "split", -1, split, Res_value.newStringValue(split))
+    root.end()
+    writer.end()
+    putNextEntry(ZipEntry("AndroidManifest.xml"))
+    write(writer.toByteArray())
+    closeEntry()
+  }
+
   private fun createArchive(
     name: String,
     entries: Map<String, ByteArray>
   ): File {
     val file = temporaryFolder.newFile(name)
     ZipOutputStream(file.outputStream()).use { output ->
+      output.manifest("feature".takeIf { name.startsWith("split") })
       entries.forEach { (entryName, content) ->
         output.putNextEntry(ZipEntry(entryName))
         output.write(content)

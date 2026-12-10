@@ -6,6 +6,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 
 /** One target lifetime. A cancelled blocking reader may outlive the visible page. */
 internal class DetailAnalysisSession(
@@ -33,6 +34,17 @@ internal class DetailAnalysisSession(
     archiveFile = file
     // A bundle parent can take ownership while cancelled session readers still use the file.
     file?.retainApkAnalysisCache()?.let { releaseWhenFinished(it::close) }
+  }
+
+  // A view-owned reader can finish after its target closes. Keep the file alive
+  // through blocking IO and reject the result once the owning session has ended.
+  suspend fun <T> read(block: suspend () -> T): T {
+    lifetime.ensureActive()
+    try {
+      return archiveFile?.retainApkAnalysisCache().use { block() }
+    } finally {
+      lifetime.ensureActive()
+    }
   }
 
   fun detachArchive(): File? = archiveFile.also { archiveFile = null }

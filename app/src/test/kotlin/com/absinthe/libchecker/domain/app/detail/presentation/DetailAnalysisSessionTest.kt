@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -28,6 +30,27 @@ class DetailAnalysisSessionTest {
       archive.close()
       preview.close()
     }
+  }
+
+  @Test
+  fun externalReaderCannotPublishAfterItsTargetCloses() = runBlocking {
+    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Installed("same"))
+    val entered = CompletableDeferred<Unit>()
+    val finish = CompletableDeferred<Unit>()
+    val result = async {
+      runCatching {
+        session.read {
+          entered.complete(Unit)
+          finish.await()
+          "obsolete"
+        }
+      }
+    }
+    entered.await()
+    session.close()
+    finish.complete(Unit)
+    assertTrue(result.await().exceptionOrNull() is CancellationException)
+    assertTrue(runCatching { session.read { "obsolete" } }.exceptionOrNull() is CancellationException)
   }
 
   @Test

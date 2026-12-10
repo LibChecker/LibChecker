@@ -16,11 +16,11 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticAnalysisState
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticRuleAnalysis
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
-import com.absinthe.libchecker.domain.statistics.chart.ui.loadStatisticIcon
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
-import com.absinthe.libchecker.domain.statistics.chart.ui.summaryTitle
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
+import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
+import com.absinthe.libchecker.ui.statistics.resolve
+import com.absinthe.libchecker.ui.statistics.summaryTitle
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
