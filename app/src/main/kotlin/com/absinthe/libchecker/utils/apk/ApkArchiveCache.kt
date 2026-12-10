@@ -16,7 +16,7 @@ internal object ApkArchiveCache {
   private class PreparedArchive {
     var owned = true
     var readers = 0
-    val staged = mutableSetOf<File>()
+    val staged = mutableMapOf<File, MutableSet<String>>()
   }
 
   private val imports = mutableMapOf<File, PreparedArchive>()
@@ -48,17 +48,24 @@ internal object ApkArchiveCache {
   }
 
   private fun release(file: File, reader: Boolean, synchronous: Boolean) {
-    synchronized(imports) {
+    val staged = synchronized(imports) {
       val archive = imports[file] ?: return
       if (reader) archive.readers-- else archive.owned = false
       if (archive.owned || archive.readers != 0) return
       imports.remove(file)
+      archive.staged
     }
-    if (synchronous) deleteImport(file) else cleanup.execute { deleteImport(file) }
+    fun discard() {
+      staged.forEach { (directory, names) -> ApkArchiveStager.discardInactive(directory, names) }
+      deleteImport(file)
+    }
+    if (synchronous) discard() else cleanup.execute { discard() }
   }
 
-  fun trackStagedDirectory(file: File, directory: File) {
-    synchronized(imports) { imports[file]?.staged?.add(directory) }
+  fun trackStagedDirectory(file: File, directory: File, names: Collection<String>) {
+    synchronized(imports) {
+      imports[file]?.staged?.getOrPut(directory) { mutableSetOf() }?.addAll(names)
+    }
   }
 
   fun isStagedDirectoryActive(directory: File): Boolean = synchronized(imports) {

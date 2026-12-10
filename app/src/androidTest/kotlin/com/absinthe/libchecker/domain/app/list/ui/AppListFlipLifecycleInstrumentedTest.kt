@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
+import com.absinthe.libchecker.domain.app.sync.FeatureScanCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import java.util.concurrent.CountDownLatch
@@ -44,6 +45,7 @@ class AppListFlipLifecycleInstrumentedTest {
       withContext(Dispatchers.Main) {
         // Read real packages, but never clear the device's app database for a reload test.
         val coordinator = AppListSyncCoordinator(
+          scans = FeatureScanCoordinator({}, {}, {}),
           items = emptyFlow(),
           changes = emptyFlow(),
           hasItems = { true },

@@ -12,9 +12,9 @@ class AppListChangeRequestQueueTest {
   fun initializationReplaysTheLastChangeForEachPackageOnce() {
     val removed = PackageChangeState.Removed("one")
     val added = PackageChangeState.Added("two")
-    assertNull(queue.start(PackageChangeState.Added("one"), defer = true))
-    assertNull(queue.start(added, defer = true))
-    assertNull(queue.start(removed, defer = true))
+    assertNull(queue.start(listOf(PackageChangeState.Added("one")), defer = true))
+    assertNull(queue.start(listOf(added), defer = true))
+    assertNull(queue.start(listOf(removed), defer = true))
 
     val request = checkNotNull(queue.takeDeferred())
     val sync = queue.buildSyncRequests(request).single() as SyncAppListChangesUseCase.Request.ApplyPackageChanges
@@ -27,7 +27,7 @@ class AppListChangeRequestQueueTest {
   fun finishingAnOlderRefreshCannotConsumeANewerInstall() {
     val previous = checkNotNull(queue.start(null, defer = false))
     val added = PackageChangeState.Added("new")
-    val next = checkNotNull(queue.start(added, defer = false))
+    val next = checkNotNull(queue.start(listOf(added), defer = false))
     queue.consumeSyncedRequest(previous)
     assertEquals(emptyList<SyncAppListChangesUseCase.Request>(), queue.buildSyncRequests(previous))
     val sync = queue.buildSyncRequests(next).first() as SyncAppListChangesUseCase.Request.ApplyPackageChanges
@@ -38,7 +38,7 @@ class AppListChangeRequestQueueTest {
   @Test
   fun fullRefreshRequestedDuringInitializationSurvivesLaterEvents() {
     queue.start(null, defer = true)
-    queue.start(PackageChangeState.Added("new"), defer = true)
+    queue.start(listOf(PackageChangeState.Added("new")), defer = true)
     val request = checkNotNull(queue.takeDeferred())
     assertEquals(SyncAppListChangesUseCase.Request.RefreshAll, queue.buildSyncRequests(request).last())
   }

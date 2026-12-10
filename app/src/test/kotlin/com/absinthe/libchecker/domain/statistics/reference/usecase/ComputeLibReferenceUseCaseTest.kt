@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.PERMISSION
@@ -261,7 +260,7 @@ private class FakeInstalledAppRepository(
   val loadBatch: (Int) -> List<PackageInfo> = { emptyList() },
   val fallback: (String, Int, Boolean) -> PackageInfo? = { _, _, _ -> null }
 ) : InstalledAppRepository {
-  override val packageChanges: SharedFlow<PackageChangeState> = MutableSharedFlow()
+  override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
     return targets
@@ -276,10 +275,6 @@ private class FakeInstalledAppRepository(
   override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = null
 
   override fun getApexPackageNames(): Set<String> = emptySet()
-
-  override fun startPackageChangeMonitoring(owner: LifecycleOwner) = Unit
-
-  override fun stopPackageChangeMonitoring(owner: LifecycleOwner) = Unit
 
   override fun getPackageInfo(
     packageName: String,

@@ -55,7 +55,7 @@ internal class SnapshotListViewModel(
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
   private val snapshotTrackChangeRepository: SnapshotTrackChangeRepository,
   captureState: StateFlow<CaptureState>,
-  packageChanges: Flow<PackageChangeState>
+  packageChanges: Flow<List<PackageChangeState>>
 ) : ViewModel() {
   private val state = MutableStateFlow(SnapshotUiState(query = savedState["query"] ?: "", capture = captureState.value))
   internal val uiState = state.asStateFlow()
@@ -70,7 +70,7 @@ internal class SnapshotListViewModel(
   private var dashboardJob: Job? = null
   private var dashboardDirty = false
   private var observedTarget: SnapshotTimestampCount? = null
-  private val sync = SnapshotListSyncCoordinator(viewModelScope, ::compare, ::updatePackage)
+  private val sync = SnapshotListSyncCoordinator(viewModelScope, ::compare, ::updatePackages)
   val selectedSnapshotTimestamp get() = snapshotSelection.getCurrentTimestamp()
   var currentTimeStamp = 0L
     private set
@@ -99,7 +99,7 @@ internal class SnapshotListViewModel(
         }
       }
     }
-    viewModelScope.launch { packageChanges.collect(::handlePackageChanged) }
+    viewModelScope.launch { packageChanges.collect(::handlePackagesChanged) }
   }
 
   val trackRevisions = snapshotTrackChangeRepository.revisions
@@ -111,7 +111,7 @@ internal class SnapshotListViewModel(
     refreshSelectedSnapshot()
   }
 
-  fun handlePackageChanged(change: PackageChangeState) = sync.changed(change.packageName)
+  fun handlePackagesChanged(changes: List<PackageChangeState>) = sync.changed(changes.map { it.packageName })
 
   fun refreshSnapshotTimestamp(timestamp: Long, shouldClearDiff: Boolean = false) {
     if (timestamp == selectedSnapshotTimestamp) {
@@ -187,18 +187,18 @@ internal class SnapshotListViewModel(
     buildRows()
   }
 
-  private suspend fun updatePackage(name: String) {
+  private suspend fun updatePackages(names: Set<String>) {
     val timestamp = currentTimeStamp
     fun canMerge() = timestamp != 0L && timestamp == selectedSnapshotTimestamp && SnapshotWrites.isCurrent(comparedTarget, timestamp)
     if (!canMerge()) return
     runCatching {
-      val item = withContext(Dispatchers.IO) {
-        SnapshotDiffCache.exclusive { repository.deleteSnapshotDiff(name) }
-        compareSnapshotItemWithInstalledApp(timestamp, name)
+      val updates = withContext(Dispatchers.IO) {
+        SnapshotDiffCache.exclusive { names.forEach { repository.deleteSnapshotDiff(it) } }
+        compareSnapshotItemWithInstalledApp.compareChanges(timestamp, names)
       }
       if (!canMerge()) return
-      val remaining = items.filterNot { it.packageName == name }
-      items = if (item == null) remaining else remaining + item
+      if (updates.size != names.size) reportLoadFailure()
+      items = items.filterNot { it.packageName in updates } + updates.values.filterNotNull()
       dashboardDirty = true
       buildRows()
     }.getOrElse { e ->

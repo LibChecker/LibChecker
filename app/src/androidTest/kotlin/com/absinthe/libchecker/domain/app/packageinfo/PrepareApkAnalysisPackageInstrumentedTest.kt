@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.detail.action.PrepareAppPackageShareActionUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -90,6 +91,28 @@ class PrepareApkAnalysisPackageInstrumentedTest {
         result.file.deleteApkAnalysisCache()
       }
     } finally {
+      cache.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun comparisonReleasesOnlyItsOwnImportsEvenWhenParsingFails() = runBlocking {
+    val cache = File(context.cacheDir, "comparison-${UUID.randomUUID()}").apply { mkdir() }
+    val source = File(context.applicationInfo.sourceDir)
+    val invalid = File(cache, "broken.apk").apply { writeText("invalid archive") }
+    val detail = useCase()(cache, uri("detail")) as PrepareApkAnalysisPackageUseCase.Result.Available
+    try {
+      val compare = BuildArchiveSnapshotItemUseCase(
+        context,
+        PrepareApkAnalysisPackageUseCase(context.contentResolver, GetArchivePackageInfoUseCase())
+      )
+      val result = requireNotNull(compare(Uri.fromFile(source), cache, 48) { error("Insufficient storage") })
+      assertEquals(context.packageName, result.snapshotItem.packageName)
+      assertEquals(null, compare(Uri.fromFile(invalid), cache, 48) { error("Insufficient storage") })
+      assertEquals(setOf(invalid, detail.file), cache.walkTopDown().filter { it.isFile }.toSet())
+      assertEquals(source.length(), detail.file.length())
+    } finally {
+      detail.file.deleteApkAnalysisCache()
       cache.deleteRecursively()
     }
   }

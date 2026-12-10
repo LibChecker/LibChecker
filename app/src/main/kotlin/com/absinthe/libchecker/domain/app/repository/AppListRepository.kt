@@ -26,7 +26,7 @@ interface AppListRepository {
 
   suspend fun updateFeatures(updates: List<FeatureUpdate>)
 
-  suspend fun deleteItemByPackageName(packageName: String)
+  suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>)
 
   suspend fun deleteItemsByPackageNames(packageNames: List<String>)
 }

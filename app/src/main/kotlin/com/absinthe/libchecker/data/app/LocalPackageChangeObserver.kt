@@ -5,26 +5,30 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-class LocalPackageChangeObserver {
+class LocalPackageChangeObserver(
+  private val context: Context,
+  private val apps: AppDataSource
+) {
 
-  private val _packageChanges: MutableSharedFlow<PackageChangeState> = MutableSharedFlow()
-  val packageChanges: SharedFlow<PackageChangeState> = _packageChanges.asSharedFlow()
+  private val _packageChanges: MutableSharedFlow<List<PackageChangeState>> = MutableSharedFlow()
+  val packageChanges: SharedFlow<List<PackageChangeState>> = _packageChanges.asSharedFlow()
 
   private var coroutineScope: CoroutineScope? = null
-  private var onPackageChanged: ((PackageChangeState) -> Unit)? = null
-  private val pendingChanges = linkedMapOf<String, PackageChangeState>()
+  private data class PendingChange(val change: PackageChangeState, val retriesLeft: Int = 2)
+
+  private val pendingChanges = linkedMapOf<String, PendingChange>()
   private var dispatchJob: Job? = null
 
   private val packageReceiver by lazy {
@@ -39,56 +43,51 @@ class LocalPackageChangeObserver {
           packageName,
           intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
         ) ?: return
-        pendingChanges[packageName] = change
+        pendingChanges[packageName] = PendingChange(change)
         if (dispatchJob?.isActive == true) return
 
         // Bound the wait from the first event even during a continuous batch.
         dispatchJob = coroutineScope?.launch {
-          delay(PACKAGE_BATCH_WINDOW_MS)
           while (pendingChanges.isNotEmpty()) {
-            val state = pendingChanges.values.first()
-            pendingChanges.remove(state.packageName)
-            onPackageChanged?.invoke(state)
-            _packageChanges.emit(state)
+            delay(PACKAGE_BATCH_WINDOW_MS)
+            val batch = pendingChanges.values.toList()
+            pendingChanges.clear()
+            val applied = withContext(Dispatchers.IO) { apps.updateApplications(batch.map { it.change }) }
+            val resolved = applied.mapTo(hashSetOf()) { it.packageName }
+            for (pending in batch) {
+              val name = pending.change.packageName
+              // A newer broadcast received during the lookup owns its own retry budget.
+              if (name !in resolved && pending.retriesLeft > 0) {
+                pendingChanges.putIfAbsent(name, pending.copy(retriesLeft = pending.retriesLeft - 1))
+              }
+            }
+            if (applied.isNotEmpty()) _packageChanges.emit(applied)
           }
         }
       }
     }
   }
 
-  fun start(
-    owner: LifecycleOwner,
-    onPackageChanged: (PackageChangeState) -> Unit
-  ) {
-    coroutineScope = owner.lifecycleScope
-    this.onPackageChanged = onPackageChanged
-
-    runCatching {
-      (owner as? Context)?.let {
-        val intentFilter = IntentFilter().apply {
-          addAction(Intent.ACTION_PACKAGE_ADDED)
-          addAction(Intent.ACTION_PACKAGE_REPLACED)
-          addAction(Intent.ACTION_PACKAGE_REMOVED)
-          addDataScheme("package")
-        }
-        ContextCompat.registerReceiver(
-          it,
-          packageReceiver,
-          intentFilter,
-          ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-      }
+  fun start(scope: CoroutineScope) {
+    coroutineScope = scope
+    val intentFilter = IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
+      addAction(Intent.ACTION_PACKAGE_REPLACED)
+      addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addDataScheme("package")
     }
+    runCatching {
+      ContextCompat.registerReceiver(context, packageReceiver, intentFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }.onFailure { Timber.w(it, "Unable to monitor installed apps") }
   }
 
-  fun stop(owner: LifecycleOwner) {
+  fun stop() {
     dispatchJob?.cancel()
     dispatchJob = null
     pendingChanges.clear()
     coroutineScope = null
-    onPackageChanged = null
     runCatching {
-      (owner as? Context)?.unregisterReceiver(packageReceiver)
+      context.unregisterReceiver(packageReceiver)
     }
   }
 }

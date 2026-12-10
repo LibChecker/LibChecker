@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.app.sync.FeatureScanCoordinator
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogState
 import com.absinthe.libchecker.domain.statistics.chart.model.LOADING_PROGRESS_MAX
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCatalogEditorState
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 
 class ChartViewModel internal constructor(
   appListRepository: AppListRepository,
+  scans: FeatureScanCoordinator,
   private val chartDataProvider: ChartDataProvider,
   private val chartDataSourceFactory: ChartDataSourceFactory,
   private val statisticCatalogRepository: StatisticCatalogRepository,
@@ -107,6 +109,8 @@ class ChartViewModel internal constructor(
   }.filterNotNull().distinctUntilChangedBy(ChartRenderRequest::key)
 
   init {
+    addCloseable(scans.attach())
+    scans.request()
     viewModelScope.launch {
       applySelectedStatistics(statisticCatalogRepository.getSelectedStatistics())
     }

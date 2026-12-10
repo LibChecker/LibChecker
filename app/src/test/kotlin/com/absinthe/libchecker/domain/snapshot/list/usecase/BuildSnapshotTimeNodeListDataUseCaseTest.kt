@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.snapshot.list.usecase
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
@@ -118,7 +117,7 @@ private class FakeInstalledAppRepository(
   private val packageInfos: Map<String, PackageInfo> = emptyMap()
 ) : InstalledAppRepository {
 
-  override val packageChanges: SharedFlow<PackageChangeState> = MutableSharedFlow()
+  override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = emptyList()
 
@@ -131,10 +130,6 @@ private class FakeInstalledAppRepository(
   override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = null
 
   override fun getApexPackageNames(): Set<String> = emptySet()
-
-  override fun startPackageChangeMonitoring(owner: LifecycleOwner) = Unit
-
-  override fun stopPackageChangeMonitoring(owner: LifecycleOwner) = Unit
 
   override fun getPackageInfo(
     packageName: String,

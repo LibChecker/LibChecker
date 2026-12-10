@@ -16,6 +16,7 @@ import kotlin.concurrent.write
 import timber.log.Timber
 
 class LocalAppDataSource(
+  private val readPackage: (String, Long) -> PackageInfo = PackageManagerCompat::getPackageInfo,
   private val readInstalledPackages: (Long) -> List<PackageInfo> = PackageManagerCompat::getInstalledPackages
 ) : AppDataSource {
 
@@ -91,12 +92,6 @@ class LocalAppDataSource(
     return list
   }
 
-  private fun loadPackageInfo(packageName: String): PackageInfo? {
-    // Include hidden apps, but check installation before any archive parsing can replace their flags.
-    val flags = packageFlags or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
-    return runCatching { PackageManagerCompat.getPackageInfo(packageName, flags) }.getOrNull()
-  }
-
   private fun PackageInfo.isVisiblePackageInfo(): Boolean {
     if (isArchivedPackage()) return true
     val info = applicationInfo ?: return false
@@ -125,29 +120,54 @@ class LocalAppDataSource(
     return emptySet()
   }
 
-  override fun updateApplications(state: PackageChangeState) {
-    applicationsLock.write {
-      if (!applicationsLoaded) {
-        // A later explicit load retries. Broadcasts must not publish a partial initial cache.
-        return
+  override fun updateApplications(changes: List<PackageChangeState>): List<PackageChangeState> = applicationsLock.write {
+    // A broadcast cannot establish the initial cache from a partial list.
+    if (!applicationsLoaded) {
+      try {
+        refreshApplicationsLocked()
+      } catch (e: PackageListLoadException) {
+        Timber.w(e)
+        return@write emptyList()
       }
-      val packageName = state.packageName
-      when (state) {
-        is PackageChangeState.Removed -> {
-          applicationMap.remove(packageName)
-        }
-
-        is PackageChangeState.Added, is PackageChangeState.Replaced -> {
-          val packageInfo = loadPackageInfo(packageName)
-          if (packageInfo?.isVisiblePackageInfo() == true) {
-            applicationMap[packageName] = packageInfo
-          } else {
-            applicationMap.remove(packageName)
-          }
+      return@write changes.mapNotNull { change ->
+        when {
+          change.packageName in applicationMap -> if (change is PackageChangeState.Removed) PackageChangeState.Replaced(change.packageName) else change
+          change is PackageChangeState.Removed -> change
+          else -> null
         }
       }
-      updateSnapshotsLocked()
     }
+
+    val updates = linkedMapOf<String, PackageInfo?>()
+    val unresolved = mutableSetOf<String>()
+    val flags = packageFlags or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
+    for (change in changes) {
+      val name = change.packageName
+      if (change is PackageChangeState.Removed) {
+        updates[name] = null
+      } else {
+        val info = runCatching { readPackage(name, flags) }.getOrElseRecoverable {
+          Timber.w(it, "Retrying package lookup with a complete list")
+          null
+        }
+        if (info != null && info.isVisiblePackageInfo()) updates[name] = info else unresolved.add(name)
+      }
+    }
+    // A failed lookup or an incomplete OEM enumeration is not an uninstall.
+    if (unresolved.isNotEmpty()) {
+      runCatching { loadApplications() }.getOrElseRecoverable {
+        Timber.w(it, "Keeping cached entries for unresolved package changes")
+        emptyList()
+      }.forEach { info ->
+        if (info.packageName in unresolved && info.isVisiblePackageInfo()) updates[info.packageName] = info
+      }
+    }
+    if (updates.isEmpty()) return@write emptyList()
+    for ((name, info) in updates) {
+      if (info == null) applicationMap.remove(name) else applicationMap[name] = info
+    }
+    updateSnapshotsLocked()
+    changes.filter { it.packageName in updates }
   }
 
   private fun updateSnapshotsLocked() {

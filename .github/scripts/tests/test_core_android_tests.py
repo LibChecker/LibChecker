@@ -35,6 +35,7 @@ class CoreAndroidReportsTest(unittest.TestCase):
             {name.rsplit(".", 1)[-1] for name in current - old},
             {
                 "ComposeResourcesApkSetTest",
+                "LocalPackageChangeObserverInstrumentedTest",
                 "AppFunctionQueriesTest",
                 "CoreScreenshotTest",
                 "AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation",

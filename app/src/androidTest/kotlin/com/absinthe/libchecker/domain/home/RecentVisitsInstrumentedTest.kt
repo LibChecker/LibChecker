@@ -32,9 +32,9 @@ import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitsPopup
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.navigation.NavigationBarView
 import kotlin.math.abs

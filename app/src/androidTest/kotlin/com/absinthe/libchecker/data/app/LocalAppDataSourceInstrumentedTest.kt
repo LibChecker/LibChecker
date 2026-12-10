@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.test.filters.SdkSuppress
+import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -32,6 +33,51 @@ class LocalAppDataSourceInstrumentedTest {
     }
     val source = LocalAppDataSource { listOf(systemApp("absent", false), systemApp("disabled", true)) }
     assertEquals(setOf("disabled"), source.getApplicationMap(false).keys)
+  }
+
+  private fun installed(name: String) = PackageInfo().apply {
+    packageName = name
+    applicationInfo = ApplicationInfo().apply {
+      flags = ApplicationInfo.FLAG_INSTALLED
+      sourceDir = "/$name.apk"
+    }
+  }
+
+  @Test
+  fun warmBatchReadsOnlyChangedPackagesAndPublishesTogether() {
+    var scans = 0
+    var lookups = 0
+    lateinit var source: LocalAppDataSource
+    source = LocalAppDataSource(readPackage = { name, _ ->
+      assertEquals(setOf("old"), source.getApplicationMap(false).keys)
+      lookups++
+      installed(name)
+    }) {
+      scans++
+      listOf(installed("old"))
+    }
+    val previous = source.getApplicationMap(false)
+    val batch = List(20) { PackageChangeState.Added("app.$it") } + PackageChangeState.Removed("old")
+    assertEquals(batch, source.updateApplications(batch))
+    assertEquals(1, scans)
+    assertEquals(20, lookups)
+    assertEquals(setOf("old"), previous.keys)
+    assertEquals(20, source.getApplicationCount(false))
+    assertEquals(batch.dropLast(1).map { it.packageName }, source.getApplicationList(false).map { it.packageName })
+  }
+
+  @Test
+  fun failedLookupAndFailedFallbackKeepUnknownRowsAndPublishConfirmedChanges() {
+    var scans = 0
+    val source = LocalAppDataSource(readPackage = { _, _ -> throw SecurityException() }) {
+      if (++scans > 1) throw SecurityException()
+      listOf(installed("unknown"), installed("removed"))
+    }
+    source.getApplicationList(false)
+    val removal = PackageChangeState.Removed("removed")
+    assertEquals(listOf(removal), source.updateApplications(listOf(PackageChangeState.Replaced("unknown"), removal)))
+    assertEquals(setOf("unknown"), source.getApplicationMap(false).keys)
+    assertEquals(2, scans)
   }
 
   @Test

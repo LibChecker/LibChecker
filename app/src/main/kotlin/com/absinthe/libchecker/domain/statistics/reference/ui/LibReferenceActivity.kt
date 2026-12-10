@@ -6,27 +6,27 @@ import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.databinding.ActivityLibReferenceBinding
-import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
-import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.Query
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.State
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
+import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import me.zhanghai.android.fastscroll.FastScrollerBuilder
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -43,31 +43,59 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
 
   private var blurContainer: BlurCoordinatorLayout? = null
   private val adapter = AppAdapter()
-  private val viewModel: LibReferenceViewModel by viewModel()
+  private val viewModel: LibReferenceAppsViewModel by viewModel()
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private var recordVisit = true
-  private var refName: String? = null
-  private var refLabel: String? = null
-  private var refType: Int = NATIVE
-  private var refList: Array<String>? = null
+  private var replacementExtras: Bundle? = null
+  private var displayed: State.Ready? = null
   private var actionBarIconJob: Job? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    recordVisit = savedInstanceState == null
-    readIntentExtras()
+    recordVisit = savedInstanceState?.getBoolean(RECORD_VISIT) ?: true
+    replacementExtras = savedInstanceState?.getBundle(REPLACEMENT_EXTRAS)
+    replacementExtras?.let { setIntent(Intent(intent).replaceExtras(it)) }
     initView()
-    initData()
+    // Rows contain localized ABI descriptions. Rebuild them after a language change.
+    val retained = viewModel.uiState.value?.query?.takeIf {
+      savedInstanceState?.getString(ROW_LOCALES) == resources.configuration.locales.toLanguageTags()
+    }
+    val query = retained ?: openReference() ?: return
+    updateActionBar(query)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.uiState.collect { state ->
+          when (state) {
+            null -> Unit
+
+            is State.Loading -> showLoading()
+
+            is State.Ready -> display(state)
+
+            is State.Failed -> {
+              showToast(R.string.package_list_load_failed)
+              finish()
+            }
+          }
+        }
+      }
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     recordVisit = true
     setIntent(intent)
-    readIntentExtras()
-    updateActionBar()
+    replacementExtras = intent.extras
     showLoading()
-    initData()
+    openReference()?.let(::updateActionBar)
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putString(ROW_LOCALES, resources.configuration.locales.toLanguageTags())
+    outState.putBoolean(RECORD_VISIT, recordVisit)
+    outState.putBundle(REPLACEMENT_EXTRAS, replacementExtras)
   }
 
   override fun onBlurDesignChanged(enabled: Boolean) {
@@ -81,31 +109,35 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     return super.onOptionsItemSelected(item)
   }
 
-  private fun readIntentExtras() {
-    refName = intent.extras?.getString(EXTRA_REF_NAME)
-    refLabel = intent.extras?.getString(EXTRA_REF_LABEL)
-    refType = intent.extras?.getInt(EXTRA_REF_TYPE) ?: NATIVE
-    refList = intent.extras?.getStringArray(EXTRA_REF_LIST)
+  private fun openReference(): Query? {
+    val name = intent.getStringExtra(EXTRA_REF_NAME)
+    if (name == null) {
+      finish()
+      return null
+    }
+    return Query(
+      name,
+      intent.getIntExtra(EXTRA_REF_TYPE, NATIVE),
+      intent.getStringExtra(EXTRA_REF_LABEL),
+      intent.getStringArrayExtra(EXTRA_REF_LIST)?.toList()
+    ).also(viewModel::open)
   }
 
-  private fun updateActionBar() {
+  private fun updateActionBar(query: Query) {
     supportActionBar?.apply {
-      refLabel?.let { title = it }
-      subtitle = refName
+      title = query.label ?: getString(R.string.tab_lib_reference_statistics)
+      subtitle = query.name
     }
     actionBarIconJob?.cancel()
     supportActionBar?.setIcon(null)
-    val name = refName ?: return
-    val type = refType
     actionBarIconJob = lifecycleScope.launch {
-      val icon = AppCompatResources.getDrawable(this@LibReferenceActivity, viewModel.getReferenceIcon(name, type))
+      val icon = AppCompatResources.getDrawable(this@LibReferenceActivity, viewModel.icon(query))
       supportActionBar?.setIcon(icon?.boundedReferenceIcon(24.dp))
     }
   }
 
   private fun initView() {
     setSupportActionBar(binding.toolbar)
-    updateActionBar()
     binding.apply {
       supportActionBar?.setDisplayHomeAsUpEnabled(true)
       blurContainer = binding.container.installAppbarBlur(R.id.vf_container, appearanceSettings.isBlurDesign)
@@ -140,54 +172,39 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
       loading.loadingView.setRuleIconHighlightProvider()
     }
 
-    viewModel.libRefListFlow.onEach {
-      val itemViewStates = viewModel.buildAppListItemViewStates(it)
-      adapter.bind(AppListRenderState(itemViewStates = itemViewStates))
-      adapter.setList(it)
-      binding.vfContainer.displayedChild = LIST_VIEW_INDEX
-      if (recordVisit) {
-        refName?.let { name ->
-          recentVisitsViewModel.record(RecentVisit(name, refType, refLabel, refList?.toList()))
-          recordVisit = false
-        }
-      }
-    }.launchIn(lifecycleScope)
-
     adapter.setOnItemClickListener { _, view, position ->
       if (AntiShakeUtils.isInvalidClick(view)) {
         return@setOnItemClickListener
       }
+      val state = displayed ?: return@setOnItemClickListener
       val item = adapter.getItem(position)
-      val (name, type) = if (refType == ACTION) {
-        val pair = viewModel.getActionTarget(item.packageName)
-        (pair?.first ?: item.packageName) to (pair?.second ?: ACTION)
-      } else if (refList != null && refType == PROVIDER) {
-        val providerName = refList
-          ?.find { it.startsWith(item.packageName + "|") }
-          ?.substringAfter("|")
-        (providerName ?: refName) to refType
-      } else {
-        refName to refType
-      }
-
+      val (name, type) = state.target(item.packageName)
       launchDetailPage(item = item, refName = name, refType = type)
     }
   }
 
-  private fun initData() {
-    this.refName?.let { name ->
-      refList?.toList()?.let { encodedList ->
-        val pkgNames = encodedList.map { it.substringBefore("|") }
-        viewModel.setData(name, refType, pkgNames)
-      } ?: viewModel.setData(name, refType)
-    } ?: finish()
+  private fun display(state: State.Ready) {
+    if (displayed === state) return
+    displayed = state
+    adapter.bind(state.rows, refreshItems = true)
+    adapter.setList(state.apps.items)
+    binding.vfContainer.displayedChild = LIST_VIEW_INDEX
+    if (recordVisit) {
+      val query = state.query
+      recentVisitsViewModel.record(RecentVisit(query.name, query.type, query.label, query.packages))
+      recordVisit = false
+    }
   }
 
   private fun showLoading() {
+    displayed = null
     binding.vfContainer.displayedChild = LOADING_VIEW_INDEX
   }
 
   private companion object {
+    const val ROW_LOCALES = "rowLocales"
+    const val RECORD_VISIT = "recordVisit"
+    const val REPLACEMENT_EXTRAS = "replacementExtras"
     const val LOADING_VIEW_INDEX = 0
     const val LIST_VIEW_INDEX = 1
   }

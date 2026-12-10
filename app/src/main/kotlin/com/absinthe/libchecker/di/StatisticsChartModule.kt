@@ -117,6 +117,7 @@ val statisticsChartModule = module {
 
   viewModel {
     ChartViewModel(
+      scans = get(),
       appListRepository = get(),
       chartDataProvider = get(),
       chartDataSourceFactory = get(),

@@ -28,13 +28,13 @@ import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUse
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase.Result as SearchCommand
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
-import com.absinthe.libchecker.domain.home.ui.AppListHost
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
-import com.absinthe.libchecker.domain.home.ui.view.installRecentVisitDrag
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
 import com.absinthe.libchecker.ui.base.ListScreenChrome
+import com.absinthe.libchecker.ui.home.AppListHost
+import com.absinthe.libchecker.ui.home.RecentVisitItem
+import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchDocument

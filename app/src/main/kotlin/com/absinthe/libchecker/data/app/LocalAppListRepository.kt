@@ -46,8 +46,8 @@ class LocalAppListRepository(
     dao.updateFeatures(updates)
   }
 
-  override suspend fun deleteItemByPackageName(packageName: String) {
-    dao.deleteLCItemByPackageName(packageName)
+  override suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>) {
+    dao.applyPackageChanges(items, removed)
   }
 
   override suspend fun deleteItemsByPackageNames(packageNames: List<String>) {

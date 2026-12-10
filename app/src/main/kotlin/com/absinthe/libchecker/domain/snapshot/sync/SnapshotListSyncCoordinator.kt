@@ -12,7 +12,7 @@ import kotlinx.coroutines.yield
 internal class SnapshotListSyncCoordinator(
   private val scope: CoroutineScope,
   private val compare: suspend (Target) -> Unit,
-  private val updatePackage: suspend (String) -> Unit
+  private val updatePackages: suspend (Set<String>) -> Unit
 ) {
   data class Target(val timestamp: Long, val clearCache: Boolean = false)
 
@@ -31,8 +31,8 @@ internal class SnapshotListSyncCoordinator(
     drain()
   }
 
-  fun changed(packageName: String) {
-    packages.add(packageName)
+  fun changed(names: Collection<String>) {
+    packages.addAll(names)
     drain()
   }
 
@@ -53,18 +53,18 @@ internal class SnapshotListSyncCoordinator(
       try {
         while (isActive && !capturing) {
           val target = pending
-          val name = packages.firstOrNull()
-          if (target == null && name == null) break
+          val names = if (target == null) packages.toSet() else emptySet()
+          if (target == null && names.isEmpty()) break
           pending = null
           running = target
-          if (target == null) packages.remove(name)
+          if (target == null) packages.clear()
           val job = launch(start = CoroutineStart.LAZY) {
-            if (target != null) compare(target) else updatePackage(checkNotNull(name))
+            if (target != null) compare(target) else updatePackages(names)
           }
           worker = job
           job.start()
           job.join()
-          if (job.isCancelled && target == null) packages.add(checkNotNull(name))
+          if (job.isCancelled && target == null) packages.addAll(names)
           worker = null
           running = null
           yield()

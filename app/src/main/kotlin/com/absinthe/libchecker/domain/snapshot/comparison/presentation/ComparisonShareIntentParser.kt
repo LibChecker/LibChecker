@@ -29,7 +29,7 @@ internal object ComparisonShareIntentParser {
   }
 
   private fun Uri.isPackageArchiveUri(): Boolean {
-    return encodedPath?.endsWith(".apk") == true || encodedPath?.endsWith(".apks") == true
+    return lastPathSegment?.substringAfterLast('.', "")?.lowercase() in setOf("apk", "apks", "xapk")
   }
 
   private fun Uri?.invalidCount(): Int = if (this == null) 1 else 0

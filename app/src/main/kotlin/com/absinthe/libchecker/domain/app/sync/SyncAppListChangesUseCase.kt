@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libraries.utils.manager.TimeRecorder
@@ -36,33 +37,26 @@ class SyncAppListChangesUseCase(
   }
 
   private suspend fun syncChangedPackages(changes: List<PackageChangeState>): Result {
-    var changed = false
-    for (currentState in changes.latestByPackage()) {
-      if (!currentCoroutineContext().isActive) {
-        return Result.Canceled
-      }
-
-      when (currentState) {
-        is PackageChangeState.Removed -> {
-          appListRepository.deleteItemByPackageName(currentState.packageName)
-          changed = true
-        }
-
-        is PackageChangeState.Added, is PackageChangeState.Replaced -> {
-          // The package observer updates this user-scoped map before emitting the change.
-          val packageInfo = installedAppRepository.getApplicationMap()[currentState.packageName] ?: continue
-          runCatching {
-            // A reinstall or immediate upgrade can collapse into a single event.
-            appListRepository.upsertItem(appListItemFactory.create(packageInfo, true))
-          }.onSuccess {
-            changed = true
-          }.onFailure { e ->
-            Timber.e(e, "requestChange: ${currentState.packageName}")
-          }
+    val applications = installedAppRepository.getApplicationMap()
+    val updates = mutableListOf<LCItem>()
+    val removed = mutableListOf<String>()
+    for (change in changes.latestByPackage()) {
+      if (!currentCoroutineContext().isActive) return Result.Canceled
+      val name = change.packageName
+      if (change is PackageChangeState.Removed) {
+        removed.add(name)
+      } else {
+        val info = applications[name] ?: continue
+        runCatching {
+          updates += appListItemFactory.create(info, true)
+        }.getOrElseRecoverable {
+          Timber.e(it, "requestChange: $name")
         }
       }
     }
-    return if (changed) Result.Changed else Result.NoChanges
+    if (updates.isEmpty() && removed.isEmpty()) return Result.NoChanges
+    appListRepository.applyPackageChanges(updates, removed)
+    return Result.Changed
   }
 
   private suspend fun refreshAll(currentItems: List<LCItem>): Result {

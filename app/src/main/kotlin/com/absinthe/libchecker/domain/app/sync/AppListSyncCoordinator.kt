@@ -32,12 +32,13 @@ import timber.log.Timber
 // One writer and one package subscription per home ViewModelStore, including across recreation.
 internal class AppListSyncCoordinator(
   items: Flow<List<LCItem>>,
-  changes: Flow<PackageChangeState>,
+  changes: Flow<List<PackageChangeState>>,
   private val hasItems: suspend () -> Boolean,
   private val initialize: suspend ((Int) -> Unit) -> Boolean,
   private val sync: suspend (SyncAppListChangesUseCase.Request) -> SyncAppListChangesUseCase.Result,
   observeLoading: ObserveAppListLoadingUseCase,
   private val initialization: AppListInitializationStore,
+  private val scans: FeatureScanCoordinator,
   scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
   private val io: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel(scope) {
@@ -61,22 +62,19 @@ internal class AppListSyncCoordinator(
 
   private val effects = MutableSharedFlow<Effect>()
   val effect = effects.asSharedFlow()
-  private var initializeFeatures: (() -> Unit)? = null
   private var featuresPending = false
 
   val packageChanges = changes.onEach { enqueue(it, showLoadingFeedback = false) }
     .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 0)
 
-  fun setFeatureInitializer(initializer: (() -> Unit)?) {
-    initializeFeatures = initializer
-    runPendingFeatures()
+  init {
+    addCloseable(scans.attach())
   }
 
   private fun runPendingFeatures() {
-    val start = initializeFeatures ?: return
     if (!featuresPending || initializing || changeJob?.isActive == true) return
     featuresPending = false
-    runCatching(start).onFailure { Timber.w(it, "Feature initialization failed") }
+    scans.request()
   }
 
   val isFirstLaunch get() = !initialization.hasInitializedList
@@ -155,12 +153,12 @@ internal class AppListSyncCoordinator(
     enqueue(null, showLoadingFeedback)
   }
 
-  private fun enqueue(change: PackageChangeState?, showLoadingFeedback: Boolean) {
+  private fun enqueue(changes: List<PackageChangeState>?, showLoadingFeedback: Boolean) {
     if (showLoadingFeedback) {
       manualRefreshStart = TimeSource.Monotonic.markNow()
       refreshing.value = true
     }
-    queue.start(change, defer = initializing)?.let(::startChange)
+    queue.start(changes, defer = initializing)?.let(::startChange)
   }
 
   private fun startChange(request: AppListChangeRequestQueue.ChangeRequest) {

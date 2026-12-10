@@ -13,8 +13,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.FragmentLibReferenceBinding
-import com.absinthe.libchecker.domain.home.ui.StatisticsHost
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceUiState
+import com.absinthe.libchecker.ui.home.StatisticsHost
 import com.absinthe.libchecker.utils.extensions.dp
 
 internal class ReferenceTreemapDelegate(

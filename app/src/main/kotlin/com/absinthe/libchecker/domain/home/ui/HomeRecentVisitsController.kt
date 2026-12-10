@@ -7,9 +7,9 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitsPopup
 import com.absinthe.libchecker.domain.home.ui.view.startRecentVisitDrag
+import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.view.app.FloatingNavigationBar
 import com.google.android.material.navigation.NavigationBarView
 import java.util.WeakHashMap

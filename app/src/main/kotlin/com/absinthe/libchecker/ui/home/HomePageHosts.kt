@@ -1,10 +1,9 @@
-package com.absinthe.libchecker.domain.home.ui
+package com.absinthe.libchecker.ui.home
 
 import android.graphics.PointF
 import android.view.View
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.LifecycleOwner
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 
 internal interface RecentVisitHost {
   fun pinListItem(source: View, touch: PointF?, item: RecentVisitItem): Boolean

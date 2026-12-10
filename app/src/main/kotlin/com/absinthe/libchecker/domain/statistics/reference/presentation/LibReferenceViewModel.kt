@@ -3,41 +3,30 @@ package com.absinthe.libchecker.domain.statistics.reference.presentation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
-import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
-import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
 import com.absinthe.libchecker.domain.statistics.reference.model.matchesSearchQuery
-import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.usecase.BuildLibReferenceDetailDialogRequestUseCase
-import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.LibReferenceDetailDialogRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,18 +34,12 @@ import kotlinx.coroutines.withContext
 class LibReferenceViewModel(
   private val savedState: SavedStateHandle,
   private val ruleCatalog: RuleCatalog,
-  appListRepository: AppListRepository,
-  private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase,
-  private val getLibReferenceAppsUseCase: GetLibReferenceAppsUseCase,
   private val buildLibReferenceDetailDialogRequestUseCase: BuildLibReferenceDetailDialogRequestUseCase,
   private val libReferenceSettingsRepository: LibReferenceSettingsRepository,
   libReferenceComputationControllerFactory: LibReferenceComputationController.Factory,
   private val ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
 
-  private val _libRefListFlow = MutableSharedFlow<List<LCItem>>()
-  val libRefListFlow = _libRefListFlow.asSharedFlow()
-  private val dbItemsFlow: Flow<List<LCItem>> = appListRepository.items
   private val state = MutableStateFlow(
     LibReferenceUiState(libReferenceSettingsRepository.treemapEnabled, libReferenceSettingsRepository.colorfulRuleIcon)
   )
@@ -136,8 +119,6 @@ class LibReferenceViewModel(
     set(value) {
       libReferenceComputationController.savedThreshold = value
     }
-
-  private var actionTargets: Map<String, GetLibReferenceAppsUseCase.ActionTarget> = emptyMap()
 
   fun requestComputeReference(
     isVisible: Boolean,
@@ -228,47 +209,11 @@ class LibReferenceViewModel(
     )
   }
 
-  fun setData(name: String, @LibType type: Int) = viewModelScope.launch(Dispatchers.IO) {
-    dbItemsFlow.collectLatest {
-      emitLibReferenceApps(it, name, type)
-    }
-  }
-
-  fun setData(
-    name: String,
-    @LibType type: Int,
-    packagesList: List<String>
-  ) = viewModelScope.launch(Dispatchers.IO) {
-    val dbItemsStateFlow = dbItemsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    val dbItems = dbItemsStateFlow.value.takeUnless { it.isNullOrEmpty() }
-      ?: dbItemsStateFlow.filterNotNull().first()
-
-    emitLibReferenceApps(dbItems, name, type, packagesList)
-  }
-
-  suspend fun buildAppListItemViewStates(items: List<LCItem>): Map<String, AppListItemViewState> {
-    return buildAppListItemViewStatesUseCase(
-      BuildAppListItemViewStatesUseCase.Request(
-        items = items,
-        options = libReferenceSettingsRepository.appListDisplayOptions
-      )
-    )
-  }
-
-  fun getActionTarget(packageName: String): Pair<String, Int>? {
-    val target = actionTargets[packageName] ?: return null
-    return target.name to target.type
-  }
-
   suspend fun buildDetailDialogRequest(
     name: String,
     @LibType type: Int
   ): LibReferenceDetailDialogRequest? {
     return buildLibReferenceDetailDialogRequestUseCase(name, type)
-  }
-
-  suspend fun getReferenceIcon(name: String, @LibType type: Int): Int {
-    return resolveReferenceIcon(name, type, ruleCatalog.getReferenceRule(name, type))
   }
 
   fun setSearchLabels(labels: LibReferenceSearchLabels) {
@@ -316,25 +261,6 @@ class LibReferenceViewModel(
       else -> work
     }
     deferredReferenceWorkNeedsLoading = deferredReferenceWorkNeedsLoading || needShowLoading
-  }
-
-  private suspend fun emitLibReferenceApps(
-    items: List<LCItem>,
-    name: String,
-    @LibType type: Int,
-    packageNames: Collection<String>? = null
-  ) {
-    val result = getLibReferenceAppsUseCase(
-      GetLibReferenceAppsUseCase.Request(
-        items = items,
-        name = name,
-        type = type,
-        showSystemApps = libReferenceSettingsRepository.showSystemApps,
-        packageNames = packageNames
-      )
-    )
-    actionTargets = result.actionTargets.takeIf { type == ACTION }.orEmpty()
-    _libRefListFlow.emit(result.items)
   }
 
   data class ReferenceWorkPlan(

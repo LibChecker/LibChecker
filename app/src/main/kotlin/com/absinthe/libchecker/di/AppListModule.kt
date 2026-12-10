@@ -9,7 +9,6 @@ import com.absinthe.libchecker.data.app.LocalAppDataSource
 import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
-import com.absinthe.libchecker.data.app.WorkerFeatureInitializationRepository
 import com.absinthe.libchecker.data.app.export.AndroidExportDocumentStore
 import com.absinthe.libchecker.data.app.export.AndroidExportIconSource
 import com.absinthe.libchecker.data.app.export.AndroidExportPackageSource
@@ -42,6 +41,7 @@ import com.absinthe.libchecker.domain.app.repository.FeatureInitializationReposi
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
+import com.absinthe.libchecker.domain.app.sync.FeatureScanCoordinator
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
@@ -50,12 +50,17 @@ import org.koin.dsl.module
 val appListModule = module {
   single<AppListSettingsRepository> { GlobalAppListSettingsRepository(get()) }
   single<AppDataSource> { LocalAppDataSource() }
-  single { LocalPackageChangeObserver() }
+  single { LocalPackageChangeObserver(androidContext(), get()) }
   single<InstalledAppRepository> { LocalInstalledAppRepository(get(), get()) }
   single<AppListRepository> { LocalAppListRepository(get()) }
   single<AppListItemFactory> { AndroidAppListItemFactory(androidContext()) }
   single<AppListExportMetadata> { AndroidAppListExportMetadata(androidContext()) }
-  single<FeatureInitializationRepository> { WorkerFeatureInitializationRepository() }
+  single {
+    val observer = get<LocalPackageChangeObserver>()
+    val initialize = get<InitializePendingAppFeaturesUseCase>()
+    FeatureScanCoordinator(observer::start, observer::stop, scan = { initialize() })
+  }
+  single<FeatureInitializationRepository> { get<FeatureScanCoordinator>() }
 
   factory { InitializeAppListUseCase(get(), get(), get()) }
   factory { ExecuteAppIconPrefetchUseCase() }
@@ -93,6 +98,7 @@ val appListModule = module {
       initialize = initialize::invoke,
       sync = sync::invoke,
       initialization = get<InstallMarkerStore>(),
+      scans = get(),
       observeLoading = get()
     )
   }

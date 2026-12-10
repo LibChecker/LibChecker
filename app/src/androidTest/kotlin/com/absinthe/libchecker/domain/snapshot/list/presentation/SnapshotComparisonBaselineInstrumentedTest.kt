@@ -166,7 +166,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
       withContext(Dispatchers.Main) {
         fixture.capture.value = CaptureState.Running("capture", 10)
         fixture.removed = true
-        model.handlePackageChanged(PackageChangeState.Removed("com.example.baseline"))
+        model.handlePackagesChanged(listOf(PackageChangeState.Removed("com.example.baseline")))
         assertEquals(false, model.uiState.value.rows?.items?.single()?.deleted)
         fixture.capture.value = CaptureState.Finished("capture", null)
       }
@@ -193,11 +193,13 @@ class SnapshotComparisonBaselineInstrumentedTest {
       withContext(Dispatchers.Main) { model.refreshSnapshotTimestamp(2L) }
       withTimeout(5_000) { writing.await() }
       fixture.removed = true
-      withContext(Dispatchers.Main) { model.handlePackageChanged(PackageChangeState.Removed("com.example.baseline")) }
+      withContext(Dispatchers.Main) { model.handlePackagesChanged(listOf(PackageChangeState.Removed("com.example.baseline"))) }
+      val scans = fixture.fullScans
       release.countDown()
       val result = withTimeout(5_000) {
         model.uiState.first { it.rows?.items?.singleOrNull()?.deleted == true }
       }
+      assertEquals(scans, fixture.fullScans)
       assertEquals(2L, result.timestamp)
       assertEquals(2L, checkNotNull(result.rows).items.single().versionCodeDiff.old)
     } finally {
@@ -458,6 +460,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   private class Fixture {
+    @Volatile var fullScans = 0
+
     @Volatile var failScan = false
 
     val capture = kotlinx.coroutines.flow.MutableStateFlow<CaptureState>(CaptureState.Idle)
@@ -539,9 +543,10 @@ class SnapshotComparisonBaselineInstrumentedTest {
         else -> error("Unexpected snapshot operation: $method")
       }
     }
-    private val installed = fake<InstalledAppRepository> { method, _ ->
+    private val installed = fake<InstalledAppRepository> { method, args ->
       when (method) {
         "getApplicationMap" -> {
+          if (args[0] == true) fullScans++
           if (failScan) throw PackageListLoadException(IllegalStateException("scan failed"))
           if (removed) emptyMap() else mapOf(packageInfo.packageName to packageInfo)
         }
