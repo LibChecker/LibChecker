@@ -2,6 +2,11 @@ package com.absinthe.libchecker.domain.snapshot.list.model
 
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAbiDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAppNameDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemStateIndicatorData
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

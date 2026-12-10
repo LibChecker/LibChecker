@@ -4,6 +4,9 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class CompareTrackedSnapshotListsUseCase(
   private val repository: SnapshotRepository,
@@ -14,18 +17,28 @@ class CompareTrackedSnapshotListsUseCase(
     oldTimestamp: Long,
     newTimestamp: Long
   ): List<SnapshotDiffItem>? {
-    val oldItems = repository.getSnapshots(oldTimestamp)
-    if (oldItems.isEmpty()) {
-      return null
-    }
+    while (true) {
+      currentCoroutineContext().ensureActive()
+      val inputs = SnapshotDiffCache.exclusive {
+        val oldItems = repository.getSnapshots(oldTimestamp)
+        if (oldItems.isEmpty()) return@exclusive null
+        val newItems = repository.getSnapshots(newTimestamp)
+        if (newItems.isEmpty()) return@exclusive null
+        Inputs(oldItems, newItems, trackedPackages(), SnapshotDiffCache.inputRevisions.value)
+      } ?: return null
 
-    val newItems = repository.getSnapshots(newTimestamp)
-    if (newItems.isEmpty()) {
-      return null
+      val rows = compareSnapshotLists(inputs.oldItems, inputs.newItems, inputs.tracked)
+      currentCoroutineContext().ensureActive()
+      if (SnapshotDiffCache.exclusive { inputs.revision == SnapshotDiffCache.inputRevisions.value }) return rows
     }
-
-    return invoke(oldItems, newItems)
   }
+
+  private data class Inputs(
+    val oldItems: List<SnapshotItem>,
+    val newItems: List<SnapshotItem>,
+    val tracked: Set<String>,
+    val revision: Long
+  )
 
   suspend operator fun invoke(
     oldItems: List<SnapshotItem>,
@@ -35,11 +48,8 @@ class CompareTrackedSnapshotListsUseCase(
       return null
     }
 
-    val trackPackageNames = repository.getTrackItems()
-      .asSequence()
-      .map { it.packageName }
-      .toSet()
-
-    return compareSnapshotLists(oldItems, newItems, trackPackageNames)
+    return compareSnapshotLists(oldItems, newItems, trackedPackages())
   }
+
+  private suspend fun trackedPackages() = repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
 }

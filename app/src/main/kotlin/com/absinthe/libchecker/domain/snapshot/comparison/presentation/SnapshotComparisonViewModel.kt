@@ -13,11 +13,13 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libraries.utils.manager.TimeRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -101,18 +104,31 @@ class SnapshotComparisonViewModel(
     }
     result.value = ComparisonResult.Loading
     comparisonJob = viewModelScope.launch {
-      val next = runCatching {
-        when (val action = buildCompareAction(iconSize)) {
-          is CompareAction.Invalid -> ComparisonResult.Failed(action.hasNotEnoughStorageSpace)
-          is CompareAction.Ready -> evaluate(action.plan)
-        }
-      }.getOrElseRecoverable {
-        Timber.w(it)
-        ComparisonResult.Failed(false)
+      if (inputs.value.hasArchiveInput) {
+        val next = compareOnce(iconSize)
+        ensureActive()
+        result.value = next
+        return@launch
       }
-      ensureActive()
-      result.value = next
+      SnapshotDiffCache.inputRevisions.collectLatest { revision ->
+        result.value = ComparisonResult.Loading
+        val next = compareOnce(iconSize)
+        SnapshotDiffCache.exclusive {
+          currentCoroutineContext().ensureActive()
+          if (revision == SnapshotDiffCache.inputRevisions.value) result.value = next
+        }
+      }
     }
+  }
+
+  private suspend fun compareOnce(iconSize: Int): ComparisonResult = runCatching {
+    when (val action = buildCompareAction(iconSize)) {
+      is CompareAction.Invalid -> ComparisonResult.Failed(action.hasNotEnoughStorageSpace)
+      is CompareAction.Ready -> evaluate(action.plan)
+    }
+  }.getOrElseRecoverable {
+    Timber.w(it)
+    ComparisonResult.Failed(false)
   }
 
   private suspend fun evaluate(plan: SnapshotComparisonPlan): ComparisonResult = withContext(Dispatchers.IO) {
@@ -125,7 +141,7 @@ class SnapshotComparisonViewModel(
   }
 
   internal fun dismiss(expected: ComparisonResult) {
-    result.compareAndSet(expected, ComparisonResult.Idle)
+    if (result.compareAndSet(expected, ComparisonResult.Idle)) comparisonJob?.cancel()
   }
 
   internal fun confirm(expected: ComparisonResult.PairReady) {

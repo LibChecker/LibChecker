@@ -30,7 +30,7 @@ internal object SnapshotWrites {
     expected: SnapshotDropTarget? = null,
     remove: suspend () -> Unit
   ): SnapshotPruneResult = mutate {
-    SnapshotDiffCache.exclusive {
+    SnapshotDiffCache.mutateInputs {
       repository.recoverSelection(selection)
       check(expected == null || expected.revision == revision.value) { "Snapshot history changed during confirmation" }
       remove()

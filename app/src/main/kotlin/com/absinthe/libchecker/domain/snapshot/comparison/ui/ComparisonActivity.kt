@@ -37,10 +37,10 @@ import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotC
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.view.ComparisonDashboardView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.launchSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
+import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderState
 import com.absinthe.libchecker.domain.snapshot.list.ui.VF_LIST
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
-import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetDialogFragment
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration

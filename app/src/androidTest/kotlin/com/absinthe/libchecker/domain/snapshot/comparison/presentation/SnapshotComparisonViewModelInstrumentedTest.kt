@@ -2,15 +2,22 @@ package com.absinthe.libchecker.domain.snapshot.comparison.presentation
 
 import android.net.Uri
 import android.os.Looper
+import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.GlobalSnapshotTrackChangeRepository
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
+import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonPlan
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -59,15 +66,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
           blocked.complete(Unit)
           release.await()
         }
-        return listOf(
-          SnapshotItem(
-            id = null, packageName = "example.app", timeStamp = timestamp, label = "Example",
-            versionName = "1", versionCode = 1, isArchived = false, installedTime = 1, lastUpdatedTime = 1,
-            isSystem = false, abi = 0, targetApi = 30, nativeLibs = "[]", services = "[]", activities = "[]",
-            receivers = "[]", providers = "[]", permissions = "[]", metadata = "[]", packageSize = 1,
-            compileSdk = 30, minSdk = 26
-          )
-        )
+        return listOf(item(timestamp))
       }
     }
     val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
@@ -98,6 +97,79 @@ class SnapshotComparisonViewModelInstrumentedTest {
       }
     }
   }
+
+  @Test
+  fun trackingCanChangeDuringDiffAndDisplayedRowsFollowSubsequentWrites() = runBlocking {
+    val koin = GlobalContext.get()
+    val computing = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val tracked = mutableSetOf<TrackItem>()
+    var deleted = false
+    val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override suspend fun getTrackItems() = tracked.toList()
+      override suspend fun insertTrackItem(item: TrackItem) {
+        tracked.add(item)
+      }
+      override suspend fun deleteTrackItem(item: TrackItem) {
+        tracked.remove(item)
+      }
+      override suspend fun deleteSnapshotDiff(packageName: String) = Unit
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+        if (timestamp == 2L) return listOf(item(timestamp).copy(packageName = "another.app"))
+        if (deleted) return emptyList()
+        return object : AbstractList<SnapshotItem>() {
+          override val size = 1
+          override fun get(index: Int): SnapshotItem {
+            computing.complete(Unit)
+            check(release.await(10, TimeUnit.SECONDS))
+            return item(timestamp)
+          }
+        }
+      }
+    }
+    val workflow = TrackWorkflow(
+      InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
+      koin.get(),
+      repository,
+      GlobalSnapshotTrackChangeRepository()
+    )
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
+    val model = SnapshotComparisonViewModel(compare, repository, koin.get(), koin.get())
+    suspend fun awaitTracking(expected: Boolean) {
+      model.comparison.first { result ->
+        result is ComparisonResult.Rows && result.items.single { it.packageName == "example.app" }.isTrackItem == expected
+      }
+    }
+    try {
+      withTimeout(5000) {
+        withContext(Dispatchers.Main) {
+          model.selectSnapshot(SnapshotComparisonSide.LEFT, 1)
+          model.selectSnapshot(SnapshotComparisonSide.RIGHT, 2)
+          model.compare(48)
+        }
+        computing.await()
+        workflow.setPackageTracked("example.app", true)
+        release.countDown()
+        awaitTracking(true)
+        workflow.setPackageTracked("example.app", false)
+        awaitTracking(false)
+        SnapshotDiffCache.mutateInputs { deleted = true }
+        model.comparison.first { it is ComparisonResult.Failed }
+        Unit
+      }
+    } finally {
+      release.countDown()
+      withContext(Dispatchers.Main) { model.selectSnapshot(SnapshotComparisonSide.LEFT, 3) }
+    }
+  }
+
+  private fun item(timestamp: Long) = SnapshotItem(
+    id = null, packageName = "example.app", timeStamp = timestamp, label = "Example",
+    versionName = "1", versionCode = 1, isArchived = false, installedTime = 1, lastUpdatedTime = 1,
+    isSystem = false, abi = 0, targetApi = 30, nativeLibs = "[]", services = "[]", activities = "[]",
+    receivers = "[]", providers = "[]", permissions = "[]", metadata = "[]", packageSize = 1,
+    compileSdk = 30, minSdk = 26
+  )
 
   private class CacheRequested : RuntimeException()
 }

@@ -16,7 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.ui.home.homeNotificationIntent
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Toasty
 
@@ -76,12 +76,7 @@ class AppUpdateInstallResultReceiver : BroadcastReceiver() {
       context: Context,
       contentText: String?
     ): Notification {
-      val pendingIntent = PendingIntent.getActivity(
-        context,
-        0,
-        Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-      )
+      val pendingIntent = context.homeNotificationIntent(flags = PendingIntent.FLAG_UPDATE_CURRENT)
       return NotificationCompat.Builder(context, APP_UPDATE_CHANNEL_ID)
         .setContentTitle(context.getString(R.string.toast_app_update_installed))
         .apply {

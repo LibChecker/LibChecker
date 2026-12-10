@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.snapshot.list.ui.view
+package com.absinthe.libchecker.view.app
 
 import android.content.Context
 import android.graphics.Color
@@ -20,16 +20,15 @@ import coil3.load
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAppNameDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemPackageSizeDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemPackageStateLabel
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemStateIndicatorData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeText
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemAppNameDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresentation
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemPackageSizeDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemPackageStateLabel
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemStateIndicatorData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
-import com.absinthe.libchecker.domain.snapshot.ui.view.SnapshotPackageSizeLineBreaker
 import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applyCondensedTypeface
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
@@ -47,7 +46,7 @@ import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.material.card.MaterialCardView
 import kotlin.math.roundToInt
 
-class SnapshotItemView(
+class AppChangeCardView(
   context: Context,
   @DrawableRes placeholderIconRes: Int = R.drawable.ic_icon_blueprint
 ) : MaterialCardView(context) {
@@ -181,7 +180,7 @@ class SnapshotItemView(
       ellipsize = null
       addView(this)
     }
-    private val packageSizeLineBreaker = SnapshotPackageSizeLineBreaker(packageSizeInfo)
+    private val packageSizeLineBreaker = PackageSizeLineBreaker(packageSizeInfo)
 
     val apisInfo = AppCompatTextView(context).apply {
       layoutParams = LayoutParams(
@@ -217,7 +216,7 @@ class SnapshotItemView(
       addView(this)
     }
 
-    val stateIndicator = SnapshotStateIndicatorView(context).apply {
+    val stateIndicator = AppChangeIndicatorView(context).apply {
       layoutParams = LayoutParams(5.dp, ViewGroup.LayoutParams.MATCH_PARENT)
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
       addView(this)
@@ -479,7 +478,7 @@ class SnapshotItemView(
 
 private const val ABI_CHANGE_ARROW = "→"
 
-private fun SnapshotItemView.SnapshotItemContainerView.buildAbiSpanString(
+private fun AppChangeCardView.SnapshotItemContainerView.buildAbiSpanString(
   item: SnapshotAbiDisplayItem,
   tintBadge: Boolean,
   tintAbiLabels: Boolean

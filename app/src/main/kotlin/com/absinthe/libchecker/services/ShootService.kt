@@ -3,7 +3,6 @@ package com.absinthe.libchecker.services
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -21,10 +20,10 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
+import com.absinthe.libchecker.ui.home.homeNotificationIntent
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
@@ -202,15 +201,7 @@ class ShootService : LifecycleService() {
   }
 
   private fun initBuilder() {
-    val pi = PendingIntent.getActivity(
-      this,
-      0,
-      Intent(this, MainActivity::class.java).also {
-        it.action = Constants.ACTION_SNAPSHOT
-        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      },
-      PendingIntent.FLAG_IMMUTABLE
-    )
+    val pi = homeNotificationIntent(action = Constants.ACTION_SNAPSHOT)
     builder.setContentTitle(getString(R.string.noti_shoot_title))
       .setContentText(null)
       .setSmallIcon(R.drawable.ic_logo)

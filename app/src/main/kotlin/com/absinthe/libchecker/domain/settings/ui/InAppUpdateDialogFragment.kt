@@ -17,9 +17,9 @@ import com.absinthe.libchecker.domain.settings.model.selectChannel
 import com.absinthe.libchecker.domain.settings.model.showContent
 import com.absinthe.libchecker.domain.settings.model.showInstallProgress
 import com.absinthe.libchecker.domain.settings.presentation.SettingsViewModel
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresentation
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
+import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayDataUseCase
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.Toasty

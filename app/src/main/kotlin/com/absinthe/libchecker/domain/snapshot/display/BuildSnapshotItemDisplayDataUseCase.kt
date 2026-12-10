@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.snapshot.list.usecase
+package com.absinthe.libchecker.domain.snapshot.display
 
 import android.content.Context
 import androidx.annotation.StringRes
@@ -8,21 +8,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeDisplayData
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeText
-import com.absinthe.libchecker.domain.snapshot.display.buildSnapshotVersionDisplayDiff
-import com.absinthe.libchecker.domain.snapshot.display.formatSnapshotSizeChange
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemAbiDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemAppNameDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresentation
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemPackageSizeDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemPackageStateLabel
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemStateIndicatorData
-import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotItemAbiDescription
-import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotItemDescription
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.utils.DateUtils

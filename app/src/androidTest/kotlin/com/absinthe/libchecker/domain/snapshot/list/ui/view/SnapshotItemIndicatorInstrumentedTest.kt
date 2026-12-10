@@ -7,6 +7,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.view.app.AppChangeCardView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,8 +19,8 @@ class SnapshotItemIndicatorInstrumentedTest {
   fun longVersionChangeWrapsWithoutClippingFollowingContent() {
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
-        val item = SnapshotItemView(activity)
-        val container = item.getChildAt(0) as SnapshotItemView.SnapshotItemContainerView
+        val item = AppChangeCardView(activity)
+        val container = item.getChildAt(0) as AppChangeCardView.SnapshotItemContainerView
         val version = "1.0.0-${"1234567890".repeat(8)} (100) → 2.0.0-${"9876543210".repeat(8)} (200)"
         container.setVersionDisplay(version)
         container.setApiDisplay("API 24 → 37")
@@ -43,8 +44,8 @@ class SnapshotItemIndicatorInstrumentedTest {
   fun indicatorAlignsWithContentEndPadding() {
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
-        val item = SnapshotItemView(activity)
-        val container = item.getChildAt(0) as SnapshotItemView.SnapshotItemContainerView
+        val item = AppChangeCardView(activity)
+        val container = item.getChildAt(0) as AppChangeCardView.SnapshotItemContainerView
         container.stateIndicator.setSnapshotStateCounts(1, 0, 0, 0)
         item.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         item.layout(0, 0, item.measuredWidth, item.measuredHeight)

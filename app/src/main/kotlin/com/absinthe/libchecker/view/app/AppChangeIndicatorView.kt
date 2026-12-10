@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.snapshot.list.ui.view
+package com.absinthe.libchecker.view.app
 
 import android.content.Context
 import android.graphics.Canvas
@@ -15,7 +15,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-class SnapshotStateIndicatorView(context: Context) : View(context) {
+class AppChangeIndicatorView(context: Context) : View(context) {
   var enableRoundCorner: Boolean = true
   var added: Boolean = false
     set(value) {

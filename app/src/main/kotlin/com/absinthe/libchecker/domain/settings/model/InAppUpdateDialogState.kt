@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.settings.model
 
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
 
 data class InAppUpdateDialogState(
   val selectedChannel: AppUpdateChannel,

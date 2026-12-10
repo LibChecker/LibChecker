@@ -1,9 +1,9 @@
-package com.absinthe.libchecker.domain.snapshot.ui.view
+package com.absinthe.libchecker.view.app
 
 import android.text.SpannableStringBuilder
 import android.widget.TextView
 
-internal class SnapshotPackageSizeLineBreaker(
+internal class PackageSizeLineBreaker(
   private val textView: TextView
 ) {
 

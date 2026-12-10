@@ -9,7 +9,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuLayoutItem
@@ -19,6 +19,7 @@ import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.setSingleChild
+import com.absinthe.libchecker.view.app.AppChangeCardView
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.WrappingRowLayout
@@ -134,13 +135,13 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
       }
     }
 
-    private fun LinearLayout.ensureSnapshotDemoView(): SnapshotItemView {
+    private fun LinearLayout.ensureSnapshotDemoView(): AppChangeCardView {
       val child = getChildAt(0)
-      if (childCount == 1 && child is SnapshotItemView) {
+      if (childCount == 1 && child is AppChangeCardView) {
         return child
       }
       removeAllViews()
-      return SnapshotItemView(context).apply {
+      return AppChangeCardView(context).apply {
         setPlaceholderIconDrawable(AppIconPlaceholder.newDrawable(context))
         layoutParams = LayoutParams(
           LayoutParams.MATCH_PARENT,
@@ -152,7 +153,7 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     }
   }
 
-  private fun SnapshotItemView.renderWithHeightAnimation(
+  private fun AppChangeCardView.renderWithHeightAnimation(
     displayData: SnapshotItemDisplayData,
     animateHeight: Boolean
   ) {
