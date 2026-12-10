@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.app.list.ui.view
+package com.absinthe.libchecker.view.app
 
 import android.content.Context
 import android.graphics.Color
@@ -41,7 +41,6 @@ import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.isRtl
 import com.absinthe.libchecker.utils.extensions.setOrHighlightText
 import com.absinthe.libchecker.view.AViewGroup
-import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.material.card.MaterialCardView
 

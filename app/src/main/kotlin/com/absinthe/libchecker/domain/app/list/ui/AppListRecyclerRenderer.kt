@@ -9,8 +9,8 @@ import com.absinthe.libchecker.domain.app.list.presentation.AppListLight
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.presentation.appListLight
 import com.absinthe.libchecker.domain.app.list.traceAppListSection
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.animator.ParticleRemoveItemAnimator
 import com.absinthe.libchecker.ui.animator.positionAtTop
 import com.absinthe.libchecker.utils.extensions.getColorByAttr

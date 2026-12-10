@@ -6,8 +6,8 @@ import androidx.core.view.isVisible
 import coil3.load
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.utils.extensions.getDrawable
+import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 
 class RelatedAppItemBinder {

@@ -18,7 +18,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch

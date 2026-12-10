@@ -41,8 +41,8 @@ import com.absinthe.libchecker.ui.home.INavViewContainer
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.ui.home.StatisticsHost
 import com.absinthe.libchecker.ui.home.installRecentVisitDrag
+import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
 import com.absinthe.libchecker.utils.Telemetry
-import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.EmptyListView

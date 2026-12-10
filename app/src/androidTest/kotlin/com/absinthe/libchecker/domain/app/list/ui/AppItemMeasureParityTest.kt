@@ -8,7 +8,7 @@ import androidx.core.view.marginStart
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
+import com.absinthe.libchecker.view.app.AppItemView
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith

@@ -21,7 +21,6 @@ import coil3.request.SuccessResult
 import coil3.result
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.utils.apk.PackageIconKey
 import kotlinx.coroutines.runBlocking

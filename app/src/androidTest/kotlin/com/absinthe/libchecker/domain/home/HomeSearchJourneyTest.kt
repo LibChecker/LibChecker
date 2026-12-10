@@ -12,9 +12,9 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

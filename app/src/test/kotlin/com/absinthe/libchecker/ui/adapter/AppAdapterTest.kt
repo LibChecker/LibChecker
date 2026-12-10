@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.app.list.ui.adapter
+package com.absinthe.libchecker.ui.adapter
 
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState

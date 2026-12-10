@@ -5,7 +5,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogActio
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogState
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
-import com.absinthe.libchecker.utils.extensions.launchDetailPage
+import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 class ClassifyBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<ClassifyDialogView>() {

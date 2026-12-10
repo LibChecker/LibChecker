@@ -22,9 +22,9 @@ import coil3.memory.MemoryCache
 import coil3.request.Options
 import coil3.size.Size
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.ui.adapter.AppAdapter
+import com.absinthe.libchecker.view.app.AppItemView
 import java.util.Collections
 import kotlin.math.ceil
 import org.junit.AssumptionViolatedException

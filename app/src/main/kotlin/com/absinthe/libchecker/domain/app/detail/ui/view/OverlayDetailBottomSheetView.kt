@@ -20,12 +20,12 @@ import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailBottomSheetD
 import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailExtraInfoDisplay
 import com.absinthe.libchecker.domain.app.detail.model.OverlayTargetPackageDisplay
 import com.absinthe.libchecker.domain.app.detail.ui.binder.RelatedAppItemBinder
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
+import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libchecker.view.app.IHeaderView
 import com.absinthe.libraries.utils.view.BottomSheetHeaderView
 import com.google.android.material.button.MaterialButton

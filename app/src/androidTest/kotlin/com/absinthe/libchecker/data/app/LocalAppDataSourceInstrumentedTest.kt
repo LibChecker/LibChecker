@@ -5,9 +5,13 @@ import android.content.pm.PackageInfo
 import androidx.test.filters.SdkSuppress
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalAppDataSourceInstrumentedTest {
@@ -40,6 +44,107 @@ class LocalAppDataSourceInstrumentedTest {
     applicationInfo = ApplicationInfo().apply {
       flags = ApplicationInfo.FLAG_INSTALLED
       sourceDir = "/$name.apk"
+    }
+  }
+
+  @Test
+  fun overlappingRefreshesShareOneScanAndKeepWarmReadsAvailable() {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    var scans = 0
+    val source = LocalAppDataSource {
+      if (++scans == 1) {
+        listOf(installed("old"))
+      } else {
+        started.countDown()
+        assertTrue(release.await(10, TimeUnit.SECONDS))
+        listOf(installed("new"))
+      }
+    }
+    val previous = source.getApplicationList()
+    val owner = FutureTask { source.getApplicationList(true) }
+    Thread(owner).start()
+    val follower = FutureTask { source.getApplicationMap(true) }
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+      startWaiting(follower)
+      val cancelled = FutureTask { source.getApplicationCount(true) }
+      startWaiting(cancelled)
+      cancelled.cancel(true)
+      val warm = FutureTask { source.getApplicationList() }
+      Thread(warm).start()
+      assertSame(previous, warm.get(2, TimeUnit.SECONDS))
+    } finally {
+      release.countDown()
+    }
+    val refreshed = owner.get(5, TimeUnit.SECONDS)
+    assertEquals("new", refreshed.single().packageName)
+    assertSame(refreshed.single(), follower.get(5, TimeUnit.SECONDS)["new"])
+    assertEquals(2, scans)
+    source.getApplicationCount(true)
+    assertEquals(3, scans)
+  }
+
+  @Test
+  fun interruptingTheFirstReaderLetsTheWaitingReaderFinish() {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    var scans = 0
+    val source = LocalAppDataSource {
+      if (++scans == 1) {
+        started.countDown()
+        assertTrue(release.await(10, TimeUnit.SECONDS))
+      }
+      listOf(installed("ready"))
+    }
+    val owner = FutureTask { source.getApplicationList(true) }
+    Thread(owner).start()
+    val follower = FutureTask { source.getApplicationMap(true) }
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+      startWaiting(follower)
+      assertTrue(owner.cancel(true))
+      assertEquals(setOf("ready"), follower.get(5, TimeUnit.SECONDS).keys)
+      assertEquals(2, scans)
+    } finally {
+      release.countDown()
+    }
+  }
+
+  @Test
+  fun removalDuringEnumerationSurvivesRefreshAndLeavesOldSnapshotIntact() {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val source = LocalAppDataSource {
+      started.countDown()
+      assertTrue(release.await(10, TimeUnit.SECONDS))
+      listOf(installed("removed"), installed("kept"))
+    }
+    val initial = FutureTask { source.getApplicationMap() }
+    Thread(initial).start()
+    val changes = listOf(PackageChangeState.Removed("removed"))
+    val removal = FutureTask { source.updateApplications(changes) }
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+      startWaiting(removal)
+    } finally {
+      release.countDown()
+    }
+    assertEquals(changes, removal.get(5, TimeUnit.SECONDS))
+    assertEquals(setOf("removed", "kept"), initial.get(5, TimeUnit.SECONDS).keys)
+    assertEquals(setOf("kept"), source.getApplicationMap().keys)
+    assertEquals("/kept.apk", source.getRandomApplicationInfo()?.sourceDir)
+  }
+
+  // Ensure the second operation has actually entered the blocked call before
+  // releasing the fake PackageManager, even on a heavily loaded emulator.
+  private fun startWaiting(task: FutureTask<*>) {
+    val thread = Thread(task)
+    thread.start()
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (thread.state != Thread.State.BLOCKED && thread.state != Thread.State.WAITING) {
+      check(!task.isDone && System.nanoTime() < deadline) { "Operation did not overlap the scan" }
+      Thread.sleep(1)
     }
   }
 

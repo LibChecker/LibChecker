@@ -28,7 +28,6 @@ import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomShe
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemContent
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemDisplay
 import com.absinthe.libchecker.domain.app.detail.ui.DetailFeatureListController
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitlePackageSizeData
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotNoDiffMode
@@ -41,6 +40,7 @@ import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.dex.DexOptimizationReader.DexFileOptimizationInfo
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
+import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.card.MaterialCardView

@@ -7,9 +7,6 @@ package com.absinthe.libchecker.architecture
  * violations and stale entries, so this list cannot silently grow.
  */
 internal val LEGACY_ARCHITECTURE_VIOLATIONS = setOf(
-  "ARCH-010 com.absinthe.libchecker.utils.extensions.ActivityExtensionsKt -> com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity",
-  "ARCH-010 com.absinthe.libchecker.utils.extensions.ActivityExtensionsKt -> com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment",
-  "ARCH-010 com.absinthe.libchecker.utils.extensions.ActivityExtensionsKt -> com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity",
   "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageComparisonController -> com.absinthe.libchecker.domain.snapshot.detail.ui.SnapshotDetailNavigationKt",
   "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.dialog.AppStatisticRuleDetailsDialog -> com.absinthe.libchecker.domain.statistics.chart.ui.StatisticPresentationKt",
   "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.view.AppStatisticAnalysisItemView -> com.absinthe.libchecker.domain.statistics.chart.ui.StatisticPresentationKt",
@@ -21,8 +18,6 @@ internal val LEGACY_ARCHITECTURE_VIOLATIONS = setOf(
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.MainActivity -> com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment",
   "ARCH-011 com.absinthe.libchecker.domain.settings.ui.SettingsContainerFragment -> com.absinthe.libchecker.domain.about.ui.AboutFragment",
   "ARCH-011 com.absinthe.libchecker.domain.snapshot.detail.ui.SnapshotDetailActivityKt -> com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment",
-  "ARCH-011 com.absinthe.libchecker.domain.statistics.chart.ui.ClassifyDialogView -> com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter",
-  "ARCH-011 com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity -> com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter",
   "ARCH-011 com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment -> com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment",
   "ARCH-011 com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment -> com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment"
 )

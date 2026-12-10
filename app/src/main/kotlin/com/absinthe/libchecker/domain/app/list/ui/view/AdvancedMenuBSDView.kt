@@ -14,7 +14,7 @@ import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuBottomSheetStat
 import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuLayoutItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.model.buildAdvancedMenuLayoutItems
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
