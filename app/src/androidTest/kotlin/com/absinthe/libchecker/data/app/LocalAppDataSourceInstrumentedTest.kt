@@ -16,6 +16,41 @@ import org.junit.Test
 
 class LocalAppDataSourceInstrumentedTest {
   @Test
+  fun revisionsTrackChangedFullPublicationsAndBroadcastsWithoutInvalidatingIdenticalRefreshes() {
+    var packages = listOf(installed("one"), installed("two"))
+    var fail = false
+    val source = LocalAppDataSource {
+      check(!fail)
+      packages
+    }
+    source.getApplicationList()
+    packages = listOf(installed("two"), installed("one"))
+    source.getApplicationList(true)
+    assertEquals(0L, source.applicationRevision.value)
+
+    packages = listOf(installed("one").apply { lastUpdateTime = 123 }, installed("two"))
+    source.getApplicationList(true)
+    assertEquals(1L, source.applicationRevision.value)
+    packages = listOf(
+      installed("one").apply {
+        lastUpdateTime = 123
+        applicationInfo!!.splitSourceDirs = arrayOf("/split.apk")
+      },
+      installed("two")
+    )
+    source.getApplicationList(true)
+    assertEquals(2L, source.applicationRevision.value)
+    packages = listOf(installed("replacement"), installed("two"))
+    source.getApplicationList(true)
+    assertEquals(3L, source.applicationRevision.value)
+    fail = true
+    assertThrows(PackageListLoadException::class.java) { source.getApplicationList(true) }
+    assertEquals(3L, source.applicationRevision.value)
+    source.updateApplications(listOf(PackageChangeState.Removed("two")))
+    assertEquals(4L, source.applicationRevision.value)
+  }
+
+  @Test
   @SdkSuppress(minSdkVersion = 35)
   fun archivedPackageRemainsVisibleWithoutAnInstalledApk() {
     val archived = object : PackageInfo() {

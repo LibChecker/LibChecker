@@ -8,6 +8,7 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -33,6 +34,7 @@ class BuildApiLevelChartDataUseCaseTest {
       }
     }
     val repository = object : InstalledAppRepository {
+      override val applicationRevision = MutableStateFlow(0L)
       override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
       override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = listOf(cachedInfo)
       override fun getInstalledPackages(flags: Int): List<PackageInfo> = emptyList()

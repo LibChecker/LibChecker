@@ -7,13 +7,10 @@ class GetLibReferenceConfigUseCase(
   private val settingsRepository: LibReferenceSettingsRepository
 ) {
 
-  val threshold: Int
-    get() = settingsRepository.threshold
-
   fun getReferenceConfig(): ComputeLibReferenceUseCase.ReferenceConfig {
     return ComputeLibReferenceUseCase.ReferenceConfig(
       showSystemApps = settingsRepository.showSystemApps,
-      options = settingsRepository.options
+      options = settingsRepository.options and LibReferenceOptions.ONLY_NOT_MARKED.inv()
     )
   }
 

@@ -20,6 +20,7 @@ class LocalInstalledAppRepository(
   packageChangeObserver: LocalPackageChangeObserver
 ) : InstalledAppRepository {
 
+  override val applicationRevision = appDataSource.applicationRevision
   override val packageChanges: SharedFlow<List<PackageChangeState>> = packageChangeObserver.packageChanges
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {

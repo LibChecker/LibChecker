@@ -14,8 +14,10 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.google.android.material.navigation.NavigationBarView
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -81,14 +83,14 @@ class LibReferenceCommitLifecycleInstrumentedTest {
           val controller = checkNotNull(field(model, "libReferenceComputationController"))
 
           @Suppress("UNCHECKED_CAST")
-          val source = field(controller, "_libReference") as MutableStateFlow<List<LibReference>?>
-          source.value = listOf(reference("alpha"), reference("beta"))
+          val source = field(controller, "_libReference") as MutableStateFlow<LibReferenceComputationController.Result?>
+          source.value = result(listOf(reference("alpha"), reference("beta")))
           val restored = model.uiState.first { it.rows != null }
           assertEquals("alpha", checkNotNull(restored.rows).references.single().libName)
 
           model.onSearchQueryChanged("missing")
           model.onSearchQueryChanged("beta")
-          source.value = listOf(reference("beta-new"), reference("alpha"))
+          source.value = result(listOf(reference("beta-new"), reference("alpha")))
           val updated = model.uiState.first { it.rows?.references?.singleOrNull()?.libName == "beta-new" }
           assertEquals("beta", checkNotNull(updated.rows).query)
           assertEquals("beta", saved.get<String>("query"))
@@ -112,12 +114,12 @@ class LibReferenceCommitLifecycleInstrumentedTest {
           val controller = checkNotNull(field(model, "libReferenceComputationController"))
 
           @Suppress("UNCHECKED_CAST")
-          val source = field(controller, "_libReference") as MutableStateFlow<List<LibReference>?>
+          val source = field(controller, "_libReference") as MutableStateFlow<LibReferenceComputationController.Result?>
 
           @Suppress("UNCHECKED_CAST")
           val progress = field(controller, "updateLoadingState") as (LibReferenceLoadingState) -> Unit
           val original = listOf(reference("alpha"), reference("beta"))
-          source.value = original
+          source.value = result(original)
           model.uiState.first { it.rows?.references == original }
           progress(LibReferenceLoadingState.Preparing)
           source.value = null
@@ -133,7 +135,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
           val collector = launch(start = CoroutineStart.UNDISPATCHED) { model.showEasterEgg.collect { events++ } }
           model.onSearchQueryChanged("Easter Egg")
           val replacement = reference("Easter Egg-new")
-          source.value = listOf(replacement, reference("beta-new"))
+          source.value = result(listOf(replacement, reference("beta-new")))
           model.uiState.first { it.rows?.references == listOf(replacement) }
           assertNull(model.uiState.value.loading)
           assertEquals(1, events)
@@ -183,8 +185,8 @@ class LibReferenceCommitLifecycleInstrumentedTest {
         layoutHost = DeferredLayoutRecyclerView(it, commits)
         adapter.onAttachedToRecyclerView(layoutHost)
         @Suppress("UNCHECKED_CAST")
-        val references = field(controller, "_libReference") as MutableStateFlow<List<LibReference>?>
-        references.value = updatedReferences
+        val references = field(controller, "_libReference") as MutableStateFlow<LibReferenceComputationController.Result?>
+        references.value = result(updatedReferences)
       }
       val submissionDeadline = SystemClock.uptimeMillis() + 10_000
       while ((model.uiState.value.rows?.references != updatedReferences || commits.isEmpty()) &&
@@ -214,6 +216,11 @@ class LibReferenceCommitLifecycleInstrumentedTest {
       assertNull("A completed submission must not render a destroyed view: $failure", failure)
     }
   }
+
+  private fun result(rows: List<LibReference>) = LibReferenceComputationController.Result(
+    rows,
+    ComputeLibReferenceUseCase.MatchConfig(1, false)
+  )
 
   private fun reference(name: String) = LibReference(name, null, setOf("com.tencent.mm"), NATIVE)
 

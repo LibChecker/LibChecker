@@ -3,8 +3,11 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import kotlinx.coroutines.flow.StateFlow
 
 interface AppDataSource {
+
+  val applicationRevision: StateFlow<Long>
 
   fun getApplicationList(forceUpdate: Boolean = false): List<PackageInfo>
 

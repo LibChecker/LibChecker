@@ -10,6 +10,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -117,6 +118,7 @@ private class FakeInstalledAppRepository(
   private val packageInfos: Map<String, PackageInfo> = emptyMap()
 ) : InstalledAppRepository {
 
+  override val applicationRevision = MutableStateFlow(0L)
   override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = emptyList()

@@ -1,6 +1,9 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui
 
+import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -17,7 +20,6 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentLibReferenceBinding
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
-import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_RESULT_TO_FIRST_LAYOUT
@@ -52,7 +54,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 const val VF_LOADING = 0
@@ -64,7 +65,6 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentLibReferenceBinding.inflate(inflater)
 
-  private val appSync: AppListSyncCoordinator by activityViewModel()
   private val libReferenceViewModel: LibReferenceViewModel by viewModel()
   private var listRenderState = LibReferenceListRenderState()
   private val refAdapter by lazy {
@@ -185,11 +185,14 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
       isStateViewEnable = true
     }
 
-    appSync.packageChanges.onEach {
-      requestComputeRef(false)
-    }.launchIn(viewLifecycleOwner.lifecycleScope)
     libReferenceViewModel.apply {
       setSearchLabels(searchLabels())
+      // StateFlow replays the latest publication when the page returns, coalescing hidden changes.
+      viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+          applicationRevision.collect { refreshChangedApplications() }
+        }
+      }
       viewLifecycleOwner.lifecycleScope.launch {
         viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
           launch {
@@ -213,15 +216,38 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
           onShowSystemAppsChanged(isVisible = isResumed)
         )
       }.launchIn(viewLifecycleOwner.lifecycleScope)
-      thresholdChanges.onEach { threshold ->
+      thresholdChanges.onEach {
         applyReferenceWork(
-          onThresholdChanged(
-            threshold = threshold,
-            isVisible = isResumed
-          )
+          requestMatchRules(isVisible = isResumed, needShowLoading = false)
         )
       }.launchIn(viewLifecycleOwner.lifecycleScope)
     }
+  }
+
+  private val memoryCallbacks = object : ComponentCallbacks2 {
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+    @Deprecated("Legacy memory notification")
+    override fun onLowMemory() = libReferenceViewModel.releaseIndex()
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+      if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+        level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+      ) {
+        libReferenceViewModel.releaseIndex()
+      }
+    }
+  }
+
+  override fun onAttach(context: Context) {
+    super.onAttach(context)
+    context.applicationContext.registerComponentCallbacks(memoryCallbacks)
+  }
+
+  override fun onDetach() {
+    requireContext().applicationContext.unregisterComponentCallbacks(memoryCallbacks)
+    super.onDetach()
   }
 
   override fun onPause() {
@@ -274,7 +300,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
   }
 
   private fun refreshList() {
-    requestComputeRef(true)
+    applyReferenceWork(libReferenceViewModel.requestMatchRules(isVisible = isResumed, needShowLoading = true))
     Telemetry.recordEvent(
       Constants.Event.LIB_REFERENCE_FILTER_TYPE,
       mapOf(
