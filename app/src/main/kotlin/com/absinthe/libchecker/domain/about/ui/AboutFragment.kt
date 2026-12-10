@@ -17,6 +17,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.FragmentAboutBinding
 import com.absinthe.libchecker.databinding.LayoutAboutHeaderBinding
 import com.absinthe.libchecker.databinding.PreferenceM3eBinding
+import com.absinthe.libchecker.domain.about.repository.AboutLibrariesRepository
 import com.absinthe.libchecker.domain.settings.ui.bindSettingsListAppBar
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.ui.base.BaseFragment
@@ -30,17 +31,15 @@ import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 import com.google.android.material.R as MaterialR
-import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
-import com.mikepenz.aboutlibraries.util.withJson
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import me.zhanghai.android.fastscroll.FastScrollerBuilder
+import org.koin.android.ext.android.inject
 
 class AboutFragment : BaseFragment<FragmentAboutBinding>() {
   override fun inflateBinding(inflater: LayoutInflater) = FragmentAboutBinding.inflate(inflater)
 
+  private val aboutLibrariesRepository: AboutLibrariesRepository by inject()
   private var selectedLibraryId: String? = null
   private var aboutDialog: AlertDialog? = null
 
@@ -69,11 +68,8 @@ class AboutFragment : BaseFragment<FragmentAboutBinding>() {
     FastScrollerBuilder(list).useMd2Style().build()
     adapter.addHeaderView(header.root)
 
-    val application = requireContext().applicationContext
     viewLifecycleOwner.lifecycleScope.launch {
-      val libraries = withContext(Dispatchers.IO) {
-        Libs.Builder().withJson(application, R.raw.aboutlibraries).build().libraries
-      }
+      val libraries = aboutLibrariesRepository.libraries()
       adapter.setList(libraries)
       header.status.isVisible = libraries.isEmpty()
       header.status.setText(R.string.about_libraries_unavailable)

@@ -7,15 +7,15 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.AbilityType
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponentChips
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class DetailContentState {
+class DetailContentState(private val ruleCatalog: RuleCatalog) {
   private var nativeLibItemsByTab: Map<String, List<LibStringItem>> = emptyMap()
   private val nativeChipItemsByTab = mutableMapOf<NativeChipCacheKey, List<LibStringItemChip>>()
 
@@ -50,7 +50,7 @@ class DetailContentState {
       val items = flow.value ?: return@forEach
       val updated = items.map { item ->
         val rule = item.rule ?: return@map item
-        item.copy(rule = RulesRepository.getRule(rule.libName, rule.libType, true))
+        item.copy(rule = ruleCatalog.getRule(rule.libName, rule.libType, true))
       }
       flow.compareAndSet(items, updated)
     }

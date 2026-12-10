@@ -57,12 +57,15 @@ import timber.log.Timber
 class DetailViewModel(
   private val detailActionLoader: DetailActionLoader,
   detailContentLoader: DetailContentLoader,
-  val filters: DetailFilterController,
+  override val filters: DetailFilterController,
   private val detailPresentationLoader: DetailPresentationLoader,
   private val detailPackageLoader: DetailPackageLoader,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase
-) : ViewModel() {
+) : ViewModel(),
+  DetailSessionAccess,
+  DetailScreenState,
+  DetailDialogActions {
   val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
   fun getComponentMenuState(rulePackageName: String) = buildComponentMenuState(
@@ -79,8 +82,8 @@ class DetailViewModel(
   internal val contentState get() = tabs.content
 
   private var session = DetailAnalysisSession(viewModelScope, 0, null)
-  val featureState get() = session.featureState
-  val tabs = DetailTabsStateHolder(session, detailContentLoader, filters)
+  override val featureState get() = session.featureState
+  override val tabs = DetailTabsStateHolder(session, detailContentLoader, filters)
   private val analysis = MutableStateFlow<DetailAnalysisState>(DetailAnalysisState.Idle)
   internal val analysisState = analysis.asStateFlow()
   internal val rendered get() = session.rendered
@@ -103,7 +106,7 @@ class DetailViewModel(
   val appStatisticAnalysisState: StateFlow<AppStatisticAnalysisState> =
     _appStatisticAnalysisState.asStateFlow()
   private val _onlineStatisticRulesAvailable = MutableStateFlow(false)
-  val onlineStatisticRulesAvailable: StateFlow<Boolean> =
+  override val onlineStatisticRulesAvailable: StateFlow<Boolean> =
     _onlineStatisticRulesAvailable.asStateFlow()
   private var bundleArchiveParent: BundleArchiveParent? = null
   internal val apkAnalysisPath: String? get() = session.archiveFile?.path
@@ -125,13 +128,13 @@ class DetailViewModel(
 
   // Dialog collectors stay attached across analysis replacements.
   private val displayedPackage = MutableStateFlow<PackageInfo?>(null)
-  val packageInfoStateFlow = displayedPackage.asStateFlow()
+  override val packageInfoStateFlow = displayedPackage.asStateFlow()
   internal val requestedPackageSource get() = session.target?.source
 
   internal val loadedPackageSource: String?
     get() = requestedPackageSource.takeIf { packageInfoStateFlow.value != null }
 
-  internal val analysisId get() = session.id
+  override val analysisId get() = session.id
 
   private fun beginPackageLoad(next: DetailAnalysisTarget, archiveDisplayName: String? = null): Long {
     val previous = session
@@ -254,7 +257,7 @@ class DetailViewModel(
     }
   }
 
-  internal fun retainArchiveForReader() = session.archiveFile?.retainApkAnalysisCache()
+  override fun retainArchiveForReader() = session.archiveFile?.retainApkAnalysisCache()
 
   private data class BundleArchiveParent(
     val source: String,
@@ -326,7 +329,7 @@ class DetailViewModel(
     val display: AppInstallSourceBottomSheetDisplay?
   )
 
-  fun extractNativeLibrary(item: LibStringItem): Boolean {
+  override fun extractNativeLibrary(item: LibStringItem): Boolean {
     val info = packageInfoStateFlow.value ?: return false
     return packageOperations.extract(info, isApkPreview, item, retainArchiveForReader())
   }
@@ -541,7 +544,7 @@ class DetailViewModel(
     return detailActionLoader.buildDetailItemDialogRequest(item, detailType)
   }
 
-  fun buildDetailItemLongClickActions(
+  override fun buildDetailItemLongClickActions(
     item: LibStringItemChip,
     packageName: String,
     @LibType detailType: Int

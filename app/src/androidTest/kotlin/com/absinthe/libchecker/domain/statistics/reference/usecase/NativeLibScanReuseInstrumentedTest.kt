@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants.ARMV8
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
@@ -54,7 +55,7 @@ class NativeLibScanReuseInstrumentedTest {
         shell("mkdir -p $directory/$name")
         libs.forEach { shell("touch $directory/$name/$it") }
       }
-      val useCase = GetLibReferenceAppsUseCase(repository)
+      val useCase = GetLibReferenceAppsUseCase(repository, RulesRepository)
       for ((name, expected) in mapOf("libapp.so" to "flutter", "libflutter.so" to "flutter", "libmain.so" to "unity")) {
         val result = useCase(GetLibReferenceAppsUseCase.Request(items, name, NATIVE, true))
         assertEquals(name, listOf("test.reference.$expected"), result.items.map { it.packageName })
@@ -193,7 +194,11 @@ class NativeLibScanReuseInstrumentedTest {
     val repository = GlobalContext.get().get<InstalledAppRepository>()
     val target = repository.getPackageInfo("com.alibaba.android.rimet")
     org.junit.Assume.assumeNotNull(target)
-    val resolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, repository)
+    val resolver = DetailContentResolver(
+      InstrumentationRegistry.getInstrumentation().targetContext,
+      repository,
+      RulesRepository
+    )
     val items = resolver.getNativeLibraries(target!!, null, false, false, ARMV8).itemsByAbi["arm64-v8a"].orEmpty()
     assertTrue(items.any { it.name == "libflutter.so" })
     val chips = resolver.buildChipList(AnalysisSource.Installed(target), null, "arm64-v8a", items, false)

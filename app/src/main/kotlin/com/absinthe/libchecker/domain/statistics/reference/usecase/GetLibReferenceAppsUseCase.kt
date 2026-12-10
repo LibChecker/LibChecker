@@ -10,10 +10,10 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -25,7 +25,8 @@ import kotlinx.coroutines.isActive
 import timber.log.Timber
 
 class GetLibReferenceAppsUseCase(
-  private val installedAppRepository: InstalledAppRepository
+  private val installedAppRepository: InstalledAppRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
 
   suspend operator fun invoke(request: Request): Result {
@@ -104,7 +105,7 @@ class GetLibReferenceAppsUseCase(
     return runCatching {
       val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@runCatching false
       val nativeLibNames = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled).map { it.name }
-      name in nativeLibNames && RulesRepository.checkNativeLibValidations(
+      name in nativeLibNames && ruleCatalog.checkNativeLibValidations(
         AnalysisSource.Installed(packageInfo),
         listOf(name),
         nativeLibNames,

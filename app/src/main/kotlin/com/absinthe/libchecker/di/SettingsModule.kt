@@ -1,9 +1,13 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.BuildConfig
+import com.absinthe.libchecker.data.about.AndroidAboutLibrariesRepository
+import com.absinthe.libchecker.data.about.AndroidGitHubContributorsRepository
 import com.absinthe.libchecker.data.app.update.AndroidAppUpdateRepository
 import com.absinthe.libchecker.data.settings.GlobalAppearanceSettingsRepository
 import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository
+import com.absinthe.libchecker.domain.about.repository.AboutLibrariesRepository
+import com.absinthe.libchecker.domain.about.repository.GitHubContributorsRepository
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
 import com.absinthe.libchecker.domain.app.update.BuildInAppUpdateDiffDataUseCase
@@ -17,6 +21,8 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val settingsModule = module {
+  single<AboutLibrariesRepository> { AndroidAboutLibrariesRepository(androidContext()) }
+  single<GitHubContributorsRepository> { AndroidGitHubContributorsRepository() }
   single<AppearanceSettingsRepository> { GlobalAppearanceSettingsRepository() }
   single<DeveloperSettingsRepository> { GlobalDeveloperSettingsRepository() }
   single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext()) }

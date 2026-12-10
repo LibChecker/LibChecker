@@ -17,13 +17,14 @@ import kotlinx.coroutines.withContext
 
 class SnapshotComparisonWorkflow(
   private val repository: SnapshotRepository,
-  private val buildArchiveSnapshotItem: BuildArchiveSnapshotItemUseCase
+  private val buildArchiveSnapshotItem: BuildArchiveSnapshotItemUseCase,
+  private val resolveCacheDir: () -> File
 ) {
   suspend fun prepareArchives(
     inputs: SnapshotComparisonInputs,
-    cacheDir: File,
     iconSize: Int
   ): ArchivePreparation {
+    val cacheDir = resolveCacheDir()
     var hasNotEnoughStorageSpace = false
     val leftArchive = buildArchiveOrNull(
       input = inputs.left,

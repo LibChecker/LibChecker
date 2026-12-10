@@ -15,6 +15,7 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -61,7 +62,7 @@ class ComputeLibReferenceUseCaseTest {
         else -> listOf(target)
       }
     })
-    val index = ComputeLibReferenceUseCase(repository).buildIndex(
+    val index = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog).buildIndex(
       config(ALL_BATCH_OPTIONS),
       progress::add
     )!!
@@ -96,7 +97,7 @@ class ComputeLibReferenceUseCaseTest {
         }
       }
     })
-    val useCase = ComputeLibReferenceUseCase(repository)
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
     for (showSystem in listOf(false, true)) {
       suspend fun entries(options: Int) = useCase.buildIndex(config(options, showSystem)) {}!!
         .snapshotReferences().associate { it.name to (it.type to it.packageNames) }
@@ -125,7 +126,7 @@ class ComputeLibReferenceUseCaseTest {
         }
       }
     )
-    val index = ComputeLibReferenceUseCase(repository).buildIndex(
+    val index = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog).buildIndex(
       config(LibReferenceOptions.SERVICES or LibReferenceOptions.ACTIVITIES)
     ) {}!!
     assertEquals(
@@ -151,7 +152,7 @@ class ComputeLibReferenceUseCaseTest {
     var returned = false
     val job = launch {
       val scanJob = coroutineContext[Job]!!
-      ComputeLibReferenceUseCase(repository).buildIndex(
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog).buildIndex(
         config(LibReferenceOptions.SERVICES or LibReferenceOptions.ACTIVITIES)
       ) { if (it == 50) scanJob.cancel() }
       returned = true
@@ -173,7 +174,7 @@ class ComputeLibReferenceUseCaseTest {
         scanJob.cancel()
         emptyList()
       }, fallback = { _, _, _ -> error("Cancelled scan must not resolve fallback") })
-      ComputeLibReferenceUseCase(repository).buildIndex(config(ALL_BATCH_OPTIONS), progress::add)
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog).buildIndex(config(ALL_BATCH_OPTIONS), progress::add)
     }
     job.join()
     assertTrue(job.isCancelled)
@@ -191,7 +192,7 @@ class ComputeLibReferenceUseCaseTest {
         }
       }
     })
-    val useCase = ComputeLibReferenceUseCase(repository)
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
     val index = useCase.buildIndex(config(LibReferenceOptions.PERMISSIONS)) {}!!
     val result = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(1, true)) {}!!
     assertEquals(listOf("common", "rare"), result.map { it.libName })
@@ -208,7 +209,10 @@ class ComputeLibReferenceUseCaseTest {
 
   @Test
   fun sameNameAcrossTypesKeepsDistinctPackagesAndThresholds() = runBlocking {
-    val useCase = ComputeLibReferenceUseCase(FakeInstalledAppRepository(emptyList(), loadBatch = { emptyList() }))
+    val useCase = ComputeLibReferenceUseCase(
+      FakeInstalledAppRepository(emptyList(), loadBatch = { emptyList() }),
+      EmptyRuleCatalog
+    )
     val index = ComputeLibReferenceUseCase.ReferenceIndex(emptyMap())
     index.addReference("shared", "one", PERMISSION)
     index.addReference("shared", "one", PERMISSION)
@@ -228,7 +232,10 @@ class ComputeLibReferenceUseCaseTest {
     val names = (0 until 80).map { "permission.$it" }
     for (input in listOf(names, names.reversed(), names.take(40))) {
       val target = target("app.one").apply { requestedPermissions = input.toTypedArray() }
-      val useCase = ComputeLibReferenceUseCase(FakeInstalledAppRepository(listOf(target), loadBatch = { listOf(target) }))
+      val useCase = ComputeLibReferenceUseCase(
+        FakeInstalledAppRepository(listOf(target), loadBatch = { listOf(target) }),
+        EmptyRuleCatalog
+      )
       val index = useCase.buildIndex(config(LibReferenceOptions.PERMISSIONS)) {}!!
       val result = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(1, false)) {}!!
       assertEquals(input.sorted(), result.map { it.libName })

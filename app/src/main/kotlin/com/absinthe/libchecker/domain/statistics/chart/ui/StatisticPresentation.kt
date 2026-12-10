@@ -6,11 +6,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.Drawable
 import android.widget.ImageView
-import coil3.SingletonImageLoader
-import coil3.asDrawable
 import coil3.load
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
 import coil3.request.crossfade
 import coil3.request.error as errorDrawable
 import coil3.request.fallback
@@ -22,12 +18,11 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconTintRole
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleResource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import java.io.File
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 internal fun StatisticTitleSpec.resolve(context: Context): String {
   resource?.let { return context.getString(it.stringRes) }
@@ -35,17 +30,12 @@ internal fun StatisticTitleSpec.resolve(context: Context): String {
   return resolveStatisticTranslation(translations, locale)
 }
 
-internal suspend fun StatisticIconSpec.resolveDrawable(context: Context): Drawable? {
+internal suspend fun StatisticIconSpec.resolveDrawable(
+  context: Context,
+  resolveStatisticIconFile: ResolveStatisticIconFileUseCase
+): Drawable? {
   val resolvedDrawable = drawable?.let { context.getDrawable(it.drawableRes) }
-    ?: localPath?.let(::File)?.let { data ->
-      withContext(Dispatchers.IO) {
-        val request = ImageRequest.Builder(context).data(data).build()
-        when (val result = SingletonImageLoader.get(context).execute(request)) {
-          is SuccessResult -> result.image.asDrawable(context.resources)
-          else -> null
-        }
-      }
-    }
+    ?: localPath?.let { resolveStatisticIconFile(context, it) }
     ?: return null
   return monochromeTintRole?.let { tintRole ->
     resolvedDrawable.mutate().also { tintedDrawable ->

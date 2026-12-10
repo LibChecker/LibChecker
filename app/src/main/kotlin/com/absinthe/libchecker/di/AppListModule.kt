@@ -27,6 +27,7 @@ import com.absinthe.libchecker.domain.app.list.export.ExportPackageSource
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
@@ -57,6 +58,7 @@ val appListModule = module {
   single<FeatureInitializationRepository> { WorkerFeatureInitializationRepository() }
 
   factory { InitializeAppListUseCase(get(), get(), get()) }
+  factory { ExecuteAppIconPrefetchUseCase() }
   factory { ObserveAppListLoadingUseCase(get()) }
   factory { SyncAppListChangesUseCase(get(), get(), get()) }
   factory { ExportAppListUseCase(get(), get()) }

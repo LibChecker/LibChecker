@@ -4,14 +4,13 @@ import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.bean.GitHubContributorResp
-import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.about.model.CachedDeveloperInfo
 import com.absinthe.libchecker.domain.about.model.DeveloperInfo
 import com.absinthe.libchecker.domain.about.model.DevelopersDialogAction
 import com.absinthe.libchecker.domain.about.model.DevelopersDialogState
+import com.absinthe.libchecker.domain.about.repository.GitHubContributorsRepository
 import com.absinthe.libchecker.domain.about.ui.view.DevelopersDialogView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.JsonUtil
@@ -20,16 +19,15 @@ import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.squareup.moshi.Types
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import retrofit2.HttpException
 import timber.log.Timber
 
 class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDialogView>() {
 
+  private val gitHubContributorsRepository: GitHubContributorsRepository by inject()
   private var dialogState: DevelopersDialogState? = null
 
   override fun initRootView(): DevelopersDialogView = DevelopersDialogView(requireContext())
@@ -70,9 +68,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
         render(DevelopersDialogState.Loading)
       }
       val result = runCatching {
-        withContext(Dispatchers.IO) {
-          loadGitHubContributors(authorization)
-        }
+        gitHubContributorsRepository.load(authorization)
       }
       result.onSuccess {
         if (it.isNotEmpty()) {
@@ -107,48 +103,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     }
   }
 
-  private suspend fun loadGitHubContributors(authorization: String?): List<DeveloperInfo> {
-    val request = ApiManager.create<CloudRuleBundleRequest>()
-    return runCatching {
-      request.loadContributorDeveloperInfo(authorization)
-    }.recoverCatching {
-      if (authorization != null && it.shouldRetryWithoutAuthorization()) {
-        Timber.w(it, "Authenticated GitHub contributors request failed, retrying without token.")
-        request.loadContributorDeveloperInfo(null)
-      } else {
-        throw it
-      }
-    }.getOrThrow()
-  }
-
-  private suspend fun CloudRuleBundleRequest.loadContributorDeveloperInfo(
-    authorization: String?
-  ): List<DeveloperInfo> {
-    return getAllContributors(authorization)
-      .filterNot { it.isBot() }
-      .mergeContributorAliases()
-      .sortedByDescending(GitHubContributorResp::contributions)
-      .mapNotNull { it.toDeveloperInfo() }
-  }
-
-  private suspend fun CloudRuleBundleRequest.getAllContributors(
-    authorization: String?
-  ): List<GitHubContributorResp> {
-    val contributors = mutableListOf<GitHubContributorResp>()
-    var page = 1
-    do {
-      val pageItems = requestContributors(
-        owner = GITHUB_OWNER,
-        repo = GITHUB_REPO,
-        authorization = authorization,
-        page = page
-      )
-      contributors += pageItems
-      page++
-    } while (pageItems.size == GITHUB_PAGE_SIZE)
-    return contributors
-  }
-
   private fun readCachedItems(): DeveloperInfoCache? {
     val cacheVersion = SPUtils.getValue(PREF_DEVELOPERS_CACHE_VERSION, 0)
     if (cacheVersion != DEVELOPERS_CACHE_VERSION) {
@@ -176,10 +130,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_VERSION, DEVELOPERS_CACHE_VERSION)
   }
 
-  private fun Throwable.shouldRetryWithoutAuthorization(): Boolean {
-    return this is HttpException && (code() == 401 || code() == 403)
-  }
-
   private fun Throwable.logGitHubRequestFailure() {
     if (this is HttpException) {
       val headers = response()?.headers()
@@ -194,85 +144,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     } else {
       Timber.e(this)
     }
-  }
-
-  private fun GitHubContributorResp.isBot(): Boolean {
-    val fields = listOfNotNull(login, name, email)
-      .map { it.lowercase(Locale.US) }
-    return type.equals("Bot", ignoreCase = true) ||
-      fields.any {
-        it.endsWith("[bot]") ||
-          it.endsWith("-bot") ||
-          it.endsWith("bot")
-      }
-  }
-
-  private fun List<GitHubContributorResp>.mergeContributorAliases(): List<GitHubContributorResp> {
-    val merged = linkedMapOf<String, GitHubContributorResp>()
-    forEach { contributor ->
-      val key = contributor.identityKey() ?: return@forEach
-      val existing = merged[key]
-      merged[key] = existing?.mergeWith(contributor) ?: contributor
-    }
-    return merged.values.toList()
-  }
-
-  private fun GitHubContributorResp.identityKey(): String? {
-    return (
-      login?.takeIf { it.isNotBlank() }
-        ?: name?.takeIf { it.isNotBlank() }
-      )
-      ?.lowercase(Locale.US)
-  }
-
-  private fun GitHubContributorResp.mergeWith(other: GitHubContributorResp): GitHubContributorResp {
-    val preferredProfile = if (other.profileScore() > profileScore()) other else this
-    val fallback = if (preferredProfile === this) other else this
-    return preferredProfile.copy(
-      name = preferredProfile.name ?: fallback.name,
-      email = preferredProfile.email ?: fallback.email,
-      contributions = contributions + other.contributions
-    )
-  }
-
-  private fun GitHubContributorResp.profileScore(): Int {
-    var score = 0
-    if (!login.isNullOrBlank() && !htmlUrl.isNullOrBlank()) {
-      score += 2
-    }
-    if (!avatarUrl.isNullOrBlank()) {
-      score += 1
-    }
-    return score
-  }
-
-  private fun GitHubContributorResp.toDescription(): String {
-    val role = if (isMaintainer()) "Maintainer" else "Contributor"
-    val commitText = if (contributions == 1) "1 commit" else "$contributions commits"
-    return "$role, $commitText"
-  }
-
-  private fun GitHubContributorResp.toDeveloperInfo(): DeveloperInfo? {
-    val displayName = login?.takeIf { it.isNotBlank() }
-      ?: name?.takeIf { it.isNotBlank() }
-      ?: return null
-    val githubUrl = htmlUrl?.takeIf { it.isNotBlank() }
-      ?: login
-        ?.takeIf { it.isNotBlank() }
-        ?.let { "https://github.com/$it" }
-      ?: URLManager.GITHUB_REPO_PAGE
-    val avatar = avatarUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_AVATAR_URL
-    return DeveloperInfo(
-      name = displayName,
-      desc = toDescription(),
-      github = githubUrl,
-      avatarUrl = avatar
-    )
-  }
-
-  private fun GitHubContributorResp.isMaintainer(): Boolean {
-    return login.equals(MAINTAINER_LOGIN, ignoreCase = true) ||
-      htmlUrl?.substringAfterLast("/")?.equals(MAINTAINER_LOGIN, ignoreCase = true) == true
   }
 
   private fun DeveloperInfo.toCachedDeveloperInfo(): CachedDeveloperInfo {
@@ -306,11 +177,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   }
 
   companion object {
-    private const val GITHUB_OWNER = "LibChecker"
-    private const val GITHUB_REPO = "LibChecker"
-    private const val GITHUB_PAGE_SIZE = 100
-    private const val MAINTAINER_LOGIN = "zhaobozhen"
-    private const val DEFAULT_AVATAR_URL = "https://avatars.githubusercontent.com/u/116417672"
     private const val PREF_DEVELOPERS_CACHE = "developers_cache"
     private const val PREF_DEVELOPERS_CACHE_TIMESTAMP = "developers_cache_timestamp"
     private const val PREF_DEVELOPERS_CACHE_TOKEN_KEY = "developers_cache_token_key"

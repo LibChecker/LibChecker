@@ -20,7 +20,6 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.LanguageResourcesConten
 import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageCoverage
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -30,7 +29,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 
@@ -162,9 +160,7 @@ class AppInformationDialogFragment : PackageFeatureDialogFragment<AppInformation
   }
 
   private suspend fun resource(pkg: PackageInfo, id: Int, type: String) = viewModel.readPackage(pkg) {
-    withContext(Dispatchers.IO) {
-      resolveResource(ResolveAppResourceValueUseCase.Request(applicationInfo = pkg.applicationInfo, resourceId = id, resourceType = type))
-    }
+    resolveResource(ResolveAppResourceValueUseCase.Request(applicationInfo = pkg.applicationInfo, resourceId = id, resourceType = type))
   }
 
   private fun textPage(value: CharSequence, selectable: Boolean = false) = NestedScrollView(requireContext()).apply {

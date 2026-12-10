@@ -16,6 +16,7 @@ import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.data.rules.RuleBundleStore
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.absinthe.rulesbundle.LCRemoteRepo
 import com.absinthe.rulesbundle.LCRules
@@ -27,7 +28,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-object RulesRepository {
+object RulesRepository : RuleCatalog {
 
   private const val MISSING_RULES_TABLE_MESSAGE = "no such table: rules_table"
   private const val RECOVERY_THROTTLE_MS = 2_000L
@@ -111,12 +112,12 @@ object RulesRepository {
     return stack.contains(MISSING_RULES_TABLE_MESSAGE)
   }
 
-  internal suspend fun getReferenceRule(name: String, @LibType type: Int): Rule? {
+  override suspend fun getReferenceRule(name: String, @LibType type: Int): Rule? {
     if (type == PERMISSION || type == METADATA) return null
     return getRule(name, if (type == ACTION) ACTION_IN_RULES else type, true)
   }
 
-  suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
+  override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
     return withContext(Dispatchers.IO) {
       init(LibCheckerApp.app)
       runCatching {
@@ -137,7 +138,7 @@ object RulesRepository {
     }
   }
 
-  internal suspend fun getNativeRules(
+  override suspend fun getNativeRules(
     names: Collection<String>,
     source: AnalysisSource,
     onIncomplete: () -> Unit
@@ -191,12 +192,12 @@ object RulesRepository {
     }
   }
 
-  internal fun checkNativeLibValidations(
+  override fun checkNativeLibValidations(
     source: AnalysisSource,
     nativeLibs: Collection<String>,
-    otherNativeLibNames: Collection<String>? = null,
-    onIncomplete: () -> Unit = {},
-    checkCancelled: () -> Unit = {}
+    otherNativeLibNames: Collection<String>?,
+    onIncomplete: () -> Unit,
+    checkCancelled: () -> Unit
   ): Map<String, Boolean> = validateNativeLibraries(nativeLibs, otherNativeLibNames) { patterns ->
     source.findClasses(patterns, checkCancelled, onIncomplete)
   }

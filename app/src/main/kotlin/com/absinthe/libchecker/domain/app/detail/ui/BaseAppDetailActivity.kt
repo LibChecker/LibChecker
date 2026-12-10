@@ -19,6 +19,7 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.databinding.ActivityAppDetailBinding
 import com.absinthe.libchecker.databinding.LayoutBundleUpButtonBinding
+import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
@@ -50,12 +51,10 @@ import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
-import com.absinthe.libchecker.utils.harmony.ApplicationDelegate
 import com.absinthe.libchecker.utils.showToast
 import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
-import ohos.bundle.IBundleManager
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -66,6 +65,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   private val packageShareController = AppInfoPackageShareController(this)
   protected val viewModel: DetailViewModel by viewModel()
   private val appListSettingsRepository: AppListSettingsRepository by inject()
+  private val getHarmonyBundleInfo: GetHarmonyBundleInfoUseCase by inject()
 
   abstract val apkAnalyticsMode: Boolean
   protected abstract fun loadParentDetail()
@@ -91,7 +91,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     binding.root.applySystemBarsPadding(left = true, top = true, right = true)
   }
 
-  private val bundleManager by unsafeLazy { ApplicationDelegate(this).iBundleManager }
   private val appIconDrawableBuilder by unsafeLazy {
     DetailAppIconDrawableBuilder(this)
   }
@@ -149,12 +148,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       viewModel = viewModel,
       coroutineScope = lifecycleScope,
       isDisplayOptionEnabled = { option -> (appListSettingsRepository.displayOptions and option) > 0 },
-      harmonyBundleInfo = { packageName ->
-        bundleManager?.getBundleInfo(
-          packageName,
-          IBundleManager.GET_BUNDLE_DEFAULT
-        )
-      }
+      getHarmonyBundleInfo = getHarmonyBundleInfo
     )
   }
   private val tabSpecBuilder by unsafeLazy {

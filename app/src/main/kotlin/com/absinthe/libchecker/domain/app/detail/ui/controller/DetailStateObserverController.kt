@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.ui.controller
 
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailScreenState
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 class DetailStateObserverController(
-  private val viewModel: DetailViewModel,
+  private val viewModel: DetailScreenState,
   private val coroutineScope: CoroutineScope,
   private val onFiltersChanged: () -> Unit,
   private val onOnlineRuleAnalysisVisibilityChanged: (Boolean) -> Unit,

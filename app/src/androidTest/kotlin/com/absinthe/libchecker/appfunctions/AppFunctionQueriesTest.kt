@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
@@ -145,7 +146,7 @@ class AppFunctionQueriesTest {
           single<InstalledAppRepository> { installed }
           single<SnapshotRepository> { snapshots }
           single { compare }
-          single { ComputeLibReferenceUseCase(installed) }
+          single { ComputeLibReferenceUseCase(installed, RulesRepository) }
           single { GetAppDetailFeaturesUseCase(appList, installed) }
           single<CloudRulesRepository> {
             fake { method, _ ->

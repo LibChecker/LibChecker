@@ -69,7 +69,7 @@ class RuleLanguageInstrumentedTest {
       assertNull(SPUtils.sp.getString(Constants.PREF_RULE_LANGUAGE, null))
       Locale.setDefault(Locale.US)
       assertEquals("en", GlobalValues.preferredRuleLanguage)
-      val state = DetailContentState()
+      val state = DetailContentState(RulesRepository)
       val english = requireNotNull(RulesRepository.getRule("libxguardian.so", NATIVE, true))
       assertEquals("Xinge Push", english.label)
       val items = listOf(LibStringItemChip(LibStringItem("libxguardian.so"), english))

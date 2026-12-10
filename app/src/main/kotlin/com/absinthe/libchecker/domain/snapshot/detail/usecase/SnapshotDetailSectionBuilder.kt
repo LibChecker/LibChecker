@@ -14,10 +14,10 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitComponentSnapshotDiff
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitKeyedSnapshotDiff
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitNamedSnapshotDiff
@@ -56,7 +56,8 @@ import kotlinx.coroutines.withContext
 
 class SnapshotDetailSectionBuilder(
   private val context: Context,
-  private val appListSettingsRepository: AppListSettingsRepository
+  private val appListSettingsRepository: AppListSettingsRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
 
   suspend operator fun invoke(
@@ -291,7 +292,7 @@ class SnapshotDetailSectionBuilder(
   }
 
   private suspend fun getRule(item: SnapshotDetailItem): Rule? = withContext(Dispatchers.IO) {
-    RulesRepository.getRule(item.name, item.itemType, true)
+    ruleCatalog.getRule(item.name, item.itemType, true)
   }
 
   private fun addComponentDiffInfoFromJson(

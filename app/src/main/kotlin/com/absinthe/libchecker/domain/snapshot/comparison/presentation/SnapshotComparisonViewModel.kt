@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class SnapshotComparisonViewModel(
@@ -71,10 +72,12 @@ class SnapshotComparisonViewModel(
       return
     }
 
-    val diffItems = compareSnapshotDiffs.compareLists(
-      previousItems = previousItems,
-      currentItems = currentItems
-    ) ?: return
+    val diffItems = withContext(Dispatchers.IO) {
+      compareSnapshotDiffs.compareLists(
+        previousItems = previousItems,
+        currentItems = currentItems
+      )
+    } ?: return
     emitSnapshotDiffItems(diffItems)
   }
 
@@ -86,32 +89,21 @@ class SnapshotComparisonViewModel(
     return inputs.hasArchiveInput
   }
 
-  suspend fun buildCompareAction(
-    cacheDir: File,
-    iconSize: Int
-  ): CompareAction {
+  suspend fun buildCompareAction(iconSize: Int): CompareAction {
     val currentInputs = inputs
-    val archiveResult = if (currentInputs.hasArchiveInput) {
-      comparisonWorkflow.prepareArchives(
-        inputs = currentInputs,
-        cacheDir = cacheDir,
-        iconSize = iconSize
-      )
-    } else {
-      null
-    }
-
-    val plan = comparisonWorkflow.buildPlan(
-      currentInputs,
-      leftArchive = archiveResult?.leftArchive,
-      rightArchive = archiveResult?.rightArchive
-    )
-    val hasNotEnoughStorageSpace = archiveResult?.hasNotEnoughStorageSpace == true
-
-    return if (plan == null) {
-      CompareAction.Invalid(hasNotEnoughStorageSpace)
-    } else {
-      CompareAction.Ready(plan, hasNotEnoughStorageSpace)
+    return withContext(Dispatchers.IO) {
+      val archives = if (currentInputs.hasArchiveInput) {
+        comparisonWorkflow.prepareArchives(currentInputs, iconSize)
+      } else {
+        null
+      }
+      val plan = comparisonWorkflow.buildPlan(currentInputs, archives?.leftArchive, archives?.rightArchive)
+      val insufficientSpace = archives?.hasNotEnoughStorageSpace == true
+      if (plan == null) {
+        CompareAction.Invalid(insufficientSpace)
+      } else {
+        CompareAction.Ready(plan, insufficientSpace)
+      }
     }
   }
 

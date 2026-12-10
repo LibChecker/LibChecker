@@ -67,6 +67,10 @@ def require_architecture_tests(suites):
             "detectsPersistenceInsideLambda",
             "rejectsJavaViewField",
             "distinguishesRetiredPackagesAndDaoAccessFromEntityBinding",
+            "rejectsDomainDatabaseDependencies",
+            "rejectsInfrastructureAndCrossSliceUiDependencies",
+            "detectsRoomBackupAccessFromController",
+            "rejectsIoDispatcherInUi",
         },
         "data.rules.RuleBundleStoreTest": {"publishedBundleOwnsExactlyOneDatabaseAndMetadata"},
     }

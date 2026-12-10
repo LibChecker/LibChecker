@@ -4,22 +4,24 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import com.absinthe.libchecker.utils.manifest.ResourceParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class ResolveAppResourceValueUseCase(
   private val packageManager: PackageManager
 ) {
 
-  operator fun invoke(request: Request): AppResourceValue? {
+  suspend operator fun invoke(request: Request): AppResourceValue? = withContext(Dispatchers.IO) {
     val resources = runCatching {
       request.applicationInfo?.let(packageManager::getResourcesForApplication)
         ?: request.packageName?.let(packageManager::getResourcesForApplication)
-    }.getOrNull() ?: return null
+    }.getOrNull() ?: return@withContext null
     val resourceId = request.resourceId
     val resourceType = request.resourceType ?: runCatching {
       resources.getResourceTypeName(resourceId)
-    }.getOrNull() ?: return null
+    }.getOrNull() ?: return@withContext null
 
-    return runCatching {
+    runCatching {
       when (resourceType) {
         "string" -> AppResourceValue.Text(resources.getString(resourceId))
 
