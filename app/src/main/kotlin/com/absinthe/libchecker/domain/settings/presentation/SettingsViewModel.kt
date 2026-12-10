@@ -6,14 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
-import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
+import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesDialogState
 import com.absinthe.libchecker.domain.settings.model.LocalePreferenceDisplayData
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import java.util.Locale
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -83,7 +84,7 @@ class SettingsViewModel(
     settingsWorkflow.selectRemoteRulesRepository(repository)
   }
 
-  suspend fun getCloudRulesVersionInfo(): CloudRulesVersionInfo? {
+  suspend fun getCloudRulesVersionInfo(): CloudRulesUpdatePlan? {
     return settingsWorkflow.getCloudRulesVersionInfo()
   }
 
@@ -91,15 +92,20 @@ class SettingsViewModel(
     return settingsWorkflow.getCloudRulesLocalVersion()
   }
 
-  fun getCloudRulesDownloadRequest(): CloudRulesDownloadRequest {
-    return settingsWorkflow.getCloudRulesDownloadRequest()
+  private var pendingRulesUpdate: Deferred<Result<Int>>? = null
+
+  fun updateCloudRules(plan: CloudRulesUpdatePlan) {
+    if (pendingRulesUpdate != null) return
+    pendingRulesUpdate = viewModelScope.async {
+      runCatching { settingsWorkflow.updateCloudRules(plan) }
+    }
   }
 
-  fun installDownloadedCloudRules(
-    downloadRequest: CloudRulesDownloadRequest,
-    remoteVersion: Int
-  ): Boolean {
-    return settingsWorkflow.installDownloadedCloudRules(downloadRequest, remoteVersion)
+  suspend fun awaitRulesUpdate(): Result<Int>? {
+    val update = pendingRulesUpdate ?: return null
+    val result = update.await()
+    if (pendingRulesUpdate === update) pendingRulesUpdate = null
+    return result
   }
 
   fun selectDarkMode(darkMode: String): Int {

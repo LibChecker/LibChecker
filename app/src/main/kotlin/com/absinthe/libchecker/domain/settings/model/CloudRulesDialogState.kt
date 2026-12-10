@@ -1,7 +1,5 @@
 package com.absinthe.libchecker.domain.settings.model
 
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
-
 sealed interface CloudRulesDialogState {
   data object Loading : CloudRulesDialogState
   data class Error(val localVersion: Int?) : CloudRulesDialogState
@@ -18,10 +16,10 @@ sealed interface CloudRulesDialogAction {
   data object Update : CloudRulesDialogAction
 }
 
-fun CloudRulesVersionInfo.toCloudRulesDialogState(): CloudRulesDialogState.Content {
+fun cloudRulesDialogState(localVersion: Int, remoteVersion: Int): CloudRulesDialogState.Content {
   return CloudRulesDialogState.Content(
     localVersion = localVersion,
     remoteVersion = remoteVersion,
-    updateAvailable = updateAvailable
+    updateAvailable = localVersion < remoteVersion
   )
 }

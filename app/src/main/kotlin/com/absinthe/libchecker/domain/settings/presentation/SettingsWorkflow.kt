@@ -13,9 +13,8 @@ import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
+import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.settings.appearance.NightModeResolver
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesAction
@@ -116,7 +115,7 @@ class SettingsWorkflow(
     ruleSettingsRepository.selectRemoteRepository(repository)
   }
 
-  suspend fun getCloudRulesVersionInfo(): CloudRulesVersionInfo? = withContext(Dispatchers.IO) {
+  suspend fun getCloudRulesVersionInfo(): CloudRulesUpdatePlan? = withContext(Dispatchers.IO) {
     cloudRulesRepository.getVersionInfo()
   }
 
@@ -124,16 +123,7 @@ class SettingsWorkflow(
     cloudRulesRepository.getLocalVersion()
   }
 
-  fun getCloudRulesDownloadRequest(): CloudRulesDownloadRequest {
-    return cloudRulesRepository.getDownloadRequest()
-  }
-
-  fun installDownloadedCloudRules(
-    downloadRequest: CloudRulesDownloadRequest,
-    remoteVersion: Int
-  ): Boolean {
-    return cloudRulesRepository.installDownloadedRules(downloadRequest, remoteVersion)
-  }
+  suspend fun updateCloudRules(plan: CloudRulesUpdatePlan): Int = cloudRulesRepository.update(plan)
 
   fun selectDarkMode(darkMode: String): Int {
     appearanceSettingsRepository.darkMode = darkMode

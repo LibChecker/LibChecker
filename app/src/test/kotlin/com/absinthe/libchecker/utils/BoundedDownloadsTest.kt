@@ -4,15 +4,12 @@ import com.absinthe.libchecker.data.statistics.HttpOfficialStatisticRemoteSource
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,24 +38,7 @@ class BoundedDownloadsTest {
             val expected = (if (knownLength) body.length.toLong() else -1L) <= maximum &&
               (body.isEmpty() || body.length <= maximum)
             val destination = temporary.newFolder().resolve("download")
-            val finished = CountDownLatch(1)
-            var succeeded = false
-            DownloadUtils.download(
-              url,
-              destination,
-              object : DownloadUtils.OnDownloadListener {
-                override fun onDownloadSuccess() {
-                  succeeded = true
-                  finished.countDown()
-                }
-
-                override fun onDownloadFailed() {
-                  finished.countDown()
-                }
-              },
-              maximum
-            )
-            assertTrue("Download callback timed out", finished.await(10, TimeUnit.SECONDS))
+            val succeeded = runCatching { DownloadUtils.download(url, destination, maximum) }.isSuccess
             assertEquals("$path limit=$maximum", expected, succeeded)
             if (expected) assertArrayEquals(body.toByteArray(), destination.readBytes()) else assertFalse(destination.exists())
 

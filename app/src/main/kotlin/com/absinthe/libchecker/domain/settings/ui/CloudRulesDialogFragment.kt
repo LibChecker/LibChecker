@@ -1,26 +1,21 @@
 package com.absinthe.libchecker.domain.settings.ui
 
-import android.content.Context
 import android.os.Bundle
 import android.view.View
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
+import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogAction
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogState
-import com.absinthe.libchecker.domain.settings.model.toCloudRulesDialogState
+import com.absinthe.libchecker.domain.settings.model.cloudRulesDialogState
 import com.absinthe.libchecker.domain.settings.presentation.SettingsViewModel
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
-import com.absinthe.libchecker.utils.DownloadUtils
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.showToast
-import com.jakewharton.processphoenix.ProcessPhoenix
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onStart
@@ -31,9 +26,8 @@ import timber.log.Timber
 class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDialogView>() {
 
   private val viewModel: SettingsViewModel by viewModel(ownerProducer = { requireParentFragment() })
-  private var downloading = false
-  private var versionInfo: CloudRulesVersionInfo? = null
-  private val retryRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+  private var versionInfo: CloudRulesUpdatePlan? = null
+  private val requests = MutableSharedFlow<CloudRulesUpdatePlan?>(extraBufferCapacity = 1)
 
   override fun initRootView(): CloudRulesDialogView = CloudRulesDialogView(requireContext())
 
@@ -46,87 +40,56 @@ class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDia
     super.onViewCreated(view, savedInstanceState)
     viewLifecycleOwner.lifecycleScope.launch {
       viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        retryRequests.onStart { emit(Unit) }.collectLatest {
-          loadVersionInfo()
+        requests.onStart { emit(null) }.collectLatest { submittedPlan ->
+          loadVersionInfo(submittedPlan)
         }
       }
     }
   }
 
-  private suspend fun loadVersionInfo() {
+  private suspend fun loadVersionInfo(submittedPlan: CloudRulesUpdatePlan?) {
     versionInfo = null
     root.bind(CloudRulesDialogState.Loading, ::handleAction)
-    val localVersion = runCatching {
-      viewModel.getCloudRulesLocalVersion()
+    val update = viewModel.awaitRulesUpdate()
+    val installed = update?.getOrElseRecoverable { failure ->
+      Timber.w(failure)
+      context?.showToast(R.string.toast_cloud_rules_update_error)
+      null
+    }
+    // A reopened dialog may use a different source while the previous download finishes.
+    versionInfo = if (submittedPlan != null && installed != null) {
+      submittedPlan.copy(localVersion = installed)
+    } else {
+      fetchVersionInfo()
+    }
+    val state = versionInfo?.let { cloudRulesDialogState(it.localVersion, it.remoteVersion) }
+      ?: CloudRulesDialogState.Error(
+        runCatching { viewModel.getCloudRulesLocalVersion() }.getOrElseRecoverable { e ->
+          Timber.w(e)
+          null
+        }
+      )
+    root.bind(state, ::handleAction)
+  }
+
+  private suspend fun fetchVersionInfo(): CloudRulesUpdatePlan? {
+    return runCatching {
+      viewModel.getCloudRulesVersionInfo()
     }.getOrElseRecoverable { e ->
       Timber.w(e)
       null
     }
-    val state = runCatching {
-      viewModel.getCloudRulesVersionInfo().also { versionInfo = it }
-        ?.toCloudRulesDialogState() ?: CloudRulesDialogState.Error(localVersion)
-    }.getOrElseRecoverable { e ->
-      Timber.w(e)
-      CloudRulesDialogState.Error(localVersion)
-    }
-    root.bind(state, ::handleAction)
   }
 
   private fun handleAction(action: CloudRulesDialogAction) {
     when (action) {
-      CloudRulesDialogAction.Retry -> retryRequests.tryEmit(Unit)
-      CloudRulesDialogAction.Update -> requestBundle()
-    }
-  }
+      CloudRulesDialogAction.Retry -> requests.tryEmit(null)
 
-  private fun requestBundle() {
-    if (downloading) return
-    val remoteVersion = versionInfo?.remoteVersion ?: return showUpdateErrorToast()
-    downloading = true
-    val downloadRequest = viewModel.getCloudRulesDownloadRequest()
-    val appContext = requireContext().applicationContext
-    val mainExecutor = ContextCompat.getMainExecutor(appContext)
-    DownloadUtils.download(
-      downloadRequest.url,
-      downloadRequest.destination,
-      object : DownloadUtils.OnDownloadListener {
-        override fun onDownloadSuccess() {
-          if (viewModel.installDownloadedCloudRules(downloadRequest, remoteVersion)) {
-            mainExecutor.execute {
-              onRulesInstalled(appContext, remoteVersion)
-            }
-          } else {
-            showUpdateErrorToast()
-          }
-        }
-
-        override fun onDownloadFailed() {
-          showUpdateErrorToast()
-        }
+      CloudRulesDialogAction.Update -> {
+        val plan = versionInfo ?: return
+        viewModel.updateCloudRules(plan)
+        requests.tryEmit(plan)
       }
-    )
-  }
-
-  internal fun onRulesInstalled(appContext: Context, remoteVersion: Int) {
-    (view as? CloudRulesDialogView)?.bind(
-      CloudRulesDialogState.Content(
-        localVersion = remoteVersion,
-        remoteVersion = remoteVersion,
-        updateAvailable = false
-      ),
-      ::handleAction
-    )
-    val intent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
-    if (intent != null) {
-      intent.putExtra(Constants.PP_FROM_CLOUD_RULES_UPDATE, true)
-      runCatching { ProcessPhoenix.triggerRebirth(appContext, intent) }.onFailure { Timber.w(it) }
-    }
-  }
-
-  private fun showUpdateErrorToast() {
-    lifecycleScope.launch {
-      downloading = false
-      context?.showToast(R.string.toast_cloud_rules_update_error)
     }
   }
 }

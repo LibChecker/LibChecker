@@ -25,6 +25,8 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -36,6 +38,8 @@ object RulesRepository : RuleCatalog, KoinComponent {
   private const val MISSING_RULES_TABLE_MESSAGE = "no such table: rules_table"
   private const val RECOVERY_THROTTLE_MS = 2_000L
   private val recoveryLock = Any()
+  private val mutableActiveVersion = MutableStateFlow<Int?>(null)
+  val activeVersion = mutableActiveVersion.asStateFlow()
   private var lastRecoveryUptime = 0L
 
   @Volatile private var initialized = false
@@ -70,6 +74,7 @@ object RulesRepository : RuleCatalog, KoinComponent {
         .onFailure { Timber.w(it, "Cannot prune unused legacy rules") }
       setRemoteRepo(ruleSettings.remoteRepository)
       initialized = true
+      mutableActiveVersion.value = LCRules.getMetadata().dataVersion.toInt()
     }
   }
 
@@ -77,8 +82,25 @@ object RulesRepository : RuleCatalog, KoinComponent {
     initialized = false
   }
 
-  fun installBundle(context: Context, manifest: RuleBundleManifest, archive: File): Boolean = synchronized(recoveryLock) {
-    runCatching { bundleStore(context).install(manifest, archive) }.onFailure { Timber.w(it) }.isSuccess
+  fun installBundle(context: Context, manifest: RuleBundleManifest, archive: File): Int = synchronized(recoveryLock) {
+    val current = getLocalVersion(context)
+    if (manifest.dataVersion <= current) return@synchronized current
+    val store = bundleStore(context)
+    val candidate = store.install(manifest, archive, activate = false)
+    synchronized(LCRules) {
+      val previous = LCRules.getDatabaseFile()
+      LCRules.activateDatabase(candidate.database)
+      try {
+        check(LCRules.getMetadata().dataVersion.toInt() == manifest.dataVersion)
+        store.publishInstalled(candidate)
+      } catch (failure: Exception) {
+        LCRules.activateDatabase(previous)
+        throw failure
+      }
+      activeBundle = candidate
+      mutableActiveVersion.value = manifest.dataVersion
+      manifest.dataVersion
+    }
   }
 
   fun setRemoteRepo(repo: String) {
@@ -101,11 +123,10 @@ object RulesRepository : RuleCatalog, KoinComponent {
     return LCRules.getDatabaseFile()
   }
 
-  fun getDownloadFile(context: Context): File = File(context.cacheDir, "rules-v5.zip")
-
   fun deleteDatabase() = synchronized(recoveryLock) {
     synchronized(LCRules) {
       LCRules.close()
+      mutableActiveVersion.value = null
       activeBundle?.let { File(it.directory, "invalid").writeText("invalid") }
       initialized = false
     }

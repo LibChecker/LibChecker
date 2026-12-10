@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.settings.model
 
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAbiDisplayData
@@ -84,7 +83,7 @@ class SettingsDialogStateTest {
         remoteVersion = 9,
         updateAvailable = true
       ),
-      CloudRulesVersionInfo(localVersion = 8, remoteVersion = 9).toCloudRulesDialogState()
+      cloudRulesDialogState(localVersion = 8, remoteVersion = 9)
     )
   }
 

@@ -1,29 +1,17 @@
 package com.absinthe.libchecker.domain.rules
 
-import java.io.File
-
 interface CloudRulesRepository {
   suspend fun getLocalVersion(): Int
 
-  suspend fun getVersionInfo(): CloudRulesVersionInfo?
+  suspend fun getVersionInfo(): CloudRulesUpdatePlan?
 
-  fun getDownloadRequest(): CloudRulesDownloadRequest
-
-  fun installDownloadedRules(downloadRequest: CloudRulesDownloadRequest, remoteVersion: Int): Boolean
-
-  fun reinitializeRules()
+  suspend fun update(plan: CloudRulesUpdatePlan): Int
 }
 
-data class CloudRulesVersionInfo(
+data class CloudRulesUpdatePlan(
   val localVersion: Int,
-  val remoteVersion: Int
-) {
-  val updateAvailable: Boolean
-    get() = localVersion < remoteVersion
-}
-
-data class CloudRulesDownloadRequest(
   val url: String,
-  val destination: File,
   val manifest: RuleBundleManifest
-)
+) {
+  val remoteVersion: Int get() = manifest.dataVersion
+}

@@ -4,11 +4,17 @@ import android.content.Context
 import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
-import com.absinthe.libchecker.domain.rules.RuleBundleManifest
+import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.utils.DownloadUtils
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class AndroidCloudRulesRepository(
   context: Context,
@@ -19,32 +25,30 @@ class AndroidCloudRulesRepository(
   private val appContext = context.applicationContext
   private val request by lazy { request ?: ApiManager.create<CloudRuleBundleRequest>() }
 
-  private var manifest: RuleBundleManifest? = null
+  private val updateMutex = Mutex()
 
-  override suspend fun getLocalVersion(): Int = RulesRepository.getLocalVersion(appContext)
-
-  override suspend fun getVersionInfo(): CloudRulesVersionInfo? {
-    manifest = null
-    val remote = request.requestV5Manifest(ApiManager.rulesV5Root(settings.remoteRepository) + "manifest.json")?.also { it.androidArtifact() } ?: return null
-    manifest = remote
-    return CloudRulesVersionInfo(getLocalVersion(), remote.dataVersion)
+  override suspend fun getLocalVersion(): Int = withContext(Dispatchers.IO) {
+    RulesRepository.getLocalVersion(appContext)
   }
 
-  override fun getDownloadRequest(): CloudRulesDownloadRequest {
-    val selected = checkNotNull(manifest)
-    return CloudRulesDownloadRequest(
-      url = ApiManager.rulesV5Root(settings.remoteRepository) + selected.androidArtifact().path,
-      destination = RulesRepository.getDownloadFile(appContext),
-      manifest = selected
-    )
+  override suspend fun getVersionInfo(): CloudRulesUpdatePlan? {
+    val root = ApiManager.rulesV5Root(settings.remoteRepository)
+    val manifest = request.requestV5Manifest(root + "manifest.json") ?: return null
+    return CloudRulesUpdatePlan(getLocalVersion(), root + manifest.androidArtifact().path, manifest)
   }
 
-  override fun installDownloadedRules(downloadRequest: CloudRulesDownloadRequest, remoteVersion: Int): Boolean {
-    val selected = downloadRequest.manifest
-    return selected.dataVersion == remoteVersion && RulesRepository.installBundle(appContext, selected, downloadRequest.destination)
-  }
-
-  override fun reinitializeRules() {
-    RulesRepository.reinitialize()
+  override suspend fun update(plan: CloudRulesUpdatePlan): Int = withContext(Dispatchers.IO) {
+    updateMutex.withLock {
+      val current = RulesRepository.getLocalVersion(appContext)
+      if (current >= plan.remoteVersion) return@withLock current
+      val archive = File.createTempFile("rules-v5-", ".zip", appContext.cacheDir)
+      try {
+        DownloadUtils.download(plan.url, archive, plan.manifest.androidArtifact().size)
+        currentCoroutineContext().ensureActive()
+        RulesRepository.installBundle(appContext, plan.manifest, archive)
+      } finally {
+        archive.delete()
+      }
+    }
   }
 }
