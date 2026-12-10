@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.rulesbundle.RuleReader
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.util.zip.ZipFile
 import okio.HashingSink
@@ -55,12 +56,6 @@ class RuleBundleStore(
   fun install(manifest: RuleBundleManifest, archive: File, activate: Boolean = true, repairExisting: Boolean = false): Installed {
     val artifact = manifest.androidArtifact()
     require(archive.length() == artifact.size && archive.sha256() == artifact.sha256) { "Rule archive checksum/size mismatch" }
-    if (activate) {
-      val latest = candidates().maxByOrNull { it.manifest.dataVersion }
-      require(latest == null || manifest.dataVersion > latest.manifest.dataVersion || artifact.sha256 == latest.directory.name) {
-        "Rule rollback requires a forward dataVersion"
-      }
-    }
     check(root.mkdirs() || root.isDirectory)
     val staging = File(root, "staging")
     staging.deleteRecursively()
@@ -98,13 +93,49 @@ class RuleBundleStore(
       } else {
         check(staging.renameTo(target)) { "Cannot publish rule bundle" }
       }
-      if (activate) {
-        candidates().firstOrNull { runCatching { validateInstalled(it) }.isSuccess }?.directory?.name?.takeIf { it != artifact.sha256 }?.let { publish("previous", it) }
-        publish("current", artifact.sha256)
-      }
-      return Installed(target, manifest)
+      return Installed(target, manifest).also { if (activate) publishInstalled(it) }
     } finally {
       staging.deleteRecursively()
+    }
+  }
+
+  @Synchronized
+  internal fun publishInstalled(installed: Installed) {
+    val digest = installed.directory.name
+    val candidates = candidates()
+    val latest = candidates.maxByOrNull { it.manifest.dataVersion }
+    require(latest == null || installed.manifest.dataVersion > latest.manifest.dataVersion || digest == latest.directory.name) {
+      "Rule rollback requires a forward dataVersion"
+    }
+    val previous = candidates.firstOrNull { runCatching { validateInstalled(it) }.isSuccess }
+      ?.directory?.name?.takeIf { it != digest }
+    val originals = linkedMapOf<File, ByteArray?>()
+    fun publish(name: String, value: String) {
+      val file = File(root, name)
+      originals[file] = try {
+        readPointer(file)
+      } catch (missing: FileNotFoundException) {
+        if (file.exists()) throw missing
+        null
+      }
+      writeVerifiedPointer(file, value.toByteArray())
+    }
+    try {
+      if (previous != null) publish("previous", previous)
+      publish("current", digest)
+    } catch (failure: Exception) {
+      for ((file, original) in originals.entries.reversed()) {
+        try {
+          if (original == null) {
+            check(!file.exists() || file.delete()) { "Cannot remove failed rule pointer ${file.name}" }
+          } else {
+            writeVerifiedPointer(file, original)
+          }
+        } catch (rollback: Exception) {
+          failure.addSuppressed(rollback)
+        }
+      }
+      throw failure
     }
   }
 
@@ -166,8 +197,10 @@ class RuleBundleStore(
       ?.forEach { directory -> check(directory.deleteRecursively()) { "Cannot remove unused rule dataset" } }
   }
 
-  private fun publish(name: String, digest: String) {
-    writePointer(File(root, name), digest.toByteArray())
+  private fun writeVerifiedPointer(file: File, bytes: ByteArray) {
+    writePointer(file, bytes)
+    // AtomicFile.finishWrite can log a failed rename and still return normally.
+    check(readPointer(file).contentEquals(bytes)) { "Cannot publish rule pointer ${file.name}" }
   }
 
   companion object {

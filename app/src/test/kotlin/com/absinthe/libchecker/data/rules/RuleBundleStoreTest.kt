@@ -177,6 +177,46 @@ class RuleBundleStoreTest {
     assertEquals(original.dataVersion, store().candidates().first().manifest.dataVersion)
   }
 
+  @Test fun silentCurrentWriteFailureRestoresBothPointers() {
+    val original = manifest()
+    store().install(original, archive)
+    val (next, nextArchive) = nextRelease(original)
+    val failing = RuleBundleStore(
+      temporary.root,
+      validateDatabase = { },
+      readPointer = File::readBytes,
+      writePointer = { file, bytes -> if (file.name != "current") file.writeBytes(bytes) }
+    )
+    assertThrows(IllegalStateException::class.java) { failing.install(next, nextArchive) }
+    assertEquals(original.dataVersion, store().candidates().single().manifest.dataVersion)
+    assertTrue(!File(temporary.root, "previous").exists())
+  }
+
+  @Test fun failedReadAfterCurrentReplacementRestoresOldSelection() {
+    val original = manifest()
+    store().install(original, archive)
+    val (next, nextArchive) = nextRelease(original)
+    var failRead = false
+    val failing = RuleBundleStore(
+      temporary.root,
+      validateDatabase = { },
+      readPointer = { file ->
+        if (failRead && file.name == "current") {
+          failRead = false
+          error("injected read failure")
+        }
+        file.readBytes()
+      },
+      writePointer = { file, bytes ->
+        file.writeBytes(bytes)
+        failRead = bytes.decodeToString() == next.androidArtifact().sha256
+      }
+    )
+    assertThrows(IllegalStateException::class.java) { failing.install(next, nextArchive) }
+    assertEquals(original.dataVersion, store().candidates().single().manifest.dataVersion)
+    assertTrue(!File(temporary.root, "previous").exists())
+  }
+
   @Test fun prunesObsoleteFullPreviewButKeepsValidCurrentPreviousAndBundled() {
     val store = store()
     val original = manifest()

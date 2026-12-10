@@ -33,7 +33,6 @@ import com.absinthe.libchecker.domain.home.presentation.HomeNavigationState
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.ui.view.HomeToolbarTitleView
-import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseActivity
@@ -93,7 +92,6 @@ class MainActivity :
     HomeRecentVisitsController(binding, recentVisitsViewModel, appearance::revealNavigation, ::openRecentVisit)
   }
   internal val recentVisitsPopup get() = recentVisits.popup
-  private val cloudRulesRepository: CloudRulesRepository by inject()
   private lateinit var pages: HomePagerController
   private val imeController get() = appearance.imeController
   override val keyboardNavigationOffset: Float get() = imeController?.navigationOffset ?: 0f
@@ -111,11 +109,6 @@ class MainActivity :
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-
-    if (intent.getBooleanExtra(Constants.PP_FROM_CLOUD_RULES_UPDATE, false)) {
-      Timber.w("Reinitializing updated rule database")
-      cloudRulesRepository.reinitializeRules()
-    }
 
     supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentLifecycleCallbacks, false)
     initView()

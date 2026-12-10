@@ -1,7 +1,5 @@
 package com.absinthe.libchecker.domain.settings.ui
 
-import android.content.ContextWrapper
-import android.content.Intent
 import android.view.View
 import android.widget.TextView
 import android.widget.ViewFlipper
@@ -12,7 +10,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
+import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
+import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.view.app.RuleLoadingView
 import com.google.android.material.button.MaterialButton
@@ -81,10 +80,10 @@ class CloudRulesDialogInstrumentedTest {
       retry.complete(null)
       scenario.await { dialog.hasRetryActionButton() && !dialog.isLoadingShown() }
       scenario.onActivity { dialog.retryActionButton().performClick() }
-      repository.nextRequest().complete(CloudRulesVersionInfo(48, 49))
+      repository.nextRequest().complete(repository.plan)
       scenario.await {
         !dialog.hasRetryActionButton() && !dialog.isLoadingShown() && dialog.root.descendants.filterIsInstance<MaterialButton>().any { button ->
-          button.isShown && button.isEnabled && button.text.toString() == it.getString(R.string.rules_btn_restart_to_update)
+          button.isShown && (button.parent as View).alpha == 1f && button.isEnabled && button.text.toString() == it.getString(R.string.rules_btn_update)
         }
       }
       scenario.onActivity {
@@ -110,22 +109,39 @@ class CloudRulesDialogInstrumentedTest {
   }
 
   @Test
-  fun installedRulesRequestRestartAfterDismiss() = withRepository {
+  fun reopenedDialogWaitsForUpdateAndQueriesCurrentSource() = withRepository { repository ->
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       val dialog = scenario.showCloudRules()
-      scenario.onActivity { activity ->
+      repository.nextRequest().complete(repository.plan)
+      scenario.await { dialog.updateButton()?.isEnabled == true }
+      scenario.onActivity {
+        dialog.updateButton()!!.performClick()
         dialog.dismissNow()
-        assertNull(dialog.view)
-        var restart: Intent? = null
-        val context = object : ContextWrapper(activity.applicationContext) {
-          override fun startActivity(intent: Intent) {
-            restart = intent
-          }
-        }
-        dialog.onRulesInstalled(context, 49)
-        assertEquals("com.jakewharton.processphoenix.PhoenixActivity", restart?.component?.className)
       }
+      val reopened = CloudRulesDialogFragment()
+      scenario.onActivity { activity ->
+        val parent = activity.supportFragmentManager.findFragmentByTag("cloud-rules-test")!!
+        reopened.showNow(parent.childFragmentManager, "cloud-rules")
+      }
+      repository.updated.complete(49)
+      repository.nextRequest().complete(
+        repository.plan.copy(
+          localVersion = 49,
+          url = "https://other.invalid/archive",
+          manifest = repository.plan.manifest.copy(dataVersion = 50)
+        )
+      )
+      scenario.await {
+        reopened.updateButton()?.isEnabled == true && !reopened.isLoadingShown() &&
+          reopened.root.descendants.filterIsInstance<TextView>().filter { it.isShown }
+            .map { it.text.toString() }.toList().containsAll(listOf("49", "50"))
+      }
+      assertEquals(2, repository.calls.get())
     }
+  }
+
+  private fun CloudRulesDialogFragment.updateButton(): MaterialButton? = root.descendants.filterIsInstance<MaterialButton>().singleOrNull {
+    it.isShown && it.text.toString() == getString(R.string.rules_btn_update)
   }
 
   private fun ActivityScenario<TrackActivity>.showCloudRules(): CloudRulesDialogFragment {
@@ -173,15 +189,23 @@ class CloudRulesDialogInstrumentedTest {
   }
 
   private class PendingCloudRulesRepository(original: CloudRulesRepository) : CloudRulesRepository by original {
+    val plan = CloudRulesUpdatePlan(48, "https://example.invalid/archive", RuleBundleManifest(5, 49, "", "", "", 1, emptyMap(), emptyMap()))
+    val updated = CompletableDeferred<Int>()
+
+    override suspend fun update(plan: CloudRulesUpdatePlan): Int {
+      assertEquals(this.plan, plan)
+      return updated.await()
+    }
+
     val calls = AtomicInteger()
     val cancellations = AtomicInteger()
-    private val requests = Channel<CompletableDeferred<CloudRulesVersionInfo?>>(Channel.UNLIMITED)
+    private val requests = Channel<CompletableDeferred<CloudRulesUpdatePlan?>>(Channel.UNLIMITED)
 
     override suspend fun getLocalVersion(): Int = 48
 
-    override suspend fun getVersionInfo(): CloudRulesVersionInfo? {
+    override suspend fun getVersionInfo(): CloudRulesUpdatePlan? {
       calls.incrementAndGet()
-      val result = CompletableDeferred<CloudRulesVersionInfo?>()
+      val result = CompletableDeferred<CloudRulesUpdatePlan?>()
       requests.send(result)
       return runCatching {
         result.await()
@@ -192,7 +216,7 @@ class CloudRulesDialogInstrumentedTest {
       }
     }
 
-    fun nextRequest(): CompletableDeferred<CloudRulesVersionInfo?> = runBlocking {
+    fun nextRequest(): CompletableDeferred<CloudRulesUpdatePlan?> = runBlocking {
       withTimeout(5_000) { requests.receive() }
     }
   }

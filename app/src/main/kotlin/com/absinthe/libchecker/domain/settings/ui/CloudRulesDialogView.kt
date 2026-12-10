@@ -1,11 +1,14 @@
 package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Context
+import android.transition.ChangeBounds
+import android.transition.TransitionManager
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ViewFlipper
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginTop
@@ -17,17 +20,15 @@ import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.RuleLoadingView
-import com.absinthe.libraries.utils.view.HeightAnimatableViewFlipper
 import com.google.android.material.button.MaterialButton
 
 class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) {
 
   private var onAction: (CloudRulesDialogAction) -> Unit = {}
 
-  private val viewFlipper = HeightAnimatableViewFlipper(context).apply {
+  private val viewFlipper = ViewFlipper(context).apply {
     layoutParams =
       LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-    // This flipper already animates child alpha; XML fades would compete with it.
   }
 
   private val loading = RuleLoadingView(context).apply {
@@ -108,17 +109,8 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
       updateButton.setOnClickListener { onUpdate() }
       localVersion.bind(state.localVersion.toString())
       remoteVersion.bind(state.remoteVersion.toString())
-      if (state.updateAvailable) {
-        updateButton.apply {
-          isEnabled = true
-          text = context.getString(R.string.rules_btn_restart_to_update)
-        }
-      } else {
-        updateButton.apply {
-          isEnabled = false
-          text = context.getString(R.string.rules_btn_update)
-        }
-      }
+      updateButton.isEnabled = state.updateAvailable
+      updateButton.text = context.getString(R.string.rules_btn_update)
     }
 
     fun showRetryError(version: Int?) {
@@ -203,28 +195,21 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
   ) {
     this.onAction = onAction
     when (state) {
-      is CloudRulesDialogState.Error -> {
-        cloudRulesContentView.showRetryError(state.localVersion)
-        loading.stop()
-        if (viewFlipper.displayedChildView != cloudRulesContentView) {
-          viewFlipper.show(cloudRulesContentView)
-        }
-      }
-
-      CloudRulesDialogState.Loading -> {
-        loading.start()
-        if (viewFlipper.displayedChildView != loading) {
-          viewFlipper.show(loading)
-        }
-      }
-
-      is CloudRulesDialogState.Content -> {
-        cloudRulesContentView.bind(state)
-        loading.stop()
-        if (viewFlipper.displayedChildView != cloudRulesContentView) {
-          viewFlipper.show(cloudRulesContentView)
-        }
-      }
+      is CloudRulesDialogState.Error -> cloudRulesContentView.showRetryError(state.localVersion)
+      is CloudRulesDialogState.Content -> cloudRulesContentView.bind(state)
+      CloudRulesDialogState.Loading -> Unit
     }
+    val needsLoading = state == CloudRulesDialogState.Loading
+    if (needsLoading) loading.start() else loading.stop()
+    val target = if (needsLoading) loading else cloudRulesContentView
+    if (viewFlipper.currentView === target) return
+
+    // Switch visibility synchronously. A queued exit animation can otherwise bring
+    // the loading view back after a fast retry has already delivered its result.
+    viewFlipper.currentView.animate().cancel()
+    TransitionManager.beginDelayedTransition(viewFlipper, ChangeBounds())
+    viewFlipper.displayedChild = viewFlipper.indexOfChild(target)
+    target.alpha = 0f
+    target.animate().alpha(1f).start()
   }
 }

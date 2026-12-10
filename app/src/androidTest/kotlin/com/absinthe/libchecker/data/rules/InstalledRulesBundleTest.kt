@@ -6,13 +6,15 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
+import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore.Companion.sha256
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
 import com.absinthe.libchecker.domain.rules.RuleBundleArtifact
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.rulesbundle.RuleReader
@@ -88,22 +90,37 @@ class InstalledRulesBundleTest {
         RuleReader.open(candidate.database).use { it.getRule(library.name, NATIVE, true)?.label }
       }
     }
-    install(original)
+    val baseline = install(original)
     assertEquals(listOf("Flutter"), labels())
     SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use {
       it.execSQL("UPDATE rules_table SET label = 'Updated Flutter', labelEn = NULL WHERE name = 'libflutter.so'")
     }
     val updated = install(original.copy(dataVersion = original.dataVersion + 1, contentSha256 = database.sha256()))
     assertEquals(listOf("Updated Flutter", "Flutter"), labels())
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    var source = Constants.REPO_GITHUB
+    val settings = object : RuleSettingsRepository by GlobalRuleSettingsRepository() {
+      override val remoteRepository: String get() = source
+    }
+    val request = Proxy.newProxyInstance(
+      CloudRuleBundleRequest::class.java.classLoader,
+      arrayOf(CloudRuleBundleRequest::class.java)
+    ) { _, method, args ->
+      check(method.name == "requestV5Manifest")
+      assertEquals(ApiManager.rulesV5Root(source) + "manifest.json", args!![0])
+      source = Constants.REPO_GITLAB
+      updated
+    } as CloudRuleBundleRequest
+    val plan = runBlocking { requireNotNull(AndroidCloudRulesRepository(context, request, settings).getVersionInfo()) }
+    assertEquals(ApiManager.rulesV5Root(Constants.REPO_GITHUB) + updated.androidArtifact().path, plan.url)
+    assertEquals(updated, plan.manifest)
     if (InstrumentationRegistry.getArguments().getString("activateFixtureRules") == "true") {
-      val context = InstrumentationRegistry.getInstrumentation().targetContext
       check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
       check(RulesRepository.bundleStore(context).candidates().isEmpty())
-      val repository = AndroidCloudRulesRepository(context)
-      val request = CloudRulesDownloadRequest("https://example.invalid/fixture.zip", archive, updated)
-      assertTrue(repository.installDownloadedRules(request, updated.dataVersion))
-      repository.reinitializeRules()
-      RulesRepository.init(context)
+      assertEquals(updated.dataVersion, RulesRepository.installBundle(context, updated, archive))
+      assertEquals(updated.dataVersion, RulesRepository.installBundle(context, baseline, archive))
+      assertEquals(updated.dataVersion, RulesRepository.activeVersion.value)
+      assertEquals("Updated Flutter", runBlocking { RulesRepository.getRule("libflutter.so", NATIVE, true) }?.label)
       assertEquals(updated.dataVersion, RulesRepository.getLocalVersion(context))
     }
     archive.appendBytes(byteArrayOf(0))
@@ -124,7 +141,6 @@ class InstalledRulesBundleTest {
     val repository = AndroidCloudRulesRepository(context, request)
     val failure = runCatching { repository.getVersionInfo() }.exceptionOrNull()
     assertEquals(404, (failure as HttpException).code())
-    assertTrue(runCatching { repository.getDownloadRequest() }.isFailure)
     assertEquals(version, RulesRepository.getLocalVersion(context))
   }
 
