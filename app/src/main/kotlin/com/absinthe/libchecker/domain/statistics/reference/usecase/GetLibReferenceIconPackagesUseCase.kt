@@ -7,6 +7,8 @@ class GetLibReferenceIconPackagesUseCase(
   private val installedAppRepository: InstalledAppRepository
 ) {
 
+  fun currentPackages(): Map<String, PackageInfo> = installedAppRepository.getApplicationMap()
+
   operator fun invoke(
     packageNames: Iterable<String>,
     packageInfoByName: Map<String, PackageInfo>,

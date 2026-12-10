@@ -9,13 +9,19 @@ import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 class LocalAppDataSource(
   private val readPackage: (String, Long) -> PackageInfo = PackageManagerCompat::getPackageInfo,
   private val readInstalledPackages: (Long) -> List<PackageInfo> = PackageManagerCompat::getInstalledPackages
 ) : AppDataSource {
+
+  private val revision = MutableStateFlow(0L)
+  override val applicationRevision = revision.asStateFlow()
 
   private class Applications(val byName: Map<String, PackageInfo>) {
     val list = byName.values.toList()
@@ -78,7 +84,25 @@ class LocalAppDataSource(
     }.getOrElseRecoverable { e ->
       throw PackageListLoadException(e)
     }
+    // The first reader may itself be scanning references. Only invalidate an existing
+    // collection, and ignore fresh PackageInfo instances with identical scan inputs.
+    val changed = published?.let { previous ->
+      previous.byName.size != refreshed.size ||
+        refreshed.any { (name, info) -> !info.sameInstallation(previous.byName[name]) }
+    }
     published = Applications(refreshed)
+    if (changed == true) revision.value++
+  }
+
+  private fun PackageInfo.sameInstallation(other: PackageInfo?): Boolean {
+    if (other == null) return false
+    val app = applicationInfo
+    val old = other.applicationInfo
+    return lastUpdateTime == other.lastUpdateTime && firstInstallTime == other.firstInstallTime &&
+      getVersionCode() == other.getVersionCode() && isArchivedPackage() == other.isArchivedPackage() &&
+      sharedUserId == other.sharedUserId && app?.flags == old?.flags && app?.enabled == old?.enabled &&
+      app?.uid == old?.uid && app?.sourceDir == old?.sourceDir && app?.publicSourceDir == old?.publicSourceDir &&
+      app?.splitSourceDirs.contentEquals(old?.splitSourceDirs)
   }
 
   private fun loadApplications(): List<PackageInfo> {
@@ -165,6 +189,7 @@ class LocalAppDataSource(
       if (info == null) applicationMap.remove(name) else applicationMap[name] = info
     }
     published = Applications(applicationMap)
+    revision.value++
     changes.filter { it.packageName in updates }
   }
 }

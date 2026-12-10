@@ -6,9 +6,12 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 interface InstalledAppRepository {
 
+  // Advances for package broadcasts and changed full refreshes, including missed broadcasts.
+  val applicationRevision: StateFlow<Long>
   val packageChanges: SharedFlow<List<PackageChangeState>>
 
   fun getApplicationList(forceUpdate: Boolean = false): List<PackageInfo>

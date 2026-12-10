@@ -43,6 +43,8 @@ class ComputeLibReferenceUseCase(
   private val ruleCatalog: RuleCatalog
 ) {
 
+  val applicationRevision = installedAppRepository.applicationRevision
+
   suspend fun buildIndex(
     config: ReferenceConfig,
     onProgress: (Int) -> Unit
@@ -51,10 +53,10 @@ class ComputeLibReferenceUseCase(
     val targets = installedAppRepository.getApplicationList()
     currentCoroutineContext().ensureActive()
     val packageInfoByName = targets.associateByTo(HashMap(targets.size)) { it.packageName }
-    val index = ReferenceIndex(packageInfoByName)
+    val index = ReferenceIndexBuilder()
     val types = getSelectedLibReferenceTypes(config.options)
     if (targets.isEmpty() || types.isEmpty()) {
-      return@traceReferenceSuspendSection index
+      return@traceReferenceSuspendSection index.build()
     }
     val basePackageInfoCache = HashMap<String, PackageInfo>()
     val progressTotal = (targets.size * types.size).coerceAtLeast(1)
@@ -143,7 +145,7 @@ class ComputeLibReferenceUseCase(
       }
     }
 
-    index
+    index.build()
   }
 
   @SuppressLint("WrongConstant")
@@ -175,17 +177,14 @@ class ComputeLibReferenceUseCase(
       val referredList = entry.packageNames
       val type = entry.type
       if (referredList.size >= config.threshold && libName.isNotBlank()) {
-        val rule = ruleCatalog.getReferenceRule(libName, type)
-
-        if (!config.onlyNotMarked || rule == null) {
-          refList.add(
-            LibReferenceItem(
-              libName,
-              rule,
-              referredList,
-              type
-            )
-          )
+        val item = entry.matched ?: LibReferenceItem(
+          libName,
+          ruleCatalog.getReferenceRule(libName, type),
+          referredList,
+          type
+        ).also { entry.matched = it }
+        if (!config.onlyNotMarked || item.rule == null) {
+          refList.add(item)
         }
       }
 
@@ -223,7 +222,7 @@ class ComputeLibReferenceUseCase(
   }
 
   private fun computeComponentReference(
-    index: ReferenceIndex,
+    index: ReferenceIndexBuilder,
     packageName: String,
     @LibType type: Int,
     getPackageInfo: (String) -> PackageInfo?,
@@ -342,7 +341,7 @@ class ComputeLibReferenceUseCase(
   }
 
   private fun computeComponentReferenceInternal(
-    index: ReferenceIndex,
+    index: ReferenceIndexBuilder,
     packageName: String,
     @LibType type: Int,
     components: Array<out ComponentInfo>?
@@ -359,7 +358,7 @@ class ComputeLibReferenceUseCase(
   }
 
   private fun computeReferenceInternal(
-    index: ReferenceIndex,
+    index: ReferenceIndexBuilder,
     packageName: String,
     @LibType type: Int,
     list: Sequence<String>?
@@ -379,37 +378,41 @@ class ComputeLibReferenceUseCase(
     val onlyNotMarked: Boolean
   )
 
-  class ReferenceIndex internal constructor(
-    internal val packageInfoByName: Map<String, PackageInfo>
-  ) {
+  internal class ReferenceIndexBuilder {
+    private data class ReferenceKey(@LibType val type: Int, val name: String)
+
     private val references = HashMap<ReferenceKey, MutableSet<String>>()
 
-    internal fun addReference(reference: String, packageName: String, @LibType type: Int) {
-      synchronized(references) {
-        references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
-      }
+    fun addReference(reference: String, packageName: String, @LibType type: Int) {
+      references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
     }
 
-    internal fun snapshotReferences(): List<ReferenceEntry> {
-      return synchronized(references) {
-        references.map { (key, packages) ->
-          ReferenceEntry(key.name, packages.toSet(), key.type)
-        }
+    fun build() = ReferenceIndex(
+      references.map { (key, packages) ->
+        ReferenceEntry(key.name, if (packages.size == 1) setOf(packages.first()) else packages, key.type)
       }
+    )
+  }
+
+  // Each index belongs to one serialized computation session. A matched item also
+  // records a successful lookup with no rule, so toggling filters needs no lookup.
+  internal class ReferenceEntry(
+    val name: String,
+    val packageNames: Set<String>,
+    @LibType val type: Int
+  ) {
+    var matched: LibReferenceItem? = null
+  }
+
+  class ReferenceIndex internal constructor(private var entries: List<ReferenceEntry>) {
+    internal fun snapshotReferences() = entries
+
+    internal fun invalidateRules() {
+      entries.forEach { it.matched = null }
     }
 
     fun clear() {
-      synchronized(references) {
-        references.clear()
-      }
+      entries = emptyList()
     }
-
-    private data class ReferenceKey(@LibType val type: Int, val name: String)
-
-    internal data class ReferenceEntry(
-      val name: String,
-      val packageNames: Set<String>,
-      @LibType val type: Int
-    )
   }
 }

@@ -104,7 +104,7 @@ class LibReferenceViewModel(
       // A null emission starts a scan, not an empty result. Silent scans keep the visible snapshot searchable.
       combine(references, ruleSettings.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
         if (rows !== references.value) return@collect
-        sourceRows = rows.map { reference ->
+        sourceRows = rows.rows.map { reference ->
           if (reference.rule == null) return@map reference
           reference.copy(rule = ruleCatalog.getReferenceRule(reference.libName, reference.type))
         }
@@ -114,11 +114,9 @@ class LibReferenceViewModel(
     }
   }
 
-  private var savedThreshold: Int
-    get() = libReferenceComputationController.savedThreshold
-    set(value) {
-      libReferenceComputationController.savedThreshold = value
-    }
+  val applicationRevision = libReferenceComputationController.applicationRevision
+
+  fun refreshChangedApplications() = libReferenceComputationController.refreshChangedApplications()
 
   fun requestComputeReference(
     isVisible: Boolean,
@@ -168,9 +166,7 @@ class LibReferenceViewModel(
     return ReferenceWorkPlan(shouldShowLoading = needShowLoading)
   }
 
-  fun refreshRef() {
-    libReferenceComputationController.refresh()
-  }
+  fun releaseIndex() = libReferenceComputationController.releaseIndex()
 
   fun getLibReferenceOptions(): Int {
     return libReferenceSettingsRepository.options
@@ -184,22 +180,6 @@ class LibReferenceViewModel(
 
   fun getLibReferenceOptionsString(): String {
     return LibReferenceOptions.getOptionsString(libReferenceSettingsRepository.options)
-  }
-
-  fun onThresholdChanged(
-    threshold: Int,
-    isVisible: Boolean
-  ): ReferenceWorkPlan? {
-    if (threshold < savedThreshold) {
-      val plan = requestMatchRules(
-        isVisible = isVisible,
-        needShowLoading = true
-      )
-      savedThreshold = threshold
-      return plan
-    }
-    refreshRef()
-    return null
   }
 
   fun onShowSystemAppsChanged(isVisible: Boolean): ReferenceWorkPlan? {

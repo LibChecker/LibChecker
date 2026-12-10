@@ -33,45 +33,84 @@ class LibReferenceComputationController(
   private val permissionLabelResolver: PermissionLabelResolver,
   private val updateLoadingState: (LibReferenceLoadingState) -> Unit
 ) {
-  private val _libReference = MutableStateFlow<List<LibReference>?>(null)
+  // Even identical rows complete a new request and must dismiss its loading state.
+  class Result(val rows: List<LibReference>, val config: ComputeLibReferenceUseCase.MatchConfig)
+
+  private val _libReference = MutableStateFlow<Result?>(null)
   val libReference = _libReference.asStateFlow()
 
-  private var _savedRefList: List<LibReference>? = null
-  val savedRefList: List<LibReference>?
-    get() = synchronized(requestLock) { _savedRefList }
+  val applicationRevision = computeLibReferenceUseCase.applicationRevision
+  private var scanRevision: Long? = null
 
-  var savedThreshold = getLibReferenceConfigUseCase.threshold
+  fun refreshChangedApplications() = synchronized(requestLock) {
+    if (scanRevision != null && scanRevision != applicationRevision.value) match()
+  }
 
   private val requestLock = Any()
   private val computationMutex = Mutex()
   private var generation = 0L
   private var computationJob: Job? = null
+  private var scanConfig: ComputeLibReferenceUseCase.ReferenceConfig? = null
+  private var cachedIndex: ComputeLibReferenceUseCase.ReferenceIndex? = null
+  private var rulesDirty = false
 
-  fun compute() = synchronized(requestLock) {
+  fun compute() = start(forceScan = true)
+
+  fun match() = start(forceScan = false)
+
+  fun releaseIndex() = synchronized(requestLock) {
+    scanConfig = null
+    cachedIndex = null
+  }
+
+  fun invalidateRules() = synchronized(requestLock) {
+    rulesDirty = true
+    match()
+  }
+
+  private fun start(forceScan: Boolean) = synchronized(requestLock) {
+    val referenceConfig = getLibReferenceConfigUseCase.getReferenceConfig()
+    val revision = applicationRevision.value
+    if (forceScan || scanConfig != referenceConfig || scanRevision != revision) {
+      scanRevision = revision
+      cachedIndex = null
+      scanConfig = referenceConfig
+    } else if (cachedIndex == null && computationJob?.isActive == true) {
+      // The ongoing scan reads the latest matching settings after publishing its index.
+      return@synchronized
+    }
     computationJob?.cancel()
     val request = ++generation
+    val previous = _libReference.value.takeUnless { cachedIndex == null || rulesDirty }
     updateLoadingState(LibReferenceLoadingState.Preparing)
     _libReference.value = null
-    val referenceConfig = getLibReferenceConfigUseCase.getReferenceConfig()
     computationJob = scope.launch(Dispatchers.IO) {
       computationMutex.withLock {
         currentCoroutineContext().ensureActive()
-        val index = runCatching {
-          computeLibReferenceUseCase.buildIndex(referenceConfig) {
-            publish(request) { updateLoadingState(LibReferenceLoadingState.Scanning(it)) }
-          }
-        }.getOrElse { e ->
-          if (e !is PackageListLoadException) throw e
-          Timber.w(e)
-          publish(request) { updateLoadingState(LibReferenceLoadingState.Failed) }
-          return@withLock
-        } ?: return@withLock
         try {
+          val index = synchronized(requestLock) { cachedIndex }
+            ?: computeLibReferenceUseCase.buildIndex(referenceConfig) {
+              publish(request) { updateLoadingState(LibReferenceLoadingState.Scanning(it)) }
+            } ?: return@withLock
+          val invalidate = synchronized(requestLock) {
+            if (generation != request || scanRevision != applicationRevision.value) return@withLock
+            if (scanConfig != null) cachedIndex = index
+            rulesDirty.also { rulesDirty = false }
+          }
+          if (invalidate) index.invalidateRules()
+          val config = getLibReferenceConfigUseCase.getMatchConfig()
+          if (previous != null && previous.config.onlyNotMarked == config.onlyNotMarked &&
+            previous.config.threshold <= config.threshold
+          ) {
+            val rows = previous.rows.filter { it.referredList.size >= config.threshold }
+            publish(request) { _libReference.value = Result(rows, config) }
+            return@withLock
+          }
           currentCoroutineContext().ensureActive()
           publish(request) { updateLoadingState(LibReferenceLoadingState.Matching()) }
           val items = computeLibReferenceUseCase.matchRules(
             index,
-            getLibReferenceConfigUseCase.getMatchConfig(),
+            config,
             onProgress = { progress ->
               publish(request) { updateLoadingState(LibReferenceLoadingState.Matching(progress)) }
             }
@@ -79,9 +118,10 @@ class LibReferenceComputationController(
           currentCoroutineContext().ensureActive()
           publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing()) }
           val refList = traceReferenceSuspendSection(TRACE_REFERENCE_MAP_RESULT) {
+            val packages = getLibReferenceIconPackagesUseCase.currentPackages()
             items.mapIndexed { position, item ->
               currentCoroutineContext().ensureActive()
-              val reference = item.toLibReference(index.packageInfoByName)
+              val reference = item.toLibReference(packages)
               currentCoroutineContext().ensureActive()
               val progress = ((position + 1).toLong() * 100 / items.size).toInt()
               publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing(progress)) }
@@ -90,30 +130,11 @@ class LibReferenceComputationController(
           }
           currentCoroutineContext().ensureActive()
           traceReferenceSuspendSection(TRACE_REFERENCE_SUBMIT_RESULT) {
-            publish(request) {
-              _savedRefList = refList
-              _libReference.value = refList
-            }
+            publish(request) { _libReference.value = Result(refList, config) }
           }
-        } finally {
-          index.clear()
-        }
-      }
-    }
-  }
-
-  // Completed indexes are released; changing the match config requires a fresh scan.
-  fun match() = compute()
-
-  fun refresh() = scope.launch(Dispatchers.IO) {
-    val snapshot = synchronized(requestLock) { generation to _savedRefList }
-    snapshot.second?.let { ref ->
-      val threshold = getLibReferenceConfigUseCase.threshold
-      val filtered = ref.filter { it.referredList.size >= threshold }
-      currentCoroutineContext().ensureActive()
-      publish(snapshot.first) {
-        if (_savedRefList === ref && _libReference.value != null) {
-          _libReference.value = filtered
+        } catch (e: PackageListLoadException) {
+          Timber.w(e)
+          publish(request) { updateLoadingState(LibReferenceLoadingState.Failed) }
         }
       }
     }
@@ -121,7 +142,7 @@ class LibReferenceComputationController(
 
   private inline fun publish(request: Long, block: () -> Unit) {
     synchronized(requestLock) {
-      if (request == generation) {
+      if (request == generation && scanRevision == applicationRevision.value) {
         block()
       }
     }

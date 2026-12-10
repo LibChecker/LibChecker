@@ -2,18 +2,21 @@ package com.absinthe.libchecker.domain.statistics.reference.presentation
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceConfigUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceIconPackagesUseCase
+import com.absinthe.rulesbundle.Rule
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -39,6 +42,140 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibReferenceComputationControllerTest {
+
+  @Test
+  fun rematchingAfterFullPublicationUsesNewPackagesExactlyOnce() = runBlocking {
+    val targets = mutableListOf(app("old.sdk.app"))
+    var scans = 0
+    val repository = FakeInstalledAppRepository(targets) { scans++ }
+    val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    suspend fun currentName() = withTimeout(TEST_TIMEOUT_MILLIS) {
+      controller.libReference.filterNotNull().first().rows.single().libName
+    }
+    controller.compute()
+    assertEquals("old.sdk", currentName())
+    targets[0] = app("new.sdk.app")
+    repository.applicationRevision.value++
+    controller.match()
+    assertEquals("new.sdk", currentName())
+    controller.match()
+    assertEquals("new.sdk", currentName())
+    controller.refreshChangedApplications()
+    assertEquals(2, scans)
+
+    // Several publications while hidden collapse into one scan when collection resumes.
+    repository.applicationRevision.value++
+    targets[0] = app("latest.sdk.app")
+    repository.applicationRevision.value++
+    controller.refreshChangedApplications()
+    controller.refreshChangedApplications()
+    assertEquals("latest.sdk", currentName())
+    assertEquals(3, scans)
+  }
+
+  @Test
+  fun filtersReuseScanAndLazyMatchesUntilRulesOrScanOptionsChange() = runBlocking {
+    var scans = 0
+    val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"), app("common.sdk.two"), app("rare.sdk.one"))) { scans++ }
+    val lookups = mutableListOf<String>()
+    val catalog = object : RuleCatalog by EmptyRuleCatalog {
+      override suspend fun getReferenceRule(name: String, type: Int): Rule? {
+        lookups.add(name)
+        return if (name == "common.sdk") Rule(name, type, "SDK", 42, null, null, false) else null
+      }
+    }
+    val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, catalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    suspend fun names() = withTimeout(TEST_TIMEOUT_MILLIS) {
+      controller.libReference.filterNotNull().first().rows.map { it.libName }
+    }
+    settings.setThreshold(2)
+    controller.compute()
+    assertEquals(listOf("common.sdk"), names())
+    assertEquals(listOf("common.sdk"), lookups)
+    settings.setThreshold(1)
+    settings.options = settings.options or LibReferenceOptions.ONLY_NOT_MARKED
+    controller.match()
+    assertEquals(listOf("rare.sdk"), names())
+    settings.options = LibReferenceOptions.PACKAGES
+    controller.match()
+    assertEquals(listOf("common.sdk", "rare.sdk"), names())
+    assertEquals(listOf("common.sdk", "rare.sdk"), lookups)
+    settings.setThreshold(2)
+    controller.match()
+    assertEquals(listOf("common.sdk"), names())
+    controller.invalidateRules()
+    assertEquals(listOf("common.sdk"), names())
+    assertEquals(listOf("common.sdk", "rare.sdk", "common.sdk"), lookups)
+    assertEquals(1, scans)
+    controller.releaseIndex()
+    assertEquals(listOf("common.sdk"), names())
+    controller.match()
+    assertEquals(listOf("common.sdk"), names())
+    assertEquals(2, scans)
+    settings.options = 0
+    controller.match()
+    assertEquals(emptyList<String>(), names())
+    assertEquals(3, scans)
+  }
+
+  @Test
+  fun invalidationDuringLookupDiscardsStaleMatchWithoutRescanning() = runBlocking {
+    var scans = 0
+    val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"))) { scans++ }
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    var lookups = 0
+    val catalog = object : RuleCatalog by EmptyRuleCatalog {
+      override suspend fun getReferenceRule(name: String, type: Int): Rule? {
+        if (++lookups == 1) {
+          entered.countDown()
+          check(release.await(5, TimeUnit.SECONDS))
+          return null
+        }
+        return Rule(name, type, "Updated", 42, null, null, false)
+      }
+    }
+    val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, catalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    controller.compute()
+    try {
+      assertTrue(entered.await(5, TimeUnit.SECONDS))
+      controller.invalidateRules()
+    } finally {
+      release.countDown()
+    }
+    val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
+    assertEquals("Updated", result.rows.single().rule?.label)
+    assertEquals(1, scans)
+  }
+
+  private fun app(name: String) = PackageInfo().apply {
+    packageName = name
+    applicationInfo = ApplicationInfo()
+  }
 
   @Test
   fun failedScanCanRetryWithoutRepublishingPreviousResults() = runBlocking {
@@ -67,7 +204,7 @@ class LibReferenceComputationControllerTest {
         assertNull("Failure must not publish a successful list that hides the retry page", controller.libReference.value)
         controller.compute()
         val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
-        assertEquals(emptyList<Any>(), result)
+        assertEquals(emptyList<Any>(), result.rows)
         assertEquals(failedCall + 1, calls)
       } finally {
         scope.cancel()
@@ -90,7 +227,7 @@ class LibReferenceComputationControllerTest {
 
     controller.compute()
     withTimeout(TEST_TIMEOUT_MILLIS) {
-      while (controller.savedRefList == null) {
+      while (controller.libReference.value == null) {
         yield()
       }
     }
@@ -99,7 +236,7 @@ class LibReferenceComputationControllerTest {
       controller.libReference.filterNotNull().first()
     }
 
-    assertEquals(emptyList<Any>(), replayedResult)
+    assertEquals(emptyList<Any>(), replayedResult.rows)
     scope.cancel()
   }
 
@@ -157,7 +294,7 @@ class LibReferenceComputationControllerTest {
   }
 
   @Test
-  fun refreshDoesNotExposeCachedResultDuringNewScan() = runBlocking {
+  fun matchDuringNewScanWaitsForFreshIndex() = runBlocking {
     val entered = CountDownLatch(1)
     val release = CountDownLatch(1)
     var calls = 0
@@ -181,11 +318,13 @@ class LibReferenceComputationControllerTest {
       withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
       controller.compute()
       assertTrue(entered.await(5, TimeUnit.SECONDS))
-      controller.refresh().join()
+      controller.match()
+      controller.invalidateRules()
       assertEquals(null, controller.libReference.value)
       release.countDown()
       val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
-      assertEquals(emptyList<Any>(), result)
+      assertEquals(emptyList<Any>(), result.rows)
+      assertEquals(2, calls)
     } finally {
       release.countDown()
       scope.cancel()
@@ -199,7 +338,8 @@ class LibReferenceComputationControllerTest {
 
 private class FakeLibReferenceSettingsRepository : LibReferenceSettingsRepository {
   override val appListDisplayOptions = 0
-  override val threshold = 1
+  private var currentThreshold = 1
+  override val threshold get() = currentThreshold
   override var options = 0
   override var treemapEnabled = false
   override var pinchHintShown = false
@@ -209,22 +349,26 @@ private class FakeLibReferenceSettingsRepository : LibReferenceSettingsRepositor
   override val showSystemAppsValues: Flow<Boolean> = emptyFlow()
   override val colorfulRuleIconValues: Flow<Boolean> = emptyFlow()
 
-  override suspend fun setThreshold(threshold: Int) = Unit
+  override suspend fun setThreshold(threshold: Int) {
+    currentThreshold = threshold
+  }
 }
 
 private class FakeInstalledAppRepository(
+  private val targets: List<PackageInfo> = emptyList(),
   private val onLoad: () -> Unit = {}
 ) : InstalledAppRepository {
+  override val applicationRevision = MutableStateFlow(0L)
   override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
     onLoad()
-    return emptyList()
+    return targets
   }
 
   override fun getInstalledPackages(flags: Int): List<PackageInfo> = emptyList()
 
-  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = emptyMap()
+  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = targets.associateBy { it.packageName }
 
   override fun getApplicationCount(forceUpdate: Boolean): Int = 0
 

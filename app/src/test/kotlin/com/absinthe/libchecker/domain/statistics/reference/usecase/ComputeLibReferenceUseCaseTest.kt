@@ -17,6 +17,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -72,7 +73,6 @@ class ComputeLibReferenceUseCaseTest {
       index.snapshotReferences().associate { it.name to it.type }
     )
     assertEquals(listOf(0, 17, 34, 50, 67, 84, 100), progress)
-    assertTrue(index.packageInfoByName["app.one"] === target)
   }
 
   @Test
@@ -212,12 +212,13 @@ class ComputeLibReferenceUseCaseTest {
       FakeInstalledAppRepository(emptyList(), loadBatch = { emptyList() }),
       EmptyRuleCatalog
     )
-    val index = ComputeLibReferenceUseCase.ReferenceIndex(emptyMap())
-    index.addReference("shared", "one", PERMISSION)
-    index.addReference("shared", "one", PERMISSION)
-    index.addReference("shared", "two", METADATA)
-    index.addReference("shared", "three", METADATA)
+    val builder = ComputeLibReferenceUseCase.ReferenceIndexBuilder()
+    builder.addReference("shared", "one", PERMISSION)
+    builder.addReference("shared", "one", PERMISSION)
+    builder.addReference("shared", "two", METADATA)
+    builder.addReference("shared", "three", METADATA)
 
+    val index = builder.build()
     suspend fun match(threshold: Int) = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(threshold, false)) {}!!
     assertEquals(
       mapOf(PERMISSION to setOf("one"), METADATA to setOf("two", "three")),
@@ -260,6 +261,7 @@ private class FakeInstalledAppRepository(
   val loadBatch: (Int) -> List<PackageInfo> = { emptyList() },
   val fallback: (String, Int, Boolean) -> PackageInfo? = { _, _, _ -> null }
 ) : InstalledAppRepository {
+  override val applicationRevision = MutableStateFlow(0L)
   override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {

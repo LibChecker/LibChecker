@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -63,10 +64,10 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
 
   @Test
   fun matchingProgressCountsCompletedReferences() = runBlocking {
-    val index = ComputeLibReferenceUseCase.ReferenceIndex(emptyMap()).apply {
+    val index = ComputeLibReferenceUseCase.ReferenceIndexBuilder().apply {
       addReference("test.permission.ONE", "test.package", PERMISSION)
       addReference("test.permission.TWO", "test.package", PERMISSION)
-    }
+    }.build()
     val progress = mutableListOf<Int>()
     val result = ComputeLibReferenceUseCase(RecordingInstalledAppRepository(), RulesRepository).matchRules(
       index,
@@ -115,6 +116,7 @@ private class RecordingInstalledAppRepository(
   val maxConcurrentBatchQueries: Int
     get() = highestConcurrentBatchQueries.get()
 
+  override val applicationRevision = MutableStateFlow(0L)
   override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = targets
