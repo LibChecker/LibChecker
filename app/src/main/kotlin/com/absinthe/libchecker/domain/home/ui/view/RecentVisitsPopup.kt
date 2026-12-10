@@ -43,6 +43,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.ui.animator.ParticleRemoveItemAnimator
 import com.absinthe.libchecker.ui.base.FIXED_BLUR_RADII
 import com.absinthe.libchecker.ui.base.fixedBlurLayerAlphas
+import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.activity
 import com.absinthe.libchecker.utils.extensions.dpToDimension

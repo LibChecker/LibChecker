@@ -16,5 +16,5 @@ interface AppDataSource {
 
   fun getApexPackageNames(): Set<String>
 
-  fun updateApplications(state: PackageChangeState)
+  fun updateApplications(changes: List<PackageChangeState>): List<PackageChangeState>
 }

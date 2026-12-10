@@ -31,7 +31,7 @@ class AppListSyncCoordinatorTest {
   private val scope = CoroutineScope(Dispatchers.Unconfined)
   private val app = LCItem("one", "One", "1", 1, 1, 1, false, 0, 0, 35, 0)
   private val rows = MutableStateFlow(listOf(app))
-  private val changes = MutableSharedFlow<PackageChangeState>()
+  private val changes = MutableSharedFlow<List<PackageChangeState>>()
   private val markers = object : AppListInitializationStore {
     override var hasInitializedList = false
     override var needsHarmonyInitialization = false
@@ -39,6 +39,7 @@ class AppListSyncCoordinatorTest {
       needsHarmonyInitialization = false
     }
   }
+  private var features = 0
   private val requests = mutableListOf<Request>()
   private val displayed = mutableListOf<List<LCItem>>()
   private val featureState = MutableStateFlow(FeatureInitializationState(false, true))
@@ -60,11 +61,23 @@ class AppListSyncCoordinatorTest {
       sync(it)
     },
     initialization = markers,
+    scans = FeatureScanCoordinator({}, {}, { features++ }, Dispatchers.Unconfined, Dispatchers.Unconfined),
     observeLoading = loading,
     scope = scope,
     io = Dispatchers.Unconfined
   ).also { coordinator ->
     coordinator.displayItemsFlow.onEach { displayed.add(it.items) }.launchIn(scope)
+  }
+
+  @Test
+  fun twentyPackageUpdatesScheduleOneWriteAndOneReferenceRefresh() = runBlocking {
+    val coordinator = coordinator()
+    val notifications = mutableListOf<List<PackageChangeState>>()
+    coordinator.packageChanges.onEach { notifications.add(it) }.launchIn(scope)
+    val batch = List(20) { PackageChangeState.Replaced("app.$it") }
+    changes.emit(batch)
+    assertEquals(listOf(Request.ApplyPackageChanges(batch)), requests)
+    assertEquals(listOf(batch), notifications)
   }
 
   @Test
@@ -161,15 +174,17 @@ class AppListSyncCoordinatorTest {
         Result.Changed
       }
     )
-    val notifications = mutableListOf<PackageChangeState>()
+    val notifications = mutableListOf<List<PackageChangeState>>()
     coordinator.packageChanges.onEach { notifications.add(it) }.launchIn(scope)
     coordinator.initItems()
     coordinator.initItems()
     val events = listOf(PackageChangeState.Added("one"), PackageChangeState.Replaced("one"), PackageChangeState.Removed("two"))
-    events.forEach { changes.emit(it) }
-    assertEquals(events, notifications)
+    changes.emit(events.take(2))
+    changes.emit(events.takeLast(1))
+    assertEquals(listOf(events.take(2), events.takeLast(1)), notifications)
     assertEquals(1, starts)
     assertEquals(42, coordinator.initProgress.value)
+    assertEquals(0, features)
     assertTrue(requests.isEmpty())
     assertEquals(listOf(listOf(app)), displayed)
     finish.complete(Unit)
@@ -177,10 +192,6 @@ class AppListSyncCoordinatorTest {
     assertEquals(listOf(listOf(app), rows.value), displayed)
     assertTrue(coordinator.appListInitialized)
     assertNull(coordinator.initProgress.value)
-    var features = 0
-    coordinator.setFeatureInitializer { features++ }
-    coordinator.setFeatureInitializer(null)
-    coordinator.setFeatureInitializer { features++ }
     assertEquals(1, features)
   }
 
@@ -199,9 +210,9 @@ class AppListSyncCoordinatorTest {
       Result.Changed
     }
     coordinator.requestChange()
-    changes.emit(PackageChangeState.Added("one"))
+    changes.emit(listOf(PackageChangeState.Added("one")))
     val replacement = PackageChangeState.Replaced("one")
-    changes.emit(replacement)
+    changes.emit(listOf(replacement))
     assertEquals(listOf(Request.RefreshAll), requests)
     release.complete(Unit)
     assertEquals(listOf(Request.RefreshAll, Request.ApplyPackageChanges(listOf(replacement)), Request.RefreshAll), requests)

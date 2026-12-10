@@ -9,9 +9,8 @@ internal class AppListChangeRequestQueue {
   private var deferred: ChangeRequest? = null
 
   @Synchronized
-  fun start(change: PackageChangeState?, defer: Boolean): ChangeRequest? {
-    if (change != null) pending[change.packageName] = change
-    if (change == null) refreshAll = true
+  fun start(changes: List<PackageChangeState>?, defer: Boolean): ChangeRequest? {
+    if (changes == null) refreshAll = true else changes.forEach { pending[it.packageName] = it }
     val request = ChangeRequest(++generation)
     deferred = if (defer) request else null
     return if (defer) null else request

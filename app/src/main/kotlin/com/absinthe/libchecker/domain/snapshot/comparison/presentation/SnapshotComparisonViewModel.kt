@@ -13,13 +13,25 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libraries.utils.manager.TimeRecorder
-import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -31,66 +43,105 @@ class SnapshotComparisonViewModel(
   private val comparisonWorkflow: SnapshotComparisonWorkflow
 ) : ViewModel() {
 
-  private val _snapshotDiffItemsFlow: MutableSharedFlow<List<SnapshotDiffItem>> = MutableSharedFlow()
-  val snapshotDiffItemsFlow: SharedFlow<List<SnapshotDiffItem>> = _snapshotDiffItemsFlow.asSharedFlow()
-  private var inputs: SnapshotComparisonInputs = SnapshotComparisonInputs()
+  private val inputs = MutableStateFlow(SnapshotComparisonInputs())
+  private val result = MutableStateFlow<ComparisonResult>(ComparisonResult.Idle)
+  internal val comparison = result.asStateFlow()
+  private var comparisonJob: Job? = null
+  private var receivedIntent = false
 
-  private val _effect: MutableSharedFlow<Effect> = MutableSharedFlow()
-  val effect = _effect.asSharedFlow()
-  private var compareDiffJob: Job? = null
+  internal fun acceptInitialIntent(): Boolean {
+    if (receivedIntent) return false
+    receivedIntent = true
+    return true
+  }
 
-  fun compareDiff(
-    previousTimestamp: Long,
-    currentTimestamp: Long
-  ) {
-    if (compareDiffJob?.isActive == true) {
-      compareDiffJob?.cancel()
-    }
-    compareDiffJob = viewModelScope.launch(Dispatchers.IO) {
-      val timer = TimeRecorder().apply { start() }
-      val diffItems = compareSnapshotDiffs(
-        previousTimestamp = previousTimestamp,
-        currentTimestamp = currentTimestamp,
-        shouldClearDiff = false,
-        onProgress = {}
+  internal fun selectSnapshot(side: SnapshotComparisonSide, timestamp: Long) {
+    select(inputs.value.selectSnapshot(side, timestamp))
+  }
+
+  internal fun selectArchive(side: SnapshotComparisonSide, uri: Uri) {
+    select(inputs.value.selectArchive(side, uri))
+  }
+
+  private fun select(next: SnapshotComparisonInputs) {
+    if (inputs.value == next) return
+    comparisonJob?.cancel()
+    result.value = ComparisonResult.Idle
+    inputs.value = next
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  internal fun dashboard(labels: ComparisonDashboardLabels): Flow<ComparisonDashboardState> = inputs.flatMapLatest { selected ->
+    val initial = ComparisonDashboardStatePlanner.planState(selected, labels, formatSnapshotTimestampUseCase::invoke)
+    combine(count(initial.left.dashboardCountTimestamp), count(initial.right.dashboardCountTimestamp)) { left, right ->
+      ComparisonDashboardState(
+        left = left?.let { initial.left.withAppsCountText(it.toString(), labels) } ?: initial.left,
+        right = right?.let { initial.right.withAppsCountText(it.toString(), labels) } ?: initial.right
       )
-      if (diffItems != null) {
-        emitSnapshotDiffItems(diffItems)
-      }
-      timer.end()
-      Timber.d("compareSelectedSnapshotDiff: $timer")
-    }.also {
-      it.start()
+    }.onStart { emit(initial) }
+  }.distinctUntilChanged()
+
+  private fun count(timestamp: Long?): Flow<Int?> {
+    if (timestamp == null) return flowOf(null)
+    return snapshotRepository.observeTarget(timestamp).map { target ->
+      // The selection query can fall back to the newest snapshot after deletion.
+      target?.takeIf { it.timestamp == timestamp }?.count ?: 0
+    }.catch { error ->
+      if (error !is Exception || error is CancellationException) throw error
+      Timber.w(error)
+      emit(0)
     }
   }
 
-  suspend fun compareDiffWithSnapshotList(
-    previousItems: List<SnapshotItem>,
-    currentItems: List<SnapshotItem>
-  ) {
-    if (previousItems.isEmpty() || currentItems.isEmpty()) {
+  internal fun compare(iconSize: Int) {
+    comparisonJob?.cancel()
+    if (!inputs.value.canCompare) {
+      result.value = ComparisonResult.Failed(false)
       return
     }
-
-    val diffItems = withContext(Dispatchers.IO) {
-      compareSnapshotDiffs.compareLists(
-        previousItems = previousItems,
-        currentItems = currentItems
-      )
-    } ?: return
-    emitSnapshotDiffItems(diffItems)
+    result.value = ComparisonResult.Loading
+    comparisonJob = viewModelScope.launch {
+      val next = runCatching {
+        when (val action = buildCompareAction(iconSize)) {
+          is CompareAction.Invalid -> ComparisonResult.Failed(action.hasNotEnoughStorageSpace)
+          is CompareAction.Ready -> evaluate(action.plan)
+        }
+      }.getOrElseRecoverable {
+        Timber.w(it)
+        ComparisonResult.Failed(false)
+      }
+      ensureActive()
+      result.value = next
+    }
   }
 
-  fun canCompare(): Boolean {
-    return inputs.canCompare
+  private suspend fun evaluate(plan: SnapshotComparisonPlan): ComparisonResult = withContext(Dispatchers.IO) {
+    val rows = when (plan) {
+      is SnapshotComparisonPlan.ArchivePair -> return@withContext ComparisonResult.PairReady(plan)
+      is SnapshotComparisonPlan.TimestampRange -> compareSnapshotDiffs(plan.previousTimestamp, plan.currentTimestamp, onProgress = {})
+      is SnapshotComparisonPlan.SnapshotLists -> compareSnapshotDiffs.compareLists(plan.lists.left, plan.lists.right)
+    }
+    if (rows == null) ComparisonResult.Failed(false) else ComparisonResult.Rows(rows.sortedByDescending { it.updateTime })
   }
 
-  fun needsArchivePreparation(): Boolean {
-    return inputs.hasArchiveInput
+  internal fun dismiss(expected: ComparisonResult) {
+    result.compareAndSet(expected, ComparisonResult.Idle)
+  }
+
+  internal fun confirm(expected: ComparisonResult.PairReady) {
+    result.compareAndSet(expected, ComparisonResult.PairReady(expected.plan.copy(requiresDifferentPackageConfirmation = false)))
+  }
+
+  internal sealed interface ComparisonResult {
+    data object Idle : ComparisonResult
+    data object Loading : ComparisonResult
+    class Rows(val items: List<SnapshotDiffItem>) : ComparisonResult
+    class PairReady(val plan: SnapshotComparisonPlan.ArchivePair) : ComparisonResult
+    class Failed(val insufficientSpace: Boolean) : ComparisonResult
   }
 
   suspend fun buildCompareAction(iconSize: Int): CompareAction {
-    val currentInputs = inputs
+    val currentInputs = inputs.value
     return withContext(Dispatchers.IO) {
       val archives = if (currentInputs.hasArchiveInput) {
         comparisonWorkflow.prepareArchives(currentInputs, iconSize)
@@ -107,52 +158,8 @@ class SnapshotComparisonViewModel(
     }
   }
 
-  fun clearSnapshotComparisonArchiveCache(cacheDir: File?) {
-    if (!inputs.hasArchiveInput || cacheDir == null) {
-      return
-    }
-    comparisonWorkflow.clearArchiveCache(cacheDir)
-  }
-
   fun buildSnapshotPairDiff(left: SnapshotItem, right: SnapshotItem): SnapshotDiffItem {
     return comparisonWorkflow.buildPairDiff(left, right)
-  }
-
-  internal fun buildDashboardState(
-    labels: ComparisonDashboardLabels
-  ): ComparisonDashboardState {
-    return ComparisonDashboardStatePlanner.planState(inputs, labels, ::getFormatDateString)
-  }
-
-  internal fun selectSnapshot(side: SnapshotComparisonSide, timestamp: Long) {
-    inputs = inputs.selectSnapshot(side, timestamp)
-  }
-
-  internal fun selectArchive(side: SnapshotComparisonSide, uri: Uri) {
-    inputs = inputs.selectArchive(side, uri)
-  }
-
-  fun getFormatDateString(timestamp: Long): String {
-    return formatSnapshotTimestampUseCase(timestamp)
-  }
-
-  fun getDashboardCount(timestamp: Long, isLeft: Boolean) = viewModelScope.launch(Dispatchers.IO) {
-    Timber.d("getComparisonDashboardCount: $timestamp, $isLeft")
-    val count = snapshotRepository.getSnapshots(timestamp).size
-    setEffect {
-      Effect.DashboardCountChange(count, isLeft)
-    }
-  }
-
-  private suspend fun emitSnapshotDiffItems(items: List<SnapshotDiffItem>) {
-    _snapshotDiffItemsFlow.emit(items.sortedByDescending { it.updateTime })
-  }
-
-  private fun setEffect(builder: () -> Effect) {
-    val newEffect = builder()
-    viewModelScope.launch {
-      _effect.emit(newEffect)
-    }
   }
 
   sealed interface CompareAction {
@@ -166,12 +173,5 @@ class SnapshotComparisonViewModel(
       val plan: SnapshotComparisonPlan,
       override val hasNotEnoughStorageSpace: Boolean
     ) : CompareAction
-  }
-
-  sealed class Effect {
-    data class DashboardCountChange(
-      val snapshotCount: Int,
-      val isLeft: Boolean
-    ) : Effect()
   }
 }

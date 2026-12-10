@@ -18,9 +18,9 @@ import com.absinthe.libchecker.databinding.FragmentAboutBinding
 import com.absinthe.libchecker.databinding.LayoutAboutHeaderBinding
 import com.absinthe.libchecker.databinding.PreferenceM3eBinding
 import com.absinthe.libchecker.domain.about.repository.AboutLibrariesRepository
-import com.absinthe.libchecker.domain.settings.ui.bindSettingsListAppBar
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.ui.base.BaseFragment
+import com.absinthe.libchecker.ui.base.bindSettingsListAppBar
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemRenderState
 import com.absinthe.libchecker.utils.extensions.dpToDimensionPixelSize

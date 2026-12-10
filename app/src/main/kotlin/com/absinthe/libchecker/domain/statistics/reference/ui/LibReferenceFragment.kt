@@ -19,10 +19,6 @@ import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragme
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
-import com.absinthe.libchecker.domain.home.ui.INavViewContainer
-import com.absinthe.libchecker.domain.home.ui.StatisticsHost
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
-import com.absinthe.libchecker.domain.home.ui.view.installRecentVisitDrag
 import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_RESULT_TO_FIRST_LAYOUT
 import com.absinthe.libchecker.domain.statistics.reference.beginReferenceAsyncSection
@@ -41,6 +37,10 @@ import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.MULTIPLE_A
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
 import com.absinthe.libchecker.ui.base.ListScreenChrome
+import com.absinthe.libchecker.ui.home.INavViewContainer
+import com.absinthe.libchecker.ui.home.RecentVisitItem
+import com.absinthe.libchecker.ui.home.StatisticsHost
+import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView

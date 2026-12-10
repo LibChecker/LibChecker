@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.statistics.reference.usecase
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import androidx.lifecycle.LifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
@@ -116,7 +115,7 @@ private class RecordingInstalledAppRepository(
   val maxConcurrentBatchQueries: Int
     get() = highestConcurrentBatchQueries.get()
 
-  override val packageChanges: SharedFlow<PackageChangeState> = MutableSharedFlow()
+  override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = targets
 
@@ -139,10 +138,6 @@ private class RecordingInstalledAppRepository(
   override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = null
 
   override fun getApexPackageNames(): Set<String> = emptySet()
-
-  override fun startPackageChangeMonitoring(owner: LifecycleOwner) = Unit
-
-  override fun stopPackageChangeMonitoring(owner: LifecycleOwner) = Unit
 
   override fun getPackageInfo(
     packageName: String,

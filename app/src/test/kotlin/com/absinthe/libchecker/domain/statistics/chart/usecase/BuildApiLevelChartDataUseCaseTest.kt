@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
@@ -34,15 +33,13 @@ class BuildApiLevelChartDataUseCaseTest {
       }
     }
     val repository = object : InstalledAppRepository {
-      override val packageChanges: SharedFlow<PackageChangeState> = MutableSharedFlow()
+      override val packageChanges: SharedFlow<List<PackageChangeState>> = MutableSharedFlow()
       override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = listOf(cachedInfo)
       override fun getInstalledPackages(flags: Int): List<PackageInfo> = emptyList()
       override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = mapOf(cachedInfo.packageName to cachedInfo)
       override fun getApplicationCount(forceUpdate: Boolean): Int = 1
       override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = null
       override fun getApexPackageNames(): Set<String> = emptySet()
-      override fun startPackageChangeMonitoring(owner: LifecycleOwner) = Unit
-      override fun stopPackageChangeMonitoring(owner: LifecycleOwner) = Unit
       override fun getPackageInfo(
         packageName: String,
         flags: Int,

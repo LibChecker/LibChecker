@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.home.ui.view
+package com.absinthe.libchecker.ui.home
 
 import android.graphics.drawable.Drawable
 import com.absinthe.libchecker.database.entity.LCItem
@@ -10,14 +10,4 @@ data class RecentVisitItem(
   val icon: Drawable,
   val app: LCItem? = null,
   val tintIcon: Boolean = false
-)
-
-data class RecentVisitLists(
-  val apps: RecentVisitGroup,
-  val libraries: RecentVisitGroup
-)
-
-data class RecentVisitGroup(
-  val pinned: List<RecentVisitItem> = emptyList(),
-  val recent: List<RecentVisitItem> = emptyList()
 )

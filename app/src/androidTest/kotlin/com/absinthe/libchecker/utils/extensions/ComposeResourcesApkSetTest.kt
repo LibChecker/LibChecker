@@ -53,6 +53,9 @@ import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageU
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonWorkflow
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.BuildPackageComparisonSnapshotItemUseCase
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -777,12 +780,66 @@ class ComposeResourcesApkSetTest {
     assertFalse(info.usesComposeMultiplatformResources())
   }
 
+  @Test
+  fun detailAndArchiveComparisonAgreeOnFieldsAndPreserveTheirOwnIdentity() = runBlocking {
+    val koin = GlobalContext.get()
+    val cache = instrumentation.targetContext.cacheDir
+    val compare = koin.get<BuildArchiveSnapshotItemUseCase>()
+    val before = write("before.apk", apk(packageName, version = 1, targetSdk = 29))
+    val after = write("after.apk", apk(packageName, version = 2, targetSdk = 35, provider = true))
+    val left = requireNotNull(compare(Uri.fromFile(before), cache, 48) { error("Insufficient space") })
+    val right = requireNotNull(compare(Uri.fromFile(after), cache, 48) { error("Insufficient space") })
+    val pair = koin.get<SnapshotComparisonWorkflow>().buildPairDiff(left.snapshotItem, right.snapshotItem)
+    val read = GetArchivePackageInfoUseCase()
+    val detail = koin.get<BuildPackageComparisonSnapshotItemUseCase>()(requireNotNull(read(before)), requireNotNull(read(after)))
+    assertEquals("$packageName/$packageName", pair.packageName)
+    assertEquals(-1L, pair.updateTime)
+    assertEquals(packageName, detail.packageName)
+    assertEquals(1L, detail.versionCodeDiff.old)
+    assertEquals(2L, detail.versionCodeDiff.new)
+    assertEquals(29, detail.targetApiDiff.old.toInt())
+    assertEquals(35, detail.targetApiDiff.new?.toInt())
+    assertTrue(detail.providersDiff.new.orEmpty().contains("AndroidContextProvider"))
+    assertEquals(pair.copy(packageName = packageName, updateTime = detail.updateTime), detail)
+  }
+
+  @Test
+  fun comparingApksAndXapkPreservesAnOpenDetailImport() = runBlocking {
+    val koin = GlobalContext.get()
+    val prepare = koin.get<PrepareApkAnalysisPackageUseCase>()
+    val compare = koin.get<BuildArchiveSnapshotItemUseCase>()
+    val cache = instrumentation.targetContext.cacheDir
+    val base = apk(packageName, version = 42, provider = true)
+    val split = apk(packageName, "config.resources", version = 42, payload = true)
+    val apks = writeArchive(false, split, base)
+    val detail = prepare(cache, Uri.fromFile(apks)) as PrepareApkAnalysisPackageUseCase.Result.Available
+    try {
+      for (file in listOf(apks, writeArchive(true, split, base))) {
+        val snapshot = requireNotNull(compare(Uri.fromFile(file), cache, 48) { error("Insufficient space") }).snapshotItem
+        assertEquals(packageName, snapshot.packageName)
+        assertEquals(42L, snapshot.versionCode)
+        assertEquals(base.size.toLong() + split.size, snapshot.packageSize)
+        assertTrue(detail.packageInfo.usesComposeMultiplatformResources())
+      }
+    } finally {
+      detail.file.deleteApkAnalysisCache()
+    }
+  }
+
   private fun archive(
     xapk: Boolean,
     split: ByteArray,
     base: ByteArray = apk(packageName, provider = true),
-    splitName: String = if (xapk) "config.resources.apk" else "split_config.resources.apk"
-  ): PackageInfo {
+    splitName: String? = null
+  ): PackageInfo = checkNotNull(GetArchivePackageInfoUseCase()(writeArchive(xapk, split, base, splitName)))
+
+  private fun writeArchive(
+    xapk: Boolean,
+    split: ByteArray,
+    base: ByteArray,
+    requestedSplitName: String? = null
+  ): File {
+    val splitName = requestedSplitName ?: if (xapk) "config.resources.apk" else "split_config.resources.apk"
     val baseName = if (xapk) "$packageName.apk" else "base.apk"
     val entries = linkedMapOf(
       baseName to base,
@@ -800,8 +857,7 @@ class ComposeResourcesApkSetTest {
         }
       """.trimIndent().toByteArray()
     }
-    val file = write("${UUID.randomUUID()}.${if (xapk) "xapk" else "apks"}", zip(entries))
-    return checkNotNull(GetArchivePackageInfoUseCase()(file))
+    return write("${UUID.randomUUID()}.${if (xapk) "xapk" else "apks"}", zip(entries))
   }
 
   private fun packageInfo(base: File): PackageInfo {

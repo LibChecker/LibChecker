@@ -36,7 +36,7 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   before publishing and leave incomplete reads eligible for retry.
   Propagate incomplete reads through derived caches, including detail chips.
   Cache extracted native library results only when their files are versioned too.
-- Home pages access activity behavior through HomePageHosts.kt. Export cancellation
+- Home pages share host contracts and list gestures through `ui/home/`. Export cancellation
   follows the document commit boundary independently of displayed progress.
 
 - User-facing flows live in focused `domain/<product>/` vertical slices. Keep
@@ -134,6 +134,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   For Kotlin and Compose evidence, visit the base first, then validated splits
   in stable path order. Imported archives use only declared members. Prefer
   stronger Kotlin version sources and keep the first match at equal strength.
+- Import local packages through `PrepareApkAnalysisPackageUseCase`. Release the
+  owned import after its last use, including cancellation and failure. Shared
+  split directories are managed by `ApkArchiveStager`; page teardown must never
+  delete a shared cache root.
 
 ## Snapshots and Room
 

@@ -69,10 +69,30 @@ class ApkArchiveStagerTest {
     withTimeout(5000) {
       while (archive.parentFile!!.exists()) delay(10)
     }
-    stage(other, cache)
     assertFalse(split.exists())
     assertThrows(IllegalStateException::class.java) { ApkArchiveCache.retain(archive) }
     Unit
+  }
+
+  @Test
+  fun `releasing one import removes only its declared files`() {
+    val imports = temporaryFolder.newFolder("imports")
+    val cache = temporaryFolder.newFolder("splits")
+    val source = createArchive("source.apks", mapOf("base.apk" to "base"))
+    val first = source.copyTo(ApkArchiveCache.createImport(imports))
+    val second = source.copyTo(ApkArchiveCache.createImport(imports))
+    try {
+      val released = stage(first, cache).single()
+      val retained = stage(second, cache).single()
+      val sibling = File(released.parentFile, "unrelated.apk").apply { writeText("keep") }
+      ApkArchiveCache.releaseOwner(first, synchronous = true)
+      assertFalse(released.exists())
+      assertEquals("keep", sibling.readText())
+      assertEquals("base", retained.readText())
+    } finally {
+      ApkArchiveCache.releaseOwner(first, synchronous = true)
+      ApkArchiveCache.releaseOwner(second, synchronous = true)
+    }
   }
 
   @Test

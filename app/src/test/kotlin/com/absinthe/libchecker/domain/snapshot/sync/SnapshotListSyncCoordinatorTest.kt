@@ -21,12 +21,12 @@ class SnapshotListSyncCoordinatorTest {
         awaitCancellation()
       }
     }, { name ->
-      events.add(name)
+      events.addAll(name)
       done.complete(Unit)
     })
     sync.refresh(Target(1))
     withTimeout(5000) { started.await() }
-    repeat(10) { sync.changed("app") }
+    repeat(10) { sync.changed(listOf("app")) }
     sync.refresh(Target(2))
     sync.refresh(Target(3))
     withTimeout(5000) { done.await() }
@@ -39,11 +39,11 @@ class SnapshotListSyncCoordinatorTest {
     val done = CompletableDeferred<Unit>()
     val events = mutableListOf<String>()
     val sync = SnapshotListSyncCoordinator(this, { events.add("refresh") }, { name ->
-      events.add(name)
+      events.addAll(name)
       if (started.complete(Unit)) awaitCancellation()
       done.complete(Unit)
     })
-    sync.changed("app")
+    sync.changed(listOf("app"))
     withTimeout(5000) { started.await() }
     sync.pauseForCapture()
     sync.resumeAfterCapture(Target(1))

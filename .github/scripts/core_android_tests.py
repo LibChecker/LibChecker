@@ -16,6 +16,10 @@ COMMON = (
     "utils.elf.NativeArchiveRegressionTest",
     "domain.home.HomeSearchJourneyTest",
     "domain.app.sync.SyncAppListChangesInstrumentedTest",
+    "data.app.LocalAppDataSourceInstrumentedTest#warmBatchReadsOnlyChangedPackagesAndPublishesTogether",
+    "data.app.LocalAppDataSourceInstrumentedTest#failedLookupAndFailedFallbackKeepUnknownRowsAndPublishConfirmedChanges",
+    "domain.snapshot.comparison.presentation.SnapshotComparisonViewModelInstrumentedTest",
+    "domain.statistics.reference.ui.LibReferenceAppsInstrumentedTest",
     "utils.extensions.PackageFeaturesTest",
     "domain.app.list.export.LcAppsExportInstrumentedTest",
     "domain.snapshot.list.capture.CaptureSnapshotBatchInstrumentedTest",
@@ -51,6 +55,7 @@ def selectors(api):
     if api >= 31:
         suites.append("utils.extensions.ComposeResourcesApkSetTest")
     if api >= 33:
+        suites.append("data.app.LocalPackageChangeObserverInstrumentedTest")
         suites.append("domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation")
     if api >= 36:
         suites.append("appfunctions.AppFunctionQueriesTest")

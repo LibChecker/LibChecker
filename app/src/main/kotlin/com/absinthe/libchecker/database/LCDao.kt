@@ -96,6 +96,12 @@ interface LCDao {
   @Upsert
   suspend fun upsert(item: LCItem)
 
+  @Transaction
+  suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>) {
+    removed.forEach { deleteLCItemByPackageName(it) }
+    items.forEach { upsert(it) }
+  }
+
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insert(list: List<LCItem>)
 

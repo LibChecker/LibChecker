@@ -11,6 +11,7 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.SNAPSHOT_COMPONENT_FLAGS
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
@@ -18,6 +19,7 @@ import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.toPackageSnapshot
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -175,7 +177,7 @@ class CaptureInstalledSnapshotUseCase(
     packageInfo: PackageInfo,
     timestamp: Long
   ): SnapshotItem? {
-    val applicationInfo = packageInfo.applicationInfo ?: return null
+    if (packageInfo.applicationInfo == null) return null
     val isArchived = packageInfo.isArchivedPackage()
     val activitiesPi = if (isArchived) {
       packageInfo
@@ -190,9 +192,7 @@ class CaptureInstalledSnapshotUseCase(
     } else {
       installedAppRepository.getPackageInfo(
         packageInfo.packageName,
-        PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or
-          PackageManager.GET_PROVIDERS or PackageManager.GET_PERMISSIONS or
-          PackageManager.GET_META_DATA
+        SNAPSHOT_COMPONENT_FLAGS
       ) ?: return null
     }
     val abi = NativeLibraryAnalyzer.getAbi(packageInfo)
@@ -200,40 +200,12 @@ class CaptureInstalledSnapshotUseCase(
       return null
     }
 
-    val dexStats = DexStatsCollector.collect(packageInfo)
-    return SnapshotItem(
-      id = null,
-      packageName = packageInfo.packageName,
-      timeStamp = timestamp,
+    return packageInfo.toPackageSnapshot(
+      timestamp = timestamp,
       label = packageInfo.getAppName(packageManager).toString(),
-      versionName = packageInfo.versionName.orEmpty(),
-      versionCode = packageInfo.getVersionCode(),
-      isArchived = isArchived,
-      installedTime = packageInfo.firstInstallTime,
-      lastUpdatedTime = packageInfo.lastUpdateTime,
-      isSystem = (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) > 0,
-      abi = abi.toShort(),
-      targetApi = applicationInfo.targetSdkVersion.toShort(),
-      nativeLibs = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo).toJson().orEmpty(),
-      services = PackageUtils.getComponentStringList(othersPi, SERVICE, false)
-        .toJson().orEmpty(),
-      activities = PackageUtils.getComponentStringList(activitiesPi, ACTIVITY, false)
-        .toJson().orEmpty(),
-      receivers = PackageUtils.getComponentStringList(othersPi, RECEIVER, false)
-        .toJson().orEmpty(),
-      providers = PackageUtils.getComponentStringList(othersPi, PROVIDER, false)
-        .toJson().orEmpty(),
-      permissions = othersPi.getPermissionsList().toJson().orEmpty(),
-      metadata = PackageUtils.getMetaDataItems(othersPi).toJson().orEmpty(),
-      packageSize = packageInfo.getPackageSize(true),
-      compileSdk = packageInfo.getCompileSdkVersion().toShort(),
-      minSdk = applicationInfo.minSdkVersion.toShort(),
-      dexInfo = dexStats.entries.toJson().orEmpty(),
-      resourceInfo = dexStats.resourceEntries.toJson().orEmpty(),
-      resourcesSize = dexStats.resourcesSize,
-      statsVersion = SnapshotItem.CURRENT_STATS_VERSION,
-      dexStatsAvailable = dexStats.isDexComplete,
-      resourceStatsAvailable = dexStats.isResourceComplete
+      components = othersPi,
+      activityNames = PackageUtils.getComponentStringList(activitiesPi, ACTIVITY, false),
+      abi = abi
     )
   }
 

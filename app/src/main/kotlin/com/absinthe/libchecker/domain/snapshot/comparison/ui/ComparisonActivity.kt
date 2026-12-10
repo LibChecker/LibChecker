@@ -19,6 +19,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
@@ -32,6 +33,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.ComparisonShareIntentParser
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel
+import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.view.ComparisonDashboardView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.launchSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
@@ -55,6 +57,8 @@ import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -96,14 +100,13 @@ class ComparisonActivity :
       defaultAppsCountText = DEFAULT_DASHBOARD_APPS_COUNT
     )
   }
-  private var dashboardState: ComparisonDashboardState? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     archiveChoosingSide = SnapshotComparisonSide.fromIsLeft(savedInstanceState?.getBoolean(TimeNodeBottomSheetDialogFragment.LEFT, true) ?: true)
     initView()
     registerCallbacks()
-    parseIntent(intent)
+    if (viewModel.acceptInitialIntent()) parseIntent(intent)
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -115,11 +118,6 @@ class ComparisonActivity :
     blurContainer?.setBlurEnabled(enabled)
   }
 
-  override fun onDestroy() {
-    super.onDestroy()
-    viewModel.clearSnapshotComparisonArchiveCache(externalCacheDir)
-  }
-
   override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
     menuInflater.inflate(R.menu.comparison_menu, menu)
   }
@@ -127,10 +125,6 @@ class ComparisonActivity :
   override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
     if (menuItem.itemId == R.id.compare) {
       if (binding.vfContainer.displayedChild == VF_LOADING) {
-        return false
-      }
-      if (!viewModel.canCompare()) {
-        showToast(R.string.album_item_comparison_invalid_compare)
         return false
       }
       compareSelectedItems()
@@ -150,7 +144,6 @@ class ComparisonActivity :
       val side = SnapshotComparisonSide.fromIsLeft(result.getBoolean(TimeNodeBottomSheetDialogFragment.LEFT))
       if (result.containsKey(TimeNodeBottomSheetDialogFragment.TIMESTAMP)) {
         viewModel.selectSnapshot(side, result.getLong(TimeNodeBottomSheetDialogFragment.TIMESTAMP))
-        invalidateDashboard()
       } else {
         archiveChoosingSide = side
         chooseApkResultLauncher.launchDocument(
@@ -165,7 +158,6 @@ class ComparisonActivity :
           return@registerForActivityResult
         }
         viewModel.selectArchive(archiveChoosingSide, uri)
-        invalidateDashboard()
       }
   }
 
@@ -233,33 +225,16 @@ class ComparisonActivity :
       }
     }
 
-    viewModel.apply {
-      snapshotDiffItemsFlow.onEach {
-        adapter.bind(
-          SnapshotListRenderState(
-            packageIconSources = getSnapshotPackageIconSources(it.map { item -> item.packageName })
-          )
-        )
-        adapter.setList(it)
-        flip(VF_LIST)
-      }.launchIn(lifecycleScope)
-      effect.onEach {
-        when (it) {
-          is SnapshotComparisonViewModel.Effect.DashboardCountChange -> {
-            val side = SnapshotComparisonSide.fromIsLeft(it.isLeft)
-            val currentState = dashboardState ?: viewModel.buildDashboardState(dashboardLabels)
-            renderDashboardState(
-              currentState.withAppsCountText(
-                side = side,
-                appsCountText = it.snapshotCount.toString(),
-                labels = dashboardLabels
-              )
-            )
-          }
-        }
-      }.launchIn(lifecycleScope)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.dashboard(dashboardLabels).collect(::renderDashboardState)
+      }
     }
-    invalidateDashboard()
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        viewModel.comparison.collectLatest(::renderComparison)
+      }
+    }
   }
 
   private fun showTimeNodePicker(side: SnapshotComparisonSide) {
@@ -285,32 +260,12 @@ class ComparisonActivity :
         repeat(result.invalidItemCount) {
           showToast(R.string.album_item_comparison_invalid_shared_items)
         }
-        invalidateDashboard()
         compareSelectedItems()
       }
     }
   }
 
-  private fun invalidateDashboard() {
-    dashboardView.post {
-      val state = viewModel.buildDashboardState(dashboardLabels)
-      renderDashboardState(state)
-      requestDashboardCount(state, SnapshotComparisonSide.LEFT)
-      requestDashboardCount(state, SnapshotComparisonSide.RIGHT)
-    }
-  }
-
-  private fun requestDashboardCount(
-    state: ComparisonDashboardState,
-    side: SnapshotComparisonSide
-  ) {
-    state.getSide(side).dashboardCountTimestamp?.let {
-      viewModel.getDashboardCount(it, side == SnapshotComparisonSide.LEFT)
-    }
-  }
-
   private fun renderDashboardState(state: ComparisonDashboardState) {
-    dashboardState = state
     dashboardView.bind(state) { action ->
       when (action) {
         is ComparisonDashboardAction.SelectSide -> showTimeNodePicker(action.side)
@@ -318,77 +273,52 @@ class ComparisonActivity :
     }
   }
 
-  private fun compareSelectedItems() = lifecycleScope.launch {
-    val dialog = if (viewModel.needsArchivePreparation()) {
-      UiUtils.createLoadingDialog(this@ComparisonActivity).apply { show() }
-    } else {
-      null
-    }
-    val compareAction = try {
-      viewModel.buildCompareAction(resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size))
-    } finally {
-      dialog?.dismiss()
-    }
-    if (compareAction.hasNotEnoughStorageSpace) {
-      showToast(R.string.toast_not_enough_storage_space)
-    }
-    when (compareAction) {
-      is SnapshotComparisonViewModel.CompareAction.Invalid -> showToast(R.string.album_item_comparison_invalid_compare)
-      is SnapshotComparisonViewModel.CompareAction.Ready -> handleComparePlan(compareAction.plan)
-    }
+  private fun compareSelectedItems() {
+    viewModel.compare(resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size))
   }
 
-  private suspend fun handleComparePlan(plan: SnapshotComparisonPlan) {
-    when (plan) {
-      is SnapshotComparisonPlan.TimestampRange -> {
-        viewModel.compareDiff(plan.previousTimestamp, plan.currentTimestamp)
-        flip(VF_LOADING)
+  private suspend fun renderComparison(result: ComparisonResult) {
+    if (result !is ComparisonResult.Rows) flip(if (result == ComparisonResult.Loading) VF_LOADING else VF_LIST)
+    when (result) {
+      ComparisonResult.Loading -> adapter.setList(emptyList())
+
+      ComparisonResult.Idle -> adapter.setList(emptyList())
+
+      is ComparisonResult.Rows -> {
+        val icons = getSnapshotPackageIconSources(result.items.map { it.packageName })
+        adapter.bind(SnapshotListRenderState(packageIconSources = icons))
+        adapter.setList(result.items)
+        flip(VF_LIST)
       }
 
-      is SnapshotComparisonPlan.ArchivePair -> {
-        showArchiveComparison(plan)
+      is ComparisonResult.Failed -> {
+        showToast(if (result.insufficientSpace) R.string.toast_not_enough_storage_space else R.string.album_item_comparison_invalid_compare)
+        viewModel.dismiss(result)
       }
 
-      is SnapshotComparisonPlan.SnapshotLists -> {
-        flip(VF_LOADING)
-        viewModel.compareDiffWithSnapshotList(plan.lists.left, plan.lists.right)
-      }
-    }
-  }
-
-  private fun showArchiveComparison(plan: SnapshotComparisonPlan.ArchivePair) {
-    val leftPackage = plan.left.snapshotItem
-    val rightPackage = plan.right.snapshotItem
-    val leftIcon = plan.left.icon
-    val rightIcon = plan.right.icon
-
-    if (plan.requiresDifferentPackageConfirmation) {
-      BaseAlertDialogBuilder(this@ComparisonActivity)
-        .setTitle(R.string.dialog_title_compare_diff_apk)
-        .setMessage(R.string.dialog_message_compare_diff_apk)
-        .setPositiveButton(android.R.string.ok) { _, _ ->
-          navigateToSnapshotDetail(
-            leftPackage,
-            rightPackage,
-            leftIcon,
-            rightIcon
-          )
+      is ComparisonResult.PairReady -> {
+        val plan = result.plan
+        if (plan.requiresDifferentPackageConfirmation) {
+          val dialog = BaseAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_title_compare_diff_apk)
+            .setMessage(R.string.dialog_message_compare_diff_apk)
+            .setPositiveButton(android.R.string.ok) { _, _ -> viewModel.confirm(result) }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> viewModel.dismiss(result) }
+            .setOnCancelListener { viewModel.dismiss(result) }
+            .show()
+          try {
+            awaitCancellation()
+          } finally {
+            dialog.dismiss()
+          }
         }
-        .setNegativeButton(android.R.string.cancel, null)
-        .show()
-    } else {
-      navigateToSnapshotDetail(leftPackage, rightPackage, leftIcon, rightIcon)
-    }
-  }
-
-  private fun navigateToSnapshotDetail(
-    left: SnapshotItem,
-    right: SnapshotItem,
-    leftIcon: Bitmap,
-    rightIcon: Bitmap
-  ) {
-    lifecycleScope.launch {
-      launchSnapshotDetail(this@ComparisonActivity, viewModel.buildSnapshotPairDiff(left, right), getIconsCombo(leftIcon, rightIcon))
+        launchSnapshotDetail(
+          this,
+          viewModel.buildSnapshotPairDiff(plan.left.snapshotItem, plan.right.snapshotItem),
+          getIconsCombo(plan.left.icon, plan.right.icon)
+        )
+        viewModel.dismiss(result)
+      }
     }
   }
 
@@ -400,9 +330,9 @@ class ComparisonActivity :
     }
   }
 
-  private fun flip(child: Int) = lifecycleScope.launch(Dispatchers.Main) {
+  private fun flip(child: Int) {
     if (binding.vfContainer.displayedChild == child) {
-      return@launch
+      return
     }
 
     binding.vfContainer.displayedChild = child

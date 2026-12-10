@@ -3,7 +3,6 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
@@ -18,10 +17,10 @@ import timber.log.Timber
 
 class LocalInstalledAppRepository(
   private val appDataSource: AppDataSource,
-  private val packageChangeObserver: LocalPackageChangeObserver
+  packageChangeObserver: LocalPackageChangeObserver
 ) : InstalledAppRepository {
 
-  override val packageChanges: SharedFlow<PackageChangeState> = packageChangeObserver.packageChanges
+  override val packageChanges: SharedFlow<List<PackageChangeState>> = packageChangeObserver.packageChanges
 
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
     return appDataSource.getApplicationList(forceUpdate)
@@ -60,14 +59,6 @@ class LocalInstalledAppRepository(
 
   override fun getApexPackageNames(): Set<String> {
     return appDataSource.getApexPackageNames()
-  }
-
-  override fun startPackageChangeMonitoring(owner: LifecycleOwner) {
-    packageChangeObserver.start(owner, appDataSource::updateApplications)
-  }
-
-  override fun stopPackageChangeMonitoring(owner: LifecycleOwner) {
-    packageChangeObserver.stop(owner)
   }
 
   override fun getPackageInfo(

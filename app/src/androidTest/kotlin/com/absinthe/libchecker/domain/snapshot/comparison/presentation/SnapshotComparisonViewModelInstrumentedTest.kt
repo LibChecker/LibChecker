@@ -2,13 +2,25 @@ package com.absinthe.libchecker.domain.snapshot.comparison.presentation
 
 import android.net.Uri
 import android.os.Looper
+import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonPlan
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
+import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
+import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
@@ -31,6 +43,59 @@ class SnapshotComparisonViewModelInstrumentedTest {
       model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.parse("content://test/app.apk"))
       val failure = runCatching { model.buildCompareAction(48) }.exceptionOrNull()
       assertTrue("Archive preparation must reach the cache resolver on a worker thread: $failure", failure is CacheRequested)
+    }
+  }
+
+  @Test
+  fun dashboardIgnoresFallbackCountsAndComparisonSurvivesLateCollection() = runBlocking {
+    val koin = GlobalContext.get()
+    val blocked = CompletableDeferred<Unit>()
+    val release = CompletableDeferred<Unit>()
+    val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override fun observeTarget(requested: Long) = flowOf(SnapshotTimestampCount(2, 17))
+      override suspend fun getTrackItems() = emptyList<com.absinthe.libchecker.database.entity.TrackItem>()
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+        if (timestamp == 1L) {
+          blocked.complete(Unit)
+          release.await()
+        }
+        return listOf(
+          SnapshotItem(
+            id = null, packageName = "example.app", timeStamp = timestamp, label = "Example",
+            versionName = "1", versionCode = 1, isArchived = false, installedTime = 1, lastUpdatedTime = 1,
+            isSystem = false, abi = 0, targetApi = 30, nativeLibs = "[]", services = "[]", activities = "[]",
+            receivers = "[]", providers = "[]", permissions = "[]", metadata = "[]", packageSize = 1,
+            compileSdk = 30, minSdk = 26
+          )
+        )
+      }
+    }
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
+    val model = SnapshotComparisonViewModel(compare, repository, koin.get(), koin.get())
+    withTimeout(5000) {
+      withContext(Dispatchers.Main) {
+        assertTrue(model.acceptInitialIntent())
+        assertFalse(model.acceptInitialIntent())
+        model.selectSnapshot(SnapshotComparisonSide.LEFT, 1)
+        model.selectSnapshot(SnapshotComparisonSide.RIGHT, 2)
+        val labels = ComparisonDashboardLabels("Time", "Select", "Apps", "0")
+        val dashboard = model.dashboard(labels).first { it.right.appsCountText == "17" }
+        assertEquals("0", dashboard.left.appsCountText)
+        model.compare(48)
+        blocked.await()
+        model.selectSnapshot(SnapshotComparisonSide.LEFT, 3)
+        assertSame(ComparisonResult.Idle, model.comparison.value)
+        model.compare(48)
+        release.complete(Unit)
+        val rows = model.comparison.first { it is ComparisonResult.Rows } as ComparisonResult.Rows
+        assertTrue(rows.items.isEmpty())
+        assertSame(rows, model.comparison.first())
+        model.selectSnapshot(SnapshotComparisonSide.LEFT, 2)
+        model.compare(48)
+        val failure = model.comparison.first { it is ComparisonResult.Failed }
+        model.dismiss(failure)
+        assertSame(ComparisonResult.Idle, model.comparison.value)
+      }
     }
   }
 

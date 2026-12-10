@@ -75,7 +75,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
         withContext(Dispatchers.Main) {
           val saved = SavedStateHandle(mapOf("query" to "alpha"))
           val model = with(GlobalContext.get()) {
-            LibReferenceViewModel(saved, get(), get(), get(), get(), get(), get(), get(), get())
+            LibReferenceViewModel(saved, get(), get(), get(), get(), get())
           }
           store.put("references", model)
           val controller = checkNotNull(field(model, "libReferenceComputationController"))
@@ -106,7 +106,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
       withTimeout(5_000) {
         withContext(Dispatchers.Main.immediate) {
           val model = with(GlobalContext.get()) {
-            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), get(), get(), get(), get(), get())
+            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), get(), get())
           }
           store.put("references", model)
           val controller = checkNotNull(field(model, "libReferenceComputationController"))

@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.settings.ui
+package com.absinthe.libchecker.ui.base
 
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.DefaultLifecycleObserver

@@ -6,8 +6,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
-import com.absinthe.libchecker.domain.home.ui.INavViewContainer
 import com.absinthe.libchecker.ui.animator.createReturnTopAnimator
+import com.absinthe.libchecker.ui.home.INavViewContainer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

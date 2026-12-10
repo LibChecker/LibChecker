@@ -22,6 +22,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.extensions.dpToDimension
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import kotlin.math.abs

@@ -2,10 +2,12 @@ package com.absinthe.libchecker.utils.apk
 
 import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import java.util.zip.ZipEntry
 import okio.ByteString.Companion.encodeUtf8
 import org.apache.commons.io.IOUtils
+import timber.log.Timber
 
 internal object ApkArchiveStager {
 
@@ -47,7 +49,7 @@ internal object ApkArchiveStager {
     check(cacheRoot.mkdirs() || cacheRoot.isDirectory) { "Unable to create APK cache directory" }
     pruneCache(cacheRoot, key)
     val targetDir = File(cacheRoot, key)
-    ApkArchiveCache.trackStagedDirectory(archive, targetDir)
+    ApkArchiveCache.trackStagedDirectory(archive, targetDir, uniqueNames)
     if (targetDir.isDirectory) {
       val cached = normalized.map { File(targetDir, it.second) }
       if (cached.all { it.isFile }) return cached
@@ -89,6 +91,19 @@ internal object ApkArchiveStager {
       return staged.map { File(targetDir, it.name) }
     } finally {
       stagingDir.deleteRecursively()
+    }
+  }
+
+  // Imported archives have unique paths, so their extracted APKs cannot be reused after release.
+  @Synchronized
+  fun discardInactive(directory: File, names: Set<String>) {
+    if (ApkArchiveCache.isStagedDirectoryActive(directory)) return
+    try {
+      if (Files.isSymbolicLink(directory.toPath())) return
+      names.forEach { File(directory, it).delete() }
+      directory.delete()
+    } catch (e: SecurityException) {
+      Timber.w(e, "Unable to delete staged APK files")
     }
   }
 

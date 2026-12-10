@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.home.ui
+package com.absinthe.libchecker.ui.home
 
 interface INavViewContainer {
   fun showNavigationView()

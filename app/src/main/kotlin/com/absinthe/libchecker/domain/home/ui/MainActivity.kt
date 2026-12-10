@@ -1,13 +1,10 @@
 package com.absinthe.libchecker.domain.home.ui
 
-import android.content.ComponentName
 import android.content.Intent
-import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.PointF
 import android.net.Uri
 import android.os.Bundle
-import android.os.IBinder
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -36,15 +33,16 @@ import com.absinthe.libchecker.domain.home.presentation.HomeNavigationState
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.ui.view.HomeToolbarTitleView
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
-import com.absinthe.libchecker.services.IWorkerService
-import com.absinthe.libchecker.services.WorkerService
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.IAppBarContainer
 import com.absinthe.libchecker.ui.base.ListInsetsHost
+import com.absinthe.libchecker.ui.home.AppListHost
+import com.absinthe.libchecker.ui.home.INavViewContainer
+import com.absinthe.libchecker.ui.home.RecentVisitItem
+import com.absinthe.libchecker.ui.home.StatisticsHost
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.addBackStateHandler
@@ -110,17 +108,6 @@ class MainActivity :
 
   private val toolbarTitleView by lazy { HomeToolbarTitleView(this) }
   private lateinit var toolbarTitleState: HomeToolbarTitleState
-  private val workerServiceConnection = object : ServiceConnection {
-    override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-      if (service?.pingBinder() == true) {
-        appSync.setFeatureInitializer(IWorkerService.Stub.asInterface(service)::initFeatures)
-      }
-    }
-
-    override fun onServiceDisconnected(name: ComponentName?) {
-      appSync.setFeatureInitializer(null)
-    }
-  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -133,13 +120,6 @@ class MainActivity :
     supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentLifecycleCallbacks, false)
     initView()
     initObserver()
-    bindService(
-      Intent(this, WorkerService::class.java).apply {
-        setPackage(packageName)
-      },
-      workerServiceConnection,
-      BIND_AUTO_CREATE
-    )
     homeViewModel.clearApkCache()
     if (savedInstanceState == null) {
       handleIntent(intent)
@@ -203,12 +183,10 @@ class MainActivity :
 
   override fun onDestroy() {
     supportFragmentManager.unregisterFragmentLifecycleCallbacks(fragmentLifecycleCallbacks)
-    appSync.setFeatureInitializer(null)
     pages.dispose()
     appearance.dispose()
     recentVisits.dismiss()
     super.onDestroy()
-    unbindService(workerServiceConnection)
   }
 
   override fun onPause() {
