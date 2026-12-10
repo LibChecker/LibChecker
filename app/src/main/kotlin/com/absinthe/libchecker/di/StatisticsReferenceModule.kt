@@ -32,7 +32,6 @@ val statisticsReferenceModule = module {
   viewModel {
     LibReferenceViewModel(
       savedState = get(),
-      ruleCatalog = get(),
       buildLibReferenceDetailDialogRequestUseCase = get(),
       libReferenceSettingsRepository = get(),
       libReferenceComputationControllerFactory = get(),

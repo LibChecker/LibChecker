@@ -12,6 +12,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
@@ -70,6 +71,32 @@ class LibReferenceCommitLifecycleInstrumentedTest {
   }
 
   @Test
+  fun activeCatalogChangeReplacesRowsWithoutReopeningThePage() = runBlocking {
+    val store = ViewModelStore()
+    try {
+      withTimeout(30_000) {
+        withContext(Dispatchers.Main.immediate) {
+          val version = MutableStateFlow<Int?>(1)
+          val model = with(GlobalContext.get()) {
+            val settings = object : RuleSettingsRepository by get<RuleSettingsRepository>() {
+              override val activeRuleVersion = version
+            }
+            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), settings)
+          }
+          store.put("references", model)
+          model.onReferencePageVisible(hasDisplayedReferences = false)
+          val initial = model.uiState.first { it.rows != null }.rows
+          version.value = 2
+          val refreshed = model.uiState.first { it.rows != null && it.rows !== initial }
+          assertNull(refreshed.loading)
+        }
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
   fun restoredSearchTracksTheLatestReferencesWithoutAView() = runBlocking {
     val store = ViewModelStore()
     try {
@@ -77,7 +104,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
         withContext(Dispatchers.Main) {
           val saved = SavedStateHandle(mapOf("query" to "alpha"))
           val model = with(GlobalContext.get()) {
-            LibReferenceViewModel(saved, get(), get(), get(), get(), get())
+            LibReferenceViewModel(saved, get(), get(), get(), get())
           }
           store.put("references", model)
           val controller = checkNotNull(field(model, "libReferenceComputationController"))
@@ -108,7 +135,7 @@ class LibReferenceCommitLifecycleInstrumentedTest {
       withTimeout(5_000) {
         withContext(Dispatchers.Main.immediate) {
           val model = with(GlobalContext.get()) {
-            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), get(), get())
+            LibReferenceViewModel(SavedStateHandle(), get(), get(), get(), get())
           }
           store.put("references", model)
           val controller = checkNotNull(field(model, "libReferenceComputationController"))

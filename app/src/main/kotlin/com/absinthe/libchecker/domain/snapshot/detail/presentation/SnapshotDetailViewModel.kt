@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
@@ -45,7 +46,7 @@ internal class SnapshotDetailViewModel(
     sectionJob?.cancel()
     content.value = null
     sectionJob = viewModelScope.launch {
-      ruleSettings.ruleLanguage.collectLatest {
+      ruleSettings.ruleChanges.collectLatest {
         content.value = buildSections(item, style)
       }
     }

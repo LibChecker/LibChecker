@@ -185,6 +185,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 
 ## Rules and SDK details
 
+- Invalidate rule-derived results from the active catalog version and language.
+  A downloaded manifest alone does not establish which database is serving
+  queries. Reference scans retain package membership independently of rule
+  matches. Keep full PackageInfo batches scoped to the scan.
+
 - `domain/app/detail/insight/` owns the bounded generic interpreter for remote
   SDK details. Keep SDK-specific UUIDs, archive paths, prefixes, artifact
   coordinates, and fingerprint data in LibChecker-Rules rather than hardcoding

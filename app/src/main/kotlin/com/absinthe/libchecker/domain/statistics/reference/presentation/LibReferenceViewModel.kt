@@ -6,8 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleRevision
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
@@ -23,7 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.shareIn
@@ -33,11 +33,10 @@ import kotlinx.coroutines.withContext
 
 class LibReferenceViewModel(
   private val savedState: SavedStateHandle,
-  private val ruleCatalog: RuleCatalog,
   private val buildLibReferenceDetailDialogRequestUseCase: BuildLibReferenceDetailDialogRequestUseCase,
   private val libReferenceSettingsRepository: LibReferenceSettingsRepository,
   libReferenceComputationControllerFactory: LibReferenceComputationController.Factory,
-  private val ruleSettings: RuleSettingsRepository
+  ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
 
   private val state = MutableStateFlow(
@@ -101,13 +100,18 @@ class LibReferenceViewModel(
       }
     }
     viewModelScope.launch {
-      // A null emission starts a scan, not an empty result. Silent scans keep the visible snapshot searchable.
-      combine(references, ruleSettings.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
-        if (rows !== references.value) return@collect
-        sourceRows = rows.rows.map { reference ->
-          if (reference.rule == null) return@map reference
-          reference.copy(rule = ruleCatalog.getReferenceRule(reference.libName, reference.type))
-        }
+      var revision = RuleRevision(ruleSettings.preferredRuleLanguage, ruleSettings.activeRuleVersion.value)
+      ruleSettings.ruleChanges.collect { next ->
+        if (next == revision) return@collect
+        revision = next
+        if (hasRequestedInitialCompute) libReferenceComputationController.invalidateRules()
+      }
+    }
+    viewModelScope.launch {
+      // Silent scans keep the visible snapshot searchable until replacement rows arrive.
+      references.filterNotNull().collect { result ->
+        if (result !== references.value) return@collect
+        sourceRows = result.rows
         state.update { current -> current.copy(loading = null) }
         filterReferences(fromEdit = false)
       }
