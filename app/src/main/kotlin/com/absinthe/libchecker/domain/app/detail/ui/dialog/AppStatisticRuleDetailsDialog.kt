@@ -3,10 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.ui.dialog
 import android.content.Context
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticRuleAnalysis
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolveDrawable
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
+import com.absinthe.libchecker.ui.statistics.resolve
+import com.absinthe.libchecker.ui.statistics.resolveDrawable
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

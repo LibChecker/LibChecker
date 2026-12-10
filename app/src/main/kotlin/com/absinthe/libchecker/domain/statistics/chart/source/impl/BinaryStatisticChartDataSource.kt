@@ -10,7 +10,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
 import com.absinthe.libchecker.domain.statistics.chart.source.BaseChartDataSource
 import com.absinthe.libchecker.domain.statistics.chart.source.IHeavyWork
 import com.absinthe.libchecker.domain.statistics.chart.source.showPieData
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
+import com.absinthe.libchecker.ui.statistics.resolve
 import com.github.mikephil.charting.charts.PieChart
 import com.github.mikephil.charting.data.PieEntry
 import kotlinx.coroutines.Dispatchers

@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.statistics.chart.ui
+package com.absinthe.libchecker.ui.statistics
 
 import android.content.Context
 import android.content.res.ColorStateList

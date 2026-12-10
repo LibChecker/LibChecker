@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.statistics.chart.ui
+package com.absinthe.libchecker.ui.statistics
 
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetSpec

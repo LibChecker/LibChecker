@@ -34,6 +34,8 @@ import com.absinthe.libchecker.domain.statistics.chart.ui.view.ChartDetailItemVi
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.MarketDistributionDashboardView
 import com.absinthe.libchecker.ui.base.BaseFragment
 import com.absinthe.libchecker.ui.base.SaturationTransformation
+import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
+import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding

@@ -14,10 +14,10 @@ import com.absinthe.libchecker.domain.statistics.chart.source.impl.DetailedKotli
 import com.absinthe.libchecker.domain.statistics.chart.source.impl.FeatureFlagChartDataSource
 import com.absinthe.libchecker.domain.statistics.chart.source.impl.MarketDistributionChartDataSource
 import com.absinthe.libchecker.domain.statistics.chart.source.impl.PageSize16KBChartDataSource
-import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
-import com.absinthe.libchecker.domain.statistics.chart.ui.summaryTitle
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildApiLevelChartDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildFeatureFlagChartDataUseCase
+import com.absinthe.libchecker.ui.statistics.resolve
+import com.absinthe.libchecker.ui.statistics.summaryTitle
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.PieChart
 

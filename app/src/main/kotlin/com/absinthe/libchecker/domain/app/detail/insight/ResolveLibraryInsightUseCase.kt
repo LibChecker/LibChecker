@@ -20,6 +20,7 @@ class ResolveLibraryInsightUseCase(
     libraryUuid: String,
     packageInfo: PackageInfo,
     localeTag: String,
+    installed: Boolean = true,
     onSupported: () -> Unit = {}
   ): LibraryInsightResult {
     val catalog = loadCatalog() ?: return LibraryInsightResult.NotSupported
@@ -27,13 +28,13 @@ class ResolveLibraryInsightUseCase(
       ?: return LibraryInsightResult.NotSupported
 
     onSupported()
-    return resolveEntry(entry, packageInfo, localeTag, libraryUuid)
+    return resolveEntry(entry, packageInfo, localeTag, installed, libraryUuid)
   }
 
-  suspend fun resolveNativeLibrary(name: String, packageInfo: PackageInfo, localeTag: String): LibraryInsightResult {
+  suspend fun resolveNativeLibrary(name: String, packageInfo: PackageInfo, localeTag: String, installed: Boolean = true): LibraryInsightResult {
     val catalog = loadCatalog() ?: return LibraryInsightResult.NotSupported
     val entry = catalog.entries.singleOrNull { name in it.nativeLibraryNames } ?: return LibraryInsightResult.NotSupported
-    val result = resolveEntry(entry, packageInfo, localeTag)
+    val result = resolveEntry(entry, packageInfo, localeTag, installed)
     return if (result is LibraryInsightResult.Content) result else LibraryInsightResult.NotSupported
   }
 
@@ -43,6 +44,7 @@ class ResolveLibraryInsightUseCase(
     entry: LibraryInsightCatalog.Entry,
     packageInfo: PackageInfo,
     localeTag: String,
+    installed: Boolean,
     libraryUuid: String? = null
   ): LibraryInsightResult {
     var definition = when (val result = repository.getDefinition(entry.definition)) {
@@ -75,7 +77,7 @@ class ResolveLibraryInsightUseCase(
       val documents = definition.lookups.map { it.indexPath ?: it.pathTemplate }.distinct()
         .associateWith { path -> async { repository.getLookup(path) } }
       try {
-        val probeResult = probeEngine.probe(packageInfo, definition)
+        val probeResult = probeEngine.probe(packageInfo, definition, installed)
         if (probeResult.evidenceFound) {
           probeResult.values.forEach { (key, result) -> values.getOrPut(key, ::linkedSetOf).addAll(result) }
           resolveLookups(definition.lookups, values, documents)

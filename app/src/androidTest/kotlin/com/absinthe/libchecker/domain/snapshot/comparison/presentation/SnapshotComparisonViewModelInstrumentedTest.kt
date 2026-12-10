@@ -9,13 +9,13 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
-import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonPlan
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -36,20 +36,31 @@ class SnapshotComparisonViewModelInstrumentedTest {
   @Test
   fun resolvesCacheOffMainOnlyForArchives() = runBlocking {
     val koin = GlobalContext.get()
+    var requests = 0
     val workflow = SnapshotComparisonWorkflow(koin.get(), koin.get()) {
       assertFalse(Looper.getMainLooper().isCurrentThread)
+      requests++
       throw CacheRequested()
     }
     val model = SnapshotComparisonViewModel(koin.get(), koin.get(), koin.get(), workflow)
-    withContext(Dispatchers.Main) {
-      model.selectSnapshot(SnapshotComparisonSide.LEFT, 1L)
-      model.selectSnapshot(SnapshotComparisonSide.RIGHT, 2L)
-      val action = model.buildCompareAction(48) as SnapshotComparisonViewModel.CompareAction.Ready
-      assertEquals(SnapshotComparisonPlan.TimestampRange(1L, 2L), action.plan)
-
-      model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.parse("content://test/app.apk"))
-      val failure = runCatching { model.buildCompareAction(48) }.exceptionOrNull()
-      assertTrue("Archive preparation must reach the cache resolver on a worker thread: $failure", failure is CacheRequested)
+    try {
+      withTimeout(5000) {
+        withContext(Dispatchers.Main) {
+          model.selectSnapshot(SnapshotComparisonSide.LEFT, 1L)
+          model.selectSnapshot(SnapshotComparisonSide.RIGHT, 1L)
+          model.compare(48)
+        }
+        model.comparison.first { it is ComparisonResult.Failed }
+        assertEquals(0, requests)
+        withContext(Dispatchers.Main) {
+          model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.parse("content://test/app.apk"))
+          model.compare(48)
+        }
+        model.comparison.first { it is ComparisonResult.Failed }
+        assertEquals(1, requests)
+      }
+    } finally {
+      withContext(Dispatchers.Main) { model.selectSnapshot(SnapshotComparisonSide.LEFT, 2) }
     }
   }
 
@@ -160,6 +171,52 @@ class SnapshotComparisonViewModelInstrumentedTest {
     } finally {
       release.countDown()
       withContext(Dispatchers.Main) { model.selectSnapshot(SnapshotComparisonSide.LEFT, 3) }
+    }
+  }
+
+  @Test
+  fun mixedComparisonRefreshesHistoryAndTrackingWithoutReopeningArchive() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val koin = GlobalContext.get()
+    var history: SnapshotItem? = item(1).copy(packageName = context.packageName)
+    var tracked = false
+    var preparations = 0
+    val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override suspend fun getSnapshot(timestamp: Long, packageName: String) = history?.takeIf { it.timeStamp == timestamp && it.packageName == packageName }
+
+      override suspend fun getTrackItems() = if (tracked) listOf(TrackItem(context.packageName)) else emptyList()
+    }
+    val workflow = SnapshotComparisonWorkflow(repository, koin.get()) {
+      preparations++
+      context.cacheDir
+    }
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
+    val model = SnapshotComparisonViewModel(compare, repository, koin.get(), workflow)
+    suspend fun awaitRow(label: String, expectedTracking: Boolean) {
+      model.comparison.first { result ->
+        result is ComparisonResult.Rows && result.items.singleOrNull()?.let {
+          it.labelDiff.old == label && it.isTrackItem == expectedTracking
+        } == true
+      }
+    }
+    try {
+      withContext(Dispatchers.Main) {
+        model.selectSnapshot(SnapshotComparisonSide.LEFT, 1)
+        model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.fromFile(File(context.applicationInfo.sourceDir)))
+        model.compare(48)
+      }
+      withTimeout(30000) { awaitRow("Example", false) }
+      withTimeout(5000) {
+        SnapshotDiffCache.mutateInputs { history = checkNotNull(history).copy(label = "Replacement") }
+        awaitRow("Replacement", false)
+        SnapshotDiffCache.mutateInputs { tracked = true }
+        awaitRow("Replacement", true)
+        SnapshotDiffCache.mutateInputs { history = null }
+        model.comparison.first { it is ComparisonResult.Failed }
+      }
+      assertEquals(1, preparations)
+    } finally {
+      withContext(Dispatchers.Main) { model.selectSnapshot(SnapshotComparisonSide.LEFT, 2) }
     }
   }
 

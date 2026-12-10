@@ -9,9 +9,12 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.domain.app.detail.insight.ResolveLibraryInsightUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class LibraryInsightViewModel(
@@ -25,29 +28,15 @@ class LibraryInsightViewModel(
   private var job: Job? = null
   private var preloadJob: Job? = null
 
-  private var retainedPackage: PackageInfo? = null
-
-  // Retry can reopen the same archive after the first read has completed.
-  internal fun retainInput(detail: DetailSessionAccess) {
-    val info = detail.packageInfoStateFlow.value ?: return
-    if (retainedPackage === info) return
-    val read = detail.retainArchiveForReader() ?: return
-    retainedPackage = info
-    viewModelScope.coroutineContext[Job]!!.invokeOnCompletion { read.close() }
-  }
-
   fun preload() {
     if (preloadJob == null) {
       preloadJob = viewModelScope.launch { repository.getCatalog() }
     }
   }
 
-  fun load(libraryUuid: String, packageInfo: PackageInfo, localeTag: String) {
-    resolve(Request(libraryUuid, packageInfo, localeTag, nativeLibrary = false))
-  }
-
-  fun loadNativeLibrary(name: String, packageInfo: PackageInfo, localeTag: String) {
-    resolve(Request(name, packageInfo, localeTag, nativeLibrary = true))
+  internal fun load(key: String, detail: DetailSessionAccess, localeTag: String, nativeLibrary: Boolean) {
+    val info = detail.packageInfoStateFlow.value ?: return
+    resolve(Request(key, info, localeTag, detail, nativeLibrary))
   }
 
   fun retry() {
@@ -59,24 +48,36 @@ class LibraryInsightViewModel(
     job?.cancel()
     _state.value = LibraryInsightUiState.Hidden
     job = viewModelScope.launch {
-      var supported = false
-      runCatching {
-        preloadJob?.join()
-        val result = if (request.nativeLibrary) {
-          resolveLibraryInsight.resolveNativeLibrary(request.key, request.packageInfo, request.localeTag)
-        } else {
-          resolveLibraryInsight(request.key, request.packageInfo, request.localeTag) {
-            supported = true
-            _state.value = LibraryInsightUiState.Loading
+      request.detail.packageInfoStateFlow.collectLatest { current ->
+        if (current !== request.packageInfo) {
+          _state.value = LibraryInsightUiState.Hidden
+          return@collectLatest
+        }
+        val context = currentCoroutineContext()
+        var supported = false
+        val result = runCatching {
+          preloadJob?.join()
+          request.detail.readPackage(current) {
+            val installed = request.detail.isInstalledTarget
+            if (request.nativeLibrary) {
+              resolveLibraryInsight.resolveNativeLibrary(request.key, current, request.localeTag, installed)
+            } else {
+              resolveLibraryInsight(request.key, current, request.localeTag, installed) {
+                context.ensureActive()
+                supported = true
+                _state.value = LibraryInsightUiState.Loading
+              }
+            }
           }
+        }.getOrElseRecoverable {
+          if (supported) LibraryInsightResult.Unavailable else LibraryInsightResult.NotSupported
         }
-        when (result) {
-          is LibraryInsightResult.Content -> _state.value = LibraryInsightUiState.Content(result.content)
-          LibraryInsightResult.NotSupported -> _state.value = LibraryInsightUiState.Hidden
-          LibraryInsightResult.Unavailable -> _state.value = LibraryInsightUiState.Unavailable
+        context.ensureActive()
+        _state.value = when (result) {
+          is LibraryInsightResult.Content -> LibraryInsightUiState.Content(result.content)
+          LibraryInsightResult.NotSupported -> LibraryInsightUiState.Hidden
+          LibraryInsightResult.Unavailable -> LibraryInsightUiState.Unavailable
         }
-      }.getOrElseRecoverable { exception ->
-        _state.value = if (supported) LibraryInsightUiState.Unavailable else LibraryInsightUiState.Hidden
       }
     }
   }
@@ -85,6 +86,7 @@ class LibraryInsightViewModel(
     val key: String,
     val packageInfo: PackageInfo,
     val localeTag: String,
+    val detail: DetailSessionAccess,
     val nativeLibrary: Boolean
   )
 }

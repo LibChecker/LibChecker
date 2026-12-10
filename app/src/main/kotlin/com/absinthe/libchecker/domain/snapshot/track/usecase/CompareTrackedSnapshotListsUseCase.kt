@@ -48,7 +48,8 @@ class CompareTrackedSnapshotListsUseCase(
       return null
     }
 
-    return compareSnapshotLists(oldItems, newItems, trackedPackages())
+    val tracked = SnapshotDiffCache.exclusive { trackedPackages() }
+    return compareSnapshotLists(oldItems, newItems, tracked)
   }
 
   private suspend fun trackedPackages() = repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
