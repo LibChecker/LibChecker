@@ -15,6 +15,7 @@ import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitLists
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.ui.home.RecentVisitItem
@@ -48,7 +49,7 @@ class RecentVisitsViewModel(
   fun refresh() {
     observation?.cancel()
     observation = viewModelScope.launch {
-      combine(repository.revision, ruleSettings.ruleLanguage) { revision, _ -> revision }.collectLatest {
+      combine(repository.revision, ruleSettings.ruleChanges) { revision, _ -> revision }.collectLatest {
         _items.value = withContext(Dispatchers.IO) {
           RecentVisitLists(loadGroup(false), loadGroup(true))
         }
@@ -86,7 +87,7 @@ class RecentVisitsViewModel(
           val permissionLabel = if (type == PERMISSION) permissionLabels.resolve(visit.name) else null
           result += RecentVisitItem(
             visit,
-            rule?.label?.takeIf { it.isNotBlank() } ?: permissionLabel ?: visit.label ?: visit.name,
+            rule?.label?.takeIf { it.isNotBlank() } ?: permissionLabel?.takeIf { it.isNotBlank() } ?: visit.name,
             icon,
             tintIcon = rule?.isSimpleColorIcon == true || iconRes == R.drawable.ic_question
           )

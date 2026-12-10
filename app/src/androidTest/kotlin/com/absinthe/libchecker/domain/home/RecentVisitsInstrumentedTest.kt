@@ -21,24 +21,31 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.content.edit
 import androidx.core.view.doOnLayout
+import androidx.lifecycle.ViewModelStore
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.DEX
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
+import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitsPopup
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.navigation.NavigationBarView
 import kotlin.math.abs
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +56,34 @@ import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class RecentVisitsInstrumentedTest {
+  @Test
+  fun recentAndPinnedLibrariesResolveLabelsFromCurrentRules() = runBlocking {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val preferences = instrumentation.context.getSharedPreferences("recent_rule_labels", Context.MODE_PRIVATE)
+    val store = ViewModelStore()
+    preferences.edit(commit = true) { clear() }
+    try {
+      val repository = LocalRecentVisitsRepository { preferences }
+      repository.record(RecentVisit("libflutter.so", NATIVE, "Old label"))
+      repository.pin(RecentVisit("libremoved_fixture.so", NATIVE, "Removed label"))
+      val catalog = GlobalContext.get().get<RuleCatalog>()
+      val currentLabel = requireNotNull(catalog.getReferenceRule("libflutter.so", NATIVE)?.label)
+      val model = with(GlobalContext.get()) {
+        RecentVisitsViewModel(instrumentation.targetContext, repository, get(), get(), get(), catalog, get())
+      }
+      instrumentation.runOnMainSync {
+        store.put("recent", model)
+        model.refresh()
+      }
+      val libraries = withTimeout(10_000) { model.items.filterNotNull().first().libraries }
+      assertEquals(currentLabel, libraries.recent.single().label)
+      assertEquals("libremoved_fixture.so", libraries.pinned.single().label)
+    } finally {
+      instrumentation.runOnMainSync { store.clear() }
+      preferences.edit(commit = true) { clear() }
+    }
+  }
+
   @Test
   fun historyIsBoundedDeduplicatedAndRestoredWithoutMixingDestinations() = runBlocking {
     val preferences = InstrumentationRegistry.getInstrumentation().context

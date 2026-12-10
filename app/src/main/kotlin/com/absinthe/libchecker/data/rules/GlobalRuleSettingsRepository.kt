@@ -23,6 +23,8 @@ class GlobalRuleSettingsRepository(
       preferences.edit { putString(Constants.PREF_RULE_LANGUAGE, value) }
     }
 
+  override val activeRuleVersion get() = RulesRepository.activeVersion
+
   override val ruleLanguage = preferences.observeValues(Constants.PREF_RULE_LANGUAGE) { preferredRuleLanguage }
 
   override fun selectRemoteRepository(repository: String) {
