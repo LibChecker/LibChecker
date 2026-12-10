@@ -12,11 +12,11 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase.Format
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart

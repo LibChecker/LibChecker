@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.app.list.ui.adapter
+package com.absinthe.libchecker.ui.adapter
 
 import android.content.Context
 import android.graphics.Color
@@ -9,12 +9,11 @@ import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.stableAppListItemIdForKey
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
-import com.absinthe.libchecker.ui.adapter.HighlightAdapter
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.view.app.AppItemView
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 
 class AppAdapter(

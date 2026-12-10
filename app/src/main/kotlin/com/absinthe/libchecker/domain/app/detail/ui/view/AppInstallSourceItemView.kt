@@ -13,13 +13,13 @@ import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceAction
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemContent
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemDisplay
 import com.absinthe.libchecker.domain.app.detail.ui.binder.RelatedAppItemBinder
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
+import com.absinthe.libchecker.view.app.AppItemView
 
 class AppInstallSourceItemView(
   context: Context,

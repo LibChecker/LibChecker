@@ -6,8 +6,8 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 

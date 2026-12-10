@@ -13,8 +13,8 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.OverlayDetailBottomShee
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
+import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.utils.Toasty
-import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 

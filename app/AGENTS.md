@@ -76,10 +76,15 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   background thread.
 - Avoid broad `PackageInfo` flag combinations for huge apps; prefer focused
   lookups that keep Binder payloads below transaction limits.
+- Publish installed app lists and maps together. Serialize package changes with
+  full refreshes, and let ordinary readers use the last complete collection.
 - Heavy package scanning, zip reads, DEX parsing, ELF parsing, database writes,
   and network calls must run off the main thread.
 
 ## Navigation and views
+
+- Keep cross-feature detail and reference launches in `ui/navigation/`. Preserve
+  the reference origin when routing between the two single-task screens.
 
 - Home navigation chrome renders `HomeNavigationState`. Let ViewPager2 own
   page restoration and RESUMED activation, and the settings child back stack

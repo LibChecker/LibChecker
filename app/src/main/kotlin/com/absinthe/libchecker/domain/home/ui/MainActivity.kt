@@ -43,13 +43,13 @@ import com.absinthe.libchecker.ui.home.AppListHost
 import com.absinthe.libchecker.ui.home.INavViewContainer
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.ui.home.StatisticsHost
+import com.absinthe.libchecker.ui.navigation.launchDetailPage
+import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.addBackStateHandler
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.isKeyboardShowing
-import com.absinthe.libchecker.utils.extensions.launchDetailPage
-import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.delay

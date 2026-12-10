@@ -10,9 +10,6 @@ import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
-import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
-import kotlin.concurrent.write
 import timber.log.Timber
 
 class LocalAppDataSource(
@@ -20,58 +17,60 @@ class LocalAppDataSource(
   private val readInstalledPackages: (Long) -> List<PackageInfo> = PackageManagerCompat::getInstalledPackages
 ) : AppDataSource {
 
-  private val applicationsLock = ReentrantReadWriteLock()
-  private val applicationMap: MutableMap<String, PackageInfo> = linkedMapOf()
+  private class Applications(val byName: Map<String, PackageInfo>) {
+    val list = byName.values.toList()
+  }
+
+  private class Refresh {
+    var failure: PackageListLoadException? = null
+  }
+
+  // Serialize all writers so a late enumeration cannot overwrite a newer broadcast.
+  // Readers can keep using the last complete snapshot while PackageManager is busy.
+  private val writer = Any()
+
+  @Volatile
+  private var published: Applications? = null
+
+  @Volatile
+  private var nextRefresh = Refresh()
+
   private val packageFlags = if (OsUtils.atLeastV()) PackageManager.MATCH_ARCHIVED_PACKAGES else 0L
-  private var applicationListSnapshot: List<PackageInfo> = emptyList()
-  private var applicationMapSnapshot: Map<String, PackageInfo> = emptyMap()
-  private var applicationsLoaded: Boolean = false
   private val apexPackageSet: Set<String> by lazy { loadApexPackageSet() }
 
-  override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
-    ensureApplicationsLoaded(forceUpdate)
-    return applicationsLock.read {
-      applicationListSnapshot
-    }
-  }
+  override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = applications(forceUpdate).list
 
-  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> {
-    ensureApplicationsLoaded(forceUpdate)
-    return applicationsLock.read {
-      applicationMapSnapshot
-    }
-  }
+  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = applications(forceUpdate).byName
 
-  override fun getApplicationCount(forceUpdate: Boolean): Int {
-    ensureApplicationsLoaded(forceUpdate)
-    return applicationsLock.read {
-      applicationMap.size
-    }
-  }
+  override fun getApplicationCount(forceUpdate: Boolean): Int = applications(forceUpdate).list.size
 
-  override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? {
-    ensureApplicationsLoaded(forceUpdate)
-    return applicationsLock.read {
-      applicationListSnapshot.randomOrNull()?.applicationInfo
-    }
-  }
+  override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = applications(forceUpdate).list.randomOrNull()?.applicationInfo
 
-  override fun getApexPackageNames(): Set<String> {
-    return apexPackageSet
-  }
+  override fun getApexPackageNames(): Set<String> = apexPackageSet
 
-  private fun ensureApplicationsLoaded(forceUpdate: Boolean = false) {
-    if (!forceUpdate && applicationsLock.read { applicationsLoaded }) {
-      return
-    }
-    applicationsLock.write {
-      if (forceUpdate || !applicationsLoaded) {
-        refreshApplicationsLocked()
+  private fun applications(forceUpdate: Boolean): Applications {
+    // Capture before waiting. Overlapping requests share the same outcome, including
+    // failure, but a request starting after completion always gets a fresh attempt.
+    val refresh = nextRefresh
+    if (!forceUpdate) published?.let { return it }
+    return synchronized(writer) {
+      if (refresh === nextRefresh) {
+        try {
+          publishInstalledApplications()
+        } catch (failure: PackageListLoadException) {
+          // Cancellation and interruption belong to the caller. A waiting caller
+          // can still perform the refresh when the original reader exits early.
+          if (failure.cause is InterruptedException) throw failure
+          refresh.failure = failure
+        }
+        nextRefresh = Refresh()
       }
+      refresh.failure?.let { throw it }
+      checkNotNull(published)
     }
   }
 
-  private fun refreshApplicationsLocked() {
+  private fun publishInstalledApplications() {
     val refreshed = runCatching {
       loadApplications()
         .filter { it.isVisiblePackageInfo() }
@@ -79,10 +78,7 @@ class LocalAppDataSource(
     }.getOrElseRecoverable { e ->
       throw PackageListLoadException(e)
     }
-    applicationMap.clear()
-    applicationMap.putAll(refreshed)
-    updateSnapshotsLocked()
-    applicationsLoaded = true
+    published = Applications(refreshed)
   }
 
   private fun loadApplications(): List<PackageInfo> {
@@ -120,18 +116,19 @@ class LocalAppDataSource(
     return emptySet()
   }
 
-  override fun updateApplications(changes: List<PackageChangeState>): List<PackageChangeState> = applicationsLock.write {
+  override fun updateApplications(changes: List<PackageChangeState>): List<PackageChangeState> = synchronized(writer) {
     // A broadcast cannot establish the initial cache from a partial list.
-    if (!applicationsLoaded) {
-      try {
-        refreshApplicationsLocked()
+    val current = published
+    if (current == null) {
+      val initial = try {
+        applications(forceUpdate = true)
       } catch (e: PackageListLoadException) {
         Timber.w(e)
-        return@write emptyList()
+        return@synchronized emptyList()
       }
-      return@write changes.mapNotNull { change ->
+      return@synchronized changes.mapNotNull { change ->
         when {
-          change.packageName in applicationMap -> if (change is PackageChangeState.Removed) PackageChangeState.Replaced(change.packageName) else change
+          change.packageName in initial.byName -> if (change is PackageChangeState.Removed) PackageChangeState.Replaced(change.packageName) else change
           change is PackageChangeState.Removed -> change
           else -> null
         }
@@ -162,16 +159,12 @@ class LocalAppDataSource(
         if (info.packageName in unresolved && info.isVisiblePackageInfo()) updates[info.packageName] = info
       }
     }
-    if (updates.isEmpty()) return@write emptyList()
+    if (updates.isEmpty()) return@synchronized emptyList()
+    val applicationMap = current.byName.toMutableMap()
     for ((name, info) in updates) {
       if (info == null) applicationMap.remove(name) else applicationMap[name] = info
     }
-    updateSnapshotsLocked()
+    published = Applications(applicationMap)
     changes.filter { it.packageName in updates }
-  }
-
-  private fun updateSnapshotsLocked() {
-    applicationListSnapshot = applicationMap.values.toList()
-    applicationMapSnapshot = applicationMap.toMap()
   }
 }

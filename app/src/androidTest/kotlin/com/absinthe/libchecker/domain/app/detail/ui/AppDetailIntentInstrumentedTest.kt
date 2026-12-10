@@ -64,14 +64,14 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.BundleUpLabelsView
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.domain.app.detail.ui.view.FeatureLabelView
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
+import com.absinthe.libchecker.ui.adapter.AppAdapter
+import com.absinthe.libchecker.ui.navigation.launchDetailPage
+import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.libchecker.utils.extensions.launchDetailPage
-import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog

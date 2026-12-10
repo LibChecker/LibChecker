@@ -20,7 +20,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetS
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDisplay
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
-import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailItemView
@@ -30,6 +29,7 @@ import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.LibReferenceTreemapView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
+import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libraries.utils.view.HeightAnimatableViewFlipper
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException

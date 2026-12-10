@@ -5,11 +5,11 @@ import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
-import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.statistics.chart.model.AndroidVersionLabelDisplayData
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogAction
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogState
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.AndroidVersionLabelView
+import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp

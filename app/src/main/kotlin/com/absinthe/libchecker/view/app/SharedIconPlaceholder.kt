@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.app.list.ui.view
+package com.absinthe.libchecker.view.app
 
 import android.content.res.ColorStateList
 import android.content.res.Resources
