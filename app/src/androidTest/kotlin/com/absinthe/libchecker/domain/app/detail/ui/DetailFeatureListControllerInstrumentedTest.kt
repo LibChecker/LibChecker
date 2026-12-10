@@ -3,7 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.ui
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.view.children
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,6 +18,9 @@ import com.absinthe.libchecker.domain.app.detail.model.FeatureItem
 import com.absinthe.libchecker.domain.app.detail.model.FeatureItemIcon
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.view.app.ToolbarConnectionLoadingView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +29,50 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DetailFeatureListControllerInstrumentedTest {
+  @Test
+  fun expandingFeaturesPreservesTitleSpace() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val activity = instrumentation.startActivitySync(
+      Intent(instrumentation.targetContext, TrackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+    try {
+      lateinit var header: LinearLayout
+      val expanded = CountDownLatch(1)
+      instrumentation.runOnMainSync {
+        header = LinearLayout(activity).apply {
+          orientation = LinearLayout.VERTICAL
+          setPadding(0, 32, 0, 0)
+          addView(View(activity), LinearLayout.LayoutParams(400, 100))
+        }
+        activity.addContentView(header, FrameLayout.LayoutParams(400, ViewGroup.LayoutParams.WRAP_CONTENT))
+      }
+      instrumentation.waitForIdleSync()
+      instrumentation.runOnMainSync {
+        val titleHeight = header.height
+        val controller = DetailFeatureListController(header) {}
+        controller.setLoading(true)
+        controller.attachWithAnimation()
+        controller.attachWithAnimation()
+        val list = header.children.filterIsInstance<RecyclerView>().single()
+        assertTrue(titleHeight > 0)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+          assertEquals(0, list.layoutParams.height)
+        }
+        assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, header.layoutParams.height)
+        header.viewTreeObserver.addOnGlobalLayoutListener {
+          if (list.height > 0 && list.layoutParams.height == ViewGroup.LayoutParams.WRAP_CONTENT &&
+            list.top >= titleHeight && header.height >= list.bottom
+          ) {
+            expanded.countDown()
+          }
+        }
+      }
+      assertTrue("Title and expanded features must both fit", expanded.await(5, TimeUnit.SECONDS))
+    } finally {
+      instrumentation.runOnMainSync { activity.finish() }
+    }
+  }
+
   @Test
   fun loadingFooterAnimatesAfterScrollingOutAndBackDuringIncrementalLoading() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()

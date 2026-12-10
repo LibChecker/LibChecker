@@ -9,7 +9,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Fast Kotlin compile: `./gradlew :app:compileFossDebugKotlin`
 - Architecture checks: run `./gradlew :app:checkArchitectureBoundaries :app:testFossDebugUnitTest --tests '*architecture.*' --tests '*RuleBundleStoreTest'`.
   Gradle checks production variant graphs and Rules asset ownership. JVM tests
-  inspect compiled App dependencies and reject all boundary violations.
+  inspect compiled App dependencies and reject new violations and stale entries
+  in `ArchitectureLegacyBaseline.kt`. Remove each entry when its dependency is resolved.
   Keep installation markers behind app-list synchronization. Keep the required test
   names in `.github/scripts/unit_coverage.py` aligned when renaming checks.
 - JVM tests: `./gradlew :app:testFossDebugUnitTest`
@@ -45,6 +46,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   packages adapt Android APIs, persistence, and remote sources.
   Architecture tests reject domain dependencies on data implementations and
   UI dependencies in use cases and APK, DEX, and ELF readers.
+- Rule lookups in domain flows go through `domain.rules.RuleCatalog`; do not
+  import `database.RulesRepository` from `domain`.
+- UI controllers must not switch to `Dispatchers.IO`; keep suspend entry points
+  main-safe and move IO into use cases or repositories.
 - `domain/app/` owns app-list use cases and repository/factory interfaces.
   Keep package-list synchronization rules here instead of in UI controllers.
   Put feature-specific app-domain use cases and display models in focused

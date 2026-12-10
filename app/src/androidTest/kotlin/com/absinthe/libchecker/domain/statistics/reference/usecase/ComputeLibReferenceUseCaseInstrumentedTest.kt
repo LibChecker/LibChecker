@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
@@ -34,7 +35,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
       LibReferenceOptions.RECEIVERS or
       LibReferenceOptions.PROVIDERS
 
-    ComputeLibReferenceUseCase(repository).buildIndex(
+    ComputeLibReferenceUseCase(repository, RulesRepository).buildIndex(
       ComputeLibReferenceUseCase.ReferenceConfig(showSystemApps = true, options = options),
       onProgress = {}
     )
@@ -54,7 +55,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
       },
       onBatch = { assertEquals(listOf(0), progress) }
     )
-    ComputeLibReferenceUseCase(repository).buildIndex(
+    ComputeLibReferenceUseCase(repository, RulesRepository).buildIndex(
       ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.SERVICES),
       progress::add
     )
@@ -68,7 +69,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
       addReference("test.permission.TWO", "test.package", PERMISSION)
     }
     val progress = mutableListOf<Int>()
-    val result = ComputeLibReferenceUseCase(RecordingInstalledAppRepository()).matchRules(
+    val result = ComputeLibReferenceUseCase(RecordingInstalledAppRepository(), RulesRepository).matchRules(
       index,
       ComputeLibReferenceUseCase.MatchConfig(threshold = 1, onlyNotMarked = false),
       progress::add
@@ -88,7 +89,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
     })
     runCatching {
       withContext(job) {
-        ComputeLibReferenceUseCase(repository).buildIndex(
+        ComputeLibReferenceUseCase(repository, RulesRepository).buildIndex(
           ComputeLibReferenceUseCase.ReferenceConfig(
             true,
             LibReferenceOptions.SERVICES or LibReferenceOptions.ACTIVITIES

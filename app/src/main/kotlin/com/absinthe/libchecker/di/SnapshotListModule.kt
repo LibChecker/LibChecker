@@ -5,6 +5,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
+import com.absinthe.libchecker.domain.snapshot.detail.usecase.CreateSnapshotReportShareUriUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
@@ -36,7 +37,8 @@ val snapshotListModule = module {
       get()
     ) { FileSnapshotCaptureStage(stage) }
   }
-  factory { SnapshotDetailSectionBuilder(androidContext(), get()) }
+  factory { SnapshotDetailSectionBuilder(androidContext(), get(), get()) }
+  factory { CreateSnapshotReportShareUriUseCase(androidContext()) }
   factory { BuildSnapshotTitleDisplayDataUseCase(androidContext()) }
   factory { BuildSnapshotCapturePlanUseCase(get()) }
   factory { BuildSnapshotItemDisplayDataUseCase(androidContext()) }

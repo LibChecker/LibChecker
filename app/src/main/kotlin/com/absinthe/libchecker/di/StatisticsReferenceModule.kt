@@ -19,16 +19,17 @@ val statisticsReferenceModule = module {
   single<LibReferenceSettingsRepository> { GlobalLibReferenceSettingsRepository() }
   single<PermissionLabelResolver> { AndroidPermissionLabelResolver(androidContext().packageManager) }
 
-  factory { ComputeLibReferenceUseCase(get()) }
+  factory { ComputeLibReferenceUseCase(get(), get()) }
   factory { GetLibReferenceConfigUseCase(get()) }
   factory { GetLibReferenceIconPackagesUseCase(get()) }
-  factory { GetLibReferenceAppsUseCase(get()) }
-  factory { BuildLibReferenceDetailDialogRequestUseCase() }
+  factory { GetLibReferenceAppsUseCase(get(), get()) }
+  factory { BuildLibReferenceDetailDialogRequestUseCase(get()) }
   factory { LibReferenceComputationController.Factory(get(), get(), get(), get()) }
 
   viewModel {
     LibReferenceViewModel(
       savedState = get(),
+      ruleCatalog = get(),
       appListRepository = get(),
       buildAppListItemViewStatesUseCase = get(),
       getLibReferenceAppsUseCase = get(),

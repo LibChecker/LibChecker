@@ -35,6 +35,7 @@ import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPageSize16KB
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPredicateStatisticDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.GetAndroidDistributionUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ObserveChartFeatureInitializationPlansUseCase
+import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticSvgUseCase
 import com.absinthe.libchecker.utils.SPUtils
@@ -94,6 +95,7 @@ val statisticsChartModule = module {
   factory { BuildFacetStatisticDataUseCase(get()) }
   factory { GetAndroidDistributionUseCase(get()) }
   factory { ObserveChartFeatureInitializationPlansUseCase(get()) }
+  factory { ResolveStatisticIconFileUseCase() }
   factory { ValidateStatisticCatalogUseCase() }
   factory { ValidateStatisticSvgUseCase() }
   factory {

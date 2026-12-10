@@ -8,6 +8,7 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
+import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
@@ -17,11 +18,8 @@ import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import ohos.bundle.BundleInfo
 import timber.log.Timber
 
 class DetailHeaderController(
@@ -34,7 +32,7 @@ class DetailHeaderController(
   private val viewModel: DetailViewModel,
   private val coroutineScope: CoroutineScope,
   private val isDisplayOptionEnabled: (Int) -> Boolean,
-  private val harmonyBundleInfo: (String) -> BundleInfo?
+  private val getHarmonyBundleInfo: GetHarmonyBundleInfoUseCase
 ) {
   private var state: DetailHeaderRenderState? = null
   private var applicationInfo: ApplicationInfo? = null
@@ -139,9 +137,8 @@ class DetailHeaderController(
     if (extraBean?.variant != Constants.VARIANT_HAP) {
       return DetailHeaderExtraInfoState.Empty
     }
-    val bundleInfo = withContext(Dispatchers.IO) {
-      harmonyBundleInfo(packageName)
-    } ?: return DetailHeaderExtraInfoState.Empty
+    val bundleInfo = getHarmonyBundleInfo(packageName)
+      ?: return DetailHeaderExtraInfoState.Empty
     return DetailHeaderExtraInfoState.Harmony(
       targetVersion = bundleInfo.targetVersion.toString(),
       minSdkVersion = bundleInfo.minSdkVersion.toString(),

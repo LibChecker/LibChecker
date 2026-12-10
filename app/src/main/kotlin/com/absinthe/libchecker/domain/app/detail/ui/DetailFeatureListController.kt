@@ -3,6 +3,8 @@ package com.absinthe.libchecker.domain.app.detail.ui
 import android.animation.ValueAnimator
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.animation.doOnEnd
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
@@ -22,6 +24,7 @@ class DetailFeatureListController(
   private var state = DetailFeatureListState()
   private var featureListView: RecyclerView? = null
   private var loadingView: ToolbarConnectionLoadingView? = null
+  private var expansionAnimator: ValueAnimator? = null
 
   init {
     adapter.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
@@ -49,28 +52,30 @@ class DetailFeatureListController(
       return
     }
 
-    val oldContainerHeight = headerContentLayout.height
-    val newContainerHeight = oldContainerHeight + 40.dp
-    val params = headerContentLayout.layoutParams
-
     headerContentLayout.addView(view)
-    ValueAnimator.ofInt(oldContainerHeight, newContainerHeight).also { anim ->
-      anim.addUpdateListener { valueAnimator ->
-        val height = valueAnimator.animatedValue as Int
+    val width = headerContentLayout.width - headerContentLayout.paddingLeft - headerContentLayout.paddingRight
+    if (width <= 0) return
+    view.measure(
+      View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    )
+    if (view.measuredHeight == 0) return
 
-        if (valueAnimator.animatedFraction == 1f || (state.items.isEmpty() && !state.isLoading)) {
-          params.height = ViewGroup.LayoutParams.WRAP_CONTENT
-        } else {
-          params.height = height
-        }
-        headerContentLayout.layoutParams = params
-      }
-      anim.duration = 250
-      anim.start()
+    val animator = ValueAnimator.ofInt(0, view.measuredHeight)
+    expansionAnimator = animator
+    animator.duration = 250
+    animator.addUpdateListener { frame ->
+      view.updateLayoutParams { height = frame.animatedValue as Int }
     }
+    animator.doOnEnd {
+      view.updateLayoutParams { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+      expansionAnimator = null
+    }
+    animator.start()
   }
 
   fun reset() {
+    expansionAnimator?.cancel()
     state = DetailFeatureListState()
     loadingView?.stop()
     adapter.removeAllFooterView()

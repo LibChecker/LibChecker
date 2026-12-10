@@ -8,6 +8,7 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
@@ -51,7 +52,7 @@ class LibReferenceComputationControllerTest {
       val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
       val controller = LibReferenceComputationController(
         scope,
-        ComputeLibReferenceUseCase(repository),
+        ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
         GetLibReferenceIconPackagesUseCase(repository),
         GetLibReferenceConfigUseCase(FakeLibReferenceSettingsRepository()),
         PermissionLabelResolver { null },
@@ -81,7 +82,7 @@ class LibReferenceComputationControllerTest {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val controller = LibReferenceComputationController(
       scope = scope,
-      computeLibReferenceUseCase = ComputeLibReferenceUseCase(repository),
+      computeLibReferenceUseCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
       getLibReferenceIconPackagesUseCase = GetLibReferenceIconPackagesUseCase(repository),
       getLibReferenceConfigUseCase = GetLibReferenceConfigUseCase(FakeLibReferenceSettingsRepository()),
       permissionLabelResolver = PermissionLabelResolver { null },
@@ -122,7 +123,7 @@ class LibReferenceComputationControllerTest {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val controller = LibReferenceComputationController(
       scope,
-      ComputeLibReferenceUseCase(repository),
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
       GetLibReferenceIconPackagesUseCase(repository),
       GetLibReferenceConfigUseCase(FakeLibReferenceSettingsRepository()),
       PermissionLabelResolver { null },
@@ -170,7 +171,7 @@ class LibReferenceComputationControllerTest {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val controller = LibReferenceComputationController(
       scope,
-      ComputeLibReferenceUseCase(repository),
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
       GetLibReferenceIconPackagesUseCase(repository),
       GetLibReferenceConfigUseCase(FakeLibReferenceSettingsRepository()),
       PermissionLabelResolver { null },

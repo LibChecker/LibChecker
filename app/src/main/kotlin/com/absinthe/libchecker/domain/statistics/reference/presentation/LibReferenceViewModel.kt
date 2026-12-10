@@ -8,11 +8,11 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 
 class LibReferenceViewModel(
   private val savedState: SavedStateHandle,
+  private val ruleCatalog: RuleCatalog,
   appListRepository: AppListRepository,
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase,
   private val getLibReferenceAppsUseCase: GetLibReferenceAppsUseCase,
@@ -121,7 +122,7 @@ class LibReferenceViewModel(
         if (rows !== references.value) return@collect
         sourceRows = rows.map { reference ->
           if (reference.rule == null) return@map reference
-          reference.copy(rule = RulesRepository.getReferenceRule(reference.libName, reference.type))
+          reference.copy(rule = ruleCatalog.getReferenceRule(reference.libName, reference.type))
         }
         state.update { current -> current.copy(loading = null) }
         filterReferences(fromEdit = false)
@@ -266,7 +267,7 @@ class LibReferenceViewModel(
   }
 
   suspend fun getReferenceIcon(name: String, @LibType type: Int): Int {
-    return resolveReferenceIcon(name, type, RulesRepository.getReferenceRule(name, type))
+    return resolveReferenceIcon(name, type, ruleCatalog.getReferenceRule(name, type))
   }
 
   fun setSearchLabels(labels: LibReferenceSearchLabels) {

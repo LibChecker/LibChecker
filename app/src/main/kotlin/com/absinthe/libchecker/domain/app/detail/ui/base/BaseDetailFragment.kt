@@ -36,9 +36,7 @@ import com.absinthe.libchecker.ui.base.BaseFragment
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
@@ -196,15 +194,13 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
     val resource = display.resource ?: return
 
     viewLifecycleOwner.lifecycleScope.launch {
-      val resourceValue = withContext(Dispatchers.IO) {
-        resolveAppResourceValue(
-          ResolveAppResourceValueUseCase.Request(
-            packageName = packageName,
-            resourceId = resource.id,
-            resourceType = resource.type
-          )
+      val resourceValue = resolveAppResourceValue(
+        ResolveAppResourceValueUseCase.Request(
+          packageName = packageName,
+          resourceId = resource.id,
+          resourceType = resource.type
         )
-      }
+      )
       if (session != viewModel.tabs.session) return@launch
       when (resourceValue) {
         is AppResourceValue.Text -> adapter.setMetadataPreview(

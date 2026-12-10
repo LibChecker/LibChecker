@@ -9,7 +9,6 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.widget.FrameLayout
-import androidx.core.content.FileProvider
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -42,6 +41,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.adapter.interactionPoli
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotPackageChangeView
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
+import com.absinthe.libchecker.domain.snapshot.detail.usecase.CreateSnapshotReportShareUriUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
@@ -55,14 +55,11 @@ import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.R as MaterialR
-import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -77,6 +74,7 @@ class SnapshotDetailActivity :
 
   private lateinit var entity: SnapshotDiffItem
   private lateinit var snapshotTitleDisplayData: SnapshotTitleDisplayData
+  private val createSnapshotReportShareUri: CreateSnapshotReportShareUriUseCase by inject()
 
   private val legacyDetail by lazy { viewModel.legacyDetail }
   private val adapter by lazy {
@@ -337,23 +335,7 @@ class SnapshotDetailActivity :
 
   private fun shareReportFile(report: String) {
     lifecycleScope.launch {
-      val reportUriResult = withContext(Dispatchers.IO) {
-        runCatching {
-          val reportDir = File(cacheDir, SNAPSHOT_REPORT_CACHE_DIR).apply {
-            check(exists() || mkdirs()) { "Failed to create snapshot report cache directory" }
-          }
-          val reportFile = File(
-            reportDir,
-            "LibChecker-snapshot-report-${System.currentTimeMillis()}.txt"
-          )
-          reportFile.writeText(report, Charsets.UTF_8)
-          FileProvider.getUriForFile(
-            this@SnapshotDetailActivity,
-            "$packageName.fileprovider",
-            reportFile
-          )
-        }
-      }
+      val reportUriResult = createSnapshotReportShareUri(report)
 
       reportUriResult.onSuccess { reportUri ->
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -367,10 +349,6 @@ class SnapshotDetailActivity :
         showToast(R.string.snapshot_report_share_failed)
       }
     }
-  }
-
-  private companion object {
-    const val SNAPSHOT_REPORT_CACHE_DIR = "shared_snapshot_reports"
   }
 }
 

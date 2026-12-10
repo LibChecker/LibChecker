@@ -8,7 +8,6 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.GlobalValues
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
@@ -16,6 +15,7 @@ import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitLists
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.utils.extensions.dpToDimension
@@ -37,7 +37,8 @@ class RecentVisitsViewModel(
   private val repository: RecentVisitsRepository,
   private val installedApps: InstalledAppRepository,
   private val appList: AppListRepository,
-  private val permissionLabels: PermissionLabelResolver
+  private val permissionLabels: PermissionLabelResolver,
+  private val ruleCatalog: RuleCatalog
 ) : ViewModel() {
   private val _items = MutableStateFlow<RecentVisitLists?>(null)
   val items = _items.asStateFlow()
@@ -78,7 +79,7 @@ class RecentVisitsViewModel(
       runCatching {
         if (visit.isLibrary) {
           val type = requireNotNull(visit.type)
-          val rule = RulesRepository.getReferenceRule(visit.name, type)
+          val rule = ruleCatalog.getReferenceRule(visit.name, type)
           val iconRes = resolveReferenceIcon(visit.name, type, rule)
           val icon = context.getDrawable(iconRes) ?: continue
           val permissionLabel = if (type == PERMISSION) permissionLabels.resolve(visit.name) else null

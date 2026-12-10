@@ -12,6 +12,7 @@ import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_INIT_
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.UiUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -20,9 +21,10 @@ import timber.log.Timber
 
 class DetailContentLoader(
   private val contentResolver: DetailContentResolver,
-  private val appDetailSettingsRepository: AppDetailSettingsRepository
+  private val appDetailSettingsRepository: AppDetailSettingsRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
-  val contentState = DetailContentState()
+  val contentState = DetailContentState(ruleCatalog)
   private val loadJobsState = DetailLoadJobsState { _, error -> Timber.e(error) }
   val failures = loadJobsState.failures
 
@@ -35,7 +37,7 @@ class DetailContentLoader(
   internal fun replace(): DetailContentLoader {
     loadJobsState.cancelAll()
     // A cancelled blocking reader can still populate its own resolver cache before returning.
-    return DetailContentLoader(contentResolver.fresh(), appDetailSettingsRepository)
+    return DetailContentLoader(contentResolver.fresh(), appDetailSettingsRepository, ruleCatalog)
   }
 
   fun initSoAnalysisData(

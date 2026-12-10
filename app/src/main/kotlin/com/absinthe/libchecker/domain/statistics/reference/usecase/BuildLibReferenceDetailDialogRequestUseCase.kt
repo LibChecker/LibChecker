@@ -4,11 +4,11 @@ import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.isComponentType
-import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class BuildLibReferenceDetailDialogRequestUseCase {
+class BuildLibReferenceDetailDialogRequestUseCase(private val ruleCatalog: RuleCatalog) {
 
   suspend operator fun invoke(
     name: String,
@@ -21,7 +21,7 @@ class BuildLibReferenceDetailDialogRequestUseCase {
     LibReferenceDetailDialogRequest(
       name = name,
       type = type,
-      regexName = RulesRepository.getReferenceRule(name, type)?.regexName
+      regexName = ruleCatalog.getReferenceRule(name, type)?.regexName
     )
   }
 }

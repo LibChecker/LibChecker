@@ -19,7 +19,6 @@ import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoItemDisplay
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoTextStyle
@@ -30,6 +29,7 @@ import com.absinthe.libchecker.domain.app.detail.model.PermissionDetailContent
 import com.absinthe.libchecker.domain.app.detail.resource.AppResourceReference
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.ElfParser
@@ -51,12 +51,13 @@ import timber.log.Timber
 class DetailItemResolver(
   private val packageManager: PackageManager,
   private val installedAppRepository: InstalledAppRepository,
-  private val libraryDetailRepository: LibraryDetailRepository
+  private val libraryDetailRepository: LibraryDetailRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
 
   suspend fun getHeader(request: HeaderRequest): LibraryDetailHeaderDisplay = withContext(Dispatchers.IO) {
     val rule = if (request.isValidLib) {
-      RulesRepository.getReferenceRule(request.libName, request.type)
+      ruleCatalog.getReferenceRule(request.libName, request.type)
     } else {
       null
     }

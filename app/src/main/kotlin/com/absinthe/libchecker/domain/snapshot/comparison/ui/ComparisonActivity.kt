@@ -15,7 +15,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.createBitmap
 import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
@@ -52,7 +51,6 @@ import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.launchDocument
-import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
@@ -61,7 +59,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import rikka.widget.borderview.BorderView
@@ -323,35 +320,22 @@ class ComparisonActivity :
     }
   }
 
-  private fun compareSelectedItems() = lifecycleScope.launch(Dispatchers.IO) {
-    var dialog: AlertDialog? = null
-    if (viewModel.needsArchivePreparation()) {
-      withContext(Dispatchers.Main) {
-        dialog = UiUtils.createLoadingDialog(this@ComparisonActivity).also {
-          it.show()
-        }
-      }
+  private fun compareSelectedItems() = lifecycleScope.launch {
+    val dialog = if (viewModel.needsArchivePreparation()) {
+      UiUtils.createLoadingDialog(this@ComparisonActivity).apply { show() }
+    } else {
+      null
     }
-
-    val compareAction = viewModel.buildCompareAction(
-      cacheDir = requireAvailableCacheDir(),
-      iconSize = resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size)
-    )
-
-    withContext(Dispatchers.Main) {
+    val compareAction = try {
+      viewModel.buildCompareAction(resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size))
+    } finally {
       dialog?.dismiss()
-      if (compareAction.hasNotEnoughStorageSpace) {
-        showToast(R.string.toast_not_enough_storage_space)
-      }
     }
-
+    if (compareAction.hasNotEnoughStorageSpace) {
+      showToast(R.string.toast_not_enough_storage_space)
+    }
     when (compareAction) {
-      is SnapshotComparisonViewModel.CompareAction.Invalid -> {
-        withContext(Dispatchers.Main) {
-          showToast(R.string.album_item_comparison_invalid_compare)
-        }
-      }
-
+      is SnapshotComparisonViewModel.CompareAction.Invalid -> showToast(R.string.album_item_comparison_invalid_compare)
       is SnapshotComparisonViewModel.CompareAction.Ready -> handleComparePlan(compareAction.plan)
     }
   }
@@ -359,10 +343,8 @@ class ComparisonActivity :
   private suspend fun handleComparePlan(plan: SnapshotComparisonPlan) {
     when (plan) {
       is SnapshotComparisonPlan.TimestampRange -> {
-        withContext(Dispatchers.Main) {
-          viewModel.compareDiff(plan.previousTimestamp, plan.currentTimestamp)
-          flip(VF_LOADING)
-        }
+        viewModel.compareDiff(plan.previousTimestamp, plan.currentTimestamp)
+        flip(VF_LOADING)
       }
 
       is SnapshotComparisonPlan.ArchivePair -> {
@@ -376,30 +358,28 @@ class ComparisonActivity :
     }
   }
 
-  private suspend fun showArchiveComparison(plan: SnapshotComparisonPlan.ArchivePair) {
+  private fun showArchiveComparison(plan: SnapshotComparisonPlan.ArchivePair) {
     val leftPackage = plan.left.snapshotItem
     val rightPackage = plan.right.snapshotItem
     val leftIcon = plan.left.icon
     val rightIcon = plan.right.icon
 
-    withContext(Dispatchers.Main) {
-      if (plan.requiresDifferentPackageConfirmation) {
-        BaseAlertDialogBuilder(this@ComparisonActivity)
-          .setTitle(R.string.dialog_title_compare_diff_apk)
-          .setMessage(R.string.dialog_message_compare_diff_apk)
-          .setPositiveButton(android.R.string.ok) { _, _ ->
-            navigateToSnapshotDetail(
-              leftPackage,
-              rightPackage,
-              leftIcon,
-              rightIcon
-            )
-          }
-          .setNegativeButton(android.R.string.cancel, null)
-          .show()
-      } else {
-        navigateToSnapshotDetail(leftPackage, rightPackage, leftIcon, rightIcon)
-      }
+    if (plan.requiresDifferentPackageConfirmation) {
+      BaseAlertDialogBuilder(this@ComparisonActivity)
+        .setTitle(R.string.dialog_title_compare_diff_apk)
+        .setMessage(R.string.dialog_message_compare_diff_apk)
+        .setPositiveButton(android.R.string.ok) { _, _ ->
+          navigateToSnapshotDetail(
+            leftPackage,
+            rightPackage,
+            leftIcon,
+            rightIcon
+          )
+        }
+        .setNegativeButton(android.R.string.cancel, null)
+        .show()
+    } else {
+      navigateToSnapshotDetail(leftPackage, rightPackage, leftIcon, rightIcon)
     }
   }
 

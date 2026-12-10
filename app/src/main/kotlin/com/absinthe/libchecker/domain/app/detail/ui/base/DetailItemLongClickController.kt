@@ -8,7 +8,7 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemResolver
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailDialogActions
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.ELFDetailDialogFragment
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 
 class DetailItemLongClickController(
   private val fragment: Fragment,
-  private val viewModel: DetailViewModel,
+  private val viewModel: DetailDialogActions,
   private val adapter: LibStringAdapter,
   private val coroutineScope: CoroutineScope,
   private val packageName: String,

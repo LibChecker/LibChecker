@@ -28,7 +28,7 @@ class LibraryInsightViewModel(
   private var retainedPackage: PackageInfo? = null
 
   // Retry can reopen the same archive after the first read has completed.
-  internal fun retainInput(detail: DetailViewModel) {
+  internal fun retainInput(detail: DetailSessionAccess) {
     val info = detail.packageInfoStateFlow.value ?: return
     if (retainedPackage === info) return
     val read = detail.retainArchiveForReader() ?: return

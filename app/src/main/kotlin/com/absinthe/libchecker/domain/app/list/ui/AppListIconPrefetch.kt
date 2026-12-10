@@ -4,18 +4,19 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import coil3.SingletonImageLoader
-import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
-import kotlinx.coroutines.Dispatchers
+import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
 
 private const val PREFETCH_ITEMS = 4
 
-internal suspend fun RecyclerView.prefetchAdjacentAppIcons(adapter: AppAdapter) {
+internal suspend fun RecyclerView.prefetchAdjacentAppIcons(
+  adapter: AppAdapter,
+  executeAppIconPrefetch: ExecuteAppIconPrefetchUseCase
+) {
   val positions = MutableStateFlow<IntProgression>(IntRange.EMPTY)
   val listener = object : RecyclerView.OnScrollListener() {
     private var previousFirst = RecyclerView.NO_POSITION
@@ -63,22 +64,15 @@ internal suspend fun RecyclerView.prefetchAdjacentAppIcons(adapter: AppAdapter) 
       if (window.isEmpty()) return@collectLatest
       val size = resources.getDimensionPixelSize(R.dimen.app_icon_size)
       val loader = SingletonImageLoader.get(context)
-      for (position in window) {
-        val icon = adapter.iconAt(position) ?: continue
+      val requests = window.mapNotNull { position ->
+        val icon = adapter.iconAt(position) ?: return@mapNotNull null
         val key = icon.key.forDisplay(context, size)
-        if (loader.memoryCache?.get(MemoryCache.Key(key)) != null) continue
-        // The view can appear while the next package icon is loading. Never queue up
-        // old windows or launch several background package-resource reads at once.
-        withContext(Dispatchers.IO) {
-          loader.execute(
-            ImageRequest.Builder(context)
-              .data(icon.packageInfo)
-              .memoryCacheKey(key)
-              .size(size)
-              .build()
-          )
+        key to { builder: ImageRequest.Builder ->
+          builder.data(icon.packageInfo).size(size)
+          Unit
         }
       }
+      executeAppIconPrefetch(context, loader, requests)
     }
   } finally {
     removeOnScrollListener(listener)

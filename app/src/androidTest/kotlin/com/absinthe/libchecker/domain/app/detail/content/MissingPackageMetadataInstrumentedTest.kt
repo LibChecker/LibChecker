@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants.ERROR
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.action.ExtractNativeLibraryUseCase
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -67,13 +68,15 @@ class MissingPackageMetadataInstrumentedTest {
     Timber.plant(tree)
     try {
       val info = PackageInfo().apply { packageName = "test.missing.package" }
-      val missing = DetailContentResolver(context, repository).getSignatureChips(info, false)
+      val missing = DetailContentResolver(context, repository, RulesRepository).getSignatureChips(info, false)
       assertTrue(missing.items.isEmpty())
       assertTrue(missing.verificationUnavailable)
       assertEquals(1, lookups)
       assertTrue("Missing packages must not be reported as exceptions: $errors", errors.isEmpty())
       val actual = checkNotNull(installed.getPackageInfo(context.packageName))
-      assertTrue(DetailContentResolver(context, installed).getSignatureChips(actual, false).items.isNotEmpty())
+      assertTrue(
+        DetailContentResolver(context, installed, RulesRepository).getSignatureChips(actual, false).items.isNotEmpty()
+      )
     } finally {
       Timber.uproot(tree)
     }
@@ -85,7 +88,7 @@ class MissingPackageMetadataInstrumentedTest {
     val tree = errorTree(errors)
     Timber.plant(tree)
     try {
-      val resolver = DetailContentResolver(context, installed)
+      val resolver = DetailContentResolver(context, installed, RulesRepository)
       val missingArchives = listOf(
         PackageInfo(),
         PackageInfo().apply { applicationInfo = ApplicationInfo() },

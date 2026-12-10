@@ -5,6 +5,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticRuleAnalysis
 import com.absinthe.libchecker.domain.statistics.chart.ui.resolve
 import com.absinthe.libchecker.domain.statistics.chart.ui.resolveDrawable
+import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import kotlinx.coroutines.CoroutineScope
@@ -12,7 +13,12 @@ import kotlinx.coroutines.launch
 
 object AppStatisticRuleDetailsDialog {
 
-  fun show(context: Context, analysis: AppStatisticRuleAnalysis, scope: CoroutineScope) {
+  fun show(
+    context: Context,
+    analysis: AppStatisticRuleAnalysis,
+    scope: CoroutineScope,
+    resolveStatisticIconFile: ResolveStatisticIconFileUseCase
+  ) {
     scope.launch {
       val details = analysis.definition.details ?: return@launch
       val message = buildList {
@@ -32,7 +38,7 @@ object AppStatisticRuleDetailsDialog {
       }.joinToString("\n\n")
 
       BaseAlertDialogBuilder(context)
-        .setIcon(analysis.definition.icon.resolveDrawable(context))
+        .setIcon(analysis.definition.icon.resolveDrawable(context, resolveStatisticIconFile))
         .setTitle(analysis.definition.title.resolve(context))
         .setMessage(message)
         .setPositiveButton(android.R.string.ok, null)

@@ -25,6 +25,7 @@ import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
 import com.absinthe.libchecker.domain.app.list.ui.view.AppItemView
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase.Result as SearchCommand
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
@@ -72,6 +73,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
   private val getAppLightColor: GetAppLightColorUseCase by inject()
   private val buildUpdatePlan: BuildAppListUpdatePlanUseCase by inject()
+  private val executeAppIconPrefetch: ExecuteAppIconPrefetchUseCase by inject()
   private val appAdapter = AppAdapter().apply { setHasStableIds(true) }
   private var renderer: AppListRecyclerRenderer? = null
   private val advancedMenuTag = AdvancedMenuBSDFragment::class.java.name
@@ -145,7 +147,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
           viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            list.prefetchAdjacentAppIcons(appAdapter)
+            list.prefetchAdjacentAppIcons(appAdapter, executeAppIconPrefetch)
           }
         }
         listScreen?.installFastScroll(listRenderer::onUserScrolled)

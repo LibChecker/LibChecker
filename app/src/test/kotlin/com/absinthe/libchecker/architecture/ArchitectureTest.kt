@@ -12,9 +12,11 @@ private val persistenceTypes = setOf(
   ROOT + "database.LCDao",
   ROOT + "database.LCDatabase",
   ROOT + "database.RulesRepository",
+  ROOT + "database.backup.RoomBackup",
   ROOT + "data.InstallMarkerStore",
   ROOT + "domain.app.sync.AppListInitializationStore"
 )
+private val legacyViolations = LEGACY_ARCHITECTURE_VIOLATIONS
 private val controllers = setOf(
   "android.app.Activity",
   "androidx.activity.ComponentActivity",
@@ -38,26 +40,81 @@ private fun JavaClass.isUiDependency(): Boolean {
   }
 }
 
-private fun violations(type: JavaClass): List<String> {
+private data class BoundaryViolation(
+  val code: String,
+  val source: String,
+  val target: String,
+  val detail: String
+) {
+  val key: String get() = "$code ${source.substringBefore('$')} -> $target"
+  override fun toString(): String = "$key: $detail"
+}
+
+private fun JavaClass.isDomainUi(): Boolean = name.startsWith(ROOT + "domain.") && ".ui." in name
+
+private fun JavaClass.domainSlice(): String? = if (name.startsWith(ROOT + "domain.")) name.removePrefix(ROOT + "domain.").substringBefore('.') else null
+
+private fun violations(type: JavaClass): List<BoundaryViolation> {
   val shared = type.name.startsWith(ROOT + "view.")
-  if (type.name.startsWith(ROOT + "features.")) return listOf("ARCH-006 Move to domain: ${type.name}")
+  if (type.name.startsWith(ROOT + "features.")) {
+    return listOf(BoundaryViolation("ARCH-006", type.name, "", "Move to domain: ${type.name}"))
+  }
   val controller = type.isController()
   val domain = type.name.startsWith(ROOT + "domain.")
   val reader = listOf("apk", "dex", "elf").any { type.name.startsWith(ROOT + "utils.$it.") }
+  val infrastructure = type.name.startsWith(ROOT + "utils.") ||
+    type.name.startsWith(ROOT + "services.") ||
+    type.name.startsWith(ROOT + "data.")
   val owner = type.name.substringBefore('$').removeSuffix("Kt")
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
-  if (!shared && !controller && !domain && !reader) return emptyList()
-  return type.directDependenciesFromSelf.mapNotNull { edge ->
+  if (!shared && !controller && !domain && !reader && !infrastructure) return emptyList()
+  val sourceSlice = type.domainSlice()
+  val ioDispatcherViolation = if (controller) {
+    type.accessesFromSelf.firstOrNull { access ->
+      access.target.owner.name == "kotlinx.coroutines.Dispatchers" &&
+        access.target.name in setOf("getIO", "IO")
+    }?.let { access ->
+      BoundaryViolation(
+        "ARCH-012",
+        type.name,
+        "kotlinx.coroutines.Dispatchers.IO",
+        "Keep IO dispatch out of UI: ${access.description}"
+      )
+    }
+  } else {
+    null
+  }
+  return listOfNotNull(ioDispatcherViolation) + type.directDependenciesFromSelf.mapNotNull { edge ->
     val target = edge.targetClass.name
+    val targetType = target.substringBefore('$')
+    val targetSlice = edge.targetClass.domainSlice()
     val persistence = (shared || controller) && (
-      target.substringBefore('$') in persistenceTypes || edge.targetClass.isAnnotatedWith("androidx.room3.Dao") ||
+      targetType in persistenceTypes || edge.targetClass.isAnnotatedWith("androidx.room3.Dao") ||
         edge.targetClass.isAssignableTo("androidx.room3.RoomDatabase")
       )
+    fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
-      domain && target.startsWith(ROOT + "data.") -> "ARCH-007 Depend on domain contracts: ${edge.description}"
-      (reader || useCase) && edge.targetClass.isUiDependency() -> "ARCH-008 Keep analysis and use cases independent of UI: ${edge.description}"
-      shared && (target.startsWith(ROOT + "data.") || persistence) -> "ARCH-001 Pass prepared state: ${edge.description}"
-      persistence -> "ARCH-002 Use a ViewModel or use case: ${edge.description}"
+      domain && target.startsWith(ROOT + "data.") ->
+        violation("ARCH-007", "Depend on domain contracts: ${edge.description}")
+
+      domain && target.startsWith(ROOT + "database.") && !target.startsWith(ROOT + "database.entity.") ->
+        violation("ARCH-009", "Keep domain off database implementations: ${edge.description}")
+
+      (reader || useCase) && edge.targetClass.isUiDependency() ->
+        violation("ARCH-008", "Keep analysis and use cases independent of UI: ${edge.description}")
+
+      infrastructure && edge.targetClass.isDomainUi() ->
+        violation("ARCH-010", "Keep infrastructure independent of feature UI: ${edge.description}")
+
+      domain && sourceSlice != null && targetSlice != null && sourceSlice != targetSlice && edge.targetClass.isDomainUi() ->
+        violation("ARCH-011", "Keep feature UI private to its slice: ${edge.description}")
+
+      shared && (target.startsWith(ROOT + "data.") || persistence) ->
+        violation("ARCH-001", "Pass prepared state: ${edge.description}")
+
+      persistence ->
+        violation("ARCH-002", "Use a ViewModel or use case: ${edge.description}")
+
       else -> null
     }
   }
@@ -78,7 +135,21 @@ class ArchitectureTest {
     check(classes.get(ROOT + anchors.first()).isController())
     check(classes.none { it.name == javaClass.name })
     val actual = classes.filter { it.name.startsWith(ROOT) }.flatMap(::violations)
-    check(actual.isEmpty()) { actual.sorted().joinToString("\n") }
+    val actualKeys = actual.map { it.key }.toSet()
+    val unexpected = actual.filter { it.key !in legacyViolations }
+    val stale = legacyViolations - actualKeys
+    check(unexpected.isEmpty() && stale.isEmpty()) {
+      buildString {
+        if (unexpected.isNotEmpty()) {
+          appendLine("Unexpected architecture violations:")
+          appendLine(unexpected.sortedBy { it.key }.joinToString("\n"))
+        }
+        if (stale.isNotEmpty()) {
+          appendLine("Stale architecture baseline entries:")
+          appendLine(stale.sorted().joinToString("\n"))
+        }
+      }
+    }
   }
 
   @Test fun rejectsDataAndUiDependenciesInUseCases() {
@@ -86,16 +157,16 @@ class ArchitectureTest {
     val facade = named + "Kt"
     val packaged = ROOT + "domain.usecase.InvalidDependency"
     val fixture = ClassFileImporter().importClasses(Class.forName(named), Class.forName(facade), Class.forName(packaged))
-    assertTrue(violations(fixture.get(named)).any { it.startsWith("ARCH-007") })
+    assertTrue(violations(fixture.get(named)).any { it.code == "ARCH-007" })
     for (name in listOf(named, facade, packaged)) {
-      assertTrue(name, violations(fixture.get(name)).any { it.startsWith("ARCH-008") })
+      assertTrue(name, violations(fixture.get(name)).any { it.code == "ARCH-008" })
     }
   }
 
   @Test fun detectsPersistenceInsideLambda() {
     val fixture = ClassFileImporter().importPackages(javaClass.packageName).filter { it.name.startsWith(InvalidAdapter::class.java.name) }
     val errors = fixture.flatMap(::violations)
-    assertTrue(errors.any { "isMarked" in it && "ARCH-002" in it })
+    assertTrue(errors.any { "isMarked" in it.detail && it.code == "ARCH-002" })
   }
 
   @Test fun distinguishesRetiredPackagesAndDaoAccessFromEntityBinding() {
@@ -104,17 +175,46 @@ class ArchitectureTest {
       DaoAdapter::class.java,
       EntityAdapter::class.java
     )
-    assertTrue(violations(classes.get(ROOT + "features.RetiredPackageFixture")).single().startsWith("ARCH-006"))
-    assertTrue(violations(classes.get(DaoAdapter::class.java)).any { it.startsWith("ARCH-002") })
+    assertTrue(violations(classes.get(ROOT + "features.RetiredPackageFixture")).single().code == "ARCH-006")
+    assertTrue(violations(classes.get(DaoAdapter::class.java)).any { it.code == "ARCH-002" })
     assertTrue(violations(classes.get(EntityAdapter::class.java)).isEmpty())
   }
 
   private class DaoAdapter(val dao: com.absinthe.libchecker.database.LCDao)
   private class EntityAdapter(val item: com.absinthe.libchecker.database.entity.LCItem)
+  private class BackupAdapter(val backup: com.absinthe.libchecker.database.backup.RoomBackup)
 
   @Test fun rejectsJavaViewField() {
     val fixture = ClassFileImporter().importClasses(Class.forName(ROOT + "view.InvalidView"))
-    assertTrue(fixture.flatMap(::violations).any { it.startsWith("ARCH-001") })
+    assertTrue(fixture.flatMap(::violations).any { it.code == "ARCH-001" })
+  }
+
+  @Test fun rejectsDomainDatabaseDependencies() {
+    val classes = ClassFileImporter().importClasses(
+      Class.forName(ROOT + "domain.InvalidDatabaseDependency"),
+      Class.forName(ROOT + "domain.ValidEntityDependency")
+    )
+    assertTrue(violations(classes.get(ROOT + "domain.InvalidDatabaseDependency")).any { it.code == "ARCH-009" })
+    assertTrue(violations(classes.get(ROOT + "domain.ValidEntityDependency")).none { it.code == "ARCH-009" })
+  }
+
+  @Test fun rejectsInfrastructureAndCrossSliceUiDependencies() {
+    val classes = ClassFileImporter().importClasses(
+      Class.forName(ROOT + "utils.InvalidUiDependency"),
+      Class.forName(ROOT + "domain.statistics.InvalidCrossSliceUi")
+    )
+    assertTrue(violations(classes.get(ROOT + "utils.InvalidUiDependency")).any { it.code == "ARCH-010" })
+    assertTrue(violations(classes.get(ROOT + "domain.statistics.InvalidCrossSliceUi")).any { it.code == "ARCH-011" })
+  }
+
+  @Test fun detectsRoomBackupAccessFromController() {
+    val fixture = ClassFileImporter().importClasses(BackupAdapter::class.java)
+    assertTrue(violations(fixture.get(BackupAdapter::class.java)).any { it.code == "ARCH-002" })
+  }
+
+  @Test fun rejectsIoDispatcherInUi() {
+    val fixture = ClassFileImporter().importClasses(Class.forName(ROOT + "domain.about.ui.InvalidIoDispatcher"))
+    assertTrue(violations(fixture.get(ROOT + "domain.about.ui.InvalidIoDispatcher")).any { it.code == "ARCH-012" })
   }
 
   private class InvalidAdapter {

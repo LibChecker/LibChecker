@@ -16,7 +16,6 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.AbilityType
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.DISABLED
 import com.absinthe.libchecker.domain.app.detail.model.EXPORTED
@@ -30,6 +29,7 @@ import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getArchiveSignatures
@@ -55,12 +55,13 @@ private const val LIVE_UPDATE_NOTIFICATION_PERMISSION = "android.permission.POST
 
 class DetailContentResolver(
   private val context: Context,
-  private val installedAppRepository: InstalledAppRepository
+  private val installedAppRepository: InstalledAppRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
   private val nativeReader = DetailNativeLibraryReader(installedAppRepository)
   private val componentReader = DetailComponentReader(installedAppRepository)
 
-  internal fun fresh() = DetailContentResolver(context, installedAppRepository)
+  internal fun fresh() = DetailContentResolver(context, installedAppRepository, ruleCatalog)
 
   fun getNativeLibraries(
     packageInfo: PackageInfo,
@@ -94,7 +95,7 @@ class DetailContentResolver(
     val metadata = nativeReader.getNativeMetadata(packageInfo, apkPreviewInfo, isApkPreview, onIncomplete)
     val nativeLibNames = resolvedItems.map { it.name }
     val rulesByNativeLibName = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_RULE_MATCH) {
-      RulesRepository.getNativeRules(nativeLibNames, source, onIncomplete)
+      ruleCatalog.getNativeRules(nativeLibNames, source, onIncomplete)
     }
     val chipList = resolvedItems.map {
       val rule = rulesByNativeLibName[it.name]
@@ -152,7 +153,7 @@ class DetailContentResolver(
     suspend fun getRuleCached(name: String, @LibType type: Int, regex: Boolean): Rule? {
       val key = "$type:$regex:$name"
       ruleCache[key]?.let { return it.rule }
-      val resolved = RulesRepository.getRule(name, type, regex)
+      val resolved = ruleCatalog.getRule(name, type, regex)
       ruleCache.putIfAbsent(key, RuleBox(resolved))
       return resolved
     }
@@ -261,7 +262,7 @@ class DetailContentResolver(
     }
 
     val chipList = items.mapTo(ArrayList(items.size)) {
-      LibStringItemChip(it, RulesRepository.getRule(it.name, DEX, true))
+      LibStringItemChip(it, ruleCatalog.getRule(it.name, DEX, true))
     }
     if (sortBySizeMode) {
       chipList.sortByDescending { it.item.name }
@@ -403,7 +404,7 @@ class DetailContentResolver(
     }
 
     val chipList = items.mapTo(ArrayList(items.size)) {
-      LibStringItemChip(it, RulesRepository.getRule(it.name, STATIC, false))
+      LibStringItemChip(it, ruleCatalog.getRule(it.name, STATIC, false))
     }
     if (sortBySizeMode) {
       chipList.sortByDescending { it.item.name }

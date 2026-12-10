@@ -9,15 +9,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticAnalysisState
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppStatisticAnalysisBottomSheetView
+import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 class AppStatisticAnalysisBottomSheetDialogFragment : BaseBottomSheetViewDialogFragment<AppStatisticAnalysisBottomSheetView>() {
 
   private val viewModel: DetailViewModel by activityViewModel()
+  private val resolveStatisticIconFile: ResolveStatisticIconFileUseCase by inject()
   private var analysisAllowed = true
 
   override fun initRootView(): AppStatisticAnalysisBottomSheetView {
@@ -27,7 +30,8 @@ class AppStatisticAnalysisBottomSheetDialogFragment : BaseBottomSheetViewDialogF
         AppStatisticRuleDetailsDialog.show(
           requireContext(),
           analysis,
-          viewLifecycleOwner.lifecycleScope
+          viewLifecycleOwner.lifecycleScope,
+          resolveStatisticIconFile
         )
       }
     )

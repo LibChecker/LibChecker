@@ -21,5 +21,5 @@ val appModule = module {
   single<LCDao> { get<LCDatabase>().lcDao() }
   single<RecentVisitsRepository> { LocalRecentVisitsRepository { SPUtils.sp } }
   viewModel { HomeViewModel(get(), get()) }
-  viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get()) }
+  viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get(), get()) }
 }

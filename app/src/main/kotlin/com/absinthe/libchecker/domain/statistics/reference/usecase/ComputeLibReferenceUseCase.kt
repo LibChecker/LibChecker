@@ -18,9 +18,9 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_BUILD_INDEX
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_LOAD_BATCH
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_MATCH_RULES
@@ -39,7 +39,8 @@ import kotlinx.coroutines.isActive
 import timber.log.Timber
 
 class ComputeLibReferenceUseCase(
-  private val installedAppRepository: InstalledAppRepository
+  private val installedAppRepository: InstalledAppRepository,
+  private val ruleCatalog: RuleCatalog
 ) {
 
   suspend fun buildIndex(
@@ -174,7 +175,7 @@ class ComputeLibReferenceUseCase(
       val referredList = entry.packageNames
       val type = entry.type
       if (referredList.size >= config.threshold && libName.isNotBlank()) {
-        val rule = RulesRepository.getReferenceRule(libName, type)
+        val rule = ruleCatalog.getReferenceRule(libName, type)
 
         if (!config.onlyNotMarked || rule == null) {
           refList.add(
@@ -234,7 +235,7 @@ class ComputeLibReferenceUseCase(
           val packageInfo = getPackageInfo(packageName) ?: return
           val list = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled)
           val nativeLibNames = list.map { it.name }
-          val validationResults = RulesRepository.checkNativeLibValidations(
+          val validationResults = ruleCatalog.checkNativeLibValidations(
             source = AnalysisSource.Installed(packageInfo),
             checkCancelled = checkCancelled,
             nativeLibs = nativeLibNames,

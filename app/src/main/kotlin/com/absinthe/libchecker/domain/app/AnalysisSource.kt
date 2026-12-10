@@ -9,7 +9,7 @@ import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 
-internal sealed class AnalysisSource(val info: PackageInfo) {
+sealed class AnalysisSource(val info: PackageInfo) {
   class Installed(info: PackageInfo) : AnalysisSource(info)
   class Archive(info: PackageInfo) : AnalysisSource(info)
   class Preview(info: PackageInfo) : AnalysisSource(info)

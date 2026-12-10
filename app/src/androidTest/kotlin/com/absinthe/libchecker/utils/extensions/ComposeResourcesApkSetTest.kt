@@ -275,7 +275,9 @@ class ComposeResourcesApkSetTest {
     val info = packageInfo(write("base.apk", apk(owner)))
     val valid = write("split_feature.apk", flutterSplit(owner))
     val foreign = write("foreign.apk", flutterSplit("other.app"))
-    fun matches(source: AnalysisSource) = RulesRepository.checkNativeLibValidations(source, listOf("libapp.so")).getValue("libapp.so")
+    fun matches(source: AnalysisSource) = RulesRepository
+      .checkNativeLibValidations(source, listOf("libapp.so"), null, {}, {})
+      .getValue("libapp.so")
 
     info.applicationInfo!!.splitSourceDirs = arrayOf(foreign.path)
     assertFalse(matches(AnalysisSource.Archive(info)))
@@ -594,7 +596,7 @@ class ComposeResourcesApkSetTest {
         error("Archive NativeActivity queried installed package $packageName")
       }
     }
-    val content = DetailContentResolver(context, repository)
+    val content = DetailContentResolver(context, repository, RulesRepository)
     suspend fun nativeLibraryLabels(archive: PackageInfo): List<String> {
       val rows = content.getNativeLibraries(archive, null, isApk = true, isApkPreview = false, abi = ARMV8)
       val chips = content.buildChipList(
