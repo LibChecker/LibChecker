@@ -9,13 +9,22 @@ import android.text.method.TextKeyListener
 import android.view.View
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewbinding.ViewBinding
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.applySystemBarsMargin
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 abstract class BaseActivity<VB : ViewBinding> :
@@ -24,9 +33,10 @@ abstract class BaseActivity<VB : ViewBinding> :
 
   override lateinit var binding: VB
   private var appliedLocale: Locale? = null
+  protected val appearanceSettings: AppearanceSettingsRepository by lazy { GlobalContext.get().get() }
 
   override fun attachBaseContext(newBase: Context) {
-    val locale = GlobalValues.locale
+    val locale = appearanceSettings.currentLocale
     appliedLocale = locale
     Locale.setDefault(locale)
     val configuration = Configuration(newBase.resources.configuration).apply {
@@ -37,6 +47,7 @@ abstract class BaseActivity<VB : ViewBinding> :
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    val appliedAmoledTheme = appearanceSettings.isAmoledTheme
     onApplyUserThemeResource(theme, false)
     if (shouldApplyTranslucentSystemBars()) {
       onApplyTranslucentSystemBars()
@@ -49,12 +60,26 @@ abstract class BaseActivity<VB : ViewBinding> :
     if (shouldApplyTranslucentSystemBars()) {
       onApplyContentWindowInsets()
     }
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        launch {
+          appearanceSettings.appearanceValues.map { it.isAmoledTheme }.distinctUntilChanged().collectLatest { enabled ->
+            if (enabled != appliedAmoledTheme) {
+              // Let the preference thumb settle before freezing the outgoing frame.
+              delay(300)
+              ThemeTransitionController.recreateWithTransition(this@BaseActivity)
+            }
+          }
+        }
+        appearanceSettings.appearanceValues.map { it.isBlurDesign }.distinctUntilChanged().collect(::onBlurDesignChanged)
+      }
+    }
   }
 
   override fun onResume() {
     super.onResume()
     if (OsUtils.atLeastT()) {
-      if (appliedLocale != GlobalValues.locale) {
+      if (appliedLocale != appearanceSettings.currentLocale) {
         recreate()
       }
     }
@@ -95,7 +120,7 @@ abstract class BaseActivity<VB : ViewBinding> :
 
   open fun onApplyUserThemeResource(theme: Resources.Theme, isDecorView: Boolean) {
     theme.applyStyle(
-      resolveUserThemeOverlay(GlobalValues.isAmoledTheme, resources.configuration.uiMode),
+      resolveUserThemeOverlay(appearanceSettings.isAmoledTheme, resources.configuration.uiMode),
       true
     )
   }
@@ -103,6 +128,8 @@ abstract class BaseActivity<VB : ViewBinding> :
   protected fun isBindingInitialized(): Boolean {
     return ::binding.isInitialized
   }
+
+  protected open fun onBlurDesignChanged(enabled: Boolean) = Unit
 
   // TextKeyListener keeps process-wide singletons; release settings callbacks
   // that may otherwise retain a destroyed Activity context.

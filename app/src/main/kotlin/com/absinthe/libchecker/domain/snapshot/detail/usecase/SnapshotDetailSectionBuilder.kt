@@ -15,6 +15,7 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
@@ -45,7 +46,6 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import com.absinthe.libchecker.utils.fromJson
 import com.absinthe.rulesbundle.Rule
 import java.text.NumberFormat
@@ -56,6 +56,7 @@ import kotlinx.coroutines.withContext
 
 class SnapshotDetailSectionBuilder(
   private val context: Context,
+  private val sizes: FileSizeFormatter,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val ruleCatalog: RuleCatalog
 ) {
@@ -316,12 +317,12 @@ class SnapshotDetailSectionBuilder(
       val item = old ?: requireNotNull(new)
       val extra = if (old != null && new != null) {
         buildString {
-          append("${old.size.sizeToString(context)} $ARROW ${new.size.sizeToString(context)}")
+          append("${sizes.format(context, old.size)} $ARROW ${sizes.format(context, new.size)}")
           appendLine()
-          append(formatSnapshotSizeChange(context, new.size - old.size, old.size))
+          append(formatSnapshotSizeChange(context, sizes, new.size - old.size, old.size))
         }
       } else {
-        PackageInfoFormatter.sizeToString(context, item)
+        PackageInfoFormatter.sizeToString(context, sizes, item)
       }
       add(SnapshotDetailItem(item.name, item.name, extra, status, NATIVE))
     }
@@ -390,7 +391,7 @@ class SnapshotDetailSectionBuilder(
           oldEntry = old,
           newEntry = new,
           contentChangedText = context.getString(R.string.snapshot_content_changed),
-          formatSize = { it.sizeToString(context) },
+          formatSize = { sizes.format(context, it) },
           formatClassCount = { count ->
             context.resources.getQuantityString(
               R.plurals.snapshot_dex_classes_count,
@@ -398,7 +399,7 @@ class SnapshotDetailSectionBuilder(
               NumberFormat.getIntegerInstance().format(count)
             )
           },
-          formatSizeDelta = { it.sizeToString(context) }
+          formatSizeDelta = { sizes.format(context, it) }
         )
       } else {
         buildDexExtra(item)
@@ -409,7 +410,7 @@ class SnapshotDetailSectionBuilder(
 
   private fun buildDexExtra(entry: DexEntryInfo): String {
     return buildString {
-      append(entry.size.sizeToString(context))
+      append(sizes.format(context, entry.size))
       appendLine()
       append(
         context.resources.getQuantityString(
@@ -436,11 +437,11 @@ class SnapshotDetailSectionBuilder(
           oldEntry = old,
           newEntry = new,
           contentChangedText = context.getString(R.string.snapshot_content_changed),
-          formatSize = { it.sizeToString(context) },
-          formatSizeDelta = { it.sizeToString(context) }
+          formatSize = { sizes.format(context, it) },
+          formatSizeDelta = { sizes.format(context, it) }
         )
       } else {
-        item.size.sizeToString(context)
+        sizes.format(context, item.size)
       }
       add(SnapshotDetailItem(item.name, buildDexDisplayName(item.name, hasSplitSource), extra, status, DEX))
     }
@@ -457,8 +458,8 @@ class SnapshotDetailSectionBuilder(
       extra = buildSizeChangedExtra(
         oldSize = diffNode.old,
         newSize = newSize,
-        formatSize = { it.sizeToString(context) },
-        formatSizeDelta = { it.sizeToString(context) }
+        formatSize = { sizes.format(context, it) },
+        formatSizeDelta = { sizes.format(context, it) }
       ),
       diffType = CHANGED,
       itemType = DEX

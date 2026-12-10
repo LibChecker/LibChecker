@@ -7,6 +7,7 @@ import android.text.style.RelativeSizeSpan
 import androidx.core.text.buildSpannedString
 import androidx.core.text.scale
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitlePackageSizeData
@@ -14,10 +15,10 @@ import com.absinthe.libchecker.domain.snapshot.detail.model.emphasizeSnapshotDet
 import com.absinthe.libchecker.domain.snapshot.display.buildSnapshotVersionDisplayDiff
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.LCAppUtils
-import com.absinthe.libchecker.utils.extensions.sizeToString
 
 class BuildSnapshotTitleDisplayDataUseCase(
-  private val context: Context
+  private val context: Context,
+  private val sizes: FileSizeFormatter
 ) {
 
   operator fun invoke(request: Request): SnapshotTitleDisplayData {
@@ -74,8 +75,8 @@ class BuildSnapshotTitleDisplayDataUseCase(
     }
 
     val sizeDiff = SnapshotDiffItem.DiffNode(
-      item.packageSizeDiff.old.sizeToString(context),
-      item.packageSizeDiff.new?.sizeToString(context)
+      sizes.format(context, item.packageSizeDiff.old),
+      item.packageSizeDiff.new?.let { sizes.format(context, it) }
     )
     val text = SpannableStringBuilder(
       buildDiffText(sizeDiff, isNewOrDeleted, style)
@@ -87,7 +88,7 @@ class BuildSnapshotTitleDisplayDataUseCase(
         text.append(" ")
         breakStart = text.length
         text.append(if (diffSize > 0) "+" else "")
-        text.append(diffSize.sizeToString(context))
+        text.append(sizes.format(context, diffSize))
       }
     }
     applyPackageSizeBytesScale(text)

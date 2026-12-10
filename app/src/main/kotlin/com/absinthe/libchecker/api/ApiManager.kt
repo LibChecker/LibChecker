@@ -2,7 +2,6 @@ package com.absinthe.libchecker.api
 
 import com.absinthe.libchecker.compat.DnsCompat
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import java.util.concurrent.TimeUnit
@@ -30,20 +29,18 @@ object ApiManager {
   const val ASSETS_REPO_BASE_URL = "https://api.github.com/repos/LibChecker/assets/contents/"
   const val ASSETS_REPO_FALLBACK_BASE_URL = "https://gh.absinthe.life/raw.githubusercontent.com/LibChecker/assets/main/"
 
-  val root
-    get() = when (GlobalValues.repo) {
-      Constants.REPO_GITHUB -> GITHUB_ROOT_URL
-      Constants.REPO_GITLAB -> GITLAB_ROOT_URL
-      else -> GITHUB_ROOT_URL
-    }
+  fun rulesRoot(repository: String) = when (repository) {
+    Constants.REPO_GITHUB -> GITHUB_ROOT_URL
+    Constants.REPO_GITLAB -> GITLAB_ROOT_URL
+    else -> GITHUB_ROOT_URL
+  }
 
-  val rulesRootsInPreferenceOrder: List<String>
-    get() = when (GlobalValues.repo) {
-      Constants.REPO_GITLAB -> listOf(GITLAB_ROOT_URL, GITHUB_ROOT_URL)
-      else -> listOf(GITHUB_ROOT_URL, GITLAB_ROOT_URL)
-    }
+  fun rulesRootsInPreferenceOrder(repository: String): List<String> = when (repository) {
+    Constants.REPO_GITLAB -> listOf(GITLAB_ROOT_URL, GITHUB_ROOT_URL)
+    else -> listOf(GITHUB_ROOT_URL, GITLAB_ROOT_URL)
+  }
 
-  val rulesV5Root get() = root.replace("/v4/", "/rules-data/")
+  fun rulesV5Root(repository: String) = rulesRoot(repository).replace("/v4/", "/rules-data/")
 
   val chartRulesManifestUrl = "${GITHUB_ROOT_URL}chart/cloud/v1/manifest.json"
   val chartRulesBundleUrl = "${GITHUB_ROOT_URL}chart/cloud/v1/chart.bundle"
@@ -77,7 +74,7 @@ object ApiManager {
     Retrofit.Builder()
       .addConverterFactory(MoshiConverterFactory.create(JsonUtil.moshi))
       .client(okHttpClient)
-      .baseUrl(root)
+      .baseUrl(GITHUB_ROOT_URL)
       .build()
   }
 

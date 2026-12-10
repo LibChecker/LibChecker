@@ -2,8 +2,8 @@ package com.absinthe.libchecker.domain.snapshot.detail.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
@@ -24,7 +24,8 @@ internal class SnapshotDetailViewModel(
   private val buildSections: SnapshotDetailSectionBuilder,
   private val apps: AppListRepository,
   private val iconSources: GetSnapshotPackageIconSourcesUseCase,
-  private val settings: SnapshotSettingsRepository
+  private val settings: SnapshotSettingsRepository,
+  private val ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
   private val content = MutableStateFlow<List<SnapshotDetailSection>?>(null)
   val sections = content.asStateFlow()
@@ -44,7 +45,7 @@ internal class SnapshotDetailViewModel(
     sectionJob?.cancel()
     content.value = null
     sectionJob = viewModelScope.launch {
-      GlobalValues.ruleLanguage.collectLatest {
+      ruleSettings.ruleLanguage.collectLatest {
         content.value = buildSections(item, style)
       }
     }

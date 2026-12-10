@@ -1,16 +1,15 @@
 package com.absinthe.libchecker.utils.timber
 
 import android.util.Log
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.utils.Telemetry
 import timber.log.Timber
 
-class ReleaseTree : Timber.DebugTree() {
+class ReleaseTree(private val debugMode: () -> Boolean) : Timber.DebugTree() {
 
   override fun isLoggable(tag: String?, priority: Int): Boolean {
     return (
       !(priority == Log.VERBOSE || priority == Log.DEBUG || priority == Log.INFO) ||
-        GlobalValues.debugMode
+        debugMode()
       )
   }
 

@@ -13,8 +13,8 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.google.android.material.appbar.AppBarLayout
@@ -22,15 +22,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.koin.core.context.GlobalContext
 
 class ListReturnTopInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
   @Test
   fun appbarStartsReturningBeforeListReachesTopInBothDesigns() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val activity = instrumentation.startActivitySync(
       Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     ) as MainActivity
-    val originalBlur = GlobalValues.isBlurDesign
+    val originalBlur = appearanceSettings.isBlurDesign
     try {
       for (blur in listOf(false, true)) {
         instrumentation.runOnMainSync { activity.setBlurDesignEnabled(blur) }

@@ -48,6 +48,30 @@ class SettingsWorkflow(
   private val libReferenceSettingsRepository: LibReferenceSettingsRepository
 ) {
 
+  val appearance get() = appearanceSettingsRepository.appearance
+  val appearanceValues get() = appearanceSettingsRepository.appearanceValues
+  val legacySnapshotDetail get() = snapshotSettingsRepository.legacyDetail
+
+  fun setLegacySnapshotDetail(enabled: Boolean) {
+    snapshotSettingsRepository.setLegacyDetail(enabled)
+  }
+
+  fun setAmoledTheme(enabled: Boolean) {
+    appearanceSettingsRepository.isAmoledTheme = enabled
+  }
+
+  fun setBlurDesign(enabled: Boolean) {
+    appearanceSettingsRepository.isBlurDesign = enabled
+  }
+
+  fun setFloatingNavBar(enabled: Boolean) {
+    appearanceSettingsRepository.isFloatingNavBar = enabled
+  }
+
+  fun setColorfulRuleIcon(enabled: Boolean) {
+    appearanceSettingsRepository.colorfulRuleIcon = enabled
+  }
+
   suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
     return runCatching {
       appUpdateRepository.requestUpdateInfo(channel)

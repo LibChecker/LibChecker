@@ -23,13 +23,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.buildLibReferenceMenuBottomSheetState
+import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceMenuBSDFragment
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
@@ -42,6 +42,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class LibReferenceTreemapInstrumentedTest {
@@ -453,8 +454,8 @@ class LibReferenceTreemapInstrumentedTest {
 
   @Test
   fun realPageSwitchesSearchesAndKeepsListPosition() {
-    val hintWasShown = GlobalValues.libReferencePinchHintShown
-    GlobalValues.libReferencePinchHintShown = true
+    val hintWasShown = GlobalContext.get().get<LibReferenceSettingsRepository>().pinchHintShown
+    GlobalContext.get().get<LibReferenceSettingsRepository>().pinchHintShown = true
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val activity = instrumentation.startActivitySync(
       Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -623,7 +624,7 @@ class LibReferenceTreemapInstrumentedTest {
       }
     } finally {
       instrumentation.runOnMainSync { activity.finish() }
-      GlobalValues.libReferencePinchHintShown = hintWasShown
+      GlobalContext.get().get<LibReferenceSettingsRepository>().pinchHintShown = hintWasShown
     }
   }
 

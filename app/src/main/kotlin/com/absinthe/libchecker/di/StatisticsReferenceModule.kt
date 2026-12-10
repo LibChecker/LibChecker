@@ -16,7 +16,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val statisticsReferenceModule = module {
-  single<LibReferenceSettingsRepository> { GlobalLibReferenceSettingsRepository() }
+  single<LibReferenceSettingsRepository> { GlobalLibReferenceSettingsRepository(get()) }
   single<PermissionLabelResolver> { AndroidPermissionLabelResolver(androidContext().packageManager) }
 
   factory { ComputeLibReferenceUseCase(get(), get()) }
@@ -35,7 +35,8 @@ val statisticsReferenceModule = module {
       getLibReferenceAppsUseCase = get(),
       buildLibReferenceDetailDialogRequestUseCase = get(),
       libReferenceSettingsRepository = get(),
-      libReferenceComputationControllerFactory = get()
+      libReferenceComputationControllerFactory = get(),
+      ruleSettings = get()
     )
   }
 }

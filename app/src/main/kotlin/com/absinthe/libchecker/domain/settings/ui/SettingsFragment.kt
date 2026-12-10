@@ -14,7 +14,6 @@ import androidx.preference.TwoStatePreference
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
@@ -193,7 +192,7 @@ class SettingsFragment : BaseSettingsFragment() {
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.WRAP_CONTENT
       )
-      token = GlobalValues.githubApiToken
+      token = settingsViewModel.githubApiToken
     }
     val container = FrameLayout(requireContext()).apply {
       setPadding(24.dp, 8.dp, 24.dp, 0)
@@ -205,16 +204,16 @@ class SettingsFragment : BaseSettingsFragment() {
       .setMessage(R.string.settings_github_token_dialog_message)
       .setView(container)
       .setPositiveButton(android.R.string.ok) { _, _ ->
-        GlobalValues.githubApiToken = tokenTextField.token
+        settingsViewModel.githubApiToken = tokenTextField.token
         updateGitHubTokenPreference(preference)
         recordPreferenceEvent(
           Constants.PREF_GITHUB_API_TOKEN,
-          GlobalValues.githubApiToken.isNotEmpty()
+          settingsViewModel.githubApiToken.isNotEmpty()
         )
       }
       .setNegativeButton(android.R.string.cancel, null)
       .setNeutralButton(R.string.settings_github_token_clear) { _, _ ->
-        GlobalValues.githubApiToken = String()
+        settingsViewModel.githubApiToken = String()
         updateGitHubTokenPreference(preference)
         recordPreferenceEvent(Constants.PREF_GITHUB_API_TOKEN, false)
       }
@@ -224,7 +223,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
   private fun updateGitHubTokenPreference(preference: Preference) {
     preference.summary = getString(
-      if (GlobalValues.githubApiToken.isBlank()) {
+      if (settingsViewModel.githubApiToken.isBlank()) {
         R.string.settings_github_token_summary_not_set
       } else {
         R.string.settings_github_token_summary_set

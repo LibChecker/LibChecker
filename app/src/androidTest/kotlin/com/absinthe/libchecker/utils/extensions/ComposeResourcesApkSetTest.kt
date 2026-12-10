@@ -484,7 +484,7 @@ class ComposeResourcesApkSetTest {
     val koin = GlobalContext.get()
     val features = koin.get<GetAppDetailFeaturesUseCase>()(archive, cachedFeatures = -1, isApk = true)
     assertTrue(features.features.any { it.featureType == Features.XPOSED_MODULE })
-    val resolver = DetailAppInfoResolver(context, owner, koin.get(), koin.get(), koin.get()) { _, _ ->
+    val resolver = DetailAppInfoResolver(context, koin.get(), owner, koin.get(), koin.get(), koin.get()) { _, _ ->
       error("Archive module queried installed settings")
     }
     val module = checkNotNull(resolver.getXposedModuleInfo(archive, isApk = true))
@@ -596,7 +596,7 @@ class ComposeResourcesApkSetTest {
         error("Archive NativeActivity queried installed package $packageName")
       }
     }
-    val content = DetailContentResolver(context, repository, RulesRepository)
+    val content = DetailContentResolver(context, org.koin.core.context.GlobalContext.get().get(), repository, RulesRepository)
     suspend fun nativeLibraryLabels(archive: PackageInfo): List<String> {
       val rows = content.getNativeLibraries(archive, null, isApk = true, isApkPreview = false, abi = ARMV8)
       val chips = content.buildChipList(

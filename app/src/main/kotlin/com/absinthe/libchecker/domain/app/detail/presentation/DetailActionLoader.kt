@@ -40,6 +40,7 @@ import com.absinthe.libchecker.domain.app.detail.model.XposedInfoBottomSheetDisp
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.detail.related.buildRelatedAppDisplayData
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.File
@@ -50,6 +51,7 @@ import kotlinx.coroutines.withContext
 
 class DetailActionLoader(
   private val context: Context,
+  private val sizes: FileSizeFormatter,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val installedAppRepository: InstalledAppRepository,
   private val getAppDetailPackageSize: GetAppDetailPackageSizeUseCase,
@@ -61,7 +63,7 @@ class DetailActionLoader(
 ) {
   suspend fun getAppBundleItems(packageInfo: PackageInfo, packageState: DetailPackageState): AppBundleDisplayData {
     val size = getAppDetailPackageSize(packageInfo, packageState.apkPreviewInfo, packageState.isApkPreview, isApk = packageState.isApk)
-    return withContext(Dispatchers.Default) { buildAppBundleItemDisplayData(context, size) }
+    return withContext(Dispatchers.Default) { buildAppBundleItemDisplayData(context, size, sizes) }
   }
 
   suspend fun getAppInfoBottomSheetState(packageName: String?): AppInfoBottomSheetState.Content {

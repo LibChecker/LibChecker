@@ -8,10 +8,12 @@ import com.absinthe.libchecker.domain.rules.CloudRulesDownloadRequest
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesVersionInfo
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 
 class AndroidCloudRulesRepository(
   context: Context,
-  request: CloudRuleBundleRequest? = null
+  request: CloudRuleBundleRequest? = null,
+  private val settings: RuleSettingsRepository = GlobalRuleSettingsRepository()
 ) : CloudRulesRepository {
 
   private val appContext = context.applicationContext
@@ -23,7 +25,7 @@ class AndroidCloudRulesRepository(
 
   override suspend fun getVersionInfo(): CloudRulesVersionInfo? {
     manifest = null
-    val remote = request.requestV5Manifest()?.also { it.androidArtifact() } ?: return null
+    val remote = request.requestV5Manifest(ApiManager.rulesV5Root(settings.remoteRepository) + "manifest.json")?.also { it.androidArtifact() } ?: return null
     manifest = remote
     return CloudRulesVersionInfo(getLocalVersion(), remote.dataVersion)
   }
@@ -31,7 +33,7 @@ class AndroidCloudRulesRepository(
   override fun getDownloadRequest(): CloudRulesDownloadRequest {
     val selected = checkNotNull(manifest)
     return CloudRulesDownloadRequest(
-      url = ApiManager.rulesV5Root + selected.androidArtifact().path,
+      url = ApiManager.rulesV5Root(settings.remoteRepository) + selected.androidArtifact().path,
       destination = RulesRepository.getDownloadFile(appContext),
       manifest = selected
     )

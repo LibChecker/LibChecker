@@ -33,8 +33,13 @@ COMMON = (
     "database.SnapshotRepositoryInstrumentedTest#backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports",
     "database.SnapshotIndexMigrationInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",
+    "data.SettingsRepositoriesInstrumentedTest",
+    "data.DisplayPreferencesInstrumentedTest",
+    "data.rules.RuleLanguageInstrumentedTest",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#ordinaryApkKeepsCompareWithInstalledApp",
     "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#appearanceSurvivesRecreationAndReturnsToTheSameSettingsPosition",
+    "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#amoledRepositoryWriteRecreatesAndRetainsAppearancePage",
+    "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#concurrentWindowThemeRequestsRecreateBothActivities",
 )
 
 
@@ -45,6 +50,8 @@ def selectors(api):
         suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")
     if api >= 31:
         suites.append("utils.extensions.ComposeResourcesApkSetTest")
+    if api >= 33:
+        suites.append("domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation")
     if api >= 36:
         suites.append("appfunctions.AppFunctionQueriesTest")
     if api >= 37:

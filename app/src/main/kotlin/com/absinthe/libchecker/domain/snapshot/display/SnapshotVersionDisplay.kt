@@ -1,20 +1,21 @@
 package com.absinthe.libchecker.domain.snapshot.display
 
 import android.content.Context
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.util.Locale
 import kotlin.math.abs
 
 internal fun formatSnapshotSizeChange(
   context: Context,
+  sizes: FileSizeFormatter,
   diffSize: Long,
   oldSize: Long
 ): String = buildString {
   if (diffSize > 0) {
     append("+")
   }
-  append(diffSize.sizeToString(context))
+  append(sizes.format(context, diffSize))
   append(", ")
   if (diffSize > 0) {
     append("+")

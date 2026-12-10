@@ -23,7 +23,7 @@ class DetailAppInfoResolverInstrumentedTest {
     val installedApps = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
       override fun getPermissions(packageName: String) = listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
-    val resolver = DetailAppInfoResolver(context, context.packageName, installedApps, koin.get(), koin.get()) { intent, _ ->
+    val resolver = DetailAppInfoResolver(context, koin.get(), context.packageName, installedApps, koin.get(), koin.get()) { intent, _ ->
       when {
         intent.action == Intent.ACTION_GET_CONTENT && intent.`package` == "restricted" -> throw SecurityException("check isProfile")
         intent.action == Intent.ACTION_GET_CONTENT -> listOf(handler("files"))

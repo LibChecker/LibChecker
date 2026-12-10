@@ -9,7 +9,6 @@ import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemResolver
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetState
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDisplay
@@ -53,7 +52,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
     return LibDetailBottomSheetView(
       context = requireContext(),
       onLocaleSelected = { locale ->
-        GlobalValues.preferredRuleLanguage = locale
+        viewModel.selectRuleLanguage(locale)
       },
       onInsightExpansionAnimationStateChange = ::setExternalHeightAnimationRunning
     )
@@ -102,7 +101,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
               type = type,
               regexName = regexName,
               isValidLib = isValidLib,
-              preferredLocale = GlobalValues.preferredRuleLanguage
+              preferredLocale = viewModel.preferredRuleLanguage
             )
           }
           val header = headerDeferred.await()

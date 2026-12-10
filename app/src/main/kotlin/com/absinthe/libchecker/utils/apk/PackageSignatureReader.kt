@@ -11,8 +11,8 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.compat.PackageManagerCompat
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.md5
 import com.absinthe.libchecker.utils.extensions.sha1
@@ -23,6 +23,7 @@ import java.security.interfaces.DSAPublicKey
 import java.security.interfaces.RSAPublicKey
 import java.text.DateFormat
 import javax.security.cert.X509Certificate
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 object PackageSignatureReader {
@@ -116,7 +117,7 @@ object PackageSignatureReader {
   private fun SigningInfo.signerCertificates(): Array<Signature>? = if (hasMultipleSigners()) apkContentsSigners else signingCertificateHistory
 
   private fun formatSignatures(context: Context, signers: Array<Signature>?, schemes: List<String>): Sequence<LibStringItem> {
-    val locale = GlobalValues.locale
+    val locale = GlobalContext.get().get<AppearanceSettingsRepository>().currentLocale
     val localedContext = context.createConfigurationContext(
       Configuration(context.resources.configuration).apply {
         setLocale(locale)

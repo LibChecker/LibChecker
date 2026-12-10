@@ -68,14 +68,14 @@ class MissingPackageMetadataInstrumentedTest {
     Timber.plant(tree)
     try {
       val info = PackageInfo().apply { packageName = "test.missing.package" }
-      val missing = DetailContentResolver(context, repository, RulesRepository).getSignatureChips(info, false)
+      val missing = DetailContentResolver(context, org.koin.core.context.GlobalContext.get().get(), repository, RulesRepository).getSignatureChips(info, false)
       assertTrue(missing.items.isEmpty())
       assertTrue(missing.verificationUnavailable)
       assertEquals(1, lookups)
       assertTrue("Missing packages must not be reported as exceptions: $errors", errors.isEmpty())
       val actual = checkNotNull(installed.getPackageInfo(context.packageName))
       assertTrue(
-        DetailContentResolver(context, installed, RulesRepository).getSignatureChips(actual, false).items.isNotEmpty()
+        DetailContentResolver(context, org.koin.core.context.GlobalContext.get().get(), installed, RulesRepository).getSignatureChips(actual, false).items.isNotEmpty()
       )
     } finally {
       Timber.uproot(tree)
@@ -88,7 +88,7 @@ class MissingPackageMetadataInstrumentedTest {
     val tree = errorTree(errors)
     Timber.plant(tree)
     try {
-      val resolver = DetailContentResolver(context, installed, RulesRepository)
+      val resolver = DetailContentResolver(context, org.koin.core.context.GlobalContext.get().get(), installed, RulesRepository)
       val missingArchives = listOf(
         PackageInfo(),
         PackageInfo().apply { applicationInfo = ApplicationInfo() },

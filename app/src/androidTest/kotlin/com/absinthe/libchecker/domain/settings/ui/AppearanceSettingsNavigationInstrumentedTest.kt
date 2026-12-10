@@ -2,8 +2,10 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.View
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -11,15 +13,20 @@ import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.ui.base.ThemeTransitionController
+import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
+import com.absinthe.libchecker.view.app.FloatingNavigationBar
 import com.google.android.material.navigation.NavigationBarView
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,14 +34,122 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.androidx.viewmodel.ext.android.getViewModel
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class AppearanceSettingsNavigationInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
+  @Test
+  fun concurrentWindowThemeRequestsRecreateBothActivities() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    var monitor = instrumentation.addMonitor(TrackActivity::class.java.name, null, false)
+    var track: TrackActivity? = null
+    try {
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        lateinit var originalHome: MainActivity
+        scenario.onActivity { activity ->
+          originalHome = activity
+          activity.startActivity(Intent(activity, TrackActivity::class.java))
+        }
+        val originalTrack = instrumentation.waitForMonitorWithTimeout(monitor, 10_000L) as TrackActivity
+        track = originalTrack
+        instrumentation.waitForIdleSync()
+        monitor = instrumentation.addMonitor(TrackActivity::class.java.name, null, false)
+        instrumentation.runOnMainSync {
+          assertTrue("The animated window must be laid out", originalTrack.window.decorView.width > 0)
+          // Deliver both requests in one main-loop turn, before PixelCopy can finish the first.
+          // This exercises the multi-window collision without requiring a large-screen device.
+          ThemeTransitionController.recreateWithTransition(originalTrack)
+          ThemeTransitionController.recreateWithTransition(originalHome)
+        }
+        val recreatedTrack = instrumentation.waitForMonitorWithTimeout(monitor, 10_000L) as? TrackActivity
+        assertNotNull("The animated window did not recreate", recreatedTrack)
+        assertNotSame(originalTrack, recreatedTrack)
+        track = recreatedTrack
+        instrumentation.runOnMainSync { recreatedTrack?.finish() }
+        scenario.await { it.lifecycle.currentState == Lifecycle.State.RESUMED }
+        scenario.onActivity {
+          assertNotSame("The other window's theme request was dropped", originalHome, it)
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync { track?.finish() }
+      instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  @Test
+  fun amoledRepositoryWriteRecreatesAndRetainsAppearancePage() {
+    val original = appearanceSettings.isAmoledTheme
+    val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+      .setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+    try {
+      ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        var identity = 0
+        scenario.await { it.currentSettings() is SettingsFragment }
+        scenario.onActivity {
+          identity = System.identityHashCode(it)
+          it.settingsContainer().openAppearance()
+        }
+        scenario.await { it.currentSettings() is AppearanceSettingsFragment }
+        scenario.onActivity { appearanceSettings.isAmoledTheme = !original }
+        scenario.await {
+          System.identityHashCode(it) != identity && it.currentSettings() is AppearanceSettingsFragment &&
+            it.currentSettings()?.findPreference<TwoStatePreference>(Constants.PREF_AMOLED_THEME)?.isChecked == !original
+        }
+      }
+    } finally {
+      appearanceSettings.isAmoledTheme = original
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 33)
+  fun repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation() {
+    val original = appearanceSettings.appearance
+    val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
+      .setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+    try {
+      ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        var identity = 0
+        scenario.await { it.currentSettings() is SettingsFragment }
+        scenario.onActivity {
+          identity = System.identityHashCode(it)
+          it.settingsContainer().openAppearance()
+        }
+        scenario.await { it.currentSettings() is AppearanceSettingsFragment }
+        fun matches(activity: MainActivity, blur: Boolean, floating: Boolean): Boolean {
+          val settings = activity.currentSettings() ?: return false
+          return settings.findPreference<TwoStatePreference>(Constants.PREF_BLUR_DESIGN)?.isChecked == blur &&
+            settings.findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR)?.isChecked == floating &&
+            (activity.findViewById<View>(R.id.container) as? BlurCoordinatorLayout)?.blurEnabled == blur &&
+            (activity.binding.navView as FloatingNavigationBar).isFloating == floating
+        }
+        scenario.onActivity {
+          appearanceSettings.isBlurDesign = !original.isBlurDesign
+          appearanceSettings.isFloatingNavBar = !original.isFloatingNavBar
+        }
+        scenario.await { matches(it, !original.isBlurDesign, !original.isFloatingNavBar) }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        appearanceSettings.isBlurDesign = original.isBlurDesign
+        appearanceSettings.isFloatingNavBar = original.isFloatingNavBar
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        scenario.await { matches(it, original.isBlurDesign, original.isFloatingNavBar) }
+        scenario.onActivity { assertEquals(identity, System.identityHashCode(it)) }
+      }
+    } finally {
+      appearanceSettings.isBlurDesign = original.isBlurDesign
+      appearanceSettings.isFloatingNavBar = original.isFloatingNavBar
+    }
+  }
+
   @Test
   fun appearanceSurvivesRecreationAndReturnsToTheSameSettingsPosition() {
     val intent = Intent(InstrumentationRegistry.getInstrumentation().targetContext, MainActivity::class.java)
@@ -69,7 +184,7 @@ class AppearanceSettingsNavigationInstrumentedTest {
         assertNotNull(activity.findViewById<Toolbar>(R.id.toolbar).navigationIcon)
       }
 
-      val original = GlobalValues.isFloatingNavBar
+      val original = appearanceSettings.isFloatingNavBar
       try {
         scenario.onActivity { activity ->
           val preference = requireNotNull(activity.currentSettings()?.findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR))
@@ -81,12 +196,12 @@ class AppearanceSettingsNavigationInstrumentedTest {
         scenario.onActivity { activity ->
           val preference = requireNotNull(activity.currentSettings()?.findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR))
           assertEquals(!original, preference.isChecked)
-          assertEquals(!original, GlobalValues.isFloatingNavBar)
+          assertEquals(!original, appearanceSettings.isFloatingNavBar)
           assertTrue(preference.callChangeListener(original))
           preference.isChecked = original
         }
       } finally {
-        GlobalValues.isFloatingNavBar = original
+        appearanceSettings.isFloatingNavBar = original
       }
       scenario.onActivity { activity ->
         assertNotNull(activity.findViewById<Toolbar>(R.id.toolbar).navigationIcon)

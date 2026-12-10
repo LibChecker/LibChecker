@@ -15,6 +15,7 @@ import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
 import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -24,7 +25,6 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
 import com.absinthe.libchecker.utils.extensions.getVersionString
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +35,7 @@ import timber.log.Timber
 
 class DetailPresentationLoader(
   private val context: Context,
+  private val sizes: FileSizeFormatter,
   private val installedAppRepository: InstalledAppRepository,
   private val getAppDetailPackageSize: GetAppDetailPackageSizeUseCase,
   private val getAppDetailFeaturesUseCase: GetAppDetailFeaturesUseCase,
@@ -84,7 +85,7 @@ class DetailPresentationLoader(
         targetSdkInfo = AndroidVersions.formatSdkInfo(targetSdkVersion, showAndroidVersion),
         minSdkInfo = AndroidVersions.formatSdkInfo(minSdkVersion, showAndroidVersion),
         compileSdkInfo = AndroidVersions.formatSdkInfo(compileSdkVersion, showAndroidVersion),
-        sizeInfo = packageSize.totalSize.sizeToString(context, showBytes = false),
+        sizeInfo = sizes.format(context, packageSize.totalSize, showBytes = false),
         hasSplits = packageSize.hasSplits,
         sharedUserId = packageInfo.sharedUserId
       )

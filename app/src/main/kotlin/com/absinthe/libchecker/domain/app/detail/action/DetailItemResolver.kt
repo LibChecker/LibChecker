@@ -14,10 +14,8 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoItemDisplay
@@ -92,12 +90,6 @@ class DetailItemResolver(
   }
 
   private suspend fun LibDetailBean.getRepoUpdatedTime(): String? {
-    if (!GlobalValues.isGitHubReachable &&
-      GlobalValues.githubApiAuthorizationHeaderFor(ApiManager.GITHUB_API_REPO_INFO) == null
-    ) {
-      return null
-    }
-
     val sourceLink = data.firstOrNull()?.data?.source_link.orEmpty()
     if (!sourceLink.startsWith(URLManager.GITHUB_HOST)) {
       return null

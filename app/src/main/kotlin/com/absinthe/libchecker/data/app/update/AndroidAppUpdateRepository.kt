@@ -12,11 +12,11 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.api.request.GetAppUpdateRequest
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
+import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonEncodingException
 import java.io.File
@@ -31,6 +31,7 @@ import retrofit2.HttpException
 
 class AndroidAppUpdateRepository(
   private val context: Context,
+  private val credentials: GitHubCredentialsRepository,
   packageInstaller: PackageInstaller? = null,
   request: GetAppUpdateRequest? = null,
   okHttpClient: OkHttpClient? = null,
@@ -42,7 +43,7 @@ class AndroidAppUpdateRepository(
 
   override suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
     val requestValue = channel.requestValue
-    val authorization = GlobalValues.githubApiAuthorizationHeaderFor(ApiManager.ASSETS_REPO_BASE_URL)
+    val authorization = credentials.authorizationHeaderFor(ApiManager.ASSETS_REPO_BASE_URL)
     return runCatching {
       request.requestAppUpdateInfo(requestValue, authorization)
     }.getOrElse { e ->

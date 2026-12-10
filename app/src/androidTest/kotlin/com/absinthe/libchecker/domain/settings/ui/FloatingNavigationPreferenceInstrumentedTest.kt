@@ -16,8 +16,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.FLOATING_NAV_CORNER_SMOOTHING
 import com.absinthe.libchecker.view.app.FloatingNavigationBar
@@ -33,9 +33,12 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class FloatingNavigationPreferenceInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
   @Test
   fun settingsIsCreatedOnDemandAndVisibleOnFirstSelection() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -134,11 +137,11 @@ class FloatingNavigationPreferenceInstrumentedTest {
   fun pressingAnotherTabMovesAndShrinksBeforeReleaseAndCancelRestoresSelection() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-    val originalFloatingNavigation = GlobalValues.isFloatingNavBar
+    val originalFloatingNavigation = appearanceSettings.isFloatingNavBar
     var activity: MainActivity? = null
     try {
       assertTrue(instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0))
-      GlobalValues.isFloatingNavBar = true
+      appearanceSettings.isFloatingNavBar = true
       instrumentation.targetContext.startActivity(
         Intent(instrumentation.targetContext, MainActivity::class.java)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -195,7 +198,7 @@ class FloatingNavigationPreferenceInstrumentedTest {
       assertTrue(waitUntil(instrumentation) { navView.selectedItemId == R.id.navigation_settings && thumb.translationX > originalTranslation + 20f && kotlin.math.abs(thumb.scaleX - 1f) < 0.01f })
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
-      GlobalValues.isFloatingNavBar = originalFloatingNavigation
+      appearanceSettings.isFloatingNavBar = originalFloatingNavigation
       instrumentation.removeMonitor(monitor)
       instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
@@ -205,11 +208,11 @@ class FloatingNavigationPreferenceInstrumentedTest {
   fun attachedGeometryMatchesSelectedSettingsIndicator() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-    val originalFloatingNavigation = GlobalValues.isFloatingNavBar
+    val originalFloatingNavigation = appearanceSettings.isFloatingNavBar
     var activity: MainActivity? = null
     try {
       assertTrue(instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0))
-      GlobalValues.isFloatingNavBar = false
+      appearanceSettings.isFloatingNavBar = false
       instrumentation.targetContext.startActivity(
         Intent(instrumentation.targetContext, MainActivity::class.java)
           .setAction(Intent.ACTION_APPLICATION_PREFERENCES)
@@ -243,7 +246,7 @@ class FloatingNavigationPreferenceInstrumentedTest {
       assertEquals("Captured geometry did not use the selected indicator", selectedTop, capturedTop, 1f)
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
-      GlobalValues.isFloatingNavBar = originalFloatingNavigation
+      appearanceSettings.isFloatingNavBar = originalFloatingNavigation
       instrumentation.removeMonitor(monitor)
       instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
@@ -253,11 +256,11 @@ class FloatingNavigationPreferenceInstrumentedTest {
   fun persistedFloatingNavigationCapturesAttachedIndicatorBeforeFirstDisable() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-    val originalFloatingNavigation = GlobalValues.isFloatingNavBar
+    val originalFloatingNavigation = appearanceSettings.isFloatingNavBar
     var activity: MainActivity? = null
     try {
       assertTrue(instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0))
-      GlobalValues.isFloatingNavBar = true
+      appearanceSettings.isFloatingNavBar = true
       instrumentation.targetContext.startActivity(
         Intent(instrumentation.targetContext, MainActivity::class.java)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -286,7 +289,7 @@ class FloatingNavigationPreferenceInstrumentedTest {
       assertEquals(attachedTop, capturedTop, 1f)
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
-      GlobalValues.isFloatingNavBar = originalFloatingNavigation
+      appearanceSettings.isFloatingNavBar = originalFloatingNavigation
       instrumentation.removeMonitor(monitor)
       instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
@@ -296,8 +299,8 @@ class FloatingNavigationPreferenceInstrumentedTest {
   fun appbarLiftStateSurvivesAppearanceLayoutChanges() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-    val originalBlur = GlobalValues.isBlurDesign
-    val originalFloating = GlobalValues.isFloatingNavBar
+    val originalBlur = appearanceSettings.isBlurDesign
+    val originalFloating = appearanceSettings.isFloatingNavBar
     var activity: MainActivity? = null
     try {
       assertTrue(instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_90))
@@ -399,8 +402,8 @@ class FloatingNavigationPreferenceInstrumentedTest {
       )
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
-      GlobalValues.isBlurDesign = originalBlur
-      GlobalValues.isFloatingNavBar = originalFloating
+      appearanceSettings.isBlurDesign = originalBlur
+      appearanceSettings.isFloatingNavBar = originalFloating
       instrumentation.removeMonitor(monitor)
       instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
@@ -613,6 +616,7 @@ class FloatingNavigationPreferenceInstrumentedTest {
   }
 
   private fun Fragment.findSettingsFragment(): BaseSettingsFragment? {
+    if (!isAdded) return null
     if (this is BaseSettingsFragment && view != null) return this
     return childFragmentManager.fragments.firstNotNullOfOrNull { it.findSettingsFragment() }
   }

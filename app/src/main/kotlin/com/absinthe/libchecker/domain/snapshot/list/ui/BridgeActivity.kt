@@ -2,8 +2,8 @@ package com.absinthe.libchecker.domain.snapshot.list.ui
 
 import android.app.Activity
 import android.os.Bundle
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.LCUris
+import com.absinthe.libchecker.domain.snapshot.SnapshotBridgeAuthorization
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.services.ShootService
@@ -11,6 +11,7 @@ import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 class BridgeActivity : Activity() {
+  private val authorization: SnapshotBridgeAuthorization by inject()
   private val selection: SnapshotSelection by inject()
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,7 +26,7 @@ class BridgeActivity : Activity() {
       if (action == LCUris.Bridge.ACTION_SHOOT) {
         val authority = uri.getQueryParameter(LCUris.Bridge.PARAM_AUTHORITY)?.toIntOrNull() ?: return@let
 
-        if (authority == GlobalValues.generateAuthKey()) {
+        if (authority == authorization.key()) {
           val dropPrevious = uri.getQueryParameter(LCUris.Bridge.PARAM_DROP_PREVIOUS)?.toBoolean() == true
 
           ShootService.request(this, if (dropPrevious) SnapshotWrites.target(selection.getCurrentTimestamp()) else null)

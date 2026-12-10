@@ -21,8 +21,6 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.withClip
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.app.SystemServices
-import com.absinthe.libchecker.constant.GlobalValues
-import com.absinthe.libchecker.domain.settings.appearance.NightModeResolver
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libraries.utils.utils.UiUtils
@@ -46,10 +44,6 @@ object UiUtils {
     val b = range.random()
 
     return Color.rgb(r, g, b)
-  }
-
-  fun getNightMode(): Int {
-    return NightModeResolver.resolve(GlobalValues.darkMode)
   }
 
   fun isSoftInputOpen(): Boolean {

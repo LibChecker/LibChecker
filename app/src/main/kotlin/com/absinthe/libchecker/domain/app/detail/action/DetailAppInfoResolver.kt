@@ -27,6 +27,7 @@ import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailExtraInfoDis
 import com.absinthe.libchecker.domain.app.detail.model.OverlayTargetPackageDisplay
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.domain.app.list.related.RelatedAppListItem
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.FileUtils
@@ -37,7 +38,6 @@ import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersionString
 import com.absinthe.libchecker.utils.extensions.getTargetApiString
 import com.absinthe.libchecker.utils.extensions.getVersionString
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import dev.rikka.tools.refine.Refine
 import java.io.File
 import java.text.DateFormat
@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 
 class DetailAppInfoResolver(
   private val context: Context,
+  private val sizes: FileSizeFormatter,
   private val ownPackageName: String,
   private val installedAppRepository: InstalledAppRepository,
   private val appListRepository: AppListRepository,
@@ -180,8 +181,7 @@ class DetailAppInfoResolver(
           targetSdkInfo = packageInfo.getTargetApiString(),
           minSdkInfo = applicationInfo.minSdkVersion.toString(),
           compileSdkInfo = packageInfo.getCompileSdkVersionString(),
-          sizeInfo = FileUtils.getFileSize(applicationInfo.sourceDir)
-            .sizeToString(context, showBytes = false)
+          sizeInfo = sizes.format(context, FileUtils.getFileSize(applicationInfo.sourceDir), showBytes = false)
         ),
         targetPackageName = Refine.unsafeCast<PackageInfoHidden>(packageInfo).overlayTarget
       )

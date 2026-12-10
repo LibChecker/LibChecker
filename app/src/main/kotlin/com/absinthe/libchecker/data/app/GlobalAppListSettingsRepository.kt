@@ -1,8 +1,9 @@
 package com.absinthe.libchecker.data.app
 
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 
-class GlobalAppListSettingsRepository : AppListSettingsRepository {
+class GlobalAppListSettingsRepository(private val appearance: AppearanceSettingsRepository) : AppListSettingsRepository {
   override val displayOptions: Int
     get() = DisplayPreferences.options.value
 
@@ -10,7 +11,7 @@ class GlobalAppListSettingsRepository : AppListSettingsRepository {
     get() = DisplayPreferences.itemOptions.value
 
   override val colorfulRuleIcon: Boolean
-    get() = DisplayPreferences.colorfulIcon.value
+    get() = appearance.colorfulRuleIcon
 
   override val displayOptionsValues = DisplayPreferences.options.values
   override val itemDisplayOptionsValues = DisplayPreferences.itemOptions.values

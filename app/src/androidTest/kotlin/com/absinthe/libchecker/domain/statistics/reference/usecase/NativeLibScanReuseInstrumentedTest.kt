@@ -196,6 +196,7 @@ class NativeLibScanReuseInstrumentedTest {
     org.junit.Assume.assumeNotNull(target)
     val resolver = DetailContentResolver(
       InstrumentationRegistry.getInstrumentation().targetContext,
+      GlobalContext.get().get(),
       repository,
       RulesRepository
     )

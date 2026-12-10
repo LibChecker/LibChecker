@@ -3,15 +3,17 @@ package com.absinthe.libchecker.domain.home.ui
 import android.view.View
 import android.view.ViewGroup
 import androidx.coordinatorlayout.widget.CoordinatorLayout
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.databinding.ActivityMainBinding
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettings
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.InvalidatingHideBottomViewOnScrollBehavior
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 
-internal class HomeAppearanceController(private val binding: ActivityMainBinding) {
+internal class HomeAppearanceController(private val binding: ActivityMainBinding, initial: AppearanceSettings) {
+  private var appliedBlur = initial.isBlurDesign
+  private var appliedFloating = initial.isFloatingNavBar
   var imeController: HomeImeAnimationController? = null
     private set
   private var blurContainer: BlurCoordinatorLayout? = null
@@ -21,6 +23,7 @@ internal class HomeAppearanceController(private val binding: ActivityMainBinding
   val appBar = HomeAppBarController(binding) { blurContainer }
   val navigation = HomeFloatingNavigationController(
     binding,
+    initiallyFloating = initial.isFloatingNavBar,
     backdrop = { blurContainer },
     refreshIme = { imeController?.refresh() },
     updateUnderlap = { appBar.updateAppbarContentUnderlap() }
@@ -49,7 +52,18 @@ internal class HomeAppearanceController(private val binding: ActivityMainBinding
       invalidateBackdrop = ::invalidateBackdrop
     )
     // Apply blur config last so it wins over the behavior/background setup above.
-    setBlurDesignEnabled(GlobalValues.isBlurDesign)
+    setBlurDesignEnabled(appliedBlur)
+  }
+
+  fun applySettings(settings: AppearanceSettings) {
+    if (appliedFloating != settings.isFloatingNavBar) {
+      appliedFloating = settings.isFloatingNavBar
+      navigation.setFloatingNavBarEnabled(appliedFloating)
+    }
+    if (appliedBlur != settings.isBlurDesign) {
+      appliedBlur = settings.isBlurDesign
+      setBlurDesignEnabled(appliedBlur)
+    }
   }
 
   fun dispose() {

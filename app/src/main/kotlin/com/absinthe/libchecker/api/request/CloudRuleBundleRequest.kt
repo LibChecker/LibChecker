@@ -12,7 +12,7 @@ import retrofit2.http.Url
 
 interface CloudRuleBundleRequest {
   @GET
-  suspend fun requestV5Manifest(@Url url: String = ApiManager.rulesV5Root + "manifest.json"): com.absinthe.libchecker.domain.rules.RuleBundleManifest?
+  suspend fun requestV5Manifest(@Url url: String): com.absinthe.libchecker.domain.rules.RuleBundleManifest?
 
   @Headers(
     "Accept: application/vnd.github+json",

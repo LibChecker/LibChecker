@@ -22,7 +22,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.databinding.ActivityComparisonBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
@@ -112,9 +111,8 @@ class ComparisonActivity :
     super.onSaveInstanceState(outState)
   }
 
-  override fun onStart() {
-    super.onStart()
-    blurContainer?.setBlurEnabled(GlobalValues.isBlurDesign)
+  override fun onBlurDesignChanged(enabled: Boolean) {
+    blurContainer?.setBlurEnabled(enabled)
   }
 
   override fun onDestroy() {
@@ -174,7 +172,7 @@ class ComparisonActivity :
   private fun initView() {
     addMenuProvider(this, this, Lifecycle.State.CREATED)
     setSupportActionBar(binding.toolbar)
-    blurContainer = binding.container.installAppbarBlur(R.id.vf_container, GlobalValues.isBlurDesign)
+    blurContainer = binding.container.installAppbarBlur(R.id.vf_container, appearanceSettings.isBlurDesign)
     binding.appbar.setLiftOnScrollTargetView(binding.recyclerview)
     binding.appbar.bringToFront()
     supportActionBar?.setDisplayHomeAsUpEnabled(true)

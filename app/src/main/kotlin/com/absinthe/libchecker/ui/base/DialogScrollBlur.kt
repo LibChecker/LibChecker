@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.ui.base
 
-import android.content.SharedPreferences
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -9,13 +8,20 @@ import android.widget.AbsListView
 import android.widget.ScrollView
 import androidx.annotation.RequiresApi
 import androidx.core.widget.NestedScrollView
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.SPUtils
+import com.absinthe.libchecker.utils.extensions.activity
 import com.absinthe.libchecker.view.app.PROGRESSIVE_BLUR_RADIUS_DP
 import com.absinthe.libchecker.view.app.ProgressiveBlurEffect
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 
 internal fun installDialogScrollBlur(root: View) {
   if (!OsUtils.atLeastT()) return
@@ -25,9 +31,9 @@ internal fun installDialogScrollBlur(root: View) {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private class DialogScrollBlur(private val root: View) :
-  View.OnAttachStateChangeListener,
-  SharedPreferences.OnSharedPreferenceChangeListener {
+private class DialogScrollBlur(private val root: View) : View.OnAttachStateChangeListener {
+  private val settings: AppearanceSettingsRepository = GlobalContext.get().get()
+  private var observation: Job? = null
   private var enabled = false
   private val targets = mutableMapOf<View, EdgeState>()
   private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener { discoverTargets() }
@@ -42,17 +48,18 @@ private class DialogScrollBlur(private val root: View) :
 
   override fun onViewAttachedToWindow(v: View) {
     if (!root.isHardwareAccelerated) return
-    SPUtils.sp.registerOnSharedPreferenceChangeListener(this)
-    setEnabled(GlobalValues.isBlurDesign)
+    setEnabled(settings.isBlurDesign)
+    observation?.cancel()
+    val owner = root.findViewTreeLifecycleOwner() ?: root.context.activity as? LifecycleOwner
+    observation = owner?.lifecycleScope?.launch {
+      settings.appearanceValues.map { it.isBlurDesign }.distinctUntilChanged().collect(::setEnabled)
+    }
   }
 
   override fun onViewDetachedFromWindow(v: View) {
-    SPUtils.sp.unregisterOnSharedPreferenceChangeListener(this)
+    observation?.cancel()
+    observation = null
     setEnabled(false)
-  }
-
-  override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
-    if (key == Constants.PREF_BLUR_DESIGN || key == null) setEnabled(GlobalValues.isBlurDesign)
   }
 
   private fun setEnabled(value: Boolean) {

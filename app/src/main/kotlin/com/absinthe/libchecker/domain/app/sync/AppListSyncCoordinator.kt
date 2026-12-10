@@ -52,7 +52,7 @@ internal class AppListSyncCoordinator(
   private var initialRefreshRequested = false
   private var manualRefreshStart: TimeSource.Monotonic.ValueTimeMark? = null
   private val refreshing = MutableStateFlow(false)
-  val toolbarLoading = observeLoading(refreshing, snapshots.items)
+  val toolbarLoading = observeLoading(refreshing)
   private val progress = MutableStateFlow<Int?>(null)
   val initProgress = progress.asStateFlow()
   val initializing get() = progress.value != null

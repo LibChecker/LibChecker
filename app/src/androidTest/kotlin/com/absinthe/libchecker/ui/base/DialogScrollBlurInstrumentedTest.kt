@@ -17,7 +17,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import com.absinthe.libchecker.constant.GlobalValues
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
@@ -26,13 +26,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
 class DialogScrollBlurInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
   @Test
   fun onlyScrollableEdgesFadeAndAnOpenDialogTracksThePreference() {
-    val original = GlobalValues.isBlurDesign
+    val original = appearanceSettings.isBlurDesign
     try {
       ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
         lateinit var dialog: AlertDialog
@@ -40,7 +43,7 @@ class DialogScrollBlurInstrumentedTest {
         var viewportHeight = 0
         scenario.onActivity { activity ->
           viewportHeight = activity.resources.displayMetrics.heightPixels / 2
-          GlobalValues.isBlurDesign = true
+          appearanceSettings.isBlurDesign = true
           scroll = ScrollView(activity).apply {
             addView(
               View(activity).apply {
@@ -115,10 +118,10 @@ class DialogScrollBlurInstrumentedTest {
         }
         scenario.onActivity { scroll.scrollTo(0, 500) }
         checkEdges(top = true, bottom = true)
-        scenario.onActivity { GlobalValues.isBlurDesign = false }
+        scenario.onActivity { appearanceSettings.isBlurDesign = false }
         checkEdges(top = false, bottom = false)
         scenario.onActivity {
-          GlobalValues.isBlurDesign = true
+          appearanceSettings.isBlurDesign = true
           scroll.fullScroll(View.FOCUS_DOWN)
         }
         checkEdges(top = true, bottom = false)
@@ -129,7 +132,7 @@ class DialogScrollBlurInstrumentedTest {
         scenario.onActivity { dialog.dismiss() }
       }
     } finally {
-      GlobalValues.isBlurDesign = original
+      appearanceSettings.isBlurDesign = original
     }
   }
 }

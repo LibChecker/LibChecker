@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.data.app.insight
 
-import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition
@@ -20,7 +19,7 @@ import okio.Buffer
 
 class RemoteLibraryInsightRepository(
   private val request: RulesDocumentRequest,
-  private val rulesRoots: () -> List<String> = { ApiManager.rulesRootsInPreferenceOrder }
+  private val rulesRoots: () -> List<String>
 ) : LibraryInsightRepository {
 
   private val catalogAdapter = JsonUtil.moshi.adapter(LibraryInsightCatalog::class.java)

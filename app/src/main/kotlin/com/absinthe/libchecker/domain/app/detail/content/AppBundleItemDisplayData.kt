@@ -7,13 +7,13 @@ import com.absinthe.libchecker.domain.app.detail.model.AppBundleItem
 import com.absinthe.libchecker.domain.app.detail.model.buildDetailItemDescription
 import com.absinthe.libchecker.domain.app.detail.packageinfo.AppDetailPackageFile
 import com.absinthe.libchecker.domain.app.detail.packageinfo.AppDetailPackageSize
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.text.NumberFormat
 import java.util.IllformedLocaleException
 import java.util.Locale
 
-internal fun buildAppBundleItemDisplayData(context: Context, packageSize: AppDetailPackageSize): AppBundleDisplayData {
+internal fun buildAppBundleItemDisplayData(context: Context, packageSize: AppDetailPackageSize, sizes: FileSizeFormatter): AppBundleDisplayData {
   val locale = context.resources.configuration.locales[0]
   val percentFormat = NumberFormat.getPercentInstance(locale).apply {
     minimumFractionDigits = 1
@@ -21,7 +21,7 @@ internal fun buildAppBundleItemDisplayData(context: Context, packageSize: AppDet
   }
   val items = packageSize.files.map { file ->
     val fraction = packageSize.fractionOfTotal(file)
-    val sizeText = file.size.sizeToString(context, showBytes = false)
+    val sizeText = sizes.format(context, file.size, showBytes = false)
     val percentText = percentFormat.format(fraction)
     val kindText = when (val kind = file.splitKind()) {
       AppBundleSplitKind.Base -> context.getString(R.string.app_bundle_base_apk)
@@ -40,7 +40,7 @@ internal fun buildAppBundleItemDisplayData(context: Context, packageSize: AppDet
       sourceFile = file.sourceFile
     )
   }
-  return AppBundleDisplayData(items, packageSize.totalSize.sizeToString(context, showBytes = false))
+  return AppBundleDisplayData(items, sizes.format(context, packageSize.totalSize, showBytes = false))
 }
 
 internal sealed interface AppBundleSplitKind {

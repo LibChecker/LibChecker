@@ -37,6 +37,7 @@ import com.absinthe.libchecker.domain.app.packageinfo.GetInstalledAppComparisonP
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import java.io.File
 import okhttp3.Cache
 import org.koin.android.ext.koin.androidContext
@@ -45,19 +46,20 @@ import org.koin.dsl.module
 
 val appDetailModule = module {
   single<AppDetailSettingsRepository> { GlobalAppDetailSettingsRepository() }
-  single<LibraryDetailRepository> { RemoteLibraryDetailRepository }
+  single<LibraryDetailRepository> { RemoteLibraryDetailRepository(get(), get()) }
   single<LibraryInsightRepository> {
     val client = ApiManager.okHttpClient.newBuilder()
       .cache(Cache(File(androidContext().cacheDir, "sdk-details-http"), 8L * 1024 * 1024))
       .build()
     val request = ApiManager.retrofit.newBuilder().client(client).build()
       .create(RulesDocumentRequest::class.java)
-    RemoteLibraryInsightRepository(request)
+    val settings = get<RuleSettingsRepository>()
+    RemoteLibraryInsightRepository(request) { ApiManager.rulesRootsInPreferenceOrder(settings.remoteRepository) }
   }
   single { AllowFileUriExposureUseCase() }
-  factory { DetailAppInfoResolver(androidContext(), BuildConfig.APPLICATION_ID, get(), get(), get()) }
+  factory { DetailAppInfoResolver(androidContext(), get(), BuildConfig.APPLICATION_ID, get(), get(), get()) }
   factory { DetailItemResolver(androidContext().packageManager, get(), get(), get()) }
-  factory { DetailContentResolver(androidContext(), get(), get()) }
+  factory { DetailContentResolver(androidContext(), get(), get(), get()) }
   factory { GetAppDetailFeaturesUseCase(get(), get()) }
   factory { GetHarmonyBundleInfoUseCase(androidContext()) }
   factory { LibraryInsightDefinitionValidator() }
@@ -78,6 +80,7 @@ val appDetailModule = module {
   factory {
     DetailActionLoader(
       context = androidContext(),
+      sizes = get(),
       getAppDetailPackageSize = get(),
       appListSettingsRepository = get(),
       installedAppRepository = get(),
@@ -103,6 +106,7 @@ val appDetailModule = module {
   factory {
     DetailPresentationLoader(
       context = androidContext(),
+      sizes = get(),
       installedAppRepository = get(),
       getAppDetailPackageSize = get(),
       getAppDetailFeaturesUseCase = get(),
@@ -125,7 +129,8 @@ val appDetailModule = module {
       detailPresentationLoader = get(),
       detailPackageLoader = get(),
       appListSettingsRepository = get(),
-      analyzeAppStatisticRules = get()
+      analyzeAppStatisticRules = get(),
+      ruleSettings = get()
     )
   }
   viewModel { LibraryInsightViewModel(get(), get()) }
