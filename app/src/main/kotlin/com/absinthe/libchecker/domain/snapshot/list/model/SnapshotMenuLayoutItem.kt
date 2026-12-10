@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.list.model
 
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
+
 sealed interface SnapshotMenuLayoutItem {
 
   data class Demo(

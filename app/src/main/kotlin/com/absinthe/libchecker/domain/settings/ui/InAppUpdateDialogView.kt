@@ -12,9 +12,9 @@ import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.settings.model.InAppUpdateDialogAction
 import com.absinthe.libchecker.domain.settings.model.InAppUpdateDialogContent
 import com.absinthe.libchecker.domain.settings.model.InAppUpdateDialogState
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotItemView
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.view.app.AppChangeCardView
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libraries.utils.manager.SystemBarManager
 import com.google.android.material.button.MaterialButton
@@ -48,7 +48,7 @@ class InAppUpdateDialogView(context: Context) : BottomSheetScaffoldView(context)
     )
   }
 
-  private val demoItemView = SnapshotItemView(context)
+  private val demoItemView = AppChangeCardView(context)
 
   private val demoView = FrameLayout(context).apply {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)

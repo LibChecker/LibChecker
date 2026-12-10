@@ -32,7 +32,7 @@ class SnapshotCaptureBaseline(private val file: File) {
 
   suspend fun <T> restore(block: suspend () -> T): T = SnapshotWrites.mutate {
     invalidate()
-    SnapshotDiffCache.exclusive(block)
+    SnapshotDiffCache.mutateInputs(block)
   }
 
   private fun invalidate() {

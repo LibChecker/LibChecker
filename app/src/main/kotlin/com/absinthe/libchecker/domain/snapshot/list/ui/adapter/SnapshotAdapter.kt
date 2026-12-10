@@ -1,14 +1,14 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui.adapter
 
 import android.view.ViewGroup
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresentation
+import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayDataUseCase
+import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderState
-import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotItemView
-import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffItemIdFor
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.ui.adapter.HighlightAdapter
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.view.app.AppChangeCardView
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 
 const val ARROW = "→"
@@ -31,7 +31,7 @@ class SnapshotAdapter(
 
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
     return createBaseViewHolder(
-      SnapshotItemView(context).also {
+      AppChangeCardView(context).also {
         it.layoutParams = ViewGroup.MarginLayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT,
           ViewGroup.LayoutParams.WRAP_CONTENT
@@ -41,7 +41,7 @@ class SnapshotAdapter(
   }
 
   override fun convert(holder: BaseViewHolder, item: SnapshotDiffItem) {
-    val itemView = holder.itemView as SnapshotItemView
+    val itemView = holder.itemView as AppChangeCardView
     itemView.render(
       buildSnapshotItemDisplayData(
         BuildSnapshotItemDisplayDataUseCase.Request(

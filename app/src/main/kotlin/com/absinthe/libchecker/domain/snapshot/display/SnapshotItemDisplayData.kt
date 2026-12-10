@@ -1,7 +1,5 @@
-package com.absinthe.libchecker.domain.snapshot.list.model
+package com.absinthe.libchecker.domain.snapshot.display
 
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
-import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 
 data class SnapshotItemDisplayData(

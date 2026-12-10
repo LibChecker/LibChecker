@@ -135,7 +135,7 @@ class CaptureInstalledSnapshotUseCase(
     }
     val topApps = refreshSnapshotRepresentativeApps.forCapture(summaries.sortedBy { it.packageName }, currentSnapshotTimestamp)
     val node = TimeStampItem(timestamp, topApps, request.systemProps.toJson())
-    SnapshotDiffCache.exclusive {
+    SnapshotDiffCache.mutateInputs {
       var readyToCommit = false
       runCatching {
         snapshotRepository.publish(snapshotSelection) {

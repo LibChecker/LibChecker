@@ -20,20 +20,26 @@ class CompareSnapshotDiffsUseCase(
     currentTimestamp: Long? = null,
     shouldClearDiff: Boolean = false,
     onProgress: (Int) -> Unit
-  ): List<SnapshotDiffItem>? = SnapshotDiffCache.exclusive {
-    // The derived cache has no timestamp column. Keep its baseline together with
-    // all reads/writes, including comparisons canceled while changing snapshots.
-    if (shouldClearDiff || (currentTimestamp == null && cachedTimestamp != previousTimestamp)) {
-      snapshotRepository.deleteAllSnapshotDiffItems()
-      cachedTimestamp = previousTimestamp.takeIf { currentTimestamp == null }
+  ): List<SnapshotDiffItem>? {
+    if (currentTimestamp != null) {
+      if (shouldClearDiff) SnapshotDiffCache.exclusive { clearCache() }
+      return compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp)
     }
-    val diffItems = if (currentTimestamp == null) {
-      compareSnapshotWithInstalledApps(previousTimestamp, onProgress)
-    } else {
-      compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp)
+    return SnapshotDiffCache.exclusive {
+      // The persisted diff table has no baseline column. Only live comparisons use it.
+      if (shouldClearDiff || cachedTimestamp != previousTimestamp) {
+        clearCache()
+        cachedTimestamp = previousTimestamp
+      }
+      val diffItems = compareSnapshotWithInstalledApps(previousTimestamp, onProgress)
+      currentCoroutineContext().ensureActive()
+      diffItems
     }
-    currentCoroutineContext().ensureActive()
-    diffItems
+  }
+
+  private suspend fun clearCache() {
+    snapshotRepository.deleteAllSnapshotDiffItems()
+    cachedTimestamp = null
   }
 
   suspend fun compareLists(

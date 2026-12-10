@@ -160,6 +160,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   apps, retention changes and the selection receipt in one Room transaction.
   Acknowledge the receipt only after persisting the selection. When combining
   locks, acquire `SnapshotWrites`, then `SnapshotDiffCache`, then Room.
+  Use `SnapshotDiffCache.mutateInputs` for writes to history or tracking so
+  historical comparisons can compute outside the lock and reject stale results.
+  Keep cache-only maintenance under `SnapshotDiffCache.exclusive`.
   Use `SnapshotWrites.prune` for standalone deletion and retention changes.
   During capture, prune inside the publication transaction using the locks
   already held. Reacquiring these non-reentrant locks would deadlock.

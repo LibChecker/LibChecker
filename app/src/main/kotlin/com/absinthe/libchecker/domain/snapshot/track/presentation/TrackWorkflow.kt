@@ -38,7 +38,7 @@ class TrackWorkflow(
   }
 
   suspend fun setPackageTracked(packageName: String, tracked: Boolean) {
-    SnapshotDiffCache.exclusive {
+    SnapshotDiffCache.mutateInputs {
       val item = TrackItem(packageName)
       if (tracked) {
         snapshotRepository.insertTrackItem(item)
