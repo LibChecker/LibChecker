@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.sync
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -16,15 +17,37 @@ import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Request
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Result
+import com.absinthe.libchecker.utils.PackageUtils
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SyncAppListChangesInstrumentedTest {
+
+  @Test
+  fun frozenArchiveMetadataAllowsFeatureResultsToReachTheInstalledRow() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_META_DATA)
+    installed.applicationInfo = ApplicationInfo(checkNotNull(installed.applicationInfo)).apply { enabled = false }
+    // Exercise the same archive fallback as a disabled package, without disabling the test app.
+    val resolved = PackageUtils.resolveFrozenPackageInfo(installed, PackageManager.GET_META_DATA)
+    assertEquals("Archive fallback lost the install revision", installed.firstInstallTime, resolved.firstInstallTime)
+    assertEquals("Archive fallback lost the update revision", installed.lastUpdateTime, resolved.lastUpdateTime)
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val rows = LocalAppListRepository(database.lcDao())
+      rows.upsertItem(AndroidAppListItemFactory(context).create(installed, true).copy(features = -1))
+      InitializePendingAppFeaturesUseCase(rows, packages(mapOf(installed.packageName to resolved)))()
+      assertNotEquals("Feature results were rejected as belonging to a different installation", -1, rows.getItem(installed.packageName)?.features)
+    } finally {
+      database.close()
+    }
+  }
 
   @Test
   fun featureRefreshPreservesPartialEvidenceAndRejectsStaleWrites() = runBlocking {

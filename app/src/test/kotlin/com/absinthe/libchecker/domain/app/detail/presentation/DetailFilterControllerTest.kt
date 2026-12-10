@@ -101,6 +101,7 @@ class DetailFilterControllerTest {
 }
 
 private class FakeAppDetailSettingsRepository : AppDetailSettingsRepository {
+  override var longTapShareButtonTip = false
   private var sort = 0
   private var processes = false
   override val sortMode get() = sort

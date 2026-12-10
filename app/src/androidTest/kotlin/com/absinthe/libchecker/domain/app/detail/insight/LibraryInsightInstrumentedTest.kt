@@ -205,7 +205,8 @@ class LibraryInsightInstrumentedTest {
     assumeNotNull(packageInfo)
     val arguments = InstrumentationRegistry.getArguments()
     val preferGitHub = arguments.getString("preferGitHub") == "true"
-    val roots = ApiManager.rulesRootsInPreferenceOrder.let { roots ->
+    val selectedRepository = org.koin.core.context.GlobalContext.get().get<com.absinthe.libchecker.domain.rules.RuleSettingsRepository>().remoteRepository
+    val roots = ApiManager.rulesRootsInPreferenceOrder(selectedRepository).let { roots ->
       if (preferGitHub) roots.sortedBy { "githubusercontent.com" !in it } else roots
     }
     // Use the production HTTP settings and cache, changing only source order for comparison.

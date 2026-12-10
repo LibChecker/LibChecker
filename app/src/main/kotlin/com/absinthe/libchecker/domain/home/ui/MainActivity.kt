@@ -19,11 +19,12 @@ import androidx.core.view.get
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
@@ -38,6 +39,7 @@ import com.absinthe.libchecker.domain.home.ui.view.HomeToolbarTitleView
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.services.IWorkerService
 import com.absinthe.libchecker.services.WorkerService
 import com.absinthe.libchecker.ui.base.BaseActivity
@@ -52,10 +54,13 @@ import com.absinthe.libchecker.utils.extensions.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.launchLibReferencePage
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -82,9 +87,10 @@ class MainActivity :
 
   private val appListViewModel: AppListViewModel by viewModel()
   private val appSync: AppListSyncCoordinator by viewModel()
+  private val referenceSettings: LibReferenceSettingsRepository by inject()
   private val homeViewModel: HomeViewModel by viewModel()
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
-  private val appearance by lazy { HomeAppearanceController(binding) }
+  private val appearance by lazy { HomeAppearanceController(binding, appearanceSettings.appearance) }
   private val recentVisits by lazy {
     HomeRecentVisitsController(binding, recentVisitsViewModel, appearance::revealNavigation, ::openRecentVisit)
   }
@@ -258,7 +264,7 @@ class MainActivity :
 
   private fun initView() {
     val navView = binding.navView as NavigationBarView
-    updateStatisticsIcon(GlobalValues.libReferenceTreemap)
+    updateStatisticsIcon(referenceSettings.treemapEnabled)
     setSupportActionBar(binding.toolbar)
     binding.toolbar.isBackInvokedCallbackEnabled = false
     setupToolbarTitle()
@@ -293,6 +299,15 @@ class MainActivity :
       handler = { binding.toolbar.collapseActionView() }
     )
     appearance.bind(navView)
+    lifecycleScope.launch {
+      repeatOnLifecycle(Lifecycle.State.STARTED) {
+        appearanceSettings.appearanceValues.collectLatest { settings ->
+          // Keep the existing in-place toggle animation; cancellation coalesces rapid changes.
+          delay(300)
+          appearance.applySettings(settings)
+        }
+      }
+    }
   }
 
   override fun pinListItem(source: View, touch: PointF?, item: RecentVisitItem): Boolean = recentVisits.pinListItem(source, touch, item)

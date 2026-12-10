@@ -2,93 +2,83 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import android.os.Bundle
 import android.text.Html
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
+import androidx.preference.PreferenceDataStore
 import androidx.preference.TwoStatePreference
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.settings.model.LocalePreferenceSummary
-import com.absinthe.libchecker.ui.base.IAppBarContainer
 import com.absinthe.libchecker.ui.base.ThemeTransitionController
 import com.absinthe.libchecker.utils.OsUtils
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 class AppearanceSettingsFragment : BaseSettingsFragment() {
   override val preferencesResource = R.xml.settings_appearance
 
-  private companion object {
-    const val TOGGLE_TRANSITION_DELAY_MS = 300L
+  private val appearanceStore = object : PreferenceDataStore() {
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean = with(settingsViewModel.appearance) {
+      when (key) {
+        Constants.PREF_AMOLED_THEME -> isAmoledTheme
+        Constants.PREF_BLUR_DESIGN -> isBlurDesign
+        Constants.PREF_FLOATING_NAV_BAR -> isFloatingNavBar
+        Constants.PREF_COLORFUL_ICON -> colorfulRuleIcon
+        Constants.PREF_LEGACY_SNAPSHOT_DETAIL -> settingsViewModel.legacySnapshotDetail
+        else -> error("Unknown appearance toggle: $key")
+      }
+    }
+
+    override fun putBoolean(key: String?, value: Boolean) {
+      when (key) {
+        Constants.PREF_AMOLED_THEME -> settingsViewModel.setAmoledTheme(value)
+        Constants.PREF_BLUR_DESIGN -> settingsViewModel.setBlurDesign(value)
+        Constants.PREF_FLOATING_NAV_BAR -> settingsViewModel.setFloatingNavBar(value)
+        Constants.PREF_COLORFUL_ICON -> settingsViewModel.setColorfulRuleIcon(value)
+        Constants.PREF_LEGACY_SNAPSHOT_DETAIL -> settingsViewModel.setLegacySnapshotDetail(value)
+        else -> error("Unknown appearance toggle: $key")
+      }
+    }
+
+    override fun getString(key: String?, defValue: String?): String? = when (key) {
+      Constants.PREF_DARK_MODE -> settingsViewModel.appearance.darkMode
+      Constants.PREF_LOCALE -> settingsViewModel.appearance.localeTag ?: defValue
+      else -> error("Unknown appearance choice: $key")
+    }
+
+    override fun putString(key: String?, value: String?) {
+      when (key) {
+        Constants.PREF_DARK_MODE -> settingsViewModel.selectDarkMode(requireNotNull(value))
+        Constants.PREF_LOCALE -> settingsViewModel.selectLocale(requireNotNull(value))
+        else -> error("Unknown appearance choice: $key")
+      }
+    }
   }
 
   override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+    // Set the store before inflation so even default initialization goes through the repositories.
+    preferenceManager.preferenceDataStore = appearanceStore
     super.onCreatePreferences(savedInstanceState, rootKey)
-    findPreference<TwoStatePreference>(Constants.PREF_COLORFUL_ICON)?.apply {
-      setOnPreferenceChangeListener { _, newValue ->
-        recordPreferenceEvent(Constants.PREF_COLORFUL_ICON, newValue)
-        true
-      }
-    }
-    findPreference<TwoStatePreference>(Constants.PREF_AMOLED_THEME)?.apply {
-      setOnPreferenceChangeListener { _, newValue ->
-        val enabled = newValue as Boolean
-        val hostActivity = activity
-        GlobalValues.isAmoledTheme = enabled
-        if (hostActivity is AppCompatActivity) {
-          hostActivity.window.decorView.postDelayed({
-            ThemeTransitionController.recreateWithTransition(hostActivity)
-          }, TOGGLE_TRANSITION_DELAY_MS)
+    for (key in TOGGLE_KEYS) {
+      findPreference<TwoStatePreference>(key)?.apply {
+        isChecked = appearanceStore.getBoolean(key, false)
+        setOnPreferenceChangeListener { _, newValue ->
+          recordPreferenceEvent(key, newValue)
+          true
         }
-        recordPreferenceEvent(Constants.PREF_AMOLED_THEME, enabled)
-        true
       }
     }
-    findPreference<TwoStatePreference>(Constants.PREF_BLUR_DESIGN)?.apply {
-      isVisible = OsUtils.atLeastT()
-      setOnPreferenceChangeListener { _, newValue ->
-        val enabled = newValue as Boolean
-        val hostActivity = activity
-        GlobalValues.isBlurDesign = enabled
-        // Blur only changes how the app bar and bottom bar are drawn, so swap it
-        // in place. Recreating the window here made the whole screen flash.
-        val appBarContainer = hostActivity as? IAppBarContainer
-        if (appBarContainer != null) {
-          hostActivity.window.decorView.postDelayed({
-            if (GlobalValues.isBlurDesign == enabled) {
-              appBarContainer.setBlurDesignEnabled(enabled)
-            }
-          }, TOGGLE_TRANSITION_DELAY_MS)
-        } else if (hostActivity is AppCompatActivity) {
-          hostActivity.window.decorView.postDelayed({
-            ThemeTransitionController.recreateWithTransition(hostActivity)
-          }, TOGGLE_TRANSITION_DELAY_MS)
-        }
-        recordPreferenceEvent(Constants.PREF_BLUR_DESIGN, enabled)
-        true
+    for (key in listOf(Constants.PREF_DARK_MODE, Constants.PREF_LOCALE)) {
+      findPreference<ListPreference>(key)?.apply {
+        value = appearanceStore.getString(key, value)
       }
     }
-    findPreference<TwoStatePreference>(Constants.PREF_FLOATING_NAV_BAR)?.apply {
-      setOnPreferenceChangeListener { _, newValue ->
-        val enabled = newValue as Boolean
-        val hostActivity = activity
-        GlobalValues.isFloatingNavBar = enabled
-        val appBarContainer = hostActivity as? IAppBarContainer
-        if (appBarContainer != null) {
-          hostActivity.window.decorView.postDelayed({
-            if (GlobalValues.isFloatingNavBar == enabled) {
-              appBarContainer.setFloatingNavBarEnabled(enabled)
-            }
-          }, TOGGLE_TRANSITION_DELAY_MS)
-        } else if (hostActivity is AppCompatActivity) {
-          hostActivity.window.decorView.postDelayed({
-            ThemeTransitionController.recreateWithTransition(hostActivity)
-          }, TOGGLE_TRANSITION_DELAY_MS)
-        }
-        recordPreferenceEvent(Constants.PREF_FLOATING_NAV_BAR, enabled)
-        true
-      }
-    }
+    findPreference<TwoStatePreference>(Constants.PREF_BLUR_DESIGN)?.isVisible = OsUtils.atLeastT()
     val languagePreference =
       findPreference<ListPreference>(Constants.PREF_LOCALE)?.apply {
         isVisible = !OsUtils.atLeastT()
@@ -127,6 +117,29 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
     }
     bindInlinePreferenceClickListeners()
     languagePreference?.let(::bindLocalePreference)
+  }
+
+  override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+    super.onViewCreated(view, savedInstanceState)
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        settingsViewModel.appearanceValues.collect {
+          for (key in TOGGLE_KEYS) {
+            findPreference<TwoStatePreference>(key)?.isChecked = appearanceStore.getBoolean(key, false)
+          }
+        }
+      }
+    }
+  }
+
+  private companion object {
+    val TOGGLE_KEYS = listOf(
+      Constants.PREF_AMOLED_THEME,
+      Constants.PREF_BLUR_DESIGN,
+      Constants.PREF_FLOATING_NAV_BAR,
+      Constants.PREF_COLORFUL_ICON,
+      Constants.PREF_LEGACY_SNAPSHOT_DETAIL
+    )
   }
 
   private fun bindLocalePreference(languagePreference: ListPreference) {

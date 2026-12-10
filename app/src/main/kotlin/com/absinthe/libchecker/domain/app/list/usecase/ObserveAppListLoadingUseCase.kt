@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.app.list.usecase
 
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -11,21 +10,14 @@ class ObserveAppListLoadingUseCase(
 ) {
 
   operator fun invoke(
-    requestChangeRunning: Flow<Boolean>,
-    items: Flow<List<LCItem>>
+    requestChangeRunning: Flow<Boolean>
   ): Flow<Boolean> {
     return combine(
       requestChangeRunning,
-      featureInitializationRepository.state,
-      items
-    ) { isRequestChangeRunning, featureInitializationState, appItems ->
-      isRequestChangeRunning ||
-        featureInitializationState.running ||
-        appItems.any { item -> item.features == FEATURES_NOT_INITIALIZED }
+      featureInitializationRepository.state
+    ) { isRequestChangeRunning, featureInitializationState ->
+      // Unreadable or retryable packages are pending data, not evidence of an active task.
+      isRequestChangeRunning || featureInitializationState.running
     }.distinctUntilChanged()
-  }
-
-  private companion object {
-    const val FEATURES_NOT_INITIALIZED = -1
   }
 }

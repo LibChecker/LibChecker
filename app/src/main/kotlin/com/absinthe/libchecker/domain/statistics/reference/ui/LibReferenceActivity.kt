@@ -11,7 +11,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.databinding.ActivityLibReferenceBinding
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.ui.adapter.AppAdapter
@@ -71,9 +70,8 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     initData()
   }
 
-  override fun onStart() {
-    super.onStart()
-    blurContainer?.setBlurEnabled(GlobalValues.isBlurDesign)
+  override fun onBlurDesignChanged(enabled: Boolean) {
+    blurContainer?.setBlurEnabled(enabled)
   }
 
   override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -110,7 +108,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     updateActionBar()
     binding.apply {
       supportActionBar?.setDisplayHomeAsUpEnabled(true)
-      blurContainer = binding.container.installAppbarBlur(R.id.vf_container, GlobalValues.isBlurDesign)
+      blurContainer = binding.container.installAppbarBlur(R.id.vf_container, appearanceSettings.isBlurDesign)
       appbar.setLiftOnScrollTargetView(list)
       (appbar.parent as ViewGroup).bringChildToFront(appbar)
 

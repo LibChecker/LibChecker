@@ -15,6 +15,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
@@ -40,9 +41,10 @@ class AppListSyncCoordinatorTest {
   }
   private val requests = mutableListOf<Request>()
   private val displayed = mutableListOf<List<LCItem>>()
+  private val featureState = MutableStateFlow(FeatureInitializationState(false, true))
   private val loading = ObserveAppListLoadingUseCase(object : FeatureInitializationRepository {
-    override val state = MutableStateFlow(FeatureInitializationState(false, true))
-    override val isRunning = false
+    override val state = featureState
+    override val isRunning get() = featureState.value.running
   })
 
   private fun coordinator(
@@ -63,6 +65,25 @@ class AppListSyncCoordinatorTest {
     io = Dispatchers.Unconfined
   ).also { coordinator ->
     coordinator.displayItemsFlow.onEach { displayed.add(it.items) }.launchIn(scope)
+  }
+
+  @Test
+  fun pendingFeaturesDoNotKeepAnIdleToolbarLoading() = runBlocking {
+    rows.value = listOf(app.copy(features = -1))
+    val finishSync = CompletableDeferred<Unit>()
+    val coordinator = coordinator(sync = {
+      finishSync.await()
+      Result.NoChanges
+    })
+    assertFalse("Pending data is not a running scan", coordinator.toolbarLoading.first())
+    coordinator.requestChange()
+    assertTrue(coordinator.toolbarLoading.first())
+    finishSync.complete(Unit)
+    assertFalse(coordinator.toolbarLoading.first())
+    featureState.value = FeatureInitializationState(true, false)
+    assertTrue(coordinator.toolbarLoading.first())
+    featureState.value = FeatureInitializationState(false, true)
+    assertFalse("A completed scan may leave retryable records", coordinator.toolbarLoading.first())
   }
 
   @Test

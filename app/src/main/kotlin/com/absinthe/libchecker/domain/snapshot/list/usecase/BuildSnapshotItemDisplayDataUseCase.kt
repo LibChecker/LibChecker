@@ -6,6 +6,7 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.scale
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
@@ -27,12 +28,11 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.extensions.PREINSTALLED_TIMESTAMP
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class BuildSnapshotItemDisplayDataUseCase(private val context: Context) {
+class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private val sizes: FileSizeFormatter) {
 
   operator fun invoke(request: Request): SnapshotItemDisplayData {
     val item = request.item
@@ -126,8 +126,8 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context) {
     }
 
     val sizeDiff = SnapshotDiffItem.DiffNode(
-      packageSizeDiff.old.sizeToString(context, showBytes = false),
-      packageSizeDiff.new?.sizeToString(context, showBytes = false)
+      sizes.format(context, packageSizeDiff.old, showBytes = false),
+      packageSizeDiff.new?.let { sizes.format(context, it, showBytes = false) }
     )
     val bytesDiff = SnapshotDiffItem.DiffNode(
       packageSizeDiff.old,
@@ -151,7 +151,7 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context) {
         if (diffSize != 0L) {
           append(" ")
           packageSizeBreakStart = length
-          append(formatSnapshotSizeChange(context, diffSize, packageSizeDiff.old))
+          append(formatSnapshotSizeChange(context, sizes, diffSize, packageSizeDiff.old))
         }
       }
     }

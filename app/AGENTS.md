@@ -62,6 +62,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Dependency injection uses Koin. Put app-wide bindings in `di/AppModule.kt`;
   inject ViewModels through Koin instead of default-constructing repositories,
   use cases, or platform adapters inside ViewModels.
+- Preferences belong to their owning settings or data repositories; keep runtime
+  request state with the responsible repository and inject stateful formatters.
+  Do not reintroduce a general-purpose global settings container. Appearance and
+  rule-language page writes go through ViewModels and persisted preference
+  observations, without page-to-host refresh callbacks.
 - Use `Timber` instead of Android `Log`.
 - UI controllers should not call `Repositories.lcRepository` directly for new
   or refactored paths; route persistence through ViewModels and domain use

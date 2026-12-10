@@ -28,8 +28,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.compat.BackdropBlurCompat
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
@@ -46,10 +46,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
 class BlurRenderingInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
   @Test
@@ -179,7 +182,7 @@ class BlurRenderingInstrumentedTest {
 
   @Test
   fun floatingNavigationCastsShadowWithAndWithoutBlur() = withActivity { activity ->
-    val originalFloating = GlobalValues.isFloatingNavBar
+    val originalFloating = appearanceSettings.isFloatingNavBar
     try {
       val nav = activity.findViewById<NavigationBarView>(R.id.nav_view)
       instrumentation.runOnMainSync {
@@ -225,7 +228,7 @@ class BlurRenderingInstrumentedTest {
       SystemClock.sleep(1000)
       instrumentation.runOnMainSync { assertEquals(0f, nav.elevation, 0.1f) }
     } finally {
-      GlobalValues.isFloatingNavBar = originalFloating
+      appearanceSettings.isFloatingNavBar = originalFloating
     }
   }
 
@@ -370,10 +373,10 @@ class BlurRenderingInstrumentedTest {
 
   @Test
   fun trackAppbarKeepsLiftAfterRelayoutAndBlurToggle() {
-    val originalBlur = GlobalValues.isBlurDesign
+    val originalBlur = appearanceSettings.isBlurDesign
     var activity: TrackActivity? = null
     try {
-      instrumentation.runOnMainSync { GlobalValues.isBlurDesign = false }
+      instrumentation.runOnMainSync { appearanceSettings.isBlurDesign = false }
       activity = instrumentation.startActivitySync(
         Intent(instrumentation.targetContext, TrackActivity::class.java)
           .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -414,7 +417,7 @@ class BlurRenderingInstrumentedTest {
       }
     } finally {
       instrumentation.runOnMainSync {
-        GlobalValues.isBlurDesign = originalBlur
+        appearanceSettings.isBlurDesign = originalBlur
         activity?.finish()
       }
     }
@@ -428,10 +431,10 @@ class BlurRenderingInstrumentedTest {
 
   @Test
   fun referenceAppbarKeepsLiftAfterRelayoutAndBlurToggle() {
-    val originalBlur = GlobalValues.isBlurDesign
+    val originalBlur = appearanceSettings.isBlurDesign
     var activity: LibReferenceActivity? = null
     try {
-      instrumentation.runOnMainSync { GlobalValues.isBlurDesign = false }
+      instrumentation.runOnMainSync { appearanceSettings.isBlurDesign = false }
       activity = instrumentation.startActivitySync(
         Intent(instrumentation.targetContext, LibReferenceActivity::class.java)
           .putExtra(EXTRA_REF_NAME, "android.permission.INTERNET")
@@ -475,7 +478,7 @@ class BlurRenderingInstrumentedTest {
       }
     } finally {
       instrumentation.runOnMainSync {
-        GlobalValues.isBlurDesign = originalBlur
+        appearanceSettings.isBlurDesign = originalBlur
         activity?.finish()
       }
     }
@@ -484,10 +487,10 @@ class BlurRenderingInstrumentedTest {
   @Test
   fun measureLibraryReferenceScrollAndIdle() {
     val monitor = instrumentation.addMonitor(LibReferenceActivity::class.java.name, null, false)
-    val originalBlur = GlobalValues.isBlurDesign
+    val originalBlur = appearanceSettings.isBlurDesign
     var activity: LibReferenceActivity? = null
     try {
-      GlobalValues.isBlurDesign = true
+      appearanceSettings.isBlurDesign = true
       instrumentation.targetContext.startActivity(
         Intent(instrumentation.targetContext, LibReferenceActivity::class.java)
           .putExtra(EXTRA_REF_NAME, "android.permission.INTERNET")
@@ -501,7 +504,7 @@ class BlurRenderingInstrumentedTest {
       }
     } finally {
       instrumentation.runOnMainSync {
-        GlobalValues.isBlurDesign = originalBlur
+        appearanceSettings.isBlurDesign = originalBlur
         activity?.finish()
       }
       instrumentation.removeMonitor(monitor)
@@ -578,7 +581,7 @@ class BlurRenderingInstrumentedTest {
 
   private fun withActivity(block: (MainActivity) -> Unit) {
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
-    val originalBlur = GlobalValues.isBlurDesign
+    val originalBlur = appearanceSettings.isBlurDesign
     var activity: MainActivity? = null
     try {
       instrumentation.targetContext.startActivity(
@@ -590,7 +593,7 @@ class BlurRenderingInstrumentedTest {
       block(activity)
     } finally {
       instrumentation.runOnMainSync {
-        GlobalValues.isBlurDesign = originalBlur
+        appearanceSettings.isBlurDesign = originalBlur
         activity?.finish()
       }
       instrumentation.removeMonitor(monitor)

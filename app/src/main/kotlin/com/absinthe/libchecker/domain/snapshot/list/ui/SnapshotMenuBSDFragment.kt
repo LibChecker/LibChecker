@@ -4,6 +4,7 @@ import android.os.Build
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.SnapshotOptions
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemCardPresentation
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
@@ -16,12 +17,12 @@ import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
-import com.absinthe.libchecker.utils.extensions.supportIECUnit
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 class SnapshotMenuBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotMenuBSDView>() {
 
+  private val sizes: FileSizeFormatter by inject()
   private val viewModel: SnapshotListViewModel by activityViewModel()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
   private val demoItem by lazy(LazyThreadSafetyMode.NONE, ::buildDemoItem)
@@ -37,7 +38,7 @@ class SnapshotMenuBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotMenuBS
       state = buildSnapshotMenuBottomSheetState(
         currentOptions = options,
         demoDisplayData = buildDemoDisplayData(options),
-        includeIecUnits = supportIECUnit
+        includeIecUnits = sizes.supportsIec
       ),
       onAction = { action ->
         when (action) {

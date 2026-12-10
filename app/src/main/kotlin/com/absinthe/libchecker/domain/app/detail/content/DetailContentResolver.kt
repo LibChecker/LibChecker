@@ -26,6 +26,7 @@ import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_CHIP_LIST
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_RULE_MATCH
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -55,13 +56,14 @@ private const val LIVE_UPDATE_NOTIFICATION_PERMISSION = "android.permission.POST
 
 class DetailContentResolver(
   private val context: Context,
+  private val sizes: FileSizeFormatter,
   private val installedAppRepository: InstalledAppRepository,
   private val ruleCatalog: RuleCatalog
 ) {
   private val nativeReader = DetailNativeLibraryReader(installedAppRepository)
   private val componentReader = DetailComponentReader(installedAppRepository)
 
-  internal fun fresh() = DetailContentResolver(context, installedAppRepository, ruleCatalog)
+  internal fun fresh() = DetailContentResolver(context, sizes, installedAppRepository, ruleCatalog)
 
   fun getNativeLibraries(
     packageInfo: PackageInfo,
@@ -435,7 +437,7 @@ class DetailContentResolver(
   ): NativeLibraryItemDisplayData {
     val elfInfo = item.elfInfo
     return NativeLibraryItemDisplayData(
-      sizeText = PackageInfoFormatter.sizeToString(context, item),
+      sizeText = PackageInfoFormatter.sizeToString(context, sizes, item),
       labels = buildList {
         if (elfInfo.elfType != ET_NOT_SET && elfInfo.elfType != ET_DYN) {
           add(PackageInfoFormatter.elfTypeToString(elfInfo.elfType))

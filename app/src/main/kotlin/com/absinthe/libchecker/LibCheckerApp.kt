@@ -17,7 +17,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.absinthe.libchecker.app.MainLooperFilter
-import com.absinthe.libchecker.constant.GlobalValues
+import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository
+import com.absinthe.libchecker.data.settings.PrivacyPreferences
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.di.appDetailModule
 import com.absinthe.libchecker.di.appListModule
@@ -34,6 +35,8 @@ import com.absinthe.libchecker.di.snapshotTrackModule
 import com.absinthe.libchecker.di.statisticsChartModule
 import com.absinthe.libchecker.di.statisticsReferenceModule
 import com.absinthe.libchecker.domain.app.detail.action.PackageShareCache
+import com.absinthe.libchecker.domain.settings.appearance.NightModeResolver
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.ui.base.PackageIconFetcherFactory
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
@@ -51,6 +54,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
+import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import timber.log.Timber
@@ -73,7 +77,8 @@ class LibCheckerApp : Application() {
     if (BuildConfig.DEBUG) {
       Timber.plant(ThreadAwareDebugTree())
     } else {
-      Timber.plant(ReleaseTree())
+      val developerSettings = GlobalDeveloperSettingsRepository()
+      Timber.plant(ReleaseTree { developerSettings.debugMode })
     }
     Timber.plant(FileLoggingTree(this))
     startKoin {
@@ -96,13 +101,14 @@ class LibCheckerApp : Application() {
         settingsModule
       )
     }
-    Telemetry.setEnable(GlobalValues.isAnonymousAnalyticsEnabled)
+    Telemetry.setEnable(PrivacyPreferences().anonymousAnalyticsEnabled)
     appScope.launch(Dispatchers.IO) { RulesRepository.init(this@LibCheckerApp) }
     Utility.init(this)
+    val appearance = GlobalContext.get().get<AppearanceSettingsRepository>()
     if (OsUtils.atLeastT()) {
-      AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(GlobalValues.locale))
+      AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(appearance.currentLocale))
     }
-    AppCompatDelegate.setDefaultNightMode(UiUtils.getNightMode())
+    AppCompatDelegate.setDefaultNightMode(NightModeResolver.resolve(appearance.darkMode))
     DynamicColors.applyToActivitiesIfAvailable(this)
     initSplitController()
 

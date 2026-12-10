@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.about.model.CachedDeveloperInfo
 import com.absinthe.libchecker.domain.about.model.DeveloperInfo
@@ -12,6 +11,7 @@ import com.absinthe.libchecker.domain.about.model.DevelopersDialogAction
 import com.absinthe.libchecker.domain.about.model.DevelopersDialogState
 import com.absinthe.libchecker.domain.about.repository.GitHubContributorsRepository
 import com.absinthe.libchecker.domain.about.ui.view.DevelopersDialogView
+import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.SPUtils
@@ -27,6 +27,7 @@ import timber.log.Timber
 
 class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDialogView>() {
 
+  private val credentials: GitHubCredentialsRepository by inject()
   private val gitHubContributorsRepository: GitHubContributorsRepository by inject()
   private var dialogState: DevelopersDialogState? = null
 
@@ -40,8 +41,8 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
     dialogState?.let { root.bind(it, ::handleAction) }
-    val authorization = GlobalValues.githubApiAuthorizationHeaderFor(ApiManager.GITHUB_API_REPO_CONTRIBUTORS)
-    val tokenCacheKey = GlobalValues.githubApiTokenVersion.toString()
+    val authorization = credentials.authorizationHeaderFor(ApiManager.GITHUB_API_REPO_CONTRIBUTORS)
+    val tokenCacheKey = credentials.version.toString()
     val cached = cachedItems
     if (cached != null) {
       render(DevelopersDialogState.Content(cached.items))

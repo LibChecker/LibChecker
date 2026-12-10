@@ -12,11 +12,11 @@ import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.data.rules.RuleBundleStore
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.absinthe.rulesbundle.LCRemoteRepo
 import com.absinthe.rulesbundle.LCRules
@@ -26,9 +26,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 import timber.log.Timber
 
-object RulesRepository : RuleCatalog {
+object RulesRepository : RuleCatalog, KoinComponent {
+  private val ruleSettings: RuleSettingsRepository by inject()
 
   private const val MISSING_RULES_TABLE_MESSAGE = "no such table: rules_table"
   private const val RECOVERY_THROTTLE_MS = 2_000L
@@ -65,7 +68,7 @@ object RulesRepository : RuleCatalog {
       }
       runCatching { pruneLegacyRules(context.noBackupFilesDir, context.filesDir, context.getDatabasePath("lcrules_database")) }
         .onFailure { Timber.w(it, "Cannot prune unused legacy rules") }
-      setRemoteRepo(GlobalValues.repo)
+      setRemoteRepo(ruleSettings.remoteRepository)
       initialized = true
     }
   }
@@ -121,13 +124,13 @@ object RulesRepository : RuleCatalog {
     return withContext(Dispatchers.IO) {
       init(LibCheckerApp.app)
       runCatching {
-        LCRules.getRule(name, type, regex, GlobalValues.preferredRuleLanguage)
+        LCRules.getRule(name, type, regex, ruleSettings.preferredRuleLanguage)
       }.getOrElse { e ->
         if (e !is SQLiteException) throw e
         if (!e.isRecoverableRulesDatabaseFailure()) throw e
         recover(e)
         runCatching {
-          LCRules.getRule(name, type, regex, GlobalValues.preferredRuleLanguage)
+          LCRules.getRule(name, type, regex, ruleSettings.preferredRuleLanguage)
         }.getOrElse { retryFailure ->
           if (retryFailure !is SQLiteException) throw retryFailure
           if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure

@@ -20,6 +20,7 @@ object ThemeTransitionController {
   private var pendingChange: PendingNightModeChange? = null
   private var pendingEnter: PendingEnter? = null
   private val frozenFrameTransition = FrozenFrameTransitionState()
+  private var frozenActivity: WeakReference<AppCompatActivity>? = null
 
   fun applyNightMode(
     activity: AppCompatActivity,
@@ -58,9 +59,17 @@ object ThemeTransitionController {
     activity: AppCompatActivity,
     onFrameFrozen: () -> Unit = {}
   ) {
+    if (activity.isFinishing || activity.isDestroyed) return
     if (!frozenFrameTransition.begin()) {
+      // Only one window animates, but every other visible window must apply the change.
+      // Repeated requests for the animation owner are already covered by its pending recreation.
+      if (frozenActivity?.get() !== activity) {
+        onFrameFrozen()
+        activity.recreate()
+      }
       return
     }
+    frozenActivity = WeakReference(activity)
     requestId += 1
     val currentRequestId = requestId
     val decorView = activity.window.decorView
@@ -105,7 +114,10 @@ object ThemeTransitionController {
   }
 
   fun onActivityDestroyed(activity: AppCompatActivity) {
-    frozenFrameTransition.finish()
+    if (frozenActivity?.get() === activity) {
+      frozenActivity = null
+      frozenFrameTransition.finish()
+    }
     completePendingChange(
       activity = activity,
       expectedRequestId = pendingChange?.requestId,
@@ -116,7 +128,6 @@ object ThemeTransitionController {
   fun animateEnterIfNeeded(activity: AppCompatActivity) {
     val pending = pendingEnter ?: return
     if (pending.activityClassName != activity.javaClass.name) {
-      pendingEnter = null
       return
     }
 

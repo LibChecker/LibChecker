@@ -2,16 +2,17 @@ package com.absinthe.libchecker.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.LibCheckerApp
-import com.absinthe.libchecker.constant.SP_NAME
 
 object SPUtils {
+  private const val SP_NAME = "${BuildConfig.APPLICATION_ID}_preferences"
 
   val sp: SharedPreferences by lazy {
     LibCheckerApp.app.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
   }
 
-  fun <T> getValue(name: String, default: T): T = with(sp) {
+  fun <T> getValue(name: String, default: T, preferences: SharedPreferences = sp): T = with(preferences) {
     val res: Any = when (default) {
       is Long -> getLong(name, default)
       is String -> getString(name, default).orEmpty()
@@ -24,7 +25,7 @@ object SPUtils {
     res as T
   }
 
-  fun <T> putValue(name: String, value: T) = with(sp.edit()) {
+  fun <T> putValue(name: String, value: T, preferences: SharedPreferences = sp) = with(preferences.edit()) {
     when (value) {
       is Long -> putLong(name, value)
       is String -> putString(name, value)

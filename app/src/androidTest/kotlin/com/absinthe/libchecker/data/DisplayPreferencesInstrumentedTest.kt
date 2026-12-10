@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.data.app.GlobalAppListSettingsRepository
+import com.absinthe.libchecker.data.settings.GlobalAppearanceSettingsRepository
 import com.absinthe.libchecker.data.statistics.GlobalLibReferenceSettingsRepository
 import com.absinthe.libchecker.utils.SPUtils
 import kotlinx.coroutines.flow.Flow
@@ -19,8 +20,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DisplayPreferencesInstrumentedTest {
   @Test fun repositoryAndWidgetWritesReachActiveCollectorsAndLateReaders() = runBlocking {
-    val apps = GlobalAppListSettingsRepository()
-    val references = GlobalLibReferenceSettingsRepository()
+    val appearance = GlobalAppearanceSettingsRepository()
+    val apps = GlobalAppListSettingsRepository(appearance)
+    val references = GlobalLibReferenceSettingsRepository(appearance)
     val keys = listOf(
       Constants.PREF_ADVANCED_OPTIONS,
       Constants.PREF_ITEM_ADVANCED_OPTIONS,

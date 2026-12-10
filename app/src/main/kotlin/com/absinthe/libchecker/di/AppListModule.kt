@@ -48,7 +48,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val appListModule = module {
-  single<AppListSettingsRepository> { GlobalAppListSettingsRepository() }
+  single<AppListSettingsRepository> { GlobalAppListSettingsRepository(get()) }
   single<AppDataSource> { LocalAppDataSource() }
   single { LocalPackageChangeObserver() }
   single<InstalledAppRepository> { LocalInstalledAppRepository(get(), get()) }

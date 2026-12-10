@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.snapshot
 
 interface SnapshotSettingsRepository {
   val legacyDetail: Boolean
+  fun setLegacyDetail(enabled: Boolean)
   var options: Int
   var autoRemoveThreshold: Int
   var keepRule: String

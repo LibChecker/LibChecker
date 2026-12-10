@@ -32,6 +32,7 @@ import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageU
 import com.absinthe.libchecker.domain.app.packageinfo.releaseApkAnalysisCache
 import com.absinthe.libchecker.domain.app.packageinfo.retainApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageCoverage
@@ -61,11 +62,18 @@ class DetailViewModel(
   private val detailPresentationLoader: DetailPresentationLoader,
   private val detailPackageLoader: DetailPackageLoader,
   private val appListSettingsRepository: AppListSettingsRepository,
-  private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase
+  private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase,
+  private val ruleSettings: RuleSettingsRepository
 ) : ViewModel(),
   DetailSessionAccess,
   DetailScreenState,
   DetailDialogActions {
+  val preferredRuleLanguage get() = ruleSettings.preferredRuleLanguage
+
+  fun selectRuleLanguage(language: String) {
+    ruleSettings.preferredRuleLanguage = language
+  }
+
   val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
   fun getComponentMenuState(rulePackageName: String) = buildComponentMenuState(
@@ -83,7 +91,7 @@ class DetailViewModel(
 
   private var session = DetailAnalysisSession(viewModelScope, 0, null)
   override val featureState get() = session.featureState
-  override val tabs = DetailTabsStateHolder(session, detailContentLoader, filters)
+  override val tabs = DetailTabsStateHolder(session, detailContentLoader, filters, ruleSettings.ruleLanguage)
   private val analysis = MutableStateFlow<DetailAnalysisState>(DetailAnalysisState.Idle)
   internal val analysisState = analysis.asStateFlow()
   internal val rendered get() = session.rendered

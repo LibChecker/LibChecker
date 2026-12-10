@@ -15,7 +15,6 @@ import androidx.core.view.doOnNextLayout
 import androidx.core.view.updatePadding
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
@@ -33,6 +32,7 @@ import kotlin.math.roundToInt
 
 internal class HomeFloatingNavigationController(
   private val binding: ActivityMainBinding,
+  initiallyFloating: Boolean,
   private val backdrop: () -> BlurCoordinatorLayout?,
   private val refreshIme: () -> Unit,
   private val updateUnderlap: () -> Unit
@@ -43,7 +43,7 @@ internal class HomeFloatingNavigationController(
   private var originalNavBackground: Drawable? = null
   private var floatingNavBarAnimator: ValueAnimator? = null
   private var floatingNavProgress: Float = 0f
-  var floatingNavEnabled = GlobalValues.isFloatingNavBar
+  var floatingNavEnabled = initiallyFloating
     private set
   private var systemBarBottomInset: Int = 0
   private var originalLabelVisibilityMode: Int = NavigationBarView.LABEL_VISIBILITY_AUTO

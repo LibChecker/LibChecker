@@ -6,6 +6,7 @@ import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreviewSession
+import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
@@ -15,11 +16,12 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val appModule = module {
+  single { FileSizeFormatter(androidContext(), get()) }
   factory<BundledFontPreviewSession> { BundledFontPreviewLoader(androidContext().cacheDir) }
   single { InstallMarkerStore(androidContext()) }
   single<LCDatabase> { LCDatabase.getDatabase() }
   single<LCDao> { get<LCDatabase>().lcDao() }
   single<RecentVisitsRepository> { LocalRecentVisitsRepository { SPUtils.sp } }
   viewModel { HomeViewModel(get(), get()) }
-  viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get(), get()) }
+  viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get(), get(), get()) }
 }

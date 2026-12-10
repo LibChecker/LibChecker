@@ -33,7 +33,12 @@ class CoreAndroidReportsTest(unittest.TestCase):
         self.assertTrue(old < current)
         self.assertEqual(
             {name.rsplit(".", 1)[-1] for name in current - old},
-            {"ComposeResourcesApkSetTest", "AppFunctionQueriesTest", "CoreScreenshotTest"},
+            {
+                "ComposeResourcesApkSetTest",
+                "AppFunctionQueriesTest",
+                "CoreScreenshotTest",
+                "AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation",
+            },
         )
 
     def test_complete_report(self):

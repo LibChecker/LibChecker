@@ -18,7 +18,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.databinding.ActivityTrackBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
 import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackListUiState
@@ -61,7 +60,7 @@ class TrackActivity :
   private fun initView() {
     addMenuProvider(this, this, Lifecycle.State.CREATED)
     setSupportActionBar(binding.toolbar)
-    blurContainer = binding.container.installAppbarBlur(android.R.id.list, GlobalValues.isBlurDesign)
+    blurContainer = binding.container.installAppbarBlur(android.R.id.list, appearanceSettings.isBlurDesign)
     binding.appbar.setLiftOnScrollTargetView(binding.list)
     (binding.appbar.parent as ViewGroup).bringChildToFront(binding.appbar)
     supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -92,9 +91,8 @@ class TrackActivity :
     }
   }
 
-  override fun onStart() {
-    super.onStart()
-    blurContainer?.setBlurEnabled(GlobalValues.isBlurDesign)
+  override fun onBlurDesignChanged(enabled: Boolean) {
+    blurContainer?.setBlurEnabled(enabled)
   }
 
   private fun observeTrackList() {

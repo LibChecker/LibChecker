@@ -44,6 +44,7 @@ class AndroidAppUpdateRepositoryInstrumentedTest {
       .build()
       .create(GetAppUpdateRequest::class.java)
     val repository = AndroidAppUpdateRepository(
+      credentials = org.koin.core.context.GlobalContext.get().get(),
       context = InstrumentationRegistry.getInstrumentation().targetContext,
       request = request
     )

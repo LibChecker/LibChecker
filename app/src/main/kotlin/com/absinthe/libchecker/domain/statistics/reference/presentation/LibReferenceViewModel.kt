@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.constant.options.withOption
 import com.absinthe.libchecker.database.entity.LCItem
@@ -13,6 +12,7 @@ import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
@@ -50,7 +50,8 @@ class LibReferenceViewModel(
   private val getLibReferenceAppsUseCase: GetLibReferenceAppsUseCase,
   private val buildLibReferenceDetailDialogRequestUseCase: BuildLibReferenceDetailDialogRequestUseCase,
   private val libReferenceSettingsRepository: LibReferenceSettingsRepository,
-  libReferenceComputationControllerFactory: LibReferenceComputationController.Factory
+  libReferenceComputationControllerFactory: LibReferenceComputationController.Factory,
+  private val ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
 
   private val _libRefListFlow = MutableSharedFlow<List<LCItem>>()
@@ -118,7 +119,7 @@ class LibReferenceViewModel(
     }
     viewModelScope.launch {
       // A null emission starts a scan, not an empty result. Silent scans keep the visible snapshot searchable.
-      combine(references, GlobalValues.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
+      combine(references, ruleSettings.ruleLanguage) { rows, _ -> rows }.filterNotNull().collect { rows ->
         if (rows !== references.value) return@collect
         sourceRows = rows.map { reference ->
           if (reference.rule == null) return@map reference

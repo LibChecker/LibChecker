@@ -6,7 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
@@ -16,6 +15,7 @@ import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDispla
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailLocaleDisplay
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.SPUtils
 import com.google.android.material.tabs.TabLayout
 import java.util.Locale
@@ -24,9 +24,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class RuleLanguageInstrumentedTest {
+  private val ruleSettings: RuleSettingsRepository get() = GlobalContext.get().get()
+
   @Test fun bindingFallbackDoesNotSaveLanguageButUserSelectionDoes() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.runOnMainSync {
@@ -64,11 +67,11 @@ class RuleLanguageInstrumentedTest {
     try {
       SPUtils.sp.edit().remove(Constants.PREF_RULE_LANGUAGE).commit()
       Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
-      assertEquals("zh-Hans", GlobalValues.preferredRuleLanguage)
+      assertEquals("zh-Hans", ruleSettings.preferredRuleLanguage)
       assertEquals("信鸽推送", RulesRepository.getRule("libxguardian.so", NATIVE, true)!!.label)
       assertNull(SPUtils.sp.getString(Constants.PREF_RULE_LANGUAGE, null))
       Locale.setDefault(Locale.US)
-      assertEquals("en", GlobalValues.preferredRuleLanguage)
+      assertEquals("en", ruleSettings.preferredRuleLanguage)
       val state = DetailContentState(RulesRepository)
       val english = requireNotNull(RulesRepository.getRule("libxguardian.so", NATIVE, true))
       assertEquals("Xinge Push", english.label)
@@ -77,7 +80,7 @@ class RuleLanguageInstrumentedTest {
       state.cacheNativeLibItems("arm64-v8a", true, items)
       Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
       for ((language, label) in listOf("zh-Hans" to "信鸽推送", "ja" to "Xinge Push", "zh_Hant" to "信鸽推送", "en" to "Xinge Push")) {
-        GlobalValues.preferredRuleLanguage = language
+        ruleSettings.preferredRuleLanguage = language
         state.refreshRuleLabels()
         assertEquals(language, SPUtils.sp.getString(Constants.PREF_RULE_LANGUAGE, null))
         assertEquals(label, state.nativeLibItems.value!!.single().rule!!.label)
@@ -86,7 +89,7 @@ class RuleLanguageInstrumentedTest {
       }
     } finally {
       Locale.setDefault(systemLocale)
-      GlobalValues.preferredRuleLanguage = saved.orEmpty()
+      ruleSettings.preferredRuleLanguage = saved.orEmpty()
       if (saved == null) SPUtils.sp.edit().remove(Constants.PREF_RULE_LANGUAGE).commit()
     }
   }

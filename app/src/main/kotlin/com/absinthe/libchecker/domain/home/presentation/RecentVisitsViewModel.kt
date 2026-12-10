@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
@@ -16,6 +15,7 @@ import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitLists
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.utils.extensions.dpToDimension
@@ -38,7 +38,8 @@ class RecentVisitsViewModel(
   private val installedApps: InstalledAppRepository,
   private val appList: AppListRepository,
   private val permissionLabels: PermissionLabelResolver,
-  private val ruleCatalog: RuleCatalog
+  private val ruleCatalog: RuleCatalog,
+  private val ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
   private val _items = MutableStateFlow<RecentVisitLists?>(null)
   val items = _items.asStateFlow()
@@ -47,7 +48,7 @@ class RecentVisitsViewModel(
   fun refresh() {
     observation?.cancel()
     observation = viewModelScope.launch {
-      combine(repository.revision, GlobalValues.ruleLanguage) { revision, _ -> revision }.collectLatest {
+      combine(repository.revision, ruleSettings.ruleLanguage) { revision, _ -> revision }.collectLatest {
         _items.value = withContext(Dispatchers.IO) {
           RecentVisitLists(loadGroup(false), loadGroup(true))
         }

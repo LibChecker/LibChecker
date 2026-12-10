@@ -15,7 +15,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.databinding.FragmentAppListBinding
 import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
@@ -32,6 +31,7 @@ import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.ui.AppListHost
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitItem
 import com.absinthe.libchecker.domain.home.ui.view.installRecentVisitDrag
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
 import com.absinthe.libchecker.ui.base.ListScreenChrome
@@ -77,6 +77,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   private val appAdapter = AppAdapter().apply { setHasStableIds(true) }
   private var renderer: AppListRecyclerRenderer? = null
   private val advancedMenuTag = AdvancedMenuBSDFragment::class.java.name
+  private val appearanceSettings: AppearanceSettingsRepository by inject()
   private var hasInitializedItems = false
   private var suppressImeOnNextSearchRestore = false
 
@@ -112,7 +113,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
       scope = viewLifecycleOwner.lifecycleScope,
       buildPlan = buildUpdatePlan,
       getLightColor = getAppLightColor,
-      canShowLight = { isResumed && GlobalValues.isBlurDesign },
+      canShowLight = { isResumed && appearanceSettings.isBlurDesign },
       visibleBottom = { host?.appListVisibleBottom(listView) ?: listView.height },
       showLight = { color, bottom -> host?.showAppListLight(color, bottom) },
       clearLight = { host?.clearAppListLight() },

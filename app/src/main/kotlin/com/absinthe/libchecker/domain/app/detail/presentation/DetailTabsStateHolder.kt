@@ -9,7 +9,6 @@ import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.annotation.isComponentType
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailLocationRequest
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
@@ -68,7 +67,8 @@ class DetailTabUiState internal constructor(
 class DetailTabsStateHolder internal constructor(
   private var analysis: DetailAnalysisSession,
   private var loader: DetailContentLoader,
-  private val filters: DetailFilterController
+  private val filters: DetailFilterController,
+  private val ruleLanguage: Flow<String>
 ) {
   private val scope get() = analysis.scope
   private val pkg get() = analysis.packageState
@@ -119,7 +119,7 @@ class DetailTabsStateHolder internal constructor(
           ensureLoaded(Key.COMPONENTS)
         }
       }
-      launch { GlobalValues.ruleLanguage.drop(1).collectLatest { loader.refreshRuleLabels() } }
+      launch { ruleLanguage.drop(1).collectLatest { loader.refreshRuleLabels() } }
       launch {
         val present = combine(content.staticLibItems, loader.failures) { items, errors ->
           items?.isNotEmpty() ?: false.takeIf { Key.STATIC_LIBS in errors }

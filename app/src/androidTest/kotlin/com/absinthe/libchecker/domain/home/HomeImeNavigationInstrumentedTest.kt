@@ -20,9 +20,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.home.ui.HomeImeAnimationController
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.extensions.addBackStateHandler
 import com.absinthe.libchecker.utils.extensions.isKeyboardShowing
 import com.absinthe.libchecker.view.app.FloatingBottomNavigationView
@@ -35,9 +35,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class HomeImeNavigationInstrumentedTest {
+  private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
   @Test
   fun backStateReadsWindowOnMainThread() {
     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -151,8 +154,8 @@ class HomeImeNavigationInstrumentedTest {
 
   @Test
   fun listsFollowImeWhileTabsSwitchAndMiniNavigationRestores() {
-    val originalFloating = GlobalValues.isFloatingNavBar
-    GlobalValues.isFloatingNavBar = true
+    val originalFloating = appearanceSettings.isFloatingNavBar
+    appearanceSettings.isFloatingNavBar = true
     try {
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         fun awaitState(message: String, condition: (MainActivity) -> Boolean) {
@@ -312,7 +315,7 @@ class HomeImeNavigationInstrumentedTest {
         }
       }
     } finally {
-      GlobalValues.isFloatingNavBar = originalFloating
+      appearanceSettings.isFloatingNavBar = originalFloating
     }
   }
 }

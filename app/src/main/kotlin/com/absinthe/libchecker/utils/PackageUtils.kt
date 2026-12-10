@@ -51,32 +51,31 @@ object PackageUtils {
   @Throws(PackageManager.NameNotFoundException::class)
   fun getPackageInfo(packageName: String, flag: Int = 0, needAchieve: Boolean = true): PackageInfo {
     val defaultFlags = PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES
-    val packageInfo = PackageManagerCompat.getPackageInfo(
-      packageName,
-      defaultFlags or flag
-    ).also {
-      it.applicationInfo?.let { ai ->
-        if (needAchieve && FreezeUtils.isAppFrozen(ai)) {
-          return PackageManagerCompat.getPackageArchiveInfo(
-            ai.sourceDir,
-            PackageManager.MATCH_DISABLED_COMPONENTS or flag
-          )?.apply {
-            applicationInfo?.let { appInfo ->
-              val rootDir = File(ai.sourceDir).parentFile!!
-              appInfo.enabled = false
-              appInfo.sourceDir = ai.sourceDir
-              appInfo.nativeLibraryDir = ai.nativeLibraryDir
-              appInfo.splitSourceDirs = rootDir.listFiles().orEmpty()
-                .filter { file -> file.name.startsWith("split_") && file.extension == "apk" }
-                .map { file -> file.path }
-                .toTypedArray()
-            }
-          } ?: throw PackageManager.NameNotFoundException()
-        }
-      }
-    }
+    val installed = PackageManagerCompat.getPackageInfo(packageName, defaultFlags or flag)
+    return if (needAchieve) resolveFrozenPackageInfo(installed, flag) else installed
+  }
 
-    return packageInfo
+  internal fun resolveFrozenPackageInfo(installed: PackageInfo, flag: Int): PackageInfo {
+    val ai = installed.applicationInfo ?: return installed
+    if (!FreezeUtils.isAppFrozen(ai)) return installed
+    return PackageManagerCompat.getPackageArchiveInfo(
+      ai.sourceDir,
+      PackageManager.MATCH_DISABLED_COMPONENTS or flag
+    )?.apply {
+      // Archive parsing has no install revision; feature writes must still match the installed row.
+      firstInstallTime = installed.firstInstallTime
+      lastUpdateTime = installed.lastUpdateTime
+      applicationInfo?.let { appInfo ->
+        val rootDir = File(ai.sourceDir).parentFile!!
+        appInfo.enabled = false
+        appInfo.sourceDir = ai.sourceDir
+        appInfo.nativeLibraryDir = ai.nativeLibraryDir
+        appInfo.splitSourceDirs = rootDir.listFiles().orEmpty()
+          .filter { file -> file.name.startsWith("split_") && file.extension == "apk" }
+          .map { file -> file.path }
+          .toTypedArray()
+      }
+    } ?: throw PackageManager.NameNotFoundException()
   }
 
   /**

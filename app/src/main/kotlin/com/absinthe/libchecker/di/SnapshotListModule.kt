@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
+import com.absinthe.libchecker.data.snapshot.LocalSnapshotBridgeAuthorization
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotBridgeAuthorization
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
@@ -37,11 +39,12 @@ val snapshotListModule = module {
       get()
     ) { FileSnapshotCaptureStage(stage) }
   }
-  factory { SnapshotDetailSectionBuilder(androidContext(), get(), get()) }
+  factory { SnapshotDetailSectionBuilder(androidContext(), get(), get(), get()) }
   factory { CreateSnapshotReportShareUriUseCase(androidContext()) }
-  factory { BuildSnapshotTitleDisplayDataUseCase(androidContext()) }
-  factory { BuildSnapshotCapturePlanUseCase(get()) }
-  factory { BuildSnapshotItemDisplayDataUseCase(androidContext()) }
+  factory { BuildSnapshotTitleDisplayDataUseCase(androidContext(), get()) }
+  single<SnapshotBridgeAuthorization> { LocalSnapshotBridgeAuthorization() }
+  factory { BuildSnapshotCapturePlanUseCase(get(), get<SnapshotBridgeAuthorization>()::key) }
+  factory { BuildSnapshotItemDisplayDataUseCase(androidContext(), get()) }
   factory { BuildSnapshotListUpdatePlanUseCase(get(), get(), get()) }
   factory { GetSnapshotPackageIconSourcesUseCase(get()) }
   factory { BuildSnapshotSystemPropDisplayDataUseCase(get()) }
@@ -55,7 +58,7 @@ val snapshotListModule = module {
     )
   }
   factory { DeleteSnapshotTimeStampUseCase(get(), get()) }
-  viewModel { SnapshotDetailViewModel(get(), get(), get(), get(), get()) }
+  viewModel { SnapshotDetailViewModel(get(), get(), get(), get(), get(), get()) }
   viewModel {
     SnapshotListViewModel(
       savedState = get(),

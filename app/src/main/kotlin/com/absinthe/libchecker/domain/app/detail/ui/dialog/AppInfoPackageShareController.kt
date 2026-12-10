@@ -11,16 +11,18 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.constant.GlobalValues
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailOperationState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailOperationState.State
+import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.UiUtils
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 internal class AppInfoPackageShareController(private val activity: FragmentActivity) {
+  private val settings: AppDetailSettingsRepository by activity.inject()
   private lateinit var operations: DetailOperationState
   private val exportDocument = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     operations.destination(result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK })
@@ -67,9 +69,9 @@ internal class AppInfoPackageShareController(private val activity: FragmentActiv
     runCatching {
       if (ready.export) {
         exportDocument.launch(ready.action.exportIntent)
-        GlobalValues.longTapShareButtonTip = true
+        settings.longTapShareButtonTip = true
       } else {
-        if (!GlobalValues.longTapShareButtonTip) {
+        if (!settings.longTapShareButtonTip) {
           Toasty.showLong(activity, R.string.toast_long_tap_share_button_tip)
         }
         activity.startActivity(Intent.createChooser(ready.action.shareIntent, null))

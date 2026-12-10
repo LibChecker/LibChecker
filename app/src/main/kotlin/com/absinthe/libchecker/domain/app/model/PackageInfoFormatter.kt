@@ -38,7 +38,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isAbi64Bit
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
-import com.absinthe.libchecker.utils.extensions.sizeToString
 import java.io.File
 
 object PackageInfoFormatter {
@@ -101,9 +100,10 @@ object PackageInfoFormatter {
    */
   fun sizeToString(
     context: Context,
+    sizes: FileSizeFormatter,
     item: LibStringItem
   ): String {
-    return "(${item.size.sizeToString(context, showBytes = false)})"
+    return "(${sizes.format(context, item.size, showBytes = false)})"
   }
 
   /**
