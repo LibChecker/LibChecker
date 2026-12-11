@@ -2,6 +2,7 @@ package com.absinthe.libchecker.data.snapshot
 
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
+import com.absinthe.libchecker.utils.copyToDocument
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -35,16 +36,9 @@ class FileSnapshotCaptureStage(private val file: File) : SnapshotCaptureStage {
     }
   }
 
-  override suspend fun exportTo(destination: OutputStream) {
+  override suspend fun exportTo(openDestination: () -> OutputStream?): Boolean {
     output.close()
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    while (true) {
-      currentCoroutineContext().ensureActive()
-      val size = input.read(buffer)
-      if (size == -1) break
-      destination.write(buffer, 0, size)
-    }
-    destination.flush()
+    return input.copyToDocument(openDestination)
   }
 
   override suspend fun publish(batchSize: Int, insert: suspend (List<SnapshotItem>) -> Unit) {

@@ -30,14 +30,17 @@ import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -124,6 +127,23 @@ class SnapshotRepositoryInstrumentedTest {
       }
       assertEquals(202, exported)
       assertTrue(destinationClosed)
+      // Cancel from the provider after its first write, when the old document is already truncated.
+      val replaced = ByteArrayOutputStream()
+      var committedCount: Int? = null
+      launch {
+        val caller = this
+        committedCount = archive.backup {
+          object : OutputStream() {
+            override fun write(value: Int) = replaced.write(value)
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+              replaced.write(bytes, offset, length)
+              caller.cancel()
+            }
+          }
+        }
+      }.join()
+      assertEquals(exported, committedCount)
+      assertArrayEquals(output.toByteArray(), replaced.toByteArray())
       repository.retainLatestSnapshots(0)
       assertTrue(dao.getSnapshots().isEmpty())
       val existing = TimeStampItem(12, null, "local properties")

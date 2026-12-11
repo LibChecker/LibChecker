@@ -2,10 +2,9 @@ package com.absinthe.libchecker.domain.app.detail.action
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.absinthe.libchecker.utils.copyToDocument
+import com.absinthe.libchecker.utils.withDocumentExportIo
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
 
 class ExportAppPackageShareFileUseCase(
   private val contentResolver: ContentResolver
@@ -14,12 +13,11 @@ class ExportAppPackageShareFileUseCase(
   suspend operator fun invoke(
     shareFile: File,
     destinationUri: Uri
-  ) = withContext(Dispatchers.IO) {
-    val operation = currentCoroutineContext()
+  ) = withDocumentExportIo<Unit> {
     shareFile.inputStream().use { input ->
-      contentResolver.openOutputStream(destinationUri, "wt")?.use { output ->
-        input.copyPackageTo(output, operation)
-      } ?: error("OutputStream is null")
+      input.copyToDocument {
+        requireNotNull(contentResolver.openOutputStream(destinationUri, "wt")) { "Unable to open APK export destination" }
+      }
     }
   }
 }

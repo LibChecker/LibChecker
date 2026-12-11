@@ -35,9 +35,7 @@ class SnapshotArchiveUseCase(
     }
     currentCoroutineContext().ensureActive()
     if (count == 0) return@use 0
-    val destination = openDestination() ?: return@use null
-    destination.use { stage.exportTo(it) }
-    count
+    if (stage.exportTo(openDestination)) count else null
   }
 
   suspend fun restore(inputStream: InputStream): RestoreResult = inputStream.buffered().use { stream ->
