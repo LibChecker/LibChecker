@@ -118,9 +118,12 @@ internal class SnapshotListViewModel(
       refreshSelectedSnapshot(shouldClearDiff)
     } else {
       beginComparison()
+      val comparisonId = state.value.comparisonId
       snapshotSelection.setCurrentTimestamp(timestamp)
-      // A rapid A → B → A switch can be conflated before Room observes B.
-      if (observedTarget?.timestamp == timestamp) sync.refresh(Target(timestamp, shouldClearDiff))
+      // A → B → A can be conflated. Only refresh if the observer didn't already start a comparison inline.
+      if (observedTarget?.timestamp == timestamp && state.value.comparisonId == comparisonId) {
+        sync.refresh(Target(timestamp, shouldClearDiff))
+      }
     }
   }
 

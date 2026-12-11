@@ -188,6 +188,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
     val model = fixture.viewModel()
     val store = ViewModelStore().apply { put("snapshot", model) }
     withTimeout(5_000) { model.uiState.first { it.timestamp == 1L && !it.comparing } }
+    val scansBeforeSwitch = fixture.fullScans
     val writing = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
     fixture.beforeCacheWrite = {
@@ -199,12 +200,11 @@ class SnapshotComparisonBaselineInstrumentedTest {
       withTimeout(5_000) { writing.await() }
       fixture.removed = true
       withContext(Dispatchers.Main) { model.handlePackagesChanged(listOf(PackageChangeState.Removed("com.example.baseline"))) }
-      val scans = fixture.fullScans
       release.countDown()
       val result = withTimeout(5_000) {
         model.uiState.first { it.rows?.items?.singleOrNull()?.deleted == true }
       }
-      assertEquals(scans, fixture.fullScans)
+      assertEquals(scansBeforeSwitch + 1, fixture.fullScans)
       assertEquals(2L, result.timestamp)
       assertEquals(2L, checkNotNull(result.rows).items.single().versionCodeDiff.old)
     } finally {
