@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.data.app.insight
 
+import com.absinthe.libchecker.api.readBytesWithinLimit
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition
@@ -14,8 +15,6 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.ResponseBody
-import okio.Buffer
 
 class RemoteLibraryInsightRepository(
   private val request: RulesDocumentRequest,
@@ -41,7 +40,7 @@ class RemoteLibraryInsightRepository(
 
   private suspend fun <T> fetch(
     path: String,
-    maxBytes: Long,
+    maxBytes: Int,
     adapter: JsonAdapter<T>
   ): RemoteDocumentResult<T> = withContext(Dispatchers.IO) {
     if (!isSafePath(path)) return@withContext RemoteDocumentResult.Failure
@@ -63,17 +62,12 @@ class RemoteLibraryInsightRepository(
         foundFailure = true
         continue
       }
-      if (body.contentLength() > maxBytes) {
-        body.close()
-        return@withContext RemoteDocumentResult.Failure
-      }
       val bytes = runCatching {
-        body.readAtMost(maxBytes + 1)
+        body.readBytesWithinLimit(maxBytes)
       }.getOrElseRecoverable { exception ->
         foundFailure = true
         continue
-      }
-      if (bytes.size > maxBytes) return@withContext RemoteDocumentResult.Failure
+      } ?: return@withContext RemoteDocumentResult.Failure
       coroutineContext.ensureActive()
       val value = runCatching { adapter.fromJson(bytes.decodeToString()) }.getOrNull()
       if (value != null) return@withContext RemoteDocumentResult.Success(value)
@@ -82,25 +76,14 @@ class RemoteLibraryInsightRepository(
     if (foundFailure) RemoteDocumentResult.Failure else RemoteDocumentResult.NotFound
   }
 
-  private suspend fun ResponseBody.readAtMost(byteCount: Long): ByteArray = use { body ->
-    val buffer = Buffer()
-    val source = body.source()
-    while (buffer.size < byteCount) {
-      coroutineContext.ensureActive()
-      val readCount = source.read(buffer, byteCount - buffer.size)
-      if (readCount == -1L) break
-    }
-    buffer.readByteArray()
-  }
-
   private fun isSafePath(path: String): Boolean {
     return isSafeLibraryInsightRemotePath(path)
   }
 
   private companion object {
     const val CATALOG_PATH = "sdk-details/catalog.json"
-    const val MAX_CATALOG_BYTES = 64L * 1024
-    const val MAX_DEFINITION_BYTES = 128L * 1024
-    const val MAX_LOOKUP_BYTES = 1024L * 1024
+    const val MAX_CATALOG_BYTES = 64 * 1024
+    const val MAX_DEFINITION_BYTES = 128 * 1024
+    const val MAX_LOOKUP_BYTES = 1024 * 1024
   }
 }

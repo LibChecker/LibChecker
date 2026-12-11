@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.data.statistics
 
+import com.absinthe.libchecker.api.readBytesWithinLimit
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticRemoteManifest
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
@@ -34,14 +35,8 @@ class HttpOfficialStatisticRemoteSource(
       if (!response.isSuccessful) {
         throw IOException("Chart manifest request failed: HTTP ${response.code}")
       }
-      val body = response.body
-      if (body.contentLength() > MAX_MANIFEST_BYTES) {
-        throw IOException("Chart manifest is too large")
-      }
-      val bytes = body.bytes()
-      if (bytes.size > MAX_MANIFEST_BYTES) {
-        throw IOException("Chart manifest is too large")
-      }
+      val bytes = response.body.readBytesWithinLimit(MAX_MANIFEST_BYTES)
+        ?: throw IOException("Chart manifest is too large")
       checkNotNull(
         JsonUtil.moshi.adapter(StatisticRemoteManifest::class.java)
           .fromJson(bytes.toString(Charsets.UTF_8))

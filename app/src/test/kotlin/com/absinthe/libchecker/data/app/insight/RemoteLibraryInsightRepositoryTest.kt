@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.data.app.insight
 
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
+import com.absinthe.libchecker.api.request.rulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -57,8 +58,7 @@ class RemoteLibraryInsightRepositoryTest {
         repeat(2) {
           Cache(directory, 1024 * 1024).use { cache ->
             val client = OkHttpClient.Builder().cache(cache).build()
-            val request = Retrofit.Builder().baseUrl(root).client(client).build()
-              .create(RulesDocumentRequest::class.java)
+            val request = Retrofit.Builder().baseUrl(root).build().rulesDocumentRequest(client)
             val result = RemoteLibraryInsightRepository(request) { listOf(root) }
               .getLookup("sdk-details/sdks/flutter/data/index.json")
             assertEquals("3.24.5", (result as RemoteDocumentResult.Success).value["flutter"])
@@ -101,8 +101,7 @@ class RemoteLibraryInsightRepositoryTest {
     }.build()
     try {
       val root = "https://example.com/"
-      val request = Retrofit.Builder().baseUrl(root).client(client).build()
-        .create(RulesDocumentRequest::class.java)
+      val request = Retrofit.Builder().baseUrl(root).build().rulesDocumentRequest(client)
       val result = RemoteLibraryInsightRepository(request) { listOf(root) }
         .getLookup("sdk-details/sdks/flutter/data/index.json")
       assertEquals(RemoteDocumentResult.Failure, result)
