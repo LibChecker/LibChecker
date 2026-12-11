@@ -3,7 +3,10 @@ package com.absinthe.libchecker.domain.app.sync
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteException
 import androidx.room3.Room
+import androidx.room3.executeSQL
+import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
@@ -12,6 +15,8 @@ import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.FeatureScanStatus
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.list.AppListItemFactory
+import com.absinthe.libchecker.domain.app.list.usecase.InitializeAppListUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.InitializePendingAppFeaturesUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -19,10 +24,16 @@ import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Request
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Result
 import com.absinthe.libchecker.utils.PackageUtils
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -147,11 +158,85 @@ class SyncAppListChangesInstrumentedTest {
     }
   }
 
+  @Test
+  fun cancelledReloadKeepsThePreviousListAndCompletedReloadPublishesAllValidRows() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val rows = LocalAppListRepository(database.lcDao())
+      val real = context.packageManager.getPackageInfo(context.packageName, 0)
+      val original = AndroidAppListItemFactory(context).create(real, true)
+      rows.upsertItem(original)
+      val installed = (1..120).map { PackageInfo().apply { packageName = "fixture.app$it" } }.associateBy { it.packageName }
+      val initialize = InitializeAppListUseCase(
+        packages(installed),
+        rows,
+        object : AppListItemFactory {
+          override fun create(packageInfo: PackageInfo, delayInitFeatures: Boolean) = original.copy(packageName = packageInfo.packageName).also { require(it.packageName != "fixture.app120") }
+        }
+      )
+
+      val prepared = CountDownLatch(1)
+      val resume = CountDownLatch(1)
+      val job = launch(Dispatchers.IO) {
+        initialize { progress ->
+          if (progress == 55) {
+            prepared.countDown()
+            check(resume.await(10, TimeUnit.SECONDS))
+          }
+        }
+      }
+      try {
+        assertTrue(prepared.await(10, TimeUnit.SECONDS))
+        assertEquals(listOf(original), rows.getItems())
+      } finally {
+        job.cancel()
+        resume.countDown()
+        job.join()
+      }
+      assertEquals(listOf(original), rows.getItems())
+      assertTrue(initialize {})
+      assertEquals(installed.keys - "fixture.app120", rows.getItems().map { it.packageName }.toSet())
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
+  fun aFailedDatabaseWriteRollsBackBothReplacementAndRefreshDelta() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val rows = LocalAppListRepository(database.lcDao())
+      val info = context.packageManager.getPackageInfo(context.packageName, 0)
+      val base = AndroidAppListItemFactory(context).create(info, true)
+      val original = listOf(base.copy(packageName = "old"), base.copy(packageName = "update"))
+      database.lcDao().insert(original)
+      val added = base.copy(packageName = "new")
+      val changed = original.last().copy(versionName = "updated")
+      database.useWriterConnection {
+        it.executeSQL("CREATE TRIGGER reject_delta BEFORE UPDATE ON item_table BEGIN SELECT RAISE(ABORT, 'test update'); END")
+        it.executeSQL("CREATE TRIGGER reject_replacement BEFORE INSERT ON item_table WHEN NEW.packageName = 'bad' BEGIN SELECT RAISE(ABORT, 'test insert'); END")
+      }
+      assertThrows(SQLiteException::class.java) {
+        runBlocking { rows.replaceItems(listOf(added, base.copy(packageName = "bad"))) }
+      }
+      assertEquals(original.toSet(), rows.getItems().toSet())
+      assertThrows(SQLiteException::class.java) {
+        runBlocking { rows.applyFullRefresh(listOf(added), listOf("old"), listOf(changed)) }
+      }
+      assertEquals(original.toSet(), rows.getItems().toSet())
+    } finally {
+      database.close()
+    }
+  }
+
   private fun packages(installed: Map<String, PackageInfo>): InstalledAppRepository {
     val type = InstalledAppRepository::class.java
     return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
       when (method.name) {
         "getApplicationMap" -> installed
+        "getApplicationList" -> installed.values.toList()
         "getPackageInfo" -> installed[args[0] as String]
         else -> error(method.name)
       }

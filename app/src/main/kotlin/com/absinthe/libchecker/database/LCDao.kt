@@ -115,6 +115,20 @@ interface LCDao {
   suspend fun upsert(item: LCItem)
 
   @Transaction
+  suspend fun replaceItems(items: List<LCItem>) {
+    deleteAllItems()
+    insert(items)
+  }
+
+  @Transaction
+  suspend fun applyFullRefresh(added: List<LCItem>, removed: List<String>, updated: List<LCItem>) {
+    insert(added)
+    // The IN clause binds one parameter per package. Stay below Android SQLite's legacy limit.
+    removed.chunked(900).forEach { deleteLCItemsByPackageNames(it) }
+    updateLCItems(updated)
+  }
+
+  @Transaction
   suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>) {
     removed.forEach { deleteLCItemByPackageName(it) }
     items.forEach { upsert(it) }
