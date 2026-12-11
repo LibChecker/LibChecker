@@ -16,10 +16,10 @@ internal object StreamingDexClassScanner {
 
   /** Reads only the header; class definitions do not need to be decoded to count them. */
   fun countClasses(inputStream: InputStream, entrySize: Long, checkCancelled: () -> Unit = {}): Int {
-    val cursor = InputCursor(inputStream, checkCancelled)
+    val cursor = InputCursor(inputStream, checkCancelled, budget = MAX_HEADER_SIZE)
     val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
     val version = baseHeader.readVersion()
-    val headerSize = if (version == DEX_CONTAINER_VERSION) DEX_CONTAINER_HEADER_SIZE else DEX_HEADER_SIZE
+    val headerSize = if (version == DEX_CONTAINER_VERSION) MAX_HEADER_SIZE else DEX_HEADER_SIZE
     val header = if (headerSize > baseHeader.size) {
       baseHeader + cursor.readBytes(headerSize - baseHeader.size)
     } else {
@@ -50,7 +50,7 @@ internal object StreamingDexClassScanner {
     val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
     val version = baseHeader.readVersion()
     val headerSize = if (version == DEX_CONTAINER_VERSION) {
-      DEX_CONTAINER_HEADER_SIZE
+      MAX_HEADER_SIZE
     } else {
       DEX_HEADER_SIZE
     }
@@ -174,7 +174,7 @@ internal object StreamingDexClassScanner {
     val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
     val version = baseHeader.readVersion()
     val headerSize = if (version == DEX_CONTAINER_VERSION) {
-      DEX_CONTAINER_HEADER_SIZE
+      MAX_HEADER_SIZE
     } else {
       DEX_HEADER_SIZE
     }
@@ -366,7 +366,7 @@ internal object StreamingDexClassScanner {
     var position: Int = 0
       private set
     private var readLimit: Int = budget
-    private val readBuffer = ByteArray(INPUT_BUFFER_SIZE)
+    private val readBuffer = ByteArray(budget.coerceIn(1, INPUT_BUFFER_SIZE))
     private var readBufferOffset = 0
     private var readBufferSize = 0
     val consumedBytes get() = position + readBufferSize - readBufferOffset
@@ -519,7 +519,7 @@ internal object StreamingDexClassScanner {
   }
 
   private const val DEX_HEADER_SIZE = 0x70
-  private const val DEX_CONTAINER_HEADER_SIZE = 0x78
+  internal const val MAX_HEADER_SIZE = 0x78
   private const val DEX_CONTAINER_VERSION = 41
   private const val FILE_SIZE_OFFSET = 0x20
   private const val HEADER_SIZE_OFFSET = 0x24

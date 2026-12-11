@@ -14,6 +14,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SNAPSHOT_COMPONENT_FLAGS
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.readSnapshotFields
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
@@ -200,13 +201,13 @@ class CaptureInstalledSnapshotUseCase(
       return null
     }
 
-    return packageInfo.toPackageSnapshot(
-      timestamp = timestamp,
-      label = packageInfo.getAppName(packageManager).toString(),
+    val label = packageInfo.getAppName(packageManager).toString()
+    val fields = packageInfo.readSnapshotFields(
       components = othersPi,
       activityNames = PackageUtils.getComponentStringList(activitiesPi, ACTIVITY, false),
       abi = abi
     )
+    return packageInfo.toPackageSnapshot(timestamp, label, fields)
   }
 
   data class Request(

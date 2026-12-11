@@ -10,7 +10,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
@@ -19,6 +18,7 @@ import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.base.LandscapeListLayoutManager
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -42,6 +42,7 @@ class AppListReplacementLightInstrumentedTest {
     val target = rows.first()
     val names = rows.mapTo(mutableSetOf()) { it.packageName }
     val lights = LinkedBlockingQueue<Boolean>()
+    val installColor = CompletableDeferred<Unit>()
     val displayed = LinkedBlockingQueue<Long>()
     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
       lateinit var renderer: AppListRecyclerRenderer
@@ -56,7 +57,10 @@ class AppListReplacementLightInstrumentedTest {
         activity.addContentView(list, ViewGroup.LayoutParams(-1, -1))
         renderer = AppListRecyclerRenderer(
           list, AppAdapter(), activity.lifecycleScope, BuildAppListUpdatePlanUseCase(),
-          GetAppLightColorUseCase(activity.packageManager), { true }, { list.height },
+          { name ->
+            if (name == "mixed.install") installColor.await()
+            null
+          }, { true }, { list.height },
           { color, bottom ->
             activity.showAppListLight(color, bottom)
             lights.add(bottom)
@@ -104,6 +108,13 @@ class AppListReplacementLightInstrumentedTest {
       scenario.onActivity { assertTrue((list.layoutManager as LinearLayoutManager).findLastVisibleItemPosition() >= reordered.lastIndex) }
       submit(6, 5, reordered)
       assertNull("A visible replacement played an edge light", lights.poll(300, TimeUnit.MILLISECONDS))
+      scenario.onActivity { list.scrollToPosition(35) }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      val mixed = listOf(rows.first().copy(packageName = "mixed.install")) + reordered
+      submit(7, 6, mixed, mapOf(reordered.last().packageName to 6L))
+      assertEquals("Bottom upgrade feedback", true, lights.poll(5, TimeUnit.SECONDS))
+      installColor.complete(Unit)
+      assertEquals("Top install feedback", false, lights.poll(5, TimeUnit.SECONDS))
       scenario.onActivity { renderer.dispose() }
     }
   }

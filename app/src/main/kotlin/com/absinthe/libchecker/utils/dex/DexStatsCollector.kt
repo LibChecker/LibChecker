@@ -8,6 +8,7 @@ import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.toJson
 import com.squareup.moshi.JsonClass
 import java.io.File
+import java.util.zip.ZipEntry
 
 @JsonClass(generateAdapter = true)
 data class DexEntryInfo(
@@ -28,7 +29,8 @@ object DexStatsCollector {
 
   internal data class DexSource(
     val name: String,
-    val path: String
+    val path: String,
+    val installed: Boolean = false
   )
 
   data class DexStats(
@@ -46,44 +48,64 @@ object DexStatsCollector {
     return collect(sourceDir, applicationInfo.splitSourceDirs.orEmpty())
   }
 
-  fun collect(packageInfo: PackageInfo): DexStats {
+  fun collect(packageInfo: PackageInfo): DexStats = collect(packageInfo, null)
+
+  internal fun collect(packageInfo: PackageInfo, nativeEntries: MutableMap<String, List<ZipEntry>>?): DexStats = collect(packageInfo, nativeEntries, installed = false)
+
+  internal fun collectInstalled(packageInfo: PackageInfo, nativeEntries: MutableMap<String, List<ZipEntry>>): DexStats = collect(packageInfo, nativeEntries, installed = true)
+
+  private fun collect(packageInfo: PackageInfo, nativeEntries: MutableMap<String, List<ZipEntry>>?, installed: Boolean): DexStats {
     val applicationInfo = packageInfo.applicationInfo ?: return INCOMPLETE_STATS
     val sourceDir = applicationInfo.sourceDir ?: return INCOMPLETE_STATS
     val splitSourceDirs = PackageUtils.getSplitsSourceDir(packageInfo).orEmpty()
     val declaredSplitNames: Array<out String>? = packageInfo.splitNames
     val splitNames = declaredSplitNames?.takeIf { it.size == splitSourceDirs.size }
-    return collect(sourceDir, splitSourceDirs, splitNames)
+    return collect(sourceDir, splitSourceDirs, splitNames, nativeEntries, installed)
   }
 
   private fun collect(
     sourceDir: String,
     splitSourceDirs: Array<out String>,
-    splitNames: Array<out String>? = null
+    splitNames: Array<out String>? = null,
+    nativeEntries: MutableMap<String, List<ZipEntry>>? = null,
+    installed: Boolean = false
   ): DexStats {
     val sources = buildList {
-      add(DexSource(BASE_SOURCE_NAME, sourceDir))
+      add(DexSource(BASE_SOURCE_NAME, sourceDir, installed))
       splitSourceDirs.forEachIndexed { index, path ->
         val fileName = splitNames?.getOrNull(index)
           ?.ifBlank { null }
           ?: File(path).nameWithoutExtension
             .ifBlank { (index + 1).toString() }
-        add(DexSource("$SPLIT_SOURCE_PREFIX$fileName", path))
+        add(DexSource("$SPLIT_SOURCE_PREFIX$fileName", path, installed))
       }
     }
-    return collect(sources)
+    return collect(sources, nativeEntries)
   }
 
   fun collect(sourceDir: String): DexStats {
     return collect(listOf(DexSource(BASE_SOURCE_NAME, sourceDir)))
   }
 
-  internal fun collect(sources: List<DexSource>): DexStats {
+  internal fun collect(sources: List<DexSource>, nativeEntries: MutableMap<String, List<ZipEntry>>? = null): DexStats {
     return runCatching {
       require(sources.size <= MAX_SOURCE_COUNT)
       require(sources.distinctBy(DexSource::name).size == sources.size)
       var remainingDexEntries = MAX_DEX_ENTRY_COUNT
+      var remainingLibraries = if (nativeEntries == null) 0 else InstalledApkDirectory.MAX_INDEXED_LIBRARIES
+      var index = nativeEntries
       val sourceStats = sources.map { source ->
-        readSourceStats(source, remainingDexEntries).also { stats ->
+        readSourceStats(source, remainingDexEntries, index, remainingLibraries).also { stats ->
+          index?.let { collected ->
+            val entries = collected[source.path]
+            if (entries == null) {
+              collected.clear()
+              index = null
+              remainingLibraries = 0
+            } else {
+              remainingLibraries -= entries.size
+            }
+          }
           remainingDexEntries -= stats.dexEntries?.size ?: 0
         }
       }
@@ -97,13 +119,13 @@ object DexStatsCollector {
       var isResourceComplete = sourceStats.all { it.resourceEntries != null }
       isDexComplete = isDexComplete &&
         isValidStoredDexStats(collectedEntries) &&
-        collectedEntries.toJson().orEmpty().length <= MAX_STORED_STATS_JSON_LENGTH
+        fitsStoredJson(collectedEntries, DexEntryInfo::name)
       isResourceComplete = isResourceComplete &&
         isValidStoredResourceStats(
           resourceEntries,
           resourceEntries.sumOf(ResourceEntryInfo::size)
         ) &&
-        resourceEntries.toJson().orEmpty().length <= MAX_STORED_STATS_JSON_LENGTH
+        fitsStoredJson(resourceEntries, ResourceEntryInfo::name)
 
       DexStats(
         entries = if (isDexComplete) collectedEntries else emptyList(),
@@ -112,6 +134,14 @@ object DexStatsCollector {
         isResourceComplete = isResourceComplete
       )
     }.getOrDefault(INCOMPLETE_STATS)
+  }
+
+  // Each validated entry has at most three numeric fields (10 digits each). The keys,
+  // punctuation and numbers fit in 96 characters; JSON escapes use at most six per UTF-16 unit.
+  // Fall back to the exact legacy size check only when the upper bound crosses the limit.
+  private inline fun <T> fitsStoredJson(entries: List<T>, name: (T) -> String): Boolean {
+    val upperBound = 2L + entries.sumOf { 96L + 6L * name(it).length }
+    return upperBound <= MAX_STORED_STATS_JSON_LENGTH || entries.toJson().orEmpty().length <= MAX_STORED_STATS_JSON_LENGTH
   }
 
   internal fun isValidStoredDexStats(entries: List<DexEntryInfo>): Boolean {
@@ -152,14 +182,26 @@ object DexStatsCollector {
 
   private fun readSourceStats(
     source: DexSource,
-    remainingDexEntries: Int
+    remainingDexEntries: Int,
+    nativeEntries: MutableMap<String, List<ZipEntry>>?,
+    nativeBudget: Int
   ): SourceStats {
+    if (source.installed) {
+      InstalledApkDirectory.read(source, remainingDexEntries, nativeBudget)?.let { stats ->
+        stats.libraries?.let { nativeEntries?.put(source.path, it) }
+        return SourceStats(stats.dex, stats.resources)
+      }
+    }
     return runCatching {
       ZipFileCompat(File(source.path)).use { zipFile ->
+        var libraries = nativeEntries?.let { mutableListOf<ZipEntry>() }
         val dexEntries = runCatching {
           zipFile.getZipEntries()
             .asSequence()
             .filter { entry ->
+              if (libraries != null && entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
+                if (libraries?.size == nativeBudget) libraries = null else libraries?.add(entry)
+              }
               DexArchiveScanner.isDexEntryName(entry.name)
             }
             .take(remainingDexEntries + 1)
@@ -178,6 +220,8 @@ object DexStatsCollector {
               require(entries.distinctBy(DexEntryInfo::name).size == entries.size)
             }
         }.getOrNull()
+        // Only publish an exhaustive directory listing; a failed DEX read may have stopped iteration early.
+        if (dexEntries != null) libraries?.let { nativeEntries?.put(source.path, it) }
         val resourceEntries = runCatching {
           zipFile.getEntry(RESOURCES_ARSC)?.let { entry ->
             require(entry.size in 0..MAX_RESOURCES_SIZE)
@@ -213,9 +257,9 @@ object DexStatsCollector {
   private const val SPLIT_SOURCE_PREFIX = "split:"
   private const val MAX_SOURCE_COUNT = 64
   private const val MAX_DEX_ENTRY_COUNT = 100
-  private const val MAX_DEX_ENTRY_SIZE = 128L * 1024 * 1024
+  internal const val MAX_DEX_ENTRY_SIZE = 128L * 1024 * 1024
   private const val MAX_TOTAL_DEX_SIZE = 512L * 1024 * 1024
-  private const val MAX_RESOURCES_SIZE = 512L * 1024 * 1024
+  internal const val MAX_RESOURCES_SIZE = 512L * 1024 * 1024
   private const val MAX_TOTAL_RESOURCES_SIZE = MAX_SOURCE_COUNT * MAX_RESOURCES_SIZE
   private const val MAX_ENTRY_NAME_LENGTH = 256
   private const val MAX_CRC32 = 0xffffffffL

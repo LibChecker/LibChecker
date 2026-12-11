@@ -94,7 +94,7 @@ internal class SnapshotListViewModel(
         snapshotSelection.observeTarget(repository).collect { target ->
           if (target.timestamp == selectedSnapshotTimestamp) {
             observedTarget = target
-            refreshSelectedSnapshot(true)
+            refreshSelectedSnapshot()
           }
         }
       }

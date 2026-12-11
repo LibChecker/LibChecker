@@ -16,6 +16,7 @@ import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
+import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
@@ -75,6 +76,28 @@ class SnapshotRepositoryInstrumentedTest {
     compileSdk = 35, minSdk = 24, dexInfo = "[1]", resourceInfo = "[2]",
     resourcesSize = 45, statsVersion = 2, dexStatsAvailable = true, resourceStatsAvailable = true
   )
+
+  @Test
+  fun wideDiffDoesNotEvictHealthyRowsAndOfflineRemovalsArePruned() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val db = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val dao = db.lcDao()
+      val healthy = SnapshotDiffStoringItem("small", 1, false, "{}", "key")
+      val wide = healthy.copy(packageName = "wide", diffContent = "[" + "\"📦数据\",".repeat(300_000) + "null]")
+      val dead = (1..1100).map { healthy.copy(packageName = "removed.$it", inputKey = "") }
+      dao.insertSnapshotDiffs(listOf(wide, healthy) + dead)
+      val loaded = dao.getSnapshotDiffs().associateBy { it.packageName }
+      assertEquals(setOf("small", "wide"), loaded.keys)
+      assertEquals(healthy, loaded["small"])
+      assertTrue(wide == loaded["wide"])
+      assertTrue(wide == dao.getSnapshotDiff("wide"))
+      dao.publishSnapshotDiffs(emptyList(), setOf(wide.packageName, healthy.packageName))
+      assertEquals(setOf("wide", "small"), dao.getDiffPackageNames().toSet())
+    } finally {
+      db.close()
+    }
+  }
 
   @Test
   fun backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports() = runBlocking {

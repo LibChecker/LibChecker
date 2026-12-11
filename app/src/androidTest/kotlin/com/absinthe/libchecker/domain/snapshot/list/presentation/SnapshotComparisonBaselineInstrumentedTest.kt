@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.list.presentation
 
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -9,15 +10,18 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotListDisplayOptions
+import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
@@ -26,6 +30,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotListRenderer
@@ -47,6 +52,7 @@ import java.lang.reflect.Proxy
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -415,6 +421,134 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
+  fun restartAfterNightModeChangeRebuildsTheRow() = runBlocking {
+    val fixture = Fixture()
+    fixture.resourceConfig.uiMode = Configuration.UI_MODE_NIGHT_NO
+    fixture.compare(1L) {}
+    fixture.newReader()(1L) {}
+    assertEquals(1, fixture.apkScans)
+    fixture.resourceConfig.uiMode = Configuration.UI_MODE_NIGHT_YES
+    fixture.liveLabel = "Night label"
+    assertEquals("Night label", fixture.newReader()(1L) {}?.single()?.labelDiff?.new)
+    assertEquals(2, fixture.apkScans)
+  }
+
+  @Test
+  fun configurationChangeDuringAnalysisRetriesBeforePublication() = runBlocking {
+    val fixture = Fixture()
+    fixture.resourceConfig.uiMode = Configuration.UI_MODE_NIGHT_NO
+    fixture.beforeApkScan = {
+      fixture.beforeApkScan = null
+      fixture.resourceConfig.uiMode = Configuration.UI_MODE_NIGHT_YES
+      fixture.liveLabel = "Night label"
+    }
+    assertEquals("Night label", fixture.compare(1L) {}?.single()?.labelDiff?.new)
+    assertEquals(2, fixture.apkScans)
+    fixture.newReader()(1L) {}
+    assertEquals(2, fixture.apkScans)
+  }
+
+  @Test
+  fun restartAfterOverlayPathChangeRebuildsTheRow() = runBlocking {
+    val fixture = Fixture()
+    val app = ApplicationInfo(fixture.packageInfo.applicationInfo)
+    fixture.packageInfo.applicationInfo = app
+    val overlays = ApplicationInfo::class.java.getField(if (android.os.Build.VERSION.SDK_INT >= 31) "overlayPaths" else "resourceDirs")
+    overlays.set(app, emptyArray<String>())
+    app.sharedLibraryFiles = arrayOf("libvendor.so")
+    fixture.compare(1L) {}
+    fixture.newReader()(1L) {}
+    assertEquals(1, fixture.apkScans)
+    overlays.set(app, arrayOf(InstrumentationRegistry.getInstrumentation().context.applicationInfo.sourceDir))
+    fixture.liveLabel = "Overlay label"
+    assertEquals("Overlay label", fixture.newReader()(1L) {}?.single()?.labelDiff?.new)
+    assertEquals(2, fixture.apkScans)
+  }
+
+  @Test
+  fun restartPrunesAnOfflineUninstallEvenWithNoNewWrites() = runBlocking {
+    val fixture = Fixture().apply { includeNewApp = true }
+    fixture.compare(1L) {}
+    assertEquals(2, fixture.cache.size)
+    fixture.includeNewApp = false
+    fixture.failScan = true
+    assertThrows(PackageListLoadException::class.java) { runBlocking { fixture.newReader()(1L) {} } }
+    assertEquals(2, fixture.cache.size)
+    fixture.failScan = false
+    fixture.newReader()(1L) {}
+    assertEquals(listOf(fixture.packageInfo.packageName), fixture.cache.map { it.packageName })
+    assertEquals(1, fixture.cacheWrites)
+  }
+
+  @Test
+  fun freshReaderReusesOnlyMatchingCompleteRowsIncludingAddedApps() = runBlocking {
+    val fixture = Fixture().apply { includeNewApp = true }
+    val initial = fixture.compare(1L) {}
+    assertEquals(2, fixture.apkScans)
+    assertEquals(initial, fixture.newReader()(1L) {})
+    assertEquals(2, fixture.apkScans)
+
+    fixture.restoredVersion = 2L
+    val replaced = fixture.newReader()(1L) {}
+    assertEquals(2L, replaced?.single { !it.newInstalled }?.versionCodeDiff?.old)
+    assertEquals(3, fixture.apkScans)
+
+    fixture.packageInfo.firstInstallTime++
+    fixture.newReader()(1L) {}
+    assertEquals(4, fixture.apkScans)
+    fixture.cache = fixture.cache.map { if (it.packageName == fixture.packageInfo.packageName) it.copy(diffContent = "null") else it }
+    fixture.newReader()(1L) {}
+    assertEquals(5, fixture.apkScans)
+  }
+
+  @Test
+  fun trackedStateAndChangedSplitInvalidateOnlyAffectedPackage() = runBlocking {
+    val fixture = Fixture()
+    fixture.compare(1L) {}
+    fixture.tracked = true
+    assertEquals(true, fixture.newReader()(1L) {}?.single()?.isTrackItem)
+    assertEquals(2, fixture.apkScans)
+
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val application = ApplicationInfo(instrumentation.targetContext.applicationInfo)
+    fixture.packageInfo.applicationInfo = application
+    application.splitSourceDirs = arrayOf(instrumentation.context.applicationInfo.sourceDir)
+    fixture.newReader()(1L) {}
+    assertEquals(3, fixture.apkScans)
+    fixture.newReader()(1L) {}
+    assertEquals(3, fixture.apkScans)
+    application.splitSourceDirs = emptyArray()
+    fixture.newReader()(1L) {}
+    assertEquals(4, fixture.apkScans)
+  }
+
+  @Test
+  fun independentApkReadsCanOverlapAndPublishInListOrder() = runBlocking {
+    val fixture = Fixture().apply { includeNewApp = true }
+    val started = CountDownLatch(minOf(2, CompareSnapshotWithInstalledAppsUseCase.scanParallelism))
+    fixture.beforeApkScan = {
+      started.countDown()
+      assertEquals(true, started.await(5, TimeUnit.SECONDS))
+    }
+    val progress = mutableListOf<Int>()
+    val rows = fixture.compare(1L) { progress.add(it) }.orEmpty()
+    assertEquals(listOf("com.example.new", fixture.packageInfo.packageName), rows.map { it.packageName })
+    assertEquals(listOf(50, 100), progress)
+    assertEquals(2, fixture.cache.size)
+  }
+
+  @Test
+  fun incompleteScanIsRetriedByNextReader() = runBlocking {
+    val fixture = Fixture().apply { incomplete = true }
+    assertEquals(1, fixture.compare(1L) {}?.size)
+    fixture.incomplete = false
+    assertEquals(1, fixture.newReader()(1L) {}?.size)
+    assertEquals(2, fixture.apkScans)
+    fixture.newReader()(1L) {}
+    assertEquals(2, fixture.apkScans)
+  }
+
+  @Test
   fun ordinaryRetryAfterFailedSwitchDoesNotReusePreviousBaselineCache() = runBlocking {
     val fixture = Fixture()
     assertEquals(1L, fixture.compare(1L) {}?.single()?.versionCodeDiff?.old)
@@ -544,6 +678,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
     var restoredVersion: Long? = null
     var cacheWrites = 0
+    val resourceConfig = Configuration(InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration)
 
     @Volatile var failScan = false
 
@@ -564,14 +699,15 @@ class SnapshotComparisonBaselineInstrumentedTest {
       nativeLibs = "[]", services = "[]", activities = "[]", receivers = "[]", providers = "[]",
       permissions = "[]", metadata = "[]", packageSize = 1L, compileSdk = 35, minSdk = 24
     )
-    private val current = previous.copy(versionCode = 3L, lastUpdatedTime = 3L)
-    private val packageInfo = PackageInfo().apply {
+    private val current = previous.copy(versionCode = 3L, lastUpdatedTime = 3L, statsVersion = SnapshotItem.CURRENT_STATS_VERSION, dexStatsAvailable = true, resourceStatsAvailable = true)
+    val packageInfo = PackageInfo().apply {
+      applicationInfo = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo
       packageName = current.packageName
       @Suppress("DEPRECATION")
       versionCode = current.versionCode.toInt()
       lastUpdateTime = current.lastUpdatedTime
     }
-    private var cache = emptyList<SnapshotDiffStoringItem>()
+    var cache = emptyList<SnapshotDiffStoringItem>()
     private val repository = fake<SnapshotRepository> { method, args ->
       when (method) {
         "observeTarget" -> timeStamps.map { nodes ->
@@ -612,7 +748,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
           Unit
         }
 
-        "getTrackItems" -> emptyList<Any>()
+        "getTrackItems" -> if (tracked) listOf(TrackItem(packageInfo.packageName)) else emptyList()
 
         "getSnapshotCountsByTimestamp" -> timeStamps.value.associateWith { 1 }
 
@@ -628,12 +764,15 @@ class SnapshotComparisonBaselineInstrumentedTest {
           Unit
         }
 
-        "insertSnapshotDiffs" -> {
-          beforeCacheWrite?.invoke()
+        "publishSnapshotDiffs" -> {
           @Suppress("UNCHECKED_CAST")
           val items = args[0] as List<SnapshotDiffStoringItem>
-          cacheWrites++
-          cache = items
+          if (items.isNotEmpty()) {
+            beforeCacheWrite?.invoke()
+            cacheWrites++
+          }
+          val installedNames = args[1] as Set<*>
+          cache = (cache.filter { it.packageName in installedNames } + items).associateBy { it.packageName }.values.toList()
           Unit
         }
 
@@ -645,7 +784,16 @@ class SnapshotComparisonBaselineInstrumentedTest {
         "getApplicationMap" -> {
           if (args[0] == true) fullScans++
           if (failScan) throw PackageListLoadException(IllegalStateException("scan failed"))
-          if (removed) emptyMap() else mapOf(packageInfo.packageName to packageInfo)
+          buildMap {
+            if (!removed) put(packageInfo.packageName, packageInfo)
+            if (includeNewApp) {
+              val added = PackageInfo().apply {
+                packageName = "com.example.new"
+                applicationInfo = packageInfo.applicationInfo
+              }
+              put(added.packageName, added)
+            }
+          }
         }
 
         "getApplicationCount" -> if (removed) 0 else 1
@@ -663,18 +811,32 @@ class SnapshotComparisonBaselineInstrumentedTest {
       }
     }
     private val compareItems = CompareSnapshotItemsUseCase()
+    var beforeApkScan: (() -> Unit)? = null
+    private val scanCount = AtomicInteger()
+    val apkScans get() = scanCount.get()
+    var includeNewApp = false
+    var incomplete = false
+    var liveLabel = "Baseline"
+    var tracked = false
     private val factory = object : SnapshotItemFactory {
-      override fun create(packageManager: PackageManager, packageInfo: PackageInfo) = current
+      override fun create(packageManager: PackageManager, packageInfo: PackageInfo): SnapshotRead {
+        beforeApkScan?.invoke()
+        scanCount.incrementAndGet()
+        return SnapshotRead(current.copy(packageName = packageInfo.packageName, label = liveLabel, dexStatsAvailable = !incomplete))
+      }
     }
-    val compare = CompareSnapshotDiffsUseCase(
+    val compare = newReader()
+
+    fun newReader() = CompareSnapshotDiffsUseCase(
       repository,
       CompareTrackedSnapshotListsUseCase(repository, CompareSnapshotListsUseCase(compareItems)),
       CompareSnapshotWithInstalledAppsUseCase(
         InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
         installed,
         factory,
-        compareItems
-      )
+        compareItems,
+        ProtoSnapshotArchiveCodec()
+      ) { snapshotResourceConfiguration(resourceConfig) }
     )
 
     private val compareInstalled = CompareSnapshotItemWithInstalledAppUseCase(

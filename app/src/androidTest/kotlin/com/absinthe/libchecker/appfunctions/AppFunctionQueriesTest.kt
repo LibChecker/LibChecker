@@ -17,6 +17,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.RulesRepository
@@ -165,8 +166,9 @@ class AppFunctionQueriesTest {
         context.packageManager,
         installed,
         fake<SnapshotItemFactory> { _, _ -> error("Current comparison should stop at the missing baseline") },
-        compareItems
-      )
+        compareItems,
+        ProtoSnapshotArchiveCodec()
+      ) { byteArrayOf() }
     )
     container = koinApplication {
       modules(

@@ -10,5 +10,7 @@ data class SnapshotDiffStoringItem(
   val lastUpdatedTime: Long,
   @ColumnInfo(defaultValue = "0")
   val isArchived: Boolean,
-  val diffContent: String
+  val diffContent: String,
+  @ColumnInfo(defaultValue = "''")
+  val inputKey: String = ""
 )

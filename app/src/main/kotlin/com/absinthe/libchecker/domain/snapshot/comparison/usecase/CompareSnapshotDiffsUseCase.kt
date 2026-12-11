@@ -17,9 +17,7 @@ class CompareSnapshotDiffsUseCase(
   private val compareTrackedSnapshotLists: CompareTrackedSnapshotListsUseCase,
   private val compareSnapshotWithInstalledApps: CompareSnapshotWithInstalledAppsUseCase
 ) {
-  // The single persisted cache has no baseline column. Only the latest reader may
-  // populate it, even when overlapping scans switch A -> B -> A.
-  private var cachedTimestamp: Long? = null
+  // An older scan must not evict the cache entries of a newer reader.
   private var latestReader = 0L
 
   private data class Inputs(
@@ -36,7 +34,7 @@ class CompareSnapshotDiffsUseCase(
     shouldClearDiff: Boolean = false,
     onProgress: (Int) -> Unit
   ): List<SnapshotDiffItem>? {
-    if (shouldClearDiff) SnapshotDiffCache.invalidateLive { resetCache(previousTimestamp) }
+    if (shouldClearDiff) SnapshotDiffCache.invalidateLive { snapshotRepository.deleteAllSnapshotDiffItems() }
     if (currentTimestamp != null) {
       return compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp)
     }
@@ -44,7 +42,6 @@ class CompareSnapshotDiffsUseCase(
     while (true) {
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
-        if (cachedTimestamp != previousTimestamp) resetCache(previousTimestamp)
         val previous = snapshotRepository.getSnapshots(previousTimestamp)
         if (previous.isEmpty() || previousTimestamp == 0L) return@exclusive null
         val stored = runCatching { snapshotRepository.getSnapshotDiffs() }.getOrElseRecoverable {
@@ -55,12 +52,12 @@ class CompareSnapshotDiffsUseCase(
       } ?: return emptyList()
 
       currentCoroutineContext().ensureActive()
-      val result = compareSnapshotWithInstalledApps(inputs.previous, inputs.tracked, inputs.stored, onProgress)
+      val result = compareSnapshotWithInstalledApps(previousTimestamp, inputs.previous, inputs.tracked, inputs.stored, onProgress)
       val current = SnapshotDiffCache.exclusive {
         currentCoroutineContext().ensureActive()
         if (inputs.revision != SnapshotDiffCache.liveRevision) return@exclusive false
-        if (inputs.reader == latestReader && cachedTimestamp == previousTimestamp && result.pending.isNotEmpty()) {
-          runCatching { snapshotRepository.insertSnapshotDiffs(result.pending) }.getOrElseRecoverable {
+        if (inputs.reader == latestReader) {
+          runCatching { snapshotRepository.publishSnapshotDiffs(result.pending, result.installedPackages) }.getOrElseRecoverable {
             Timber.w(it, "Failed to write snapshot diff cache")
           }
         }
@@ -69,11 +66,6 @@ class CompareSnapshotDiffsUseCase(
       }
       if (current) return result.rows
     }
-  }
-
-  private suspend fun resetCache(timestamp: Long) {
-    snapshotRepository.deleteAllSnapshotDiffItems()
-    cachedTimestamp = timestamp
   }
 
   suspend fun compareLists(

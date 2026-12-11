@@ -23,16 +23,16 @@ internal fun snapshotPairDiff(
     targetApiDiff = SnapshotDiffItem.DiffNode(oldInfo.targetApi, newInfo.targetApi),
     compileSdkDiff = SnapshotDiffItem.DiffNode(oldInfo.compileSdk, newInfo.compileSdk),
     minSdkDiff = SnapshotDiffItem.DiffNode(oldInfo.minSdk, newInfo.minSdk),
-    nativeLibsDiff = SnapshotDiffItem.DiffNode(oldInfo.nativeLibs, newInfo.nativeLibs),
-    servicesDiff = SnapshotDiffItem.DiffNode(oldInfo.services, newInfo.services),
-    activitiesDiff = SnapshotDiffItem.DiffNode(oldInfo.activities, newInfo.activities),
-    receiversDiff = SnapshotDiffItem.DiffNode(oldInfo.receivers, newInfo.receivers),
-    providersDiff = SnapshotDiffItem.DiffNode(oldInfo.providers, newInfo.providers),
-    permissionsDiff = SnapshotDiffItem.DiffNode(oldInfo.permissions, newInfo.permissions),
-    metadataDiff = SnapshotDiffItem.DiffNode(oldInfo.metadata, newInfo.metadata),
+    nativeLibsDiff = textDiff(oldInfo.nativeLibs, newInfo.nativeLibs),
+    servicesDiff = textDiff(oldInfo.services, newInfo.services),
+    activitiesDiff = textDiff(oldInfo.activities, newInfo.activities),
+    receiversDiff = textDiff(oldInfo.receivers, newInfo.receivers),
+    providersDiff = textDiff(oldInfo.providers, newInfo.providers),
+    permissionsDiff = textDiff(oldInfo.permissions, newInfo.permissions),
+    metadataDiff = textDiff(oldInfo.metadata, newInfo.metadata),
     packageSizeDiff = SnapshotDiffItem.DiffNode(oldInfo.packageSize, newInfo.packageSize),
     dexInfoDiff = if (hasComparableDexStats) {
-      SnapshotDiffItem.DiffNode(oldInfo.dexInfo, newInfo.dexInfo)
+      textDiff(oldInfo.dexInfo, newInfo.dexInfo)
     } else {
       SnapshotDiffItem.DiffNode("")
     },
@@ -42,7 +42,7 @@ internal fun snapshotPairDiff(
       SnapshotDiffItem.DiffNode(0L)
     },
     resourceInfoDiff = if (hasComparableResourceStats) {
-      SnapshotDiffItem.DiffNode(oldInfo.resourceInfo, newInfo.resourceInfo)
+      textDiff(oldInfo.resourceInfo, newInfo.resourceInfo)
     } else {
       SnapshotDiffItem.DiffNode("")
     },
@@ -50,3 +50,6 @@ internal fun snapshotPairDiff(
     archivedDiff = SnapshotDiffItem.DiffNode(oldInfo.isArchived, newInfo.isArchived)
   )
 }
+
+// An unchanged payload only needs one retained String even though both sides are serialized.
+private fun textDiff(old: String, new: String) = SnapshotDiffItem.DiffNode(old, if (old == new) old else new)

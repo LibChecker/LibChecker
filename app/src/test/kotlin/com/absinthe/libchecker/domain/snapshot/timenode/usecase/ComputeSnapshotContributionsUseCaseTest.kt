@@ -55,7 +55,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun insertSnapshots(items: List<SnapshotItem>) {}
     override suspend fun insertTimeStamp(item: TimeStampItem) {}
     override suspend fun insertSnapshotDiff(item: SnapshotDiffStoringItem) {}
-    override suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>) {}
+    override suspend fun publishSnapshotDiffs(items: List<SnapshotDiffStoringItem>, installedPackages: Set<String>) {}
     override suspend fun insertTrackItem(item: TrackItem) {}
     override suspend fun updateRepresentativeApps(item: TimeStampItem, expected: String?) {}
     override suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long) {}

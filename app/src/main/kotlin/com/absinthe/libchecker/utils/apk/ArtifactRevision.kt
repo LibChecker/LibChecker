@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.utils.apk
 
+import java.io.DataOutput
 import java.io.File
 
 internal class ArtifactRevision private constructor(
@@ -8,7 +9,18 @@ internal class ArtifactRevision private constructor(
 ) {
   val sourcePaths = sources.map { it.file.path }
 
+  val isReadable get() = sources.isNotEmpty() && sources.all { it.readable }
+
   fun isCurrent(requireReadable: Boolean = true): Boolean = sources.isNotEmpty() && sources.all { (!requireReadable || it.readable) && it == Source(it.file) }
+
+  fun writeTo(output: DataOutput) {
+    output.writeInt(sources.size)
+    for (source in sources) {
+      output.writeUTF(source.file.path)
+      output.writeLong(source.length)
+      output.writeLong(source.modified)
+    }
+  }
 
   override fun equals(other: Any?): Boolean = other is ArtifactRevision && updateTime == other.updateTime && sources == other.sources
 

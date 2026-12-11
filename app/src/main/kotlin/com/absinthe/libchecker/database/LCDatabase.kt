@@ -21,12 +21,13 @@ import kotlinx.coroutines.Dispatchers
     SnapshotItem::class, TimeStampItem::class, SnapshotPublication::class,
     TrackItem::class, SnapshotDiffStoringItem::class
   ],
-  version = 26,
+  version = 27,
   exportSchema = true,
   autoMigrations = [
     AutoMigration(from = 21, to = 22),
     AutoMigration(from = 23, to = 24),
-    AutoMigration(from = 25, to = 26)
+    AutoMigration(from = 25, to = 26),
+    AutoMigration(from = 26, to = 27)
   ]
 )
 abstract class LCDatabase : RoomDatabase() {

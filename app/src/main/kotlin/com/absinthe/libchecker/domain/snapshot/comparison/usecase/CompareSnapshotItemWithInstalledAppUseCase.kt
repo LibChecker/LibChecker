@@ -46,6 +46,6 @@ class CompareSnapshotItemWithInstalledAppUseCase(
 
   private suspend fun compare(timestamp: Long, name: String, installed: PackageInfo?, tracked: Set<String>): SnapshotDiffItem? {
     val present = installed?.let { snapshotItemFactory.create(packageManager, it) }
-    return compareSnapshotItems(snapshotRepository.getSnapshot(timestamp, name), present, tracked)
+    return compareSnapshotItems.compareInstalled(snapshotRepository.getSnapshot(timestamp, name), present, tracked)
   }
 }

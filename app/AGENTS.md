@@ -150,6 +150,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - `domain/snapshot/` owns snapshot models, archive, capture, and diff seams;
   keep package-to-snapshot conversion and diff rules out of UI controllers and
   services.
+- Use the selective APK directory reader only for PackageManager-owned sources.
+  External archives and unsupported directory layouts use the compatible ZIP reader.
+  Keep partial reads retryable and compare complete rows when changing snapshot scans.
 - `database/` owns Room entities, DAO, repository, migrations, schemas, and
   backup helpers.
 - Database backup engines use application context and suspend file operations;
