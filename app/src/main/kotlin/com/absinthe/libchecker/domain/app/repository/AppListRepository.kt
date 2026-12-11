@@ -12,6 +12,8 @@ interface AppListRepository {
 
   suspend fun getItems(): List<LCItem>
 
+  suspend fun getItemsByPackageNames(names: Set<String>): List<LCItem>
+
   suspend fun getItem(packageName: String): LCItem?
 
   suspend fun getUninitializedFeaturePackageNames(): List<String>

@@ -8,6 +8,7 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
+import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
@@ -15,21 +16,20 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class LibReferenceAppsViewModel(
-  items: Flow<List<LCItem>>,
+  appList: AppListRepository,
   private val getApps: GetLibReferenceAppsUseCase,
   private val buildRows: BuildAppListItemViewStatesUseCase,
   private val settings: LibReferenceSettingsRepository,
@@ -75,9 +75,10 @@ internal class LibReferenceAppsViewModel(
     viewModelScope.launch {
       state.filterIsInstance<State.Loading>().flatMapLatest { request ->
         val query = request.query
-        val packages = query.packages?.map { it.substringBefore('|') }
-        val source = if (packages == null) items else items.take(1)
-        source.mapLatest { load(query, packages, it) }
+        val source = query.packages?.let { encoded ->
+          flow { emit(appList.getItemsByPackageNames(encoded.mapTo(mutableSetOf()) { it.substringBefore('|') })) }
+        } ?: appList.items
+        source.mapLatest { load(query, it) }
           .flowOn(Dispatchers.IO)
           .catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
@@ -97,8 +98,8 @@ internal class LibReferenceAppsViewModel(
 
   suspend fun icon(query: Query): Int = resolveReferenceIcon(query.name, query.type, rules.getReferenceRule(query.name, query.type))
 
-  private suspend fun load(query: Query, packages: List<String>?, items: List<LCItem>): State {
-    val apps = getApps(GetLibReferenceAppsUseCase.Request(items, query.name, query.type, settings.showSystemApps, packages))
+  private suspend fun load(query: Query, items: List<LCItem>): State {
+    val apps = getApps(GetLibReferenceAppsUseCase.Request(items, query.name, query.type, settings.showSystemApps, knownMatches = query.packages != null))
     val rows = buildRows(BuildAppListItemViewStatesUseCase.Request(apps.items, settings.appListDisplayOptions))
     return State.Ready(query, apps, AppListRenderState(itemViewStates = rows))
   }

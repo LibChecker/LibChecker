@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.Flow
 // SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
 
+data class ReferenceAppRow(@Embedded val item: LCItem, val labelSortKey: String, val sourceRowId: Long)
+
 data class SnapshotComparisonKey(val id: Long, val packageName: String, val versionCode: Long, val lastUpdatedTime: Long)
 
 internal const val SNAPSHOT_TIMESTAMP_PAGE_QUERY = """
@@ -106,6 +108,23 @@ interface LCDao {
 
   @Query("SELECT * from item_table ORDER BY label ASC")
   suspend fun getItems(): List<LCItem>
+
+  @Query("SELECT * FROM item_table WHERE packageName IN (:names) ORDER BY label, rowid")
+  suspend fun getReferenceItems(names: List<String>): List<LCItem>
+
+  @Query("SELECT *, hex(label) AS labelSortKey, rowid AS sourceRowId FROM item_table WHERE packageName IN (:names)")
+  suspend fun getReferenceRows(names: List<String>): List<ReferenceAppRow>
+
+  @Transaction
+  suspend fun getItemsByPackageNames(names: Set<String>): List<LCItem> {
+    if (names.isEmpty()) return emptyList()
+    if (names.size <= 900) return getReferenceItems(names.toList())
+    // Merge in SQLite BINARY label order (including supplementary characters).
+    // The full inventory scans in rowid order before the stable label sort.
+    return names.chunked(900).flatMap { getReferenceRows(it) }
+      .sortedWith(compareBy(ReferenceAppRow::labelSortKey, ReferenceAppRow::sourceRowId))
+      .map { it.item }
+  }
 
   @Query("SELECT packageName from item_table WHERE features = -1 OR (features & $CURRENT_FEATURE_SCAN) = 0")
   suspend fun getUninitializedFeaturePackageNames(): List<String>
