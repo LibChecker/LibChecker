@@ -201,6 +201,17 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
     private var highlightProgress: Float = 0f
     private var highlightAnimator: ValueAnimator? = null
 
+    private var revealPending = false
+    private var revealProgress = 1f
+    private val revealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+      duration = 420L
+      interpolator = null // Tile timing is derived from its position in the grid.
+      addUpdateListener {
+        revealProgress = it.animatedValue as Float
+        invalidate()
+      }
+    }
+
     private val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       style = Paint.Style.FILL
     }
@@ -353,6 +364,11 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
     fun setData(data: SnapshotContributionData?, selected: LocalDate?) {
       if (this.data === data && selectedDate == selected) return
       val previousColumns = columnCount()
+      if (data == null) {
+        finishReveal()
+      } else if (this.data == null) {
+        revealPending = true
+      }
       this.data = data
       setInteractive(data != null && dayCount() > 0)
       this.selectedDate = selected
@@ -411,6 +427,13 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
       val contribData = data
       val cols = columnCount()
       if (cols <= 0) return
+      if (revealPending) {
+        revealPending = false
+        if (ValueAnimator.areAnimatorsEnabled()) {
+          revealProgress = 0f
+          revealAnimator.start()
+        }
+      }
       val tileSize = tileSize()
       val step = tileSize + tileGap
 
@@ -490,7 +513,15 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
             fillColor
           }
 
-          tilePaint.color = finalFillColor
+          // Sweep from the oldest week to the newest, with a slight offset down each column.
+          val reveal = if (revealProgress < 1f) {
+            val delay = (col + row / 7f) / cols * 0.35f
+            val t = ((revealProgress - delay) / 0.65f).coerceIn(0f, 1f)
+            t * t * (3f - 2f * t)
+          } else {
+            1f
+          }
+          tilePaint.color = if (reveal < 1f) ColorUtils.blendARGB(emptyColor, finalFillColor, reveal) else finalFillColor
           canvas.drawPath(tilePath, tilePaint)
 
           // Draw snapshot day centered dot
@@ -499,6 +530,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
             val dotCenterX = left + tileSize / 2f
             val dotCenterY = top + tileSize / 2f
             dotPaint.color = if (ColorUtils.calculateLuminance(finalFillColor) < 0.5) Color.WHITE else Color.BLACK
+            dotPaint.alpha = (255 * reveal).toInt()
             canvas.drawCircle(dotCenterX, dotCenterY, dotRadius, dotPaint)
           }
 
@@ -533,7 +565,14 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
       accessibility.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     }
 
+    private fun finishReveal() {
+      revealPending = false
+      revealAnimator.cancel()
+      revealProgress = 1f
+    }
+
     override fun onDetachedFromWindow() {
+      finishReveal()
       highlightAnimator?.cancel()
       highlightAnimator = null
       super.onDetachedFromWindow()

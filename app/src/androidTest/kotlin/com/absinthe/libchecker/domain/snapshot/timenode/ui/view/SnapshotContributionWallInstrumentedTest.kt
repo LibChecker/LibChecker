@@ -1,6 +1,10 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.ui.view
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.View
@@ -27,6 +31,55 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotContributionWallInstrumentedTest {
+  @Test
+  fun tilesFadeFromPlaceholderAcrossWeeksWithoutRestartingOnSelection() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.runOnMainSync {
+      val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
+      val wall = SnapshotContributionWallView(context)
+      val grid = wall.getChildAt(1)
+      val start = LocalDate.of(2026, 1, 5)
+      val lastTile = start.plusWeeks(17)
+      val data = SnapshotContributionData(
+        listOf(start, lastTile).associateWith { DayContribution(it, 12, snapshotColor = Color.RED) },
+        start,
+        lastTile.plusDays(6),
+        emptyMap(),
+        24
+      )
+      grid.measure(View.MeasureSpec.makeMeasureSpec(360.dp, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+      grid.layout(0, 0, grid.measuredWidth, grid.measuredHeight)
+      val bitmap = Bitmap.createBitmap(grid.width, grid.height, Bitmap.Config.ARGB_8888)
+      val tile = (grid.height - grid.paddingTop - grid.paddingBottom - 6 * 3f * context.resources.displayMetrics.density) / 7f
+      fun colors(): Pair<Int, Int> {
+        grid.draw(Canvas(bitmap))
+        val y = grid.paddingTop + (tile / 2).toInt()
+        return bitmap.getPixel(grid.paddingLeft + (tile / 2).toInt(), y) to
+          bitmap.getPixel(grid.width - grid.paddingRight - (tile / 2).toInt(), y)
+      }
+      val neutral = colors()
+      wall.bind(data)
+      val first = colors()
+      if (ValueAnimator.areAnimatorsEnabled()) {
+        assertEquals(neutral, first)
+        val animator = grid.javaClass.getDeclaredField("revealAnimator").apply { isAccessible = true }.get(grid) as ValueAnimator
+        animator.setCurrentFraction(0.25f)
+        val middle = colors()
+        assertTrue(middle.first != neutral.first)
+        assertEquals(neutral.second, middle.second)
+        wall.bind(data, start)
+        assertEquals(middle, colors())
+        animator.end()
+        assertTrue(middle.first != colors().first)
+      }
+      val filled = colors()
+      assertEquals(filled.first, filled.second)
+      assertTrue(filled.first != neutral.first)
+      wall.bind(null)
+      assertEquals(neutral, colors())
+    }
+  }
+
   @Test
   fun firstBindReservesTheLoadedWallHeightOnlyInSnapshotMode() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
