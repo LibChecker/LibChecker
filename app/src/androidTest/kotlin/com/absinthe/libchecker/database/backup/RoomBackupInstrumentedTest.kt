@@ -18,6 +18,7 @@ import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
+import com.absinthe.libchecker.domain.snapshot.backup.repository.StagedSnapshotBackup
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotRestorePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
@@ -48,6 +49,9 @@ class RoomBackupInstrumentedTest {
 
   private val context: Context
     get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+  private val stagingDirectory get() = File(context.cacheDir, "room-backup-staging")
+  private val planner by lazy { BuildSnapshotRestorePlanUseCase(context.contentResolver, stagingDirectory) }
 
   @Before
   fun setUp() {
@@ -157,19 +161,26 @@ class RoomBackupInstrumentedTest {
     val release = CompletableDeferred<Unit>()
     val notified = CompletableDeferred<Unit>()
     val restorer = object : SnapshotDatabaseBackupRestorer {
-      override suspend fun restore(backupFile: File): SnapshotDatabaseBackupRestoreResult {
-        entered.complete(backupFile)
-        release.await()
+      override suspend fun restore(
+        backup: StagedSnapshotBackup,
+        commit: suspend (replace: suspend () -> Unit) -> Unit
+      ): SnapshotDatabaseBackupRestoreResult {
+        commit {
+          entered.complete(backup.file)
+          release.await()
+        }
         return SnapshotDatabaseBackupRestoreResult(true, "success", RoomBackupResult.EXIT_CODE_SUCCESS)
       }
     }
     val restore = RestoreSnapshotDatabaseBackupUseCase(
-      context.contentResolver,
       restorer,
-      SnapshotCaptureBaseline(baseline)
-    ) { notified.complete(Unit) }
+      SnapshotCaptureBaseline(baseline),
+      invalidateApps = {},
+      notifyTracks = {},
+      reconcileSelection = { notified.complete(Unit) }
+    )
     try {
-      val job = launch { restore(Uri.fromFile(source), context.cacheDir) }
+      val job = launch { planner.withStagedBackup(Uri.fromFile(source)) { _, staged -> restore(staged) } }
       val staged = withTimeout(5000) { entered.await() }
       job.cancel()
       release.complete(Unit)
@@ -180,6 +191,39 @@ class RoomBackupInstrumentedTest {
     } finally {
       release.complete(Unit)
       source.delete()
+      baseline.delete()
+    }
+  }
+
+  @Test
+  fun committedRestoreRefreshesRemainingObserversWhenOneFails() = runBlocking {
+    val live = LCDatabase.openDatabase(TEST_DATABASE_NAME)
+    val sourceName = "roombackup_refresh_source"
+    val baseline = File(context.cacheDir, "refresh-restore.baseline")
+    try {
+      val replacement = TimeStampItem(20, null, "restored")
+      val source = LCDatabase.openDatabase(sourceName)
+      try {
+        source.lcDao().insert(replacement)
+      } finally {
+        source.close()
+      }
+      var tracksChanged = false
+      var selected: TimeStampItem? = null
+      val restore = RestoreSnapshotDatabaseBackupUseCase(
+        LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME)),
+        SnapshotCaptureBaseline(baseline),
+        invalidateApps = { error("injected refresh failure") },
+        notifyTracks = { tracksChanged = true },
+        reconcileSelection = { selected = live.lcDao().getTimeStamps().single() }
+      )
+      val result = planner.withStagedBackup(Uri.fromFile(context.getDatabasePath(sourceName))) { _, staged -> restore(staged) }
+      assertTrue(result.message, result.success)
+      assertTrue(tracksChanged)
+      assertEquals(replacement, selected)
+    } finally {
+      live.close()
+      context.deleteDatabase(sourceName)
       baseline.delete()
     }
   }
@@ -204,7 +248,7 @@ class RoomBackupInstrumentedTest {
         it.executeSQL("CREATE TRIGGER reject_restore BEFORE INSERT ON track_table BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
       }
       val restorer = LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME))
-      val result = restorer.restore(context.getDatabasePath(backupName))
+      val result = restoreCopy(restorer, context.getDatabasePath(backupName))
       assertFalse(result.success)
       assertTrue(result.message, result.message.contains("injected failure"))
       assertEquals(listOf(original), dao.getTimeStamps())
@@ -221,15 +265,16 @@ class RoomBackupInstrumentedTest {
     val live = LCDatabase.openDatabase(TEST_DATABASE_NAME)
     val sourceName = "roombackup_source_test"
     val incompleteName = "roombackup_incomplete_test"
-    val cache = File(context.cacheDir, "restore-test").apply { mkdirs() }
     val baseline = File(context.cacheDir, "restore-test.baseline")
     val damaged = File(context.cacheDir, "damaged.sqlite3")
     var restored = 0
     val restore = RestoreSnapshotDatabaseBackupUseCase(
-      context.contentResolver,
       LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME)),
-      SnapshotCaptureBaseline(baseline)
-    ) { restored++ }
+      SnapshotCaptureBaseline(baseline),
+      invalidateApps = { restored++ },
+      notifyTracks = {},
+      reconcileSelection = {}
+    )
     try {
       val original = TimeStampItem(10, null, "original")
       val replacement = TimeStampItem(20, null, "replacement")
@@ -254,15 +299,23 @@ class RoomBackupInstrumentedTest {
         candidate.close()
       }
       suspend fun assertRejected(file: File) {
-        val result = requireNotNull(restore(Uri.fromFile(file), cache))
+        val result = planner.withStagedBackup(Uri.fromFile(file)) { _, staged -> restore(staged) }
         assertFalse("${file.name}: ${result.message}", result.success)
         assertEquals(0, restored)
         assertEquals(listOf(original), live.lcDao().getTimeStamps())
         live.lcDao().insert(original)
-        assertTrue(cache.listFiles().orEmpty().isEmpty())
+        assertTrue(stagingDirectory.listFiles().orEmpty().isEmpty())
       }
 
-      assertRejected(damaged)
+      // A rejected input must not wait on a live writer or invalidate incremental capture.
+      baseline.writeText("keep")
+      val rejected = async(start = CoroutineStart.LAZY) { assertRejected(damaged) }
+      SnapshotWrites.exclusive {
+        SnapshotDiffCache.exclusive {
+          withTimeout(5000) { rejected.await() }
+        }
+      }
+      assertEquals("keep", baseline.readText())
       assertRejected(createLegacyPlainSqliteBackup())
       val intact = incomplete.readBytes()
       // Android 14+ supports generated columns hidden from Room's table_info check.
@@ -299,13 +352,20 @@ class RoomBackupInstrumentedTest {
         }
       }
       observing.await()
-      val result = requireNotNull(restore(Uri.fromFile(valid), cache))
+      val result = planner.withStagedBackup(Uri.fromFile(valid)) { _, staged ->
+        val restoredDatabase = restore(staged)
+        // Migration must reuse the exact file inspected before confirmation.
+        SQLiteDatabase.openDatabase(staged.file.path, null, SQLiteDatabase.OPEN_READONLY).use {
+          assertTrue(it.version > 24)
+        }
+        restoredDatabase
+      }
       assertTrue(result.message, result.success)
       assertEquals(1, restored)
       assertEquals(listOf(replacement), emission.await())
       assertEquals(listOf(replacement), live.lcDao().getTimeStamps())
       assertTrue(originalBackup.contentEquals(valid.readBytes()))
-      assertTrue(cache.listFiles().orEmpty().isEmpty())
+      assertTrue(stagingDirectory.listFiles().orEmpty().isEmpty())
       val reopened = LCDatabase.openDatabase(TEST_DATABASE_NAME)
       try {
         assertEquals(listOf(replacement), reopened.lcDao().getTimeStamps())
@@ -318,7 +378,6 @@ class RoomBackupInstrumentedTest {
       context.deleteDatabase(incompleteName)
       damaged.delete()
       baseline.delete()
-      cache.delete()
     }
   }
 
@@ -328,8 +387,8 @@ class RoomBackupInstrumentedTest {
     val original = "SQLite format 3\u0000original"
     try {
       source.writeText(original)
-      val planner = BuildSnapshotRestorePlanUseCase(context.contentResolver)
-      val staged = planner.withStagedBackup(Uri.fromFile(source), context.cacheDir) { plan, file ->
+      val staged = planner.withStagedBackup(Uri.fromFile(source)) { plan, backup ->
+        val file = backup.file
         assertEquals(SnapshotRestorePlan.DatabaseBackup, plan)
         source.writeText("different contents")
         assertEquals(original, file.readText())
@@ -342,14 +401,39 @@ class RoomBackupInstrumentedTest {
   }
 
   @Test
+  fun overlappingStagesKeepIndependentFilesAndCleanUpInterruptedTransfers() = runBlocking {
+    val source = File.createTempFile("external-", ".lcss", context.cacheDir)
+    try {
+      source.writeText("archive")
+      val abandoned = File(stagingDirectory, "snapshot-input-abandoned")
+      check(abandoned.mkdirs())
+      File(abandoned, "backup-wal").writeText("abandoned")
+      planner.withStagedBackup(Uri.fromFile(source)) { _, first ->
+        assertFalse(abandoned.exists())
+        val other = planner.withStagedBackup(Uri.fromFile(source)) { _, second ->
+          File(second.file.parentFile, "backup.lck").writeText("lock")
+          second.file
+        }
+        assertFalse(other.exists())
+        assertEquals("archive", first.file.readText())
+      }
+      val missing = Uri.fromFile(File(stagingDirectory, "missing"))
+      val failed = runCatching { planner.withStagedBackup(missing) { _, _ -> error("Unexpected transfer") } }
+      assertTrue(failed.exceptionOrNull() is java.io.FileNotFoundException)
+      assertTrue(stagingDirectory.listFiles().orEmpty().isEmpty())
+    } finally {
+      source.delete()
+    }
+  }
+
+  @Test
   fun restoreUsesDocumentPathInsteadOfQueryOrFragment() = runBlocking {
-    val plan = BuildSnapshotRestorePlanUseCase(context.contentResolver)
     val database = Uri.parse("content://missing.provider/backup.SQLITE3?download=1#copy")
     val archive = Uri.parse("content://missing.provider/backup.lcss?name=other.sqlite3")
 
-    assertTrue(plan.shouldRestoreFromLaunchUri(database))
-    assertEquals(SnapshotRestorePlan.DatabaseBackup, plan(database))
-    assertEquals(SnapshotRestorePlan.ArchiveBackup, plan(archive))
+    assertTrue(planner.shouldRestoreFromLaunchUri(database))
+    assertEquals(SnapshotRestorePlan.DatabaseBackup, planner(database))
+    assertEquals(SnapshotRestorePlan.ArchiveBackup, planner(archive))
   }
 
   @Test
@@ -383,7 +467,7 @@ class RoomBackupInstrumentedTest {
       val restorer = LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME))
       repeat(2) {
         dao.recordPublication(SnapshotPublication("local", 2))
-        val result = restorer.restore(context.getDatabasePath(backupName))
+        val result = restoreCopy(restorer, context.getDatabasePath(backupName))
         assertTrue(result.message, result.success)
         assertEquals(items, dao.getItems())
         assertEquals(null, dao.pendingPublication())
@@ -409,9 +493,15 @@ class RoomBackupInstrumentedTest {
   @Test
   fun detectsPlainSqliteBackupByHeaderWithoutSqliteExtension() = runBlocking {
     val legacyBackup = createLegacyPlainSqliteBackup()
-    val restorePlan = BuildSnapshotRestorePlanUseCase(context.contentResolver)(Uri.fromFile(legacyBackup))
+    val restorePlan = planner(Uri.fromFile(legacyBackup))
 
     assertEquals(SnapshotRestorePlan.DatabaseBackup, restorePlan)
+  }
+
+  private suspend fun restoreCopy(restorer: SnapshotDatabaseBackupRestorer, source: File): SnapshotDatabaseBackupRestoreResult {
+    return planner.withStagedBackup(Uri.fromFile(source)) { _, staged ->
+      restorer.restore(staged) { replace -> replace() }
+    }
   }
 
   private fun createLegacyPlainSqliteBackup(): File {
@@ -430,6 +520,7 @@ class RoomBackupInstrumentedTest {
   }
 
   private fun cleanTestFiles() {
+    stagingDirectory.delete()
     context.deleteDatabase(TEST_DATABASE_NAME)
     File(context.cacheDir, LEGACY_BACKUP_FILE_NAME).delete()
     context.getDatabasePath(TEST_DATABASE_NAME).deleteSidecars()

@@ -57,10 +57,6 @@ class RoomBackup(
     }
   }
 
-  suspend fun restore(source: File, validate: suspend (File, Int) -> Unit): RoomBackupResult = withContext(Dispatchers.IO) {
-    doRestore(source, validate)
-  }
-
   internal suspend fun withBackupCopy(transfer: suspend (InputStream) -> Unit) {
     val copy = File.createTempFile("room-export-", ".sqlite3", context.cacheDir)
     try {
@@ -83,7 +79,11 @@ class RoomBackup(
     }
   }
 
-  private suspend fun doRestore(source: File, validate: suspend (File, Int) -> Unit): RoomBackupResult {
+  internal suspend fun restoreStaged(
+    source: File,
+    commit: suspend (replace: suspend () -> Unit) -> Unit,
+    validate: suspend (File, Int) -> Unit
+  ): RoomBackupResult {
     return runCatching {
       if (source.exists().not()) {
         return RoomBackupResult(
@@ -107,31 +107,19 @@ class RoomBackup(
         )
       }
 
-      val target = databaseFile()
-      val directory = requireNotNull(target.parentFile)
-      directory.mkdirs()
-      val staged = File.createTempFile("restore-", ".sqlite3", directory)
-      try {
-        staged.outputStream().use { output ->
-          source.inputStream().use { it.copyTo(output) }
-          output.fd.sync()
-        }
-        val version = SQLiteDatabase.openDatabase(staged.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-          db.rawQuery(
-            "SELECT name FROM sqlite_master WHERE type NOT IN ('table', 'index') " +
-              "OR (type = 'table' AND upper(sql) NOT LIKE 'CREATE TABLE %') LIMIT 1",
-            null
-          ).use { require(!it.moveToFirst()) { "Unsupported backup schema object" } }
-          if (!db.isDatabaseIntegrityOk) throw IOException("Corrupt SQLite backup")
-          db.version
-        }
-        validate(staged, version)
-        removeClosedSidecars(staged)
-        SQLiteDatabase.openDatabase(staged.path, null, SQLiteDatabase.OPEN_READONLY).use { sourceDb ->
-          replaceRows(sourceDb)
-        }
-      } finally {
-        context.deleteDatabase(staged.name)
+      val version = SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type NOT IN ('table', 'index') " +
+            "OR (type = 'table' AND upper(sql) NOT LIKE 'CREATE TABLE %') LIMIT 1",
+          null
+        ).use { require(!it.moveToFirst()) { "Unsupported backup schema object" } }
+        if (!db.isDatabaseIntegrityOk) throw IOException("Corrupt SQLite backup")
+        db.version
+      }
+      validate(source, version)
+      removeClosedSidecars(source)
+      SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READONLY).use { sourceDb ->
+        commit { replaceRows(sourceDb) }
       }
 
       Timber.d("Database restored from $source")

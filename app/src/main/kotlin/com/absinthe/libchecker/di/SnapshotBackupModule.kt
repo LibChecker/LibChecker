@@ -36,7 +36,10 @@ val snapshotBackupModule = module {
       FileSnapshotCaptureStage(File.createTempFile("snapshot-archive-", ".stage", cacheDir))
     }
   }
-  factory { BuildSnapshotRestorePlanUseCase(androidContext().contentResolver) }
+  single {
+    val context = androidContext()
+    BuildSnapshotRestorePlanUseCase(context.contentResolver, File(context.cacheDir, "snapshot-restore"))
+  }
   factory { GetSnapshotBackupTargetUseCase(get(), get()) }
   factory { BackupSnapshotArchiveToUriUseCase(androidContext().contentResolver, get()) }
   factory { RoomBackup(androidContext(), get<LCDatabase>(), LCDatabase.DATABASE_NAME) }
@@ -47,14 +50,11 @@ val snapshotBackupModule = module {
     val snapshots = get<SnapshotRepository>()
     val tracks = get<SnapshotTrackChangeRepository>()
     RestoreSnapshotDatabaseBackupUseCase(
-      contentResolver = androidContext().contentResolver,
       databaseBackupRestorer = LocalSnapshotDatabaseBackupRestorer(get()),
       baseline = get(),
-      onRestored = {
-        installMarkers.onDatabaseRestored()
-        tracks.markChanged()
-        selection.restoreFrom(snapshots)
-      }
+      invalidateApps = installMarkers::onDatabaseRestored,
+      notifyTracks = tracks::markChanged,
+      reconcileSelection = { selection.restoreFrom(snapshots) }
     )
   }
   factory { RestoreSnapshotArchiveFromUriUseCase(androidContext().contentResolver, get()) }

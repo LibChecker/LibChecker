@@ -2,15 +2,25 @@ package com.absinthe.libchecker.domain.snapshot.backup.usecase
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.absinthe.libchecker.domain.snapshot.backup.repository.StagedSnapshotBackup
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 class BuildSnapshotRestorePlanUseCase(
-  private val contentResolver: ContentResolver
+  private val contentResolver: ContentResolver,
+  stagingDirectory: File
 ) {
+  // One owner per process. Reclaim interrupted imports before the first new transfer.
+  private val directory by lazy {
+    check(stagingDirectory.isDirectory || stagingDirectory.mkdirs())
+    stagingDirectory.listFiles().orEmpty().filter { it.name.startsWith("snapshot-input-") }.forEach(::removeStage)
+    stagingDirectory
+  }
 
   suspend operator fun invoke(uri: Uri): SnapshotRestorePlan = withContext(Dispatchers.IO) {
     detectSnapshotRestorePlan(uri.path) { contentResolver.openInputStream(uri) }
@@ -18,18 +28,24 @@ class BuildSnapshotRestorePlanUseCase(
 
   internal suspend fun <T> withStagedBackup(
     uri: Uri,
-    cacheDir: File,
-    consume: suspend (SnapshotRestorePlan, File) -> T
+    consume: suspend (SnapshotRestorePlan, StagedSnapshotBackup) -> T
   ): T = withContext(Dispatchers.IO) {
-    val file = File.createTempFile("snapshot-input-", ".tmp", cacheDir)
+    val stage = Files.createTempDirectory(directory.toPath(), "snapshot-input-").toFile()
+    val file = File(stage, "backup")
     try {
       requireNotNull(contentResolver.openInputStream(uri)).use { source ->
         file.outputStream().use { source.copyTo(it) }
       }
-      consume(detectSnapshotRestorePlan(uri.path) { file.inputStream() }, file)
+      consume(detectSnapshotRestorePlan(uri.path) { file.inputStream() }, StagedSnapshotBackup(file))
     } finally {
-      file.delete()
+      removeStage(stage)
     }
+  }
+
+  private fun removeStage(stage: File) {
+    // The private directory owns the input, SQLite journals and Room lock files.
+    stage.listFiles().orEmpty().forEach { it.delete() }
+    if (!stage.delete()) Timber.w("Could not remove staged restore directory %s", stage.name)
   }
 
   fun shouldRestoreFromLaunchUri(uri: Uri): Boolean {
