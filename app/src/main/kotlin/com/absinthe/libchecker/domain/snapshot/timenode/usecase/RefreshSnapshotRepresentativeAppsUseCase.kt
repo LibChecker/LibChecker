@@ -28,43 +28,25 @@ class RefreshSnapshotRepresentativeAppsUseCase(
   internal suspend fun refreshLocked(): List<TimeStampItem> {
     val timeStamps = snapshotRepository.getTimeStamps()
     val sortedTimeStamps = timeStamps.sortedBy(TimeStampItem::timestamp)
-    val refreshIndexes = sortedTimeStamps.indices.filter {
-      SnapshotRepresentativeApps.needsRefresh(sortedTimeStamps[it].topApps)
-    }
-    val requiredIndexes = buildSet {
-      for (index in refreshIndexes) {
-        if (index > 0) add(index - 1)
-        add(index)
-      }
-    }.filter(sortedTimeStamps.indices::contains)
-    val snapshotsByTimestamp = requiredIndexes.associateBy(
-      keySelector = { sortedTimeStamps[it].timestamp },
-      valueTransform = { snapshotRepository.getSnapshotSummaries(sortedTimeStamps[it].timestamp) }
-    )
+    var previousItems = emptyList<SnapshotItem>()
     val trackPackageNames = getTrackPackageNames()
-    val updatedTimeStamps = sortedTimeStamps.mapIndexed { index, item ->
-      if (!SnapshotRepresentativeApps.needsRefresh(item.topApps)) {
-        item
-      } else {
-        val previousItems = sortedTimeStamps.getOrNull(index - 1)
-          ?.timestamp
-          ?.let(snapshotsByTimestamp::get)
-          .orEmpty()
-        val currentItems = snapshotsByTimestamp[item.timestamp].orEmpty()
-        val updatedItem = item.copy(
-          topApps = SnapshotRepresentativeApps.encode(
-            selectRepresentativeApps(
-              previousItems = previousItems,
-              currentItems = currentItems,
-              trackPackageNames = trackPackageNames
-            )
-          )
+    val updates = mutableMapOf<Long, TimeStampItem>()
+    for ((index, item) in sortedTimeStamps.withIndex()) {
+      val refresh = SnapshotRepresentativeApps.needsRefresh(item.topApps)
+      val nextNeedsPrevious = sortedTimeStamps.getOrNull(index + 1)?.let {
+        SnapshotRepresentativeApps.needsRefresh(it.topApps)
+      } == true
+      val currentItems = if (refresh || nextNeedsPrevious) snapshotRepository.getSnapshotSummaries(item.timestamp) else emptyList()
+      if (refresh) {
+        val updated = item.copy(
+          topApps = SnapshotRepresentativeApps.encode(selectRepresentativeApps(previousItems, currentItems, trackPackageNames))
         )
-        snapshotRepository.updateRepresentativeApps(updatedItem, expected = item.topApps)
-        updatedItem
+        snapshotRepository.updateRepresentativeApps(updated, expected = item.topApps)
+        updates[item.timestamp] = updated
       }
-    }.associateBy(TimeStampItem::timestamp)
-    return timeStamps.map { updatedTimeStamps.getValue(it.timestamp) }
+      previousItems = if (nextNeedsPrevious) currentItems else emptyList()
+    }
+    return timeStamps.map { updates[it.timestamp] ?: it }
   }
 
   private suspend fun getTrackPackageNames(): Set<String> {
