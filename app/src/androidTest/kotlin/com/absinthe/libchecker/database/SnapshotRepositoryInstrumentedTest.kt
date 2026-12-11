@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.database.sqlite.SQLiteDatabase
+import android.system.Os
+import android.system.OsConstants
 import androidx.room3.Room
 import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,6 +30,7 @@ import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
@@ -43,6 +46,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.TimeZone
 import java.util.UUID
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -229,7 +233,7 @@ class SnapshotRepositoryInstrumentedTest {
       execute("DROP TRIGGER reject_restore")
 
       execute(
-        "CREATE TRIGGER reject_timestamp BEFORE UPDATE ON timestamp_table " +
+        "CREATE TRIGGER reject_timestamp BEFORE UPDATE OF topApps ON timestamp_table WHEN NEW.timestamp = 123 " +
           "BEGIN SELECT RAISE(ABORT, 'timestamp rejected'); END"
       )
       val metadataFailure = runCatching { archive.restore(bytes.inputStream()) }.exceptionOrNull().toString()
@@ -380,6 +384,93 @@ class SnapshotRepositoryInstrumentedTest {
     } finally {
       file.delete()
       database.close()
+    }
+  }
+
+  @Test
+  fun largeArchiveRepresentativeBackfill() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = "representatives-${UUID.randomUUID()}.db"
+    val database = LCDatabase.openDatabase(name)
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val row = summary.toSnapshotItem().copy(id = null)
+      val packages = List(500) { "app." + it.toString().padStart(3, '0') }
+      val nodes = List(100) { TimeStampItem(it + 1L, null, null) }
+      dao.snapshotTransaction {
+        for ((index, node) in nodes.withIndex()) {
+          dao.insert(node)
+          dao.insertSnapshots(
+            packages.mapIndexed { app, name ->
+              row.copy(packageName = name, timeStamp = node.timestamp, versionCode = if (app <= index) 2L else 1L)
+            }
+          )
+        }
+      }
+
+      val queries = mutableListOf<Long>()
+      val measured = object : SnapshotRepository by repository {
+        override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> {
+          queries.add(timestamp)
+          return repository.getSnapshotSummaries(timestamp)
+        }
+      }
+      val refresh = RefreshSnapshotRepresentativeAppsUseCase(measured, SelectSnapshotRepresentativeAppsUseCase())
+      val statm = File("/proc/self/statm")
+      val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
+      val runtime = Runtime.getRuntime()
+      fun rssBytes() = statm.readText().substringAfter(' ').substringBefore(' ').toLong() * pageSize
+      fun heapBytes() = runtime.totalMemory() - runtime.freeMemory()
+      runtime.gc()
+      val startHeap = heapBytes()
+      val startRss = rssBytes()
+      var peakHeap = startHeap
+      var peakRss = startRss
+      var samples = 0
+      val sampler = thread(name = "snapshot-backfill-sampler") {
+        try {
+          while (!Thread.currentThread().isInterrupted) {
+            peakHeap = maxOf(peakHeap, heapBytes())
+            peakRss = maxOf(peakRss, rssBytes())
+            samples++
+            Thread.sleep(5)
+          }
+        } catch (_: InterruptedException) {
+          // The measured Room transaction has ended.
+        }
+      }
+      try {
+        dao.snapshotTransaction { refresh(nodes) }
+      } finally {
+        sampler.interrupt()
+        sampler.join()
+      }
+      assertTrue(samples > 0)
+      assertEquals(nodes.map { it.timestamp }, queries)
+      println("BACKFILL_SAMPLE snapshots=${nodes.size} apps=${packages.size} queries=${queries.size} samples=$samples heapBeforeBytes=$startHeap heapPeakBytes=$peakHeap rssBeforeBytes=$startRss rssPeakBytes=$peakRss")
+      val published = repository.getTimeStamps()
+      for (node in published) {
+        val index = node.timestamp.toInt() - 1
+        val expected = if (index == 0) packages.take(12) else listOf(packages[index])
+        assertEquals(expected, SnapshotRepresentativeApps.decode(node.topApps))
+      }
+      assertEquals(nodes.map { it.timestamp }.reversed(), published.map { it.timestamp })
+      queries.clear()
+      assertEquals(published, refresh(published))
+      assertTrue(queries.isEmpty())
+
+      // Two consecutive legacy nodes and an isolated one need only five distinct summary queries.
+      val missing = setOf(3L, 4L, 10L)
+      for (node in published.filter { it.timestamp in missing }) {
+        dao.updateRepresentativeApps(node.timestamp, node.topApps, null)
+      }
+      assertEquals(published, refresh(repository.getTimeStamps()))
+      assertEquals(listOf(2L, 3L, 4L, 9L, 10L), queries)
+      assertEquals(published, repository.getTimeStamps())
+    } finally {
+      database.close()
+      context.deleteDatabase(name)
     }
   }
 
