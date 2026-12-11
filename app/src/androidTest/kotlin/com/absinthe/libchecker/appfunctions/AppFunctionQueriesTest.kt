@@ -72,6 +72,9 @@ class AppFunctionQueriesTest {
     packageInfo("test.c", "Target C"),
     packageInfo("test.b", "Target B")
   )
+  private var inventory = packages
+  private var nextInventory: List<PackageInfo>? = null
+  private val inventoryReads = mutableListOf<Boolean>()
 
   @Before
   fun setUp() {
@@ -80,10 +83,20 @@ class AppFunctionQueriesTest {
       when (method) {
         "getApplicationRevision" -> revision
 
-        "getApplicationList", "getInstalledPackages" -> packages
+        "getApplicationList" -> {
+          inventoryReads.add(args[0] as Boolean)
+          val captured = inventory
+          inventory = nextInventory ?: captured
+          captured
+        }
+
+        "getInstalledPackages" -> inventory
 
         "getPackageInfo" -> {
           val flags = args[1] as Int
+          if (flags == PackageManager.GET_PERMISSIONS) {
+            return@fake inventory.firstOrNull { it.packageName == args[0] }
+          }
           context.packageManager.getPackageInfo(context.packageName, flags).apply {
             applicationInfo = ApplicationInfo(applicationInfo!!).apply {
               metaData = if (flags and PackageManager.GET_META_DATA != 0) {
@@ -222,6 +235,24 @@ class AppFunctionQueriesTest {
     assertEquals(listOf("test.c"), page.apps.map { it.packageName })
     assertEquals(listOf("test.c"), constructedPackages)
     assertEquals(-1, page.nextOffset)
+  }
+
+  @Test
+  fun libraryQueryUsesOneInventoryWhenPackagesChangeDuringScan() = runBlocking {
+    val permission = "android.permission.CAMERA"
+    nextInventory = packages.filterNot { it.packageName == "test.b" } + packageInfo("test.new", "Target new")
+
+    val first = service.findAppsUsingLibrary(permission, "permissions", includeSystem = true, limit = 2)
+    assertEquals(listOf(true), inventoryReads)
+    assertEquals(listOf("test.a", "test.c"), first.apps.map { it.packageName })
+    assertEquals(2, first.total)
+    assertEquals(-1, first.nextOffset)
+
+    val second = service.findAppsUsingLibrary(permission, "permissions", offset = 1, limit = 1)
+    assertEquals(listOf("test.new"), second.apps.map { it.packageName })
+    assertEquals(2, second.total)
+    assertTrue(service.findAppsUsingLibrary(permission, "permissions", offset = 2).apps.isEmpty())
+    assertEquals(listOf(true, true, true), inventoryReads)
   }
 
   @Test
