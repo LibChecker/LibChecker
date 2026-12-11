@@ -5,6 +5,8 @@ import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSelectionRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
+import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
@@ -28,6 +30,7 @@ val snapshotCoreModule = module {
   single<SnapshotItemFactory> { AndroidSnapshotItemFactory() }
   single<SnapshotSelectionRepository> { GlobalSnapshotSelectionRepository() }
   single<SnapshotSettingsRepository> { GlobalSnapshotSettingsRepository() }
+  single<SnapshotHistoryReader> { RoomSnapshotHistoryReader(get()) }
   single<SnapshotRepository> { LocalSnapshotRepository(get()) }
 
   factory { SnapshotDashboardCounter(get(), get()) }

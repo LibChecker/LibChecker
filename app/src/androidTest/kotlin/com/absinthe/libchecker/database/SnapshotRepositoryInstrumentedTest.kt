@@ -3,6 +3,7 @@ package com.absinthe.libchecker.database
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteBlobTooBigException
+import android.database.sqlite.SQLiteDatabase
 import androidx.room3.Room
 import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,9 +13,11 @@ import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSelectionRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
+import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
@@ -34,6 +37,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.lang.reflect.Proxy
+import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -371,6 +375,49 @@ class SnapshotRepositoryInstrumentedTest {
     } finally {
       file.delete()
       database.close()
+    }
+  }
+
+  @Test
+  fun historyPageUsesTimestampIndexAndStaysConsistentDuringReplacement() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = "snapshot-page-${UUID.randomUUID()}.db"
+    val database = LCDatabase.openDatabase(name)
+    try {
+      val dao = database.lcDao()
+      val reader = RoomSnapshotHistoryReader(database)
+      val row = summary.toSnapshotItem().copy(id = null)
+      suspend fun replace(size: Int) = dao.snapshotTransaction {
+        dao.retainLatest(0, keep = null)
+        for (i in 1..size) {
+          dao.insert(TimeStampItem(i.toLong(), null, null))
+          dao.insert(row.copy(timeStamp = i.toLong()))
+        }
+      }
+      replace(8)
+      val writer = launch {
+        repeat(40) { replace(if (it % 2 == 0) 1 else 8) }
+      }
+      repeat(80) {
+        val page = reader.page(offset = 1, limit = 1)
+        when (page.total) {
+          1 -> assertTrue(page.timestamps.isEmpty())
+          8 -> assertEquals(listOf(SnapshotTimestampCount(7, 1)), page.timestamps)
+          else -> error("Observed a partial snapshot replacement: ${page.total}")
+        }
+      }
+      writer.join()
+
+      // AndroidSQLiteDriver classifies EXPLAIN as a non-query; inspect the actual Room file via rawQuery.
+      SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery("EXPLAIN QUERY PLAN $SNAPSHOT_TIMESTAMP_PAGE_QUERY", arrayOf("1", "1")).use { cursor ->
+          val plan = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
+          assertTrue(plan.toString(), plan.any { "index_snapshot_table_timeStamp_packageName" in it && "timeStamp=?" in it })
+        }
+      }
+    } finally {
+      database.close()
+      context.deleteDatabase(name)
     }
   }
 
