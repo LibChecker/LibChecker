@@ -48,6 +48,11 @@ class SnapshotSelection(
     return persisted
   }
 
+  suspend fun restoreFrom(snapshots: SnapshotRepository) {
+    snapshots.recoverSelection(this)
+    reconcile(snapshots.getTimeStamps())
+  }
+
   fun observeTarget(snapshots: SnapshotRepository): Flow<SnapshotTimestampCount> = flow {
     snapshots.recoverSelection(this@SnapshotSelection)
     emitAll(observePublishedTarget(snapshots))

@@ -416,7 +416,8 @@
   <string name="album_merge_archive">Merge snapshots</string>
   <string name="album_merge_archive_message">Add these snapshots to your existing history?</string>
   <string name="album_replace_database">Replace database</string>
-  <string name="album_replace_database_message">Permanently replace all database records, including snapshots and tracked apps? LibChecker will restart.</string>
+  <string name="album_replace_database_message">Permanently replace all database records, including snapshots and tracked apps?</string>
+  <string name="album_database_restored">Database restored</string>
   <string name="album_restore_failed">Restore failed</string>
   <string name="album_restore">Restore</string>
   <string name="album_restore_from_file">Restore from file</string>

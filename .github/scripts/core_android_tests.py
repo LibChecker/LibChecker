@@ -8,6 +8,8 @@ from pathlib import Path
 
 
 COMMON = (
+    "domain.settings.ui.CloudRulesDialogInstrumentedTest#rulesRowShowsUpdateUntilTheNewCatalogIsActive",
+    "domain.snapshot.track.ui.TrackActivityInstrumentedTest#retainedSearchReflectsReplacementTrackedPackages",
     "domain.app.list.ui.AppItemMeasureParityTest",
     "domain.snapshot.backup.ui.SnapshotRestoreConfirmationInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest",

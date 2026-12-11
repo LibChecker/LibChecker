@@ -1,4 +1,4 @@
-"""Exercise ProcessPhoenix on a disposable emulator with a fresh FOSS debug install."""
+"""Exercise in-process database restore on a disposable emulator with a fresh FOSS debug install."""
 
 import argparse
 import os
@@ -42,26 +42,10 @@ def verify(serial):
             "-e", "activateFixtureRules", "true")
         run(analyze, "-e", "expectedFlutterLabel", "Updated\\ Flutter")
         print("Updated rule visible after reopening the split APK")
-    suite = "database.backup.RestartRestoreJourneyTest"
-    run(f"{suite}#prepareFreshEmulator")
-    adb("shell", "am", "start", "-W", "-n", f"{package}/com.absinthe.libchecker.domain.home.ui.MainActivity")
-    original = adb("shell", "pidof", package).strip()
-    if not original.isdigit():
-        raise RuntimeError("Missing original process")
-    output = adb("shell", "am", "start", "-n", f"{package}/com.absinthe.libchecker.RestartRestoreActivity")
-    deadline = time.monotonic() + 45
-    while time.monotonic() < deadline:
-        activities = adb("shell", "dumpsys", "activity", "activities")
-        if any("resumedactivity" in line.lower() and package in line and "MainActivity" in line
-               for line in activities.splitlines()):
-            pid = adb("shell", f"pidof {package} || true").strip()
-            if pid.isdigit() and pid != original:
-                break
-        time.sleep(0.5)
-    else:
-        raise RuntimeError(f"MainActivity did not resume in a new process\n{output}")
-    run(f"{suite}#verifyAfterRestart")
-    print(f"Restored database verified after restart {original} -> {pid}")
+    suite = "database.backup.DatabaseRestoreJourneyTest"
+    run(f"{suite}#restoreWithLiveObservers", timeout=180)
+    run(f"{suite}#verifyPersistedDatabase")
+    print("Restored database verified in the running process and on cold open")
 
 
 def verify_managed(api):

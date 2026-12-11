@@ -2,20 +2,68 @@ package com.absinthe.libchecker.domain.snapshot.track.ui
 
 import android.content.Intent
 import android.os.SystemClock
+import androidx.lifecycle.ViewModelStore
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.GlobalSnapshotTrackChangeRepository
+import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackViewModel
+import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.ui.adapter.TrackAdapter
 import com.absinthe.libchecker.view.app.DotLoadingView
 import com.absinthe.libchecker.view.app.EmptyListView
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class TrackActivityInstrumentedTest {
+
+  @Test
+  fun retainedSearchReflectsReplacementTrackedPackages() = runBlocking {
+    val koin = GlobalContext.get()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val changes = GlobalSnapshotTrackChangeRepository()
+    var tracked = emptyList<TrackItem>()
+    val snapshots = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override suspend fun getTrackItems() = tracked
+    }
+    val store = ViewModelStore()
+    try {
+      withTimeout(30_000) {
+        val model = withContext(Dispatchers.Main) {
+          TrackViewModel(TrackWorkflow(context.packageManager, koin.get(), snapshots, changes)).also {
+            store.put("track", it)
+            it.loadTrackList()
+          }
+        }
+        val name = model.uiState.first { it.items.isNotEmpty() }.items.first().packageName
+        withContext(Dispatchers.Main) { model.setQuery(name) }
+        val filtered = model.uiState.value.items.map { it.packageName }
+        tracked = listOf(TrackItem(name))
+        changes.markChanged()
+        val updated = model.uiState.first { state -> state.items.any { it.packageName == name && it.switchState } }
+        assertEquals(filtered, updated.items.map { it.packageName })
+        tracked = emptyList()
+        changes.markChanged()
+        model.uiState.first { state -> state.items.none { it.switchState } }
+        Unit
+      }
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
 
   @Test
   fun stateHolderIsDisabledBeforeInitialListRowsAreInserted() {

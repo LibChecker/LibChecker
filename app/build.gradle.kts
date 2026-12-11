@@ -181,7 +181,6 @@ dependencies {
   implementation(libs.aboutlibraries.core)
   implementation(libs.mpAndroidChart)
   implementation(libs.timber)
-  implementation(libs.processPhoenix)
   implementation(libs.fastScroll)
   implementation(libs.appIconLoader)
   implementation(libs.hiddenApiBypass)

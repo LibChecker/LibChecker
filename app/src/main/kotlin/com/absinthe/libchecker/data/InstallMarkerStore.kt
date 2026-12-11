@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
 import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class InstallMarkerStore(context: Context) : AppListInitializationStore {
   // Once stored installation-wide tags as timestamps in this preferences file.
@@ -18,6 +20,16 @@ class InstallMarkerStore(context: Context) : AppListInitializationStore {
       is String -> value.isNotEmpty()
       else -> false
     }
+  }
+
+  private val restored = MutableStateFlow(0L)
+  override val databaseRevision = restored.asStateFlow()
+
+  // An adapter callback from the replaced database must not mark the new one initialized.
+  @Synchronized
+  fun onDatabaseRestored() {
+    clear(Marker.APP_LIST_INITIALIZED, commit = true)
+    restored.value++
   }
 
   override var hasInitializedList: Boolean

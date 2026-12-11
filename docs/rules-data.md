@@ -24,7 +24,7 @@ The version catalog is the sole dependency version source; no vendored AAR or
 local override is used. JVM archive tests read the same published dependency's
 bundled data through a test-only Gradle configuration, without adding an App DB asset.
 
-## Installation and restart
+## Installation and activation
 
 The v5 manifest is fetched from the selected repository's `rules-data`
 branch. Missing or failed manifests never fall back to v4; installed v5 rules
@@ -35,7 +35,12 @@ Only `rules.db` and `metadata.json` are accepted. Metadata identity and SQLite
 integrity/schema/count/regex are checked before publishing an AtomicFile pointer. Original ZIP
 bytes are retained and installed files are checked against them when reopened.
 
-The current process keeps its reader until restart. `LCRules.init(context)`
+Settings shows an update dot when the selected source advertises a version above
+the active catalog. Installing a verified download switches the reader in the
+running process. The app reads back the published pointer before notifying
+observers of the new version. If publication fails, it restores the previous reader.
+
+At startup, `LCRules.init(context)`
 independently prepares, verifies, repairs and opens the AAR baseline. App does not
 provide a database file to initialize it. App's existing store manages only cloud
 current/previous archives; validated candidates strictly newer than the baseline
@@ -43,7 +48,7 @@ may be selected with the explicit `activateDatabase(file)` update API. Failure
 keeps the baseline open, and equal versions always prefer it. `getMetadata()` and
 `getDatabaseFile()` describe the selected data. No v4 fallback remains.
 
-Before activating a download, App prunes unused download directories while no
+During startup, App prunes unused download directories while no
 reader uses that store. Bundle's separately owned baseline directory is untouched.
 Old App baseline copies and downloads at or below the AAR version are obsolete;
 valid newer current/previous archives remain available for fallback.

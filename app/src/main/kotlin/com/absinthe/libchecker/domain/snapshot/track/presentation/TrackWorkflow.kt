@@ -16,11 +16,11 @@ class TrackWorkflow(
   private val snapshotRepository: SnapshotRepository,
   private val snapshotTrackChangeRepository: SnapshotTrackChangeRepository
 ) {
-  suspend fun getItems(): List<TrackedAppListItem> {
-    val trackedPackageNames = snapshotRepository.getTrackItems()
-      .asSequence()
-      .map { it.packageName }
-      .toSet()
+  val revisions = snapshotTrackChangeRepository.revisions
+
+  suspend fun trackedPackages(): Set<String> = snapshotRepository.getTrackItems().mapTo(HashSet()) { it.packageName }
+
+  fun getItems(): List<TrackedAppListItem> {
     return installedAppRepository.getApplicationList()
       .asSequence()
       .map {
@@ -29,11 +29,9 @@ class TrackWorkflow(
           packageInfo = it,
           label = label,
           packageName = it.packageName,
-          description = buildTrackedAppListItemDescription(label, it.packageName),
-          switchState = it.packageName in trackedPackageNames
+          description = buildTrackedAppListItemDescription(label, it.packageName)
         )
       }
-      .sortedByDescending { it.switchState }
       .toList()
   }
 

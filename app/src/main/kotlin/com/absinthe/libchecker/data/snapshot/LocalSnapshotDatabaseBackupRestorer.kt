@@ -3,7 +3,6 @@ package com.absinthe.libchecker.data.snapshot
 import androidx.room3.useWriterConnection
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.backup.RoomBackup
-import com.absinthe.libchecker.database.backup.RoomBackupResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
 import java.io.File
@@ -27,9 +26,8 @@ class LocalSnapshotDatabaseBackupRestorer(
       }
       val candidate = LCDatabase.openDatabase(staged.name)
       try {
-        // Never restore a derived cache or replay another installation's preference acknowledgement.
-        candidate.lcDao().deleteAllSnapshotDiffItems()
-        candidate.lcDao().acknowledgePublication()
+        // Force Room to open and validate its migrated schema before replacing any live rows.
+        candidate.useWriterConnection { }
       } finally {
         candidate.close()
       }
@@ -37,8 +35,7 @@ class LocalSnapshotDatabaseBackupRestorer(
     return SnapshotDatabaseBackupRestoreResult(
       result.success,
       result.message,
-      result.exitCode,
-      requiresRestart = result.success || result.exitCode == RoomBackupResult.EXIT_CODE_REOPEN_ORIGINAL_DATABASE
+      result.exitCode
     )
   }
 }

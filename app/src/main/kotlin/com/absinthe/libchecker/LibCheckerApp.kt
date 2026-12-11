@@ -47,7 +47,6 @@ import com.absinthe.libchecker.utils.timber.ReleaseTree
 import com.absinthe.libchecker.utils.timber.ThreadAwareDebugTree
 import com.absinthe.libraries.utils.utils.Utility
 import com.google.android.material.color.DynamicColors
-import com.jakewharton.processphoenix.ProcessPhoenix
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -65,10 +64,6 @@ class LibCheckerApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
-
-    if (ProcessPhoenix.isPhoenixProcess(this)) {
-      return
-    }
 
     bypass()
 

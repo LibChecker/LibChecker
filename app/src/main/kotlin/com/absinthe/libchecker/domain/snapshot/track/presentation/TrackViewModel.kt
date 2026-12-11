@@ -8,7 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class TrackViewModel(
@@ -21,28 +23,38 @@ class TrackViewModel(
   private var loadJob: Job? = null
   private var allItems = emptyList<TrackedAppListItem>()
   private var query = ""
-  private var isLoaded = false
 
   fun loadTrackList() {
-    if (isLoaded || loadJob?.isActive == true) {
+    if (loadJob?.isActive == true) {
       return
     }
 
-    loadJob = viewModelScope.launch(Dispatchers.IO) {
-      allItems = runCatching {
-        trackWorkflow.getItems()
+    loadJob = viewModelScope.launch {
+      val apps = runCatching {
+        withContext(Dispatchers.IO) { trackWorkflow.getItems() }
       }.getOrElse { e ->
         if (e !is PackageListLoadException) throw e
         Timber.w(e)
         _uiState.value = _uiState.value.copy(isLoading = false, loadFailed = true)
         return@launch
       }
-      isLoaded = true
-      _uiState.value = TrackListUiState(
-        items = filterTrackItems(allItems, query),
-        isLoading = false,
-        isSearchVisible = true
-      )
+      // A database restore can replace the entire tracked set while this screen is retained.
+      // Keep the installed labels and the current search, and only read the changed switches.
+      trackWorkflow.revisions.collectLatest {
+        val tracked = trackWorkflow.trackedPackages()
+        fun applySwitches(items: List<TrackedAppListItem>) = items.map { app ->
+          val checked = app.packageName in tracked
+          if (checked == app.switchState) app else app.copy(switchState = checked)
+        }
+
+        val firstLoad = allItems.isEmpty()
+        allItems = applySwitches(apps)
+        _uiState.value = TrackListUiState(
+          items = if (firstLoad) filterTrackItems(allItems, query) else applySwitches(_uiState.value.items),
+          isLoading = false,
+          isSearchVisible = true
+        )
+      }
     }
   }
 
@@ -54,12 +66,7 @@ class TrackViewModel(
   }
 
   fun setPackageTracked(packageName: String, tracked: Boolean) {
-    allItems = updateTrackedState(allItems, packageName, tracked)
-    _uiState.value = _uiState.value.copy(
-      items = updateTrackedState(_uiState.value.items, packageName, tracked)
-    )
-
-    viewModelScope.launch(Dispatchers.IO) {
+    viewModelScope.launch {
       trackWorkflow.setPackageTracked(packageName, tracked)
     }
   }
@@ -74,20 +81,6 @@ class TrackViewModel(
       }
       .sortedByDescending { it.switchState }
       .toList()
-  }
-
-  private fun updateTrackedState(
-    items: List<TrackedAppListItem>,
-    packageName: String,
-    tracked: Boolean
-  ): List<TrackedAppListItem> {
-    return items.map {
-      if (it.packageName == packageName) {
-        it.copy(switchState = tracked)
-      } else {
-        it
-      }
-    }
   }
 }
 
