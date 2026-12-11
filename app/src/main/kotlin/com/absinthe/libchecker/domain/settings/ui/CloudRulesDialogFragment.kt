@@ -6,6 +6,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.rules.CloudRulesChecks
 import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogAction
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogState
@@ -40,14 +41,16 @@ class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDia
     super.onViewCreated(view, savedInstanceState)
     viewLifecycleOwner.lifecycleScope.launch {
       viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        requests.onStart { emit(null) }.collectLatest { submittedPlan ->
-          loadVersionInfo(submittedPlan)
+        viewModel.ruleChecks.collectLatest { checks ->
+          requests.onStart { emit(null) }.collectLatest { submittedPlan ->
+            loadVersionInfo(checks, submittedPlan)
+          }
         }
       }
     }
   }
 
-  private suspend fun loadVersionInfo(submittedPlan: CloudRulesUpdatePlan?) {
+  private suspend fun loadVersionInfo(checks: CloudRulesChecks, submittedPlan: CloudRulesUpdatePlan?) {
     versionInfo = null
     root.bind(CloudRulesDialogState.Loading, ::handleAction)
     val update = viewModel.awaitRulesUpdate()
@@ -60,7 +63,7 @@ class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDia
     versionInfo = if (submittedPlan != null && installed != null) {
       submittedPlan.copy(localVersion = installed)
     } else {
-      fetchVersionInfo()
+      checks.check()
     }
     val state = versionInfo?.let { cloudRulesDialogState(it.localVersion, it.remoteVersion) }
       ?: CloudRulesDialogState.Error(
@@ -70,15 +73,6 @@ class CloudRulesDialogFragment : BaseBottomSheetViewDialogFragment<CloudRulesDia
         }
       )
     root.bind(state, ::handleAction)
-  }
-
-  private suspend fun fetchVersionInfo(): CloudRulesUpdatePlan? {
-    return runCatching {
-      viewModel.getCloudRulesVersionInfo()
-    }.getOrElseRecoverable { e ->
-      Timber.w(e)
-      null
-    }
   }
 
   private fun handleAction(action: CloudRulesDialogAction) {

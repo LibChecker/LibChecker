@@ -61,30 +61,46 @@ class CloudRulesDialogInstrumentedTest {
           .firstOrNull { it.isShown && it.contentDescription?.startsWith(title) == true }
           ?.contentDescription?.contains(update)
       }
+      fun MainActivity.settings(): SettingsFragment {
+        val container = supportFragmentManager.fragments.filterIsInstance<SettingsContainerFragment>().single()
+        return container.childFragmentManager.findFragmentById(R.id.settings_content) as SettingsFragment
+      }
       ActivityScenario.launch<MainActivity>(intent).use { scenario ->
         val background = repository.nextRequest()
         val dialog = CloudRulesDialogFragment()
         scenario.onActivity { activity ->
-          val container = activity.supportFragmentManager.fragments.filterIsInstance<SettingsContainerFragment>().single()
-          val settings = container.childFragmentManager.findFragmentById(R.id.settings_content) as SettingsFragment
-          dialog.showNow(settings.childFragmentManager, "rules")
+          dialog.showNow(activity.settings().childFragmentManager, "rules")
         }
-        repository.nextRequest()
+        scenario.await { dialog.isLoadingShown() }
         scenario.onActivity { dialog.dismissNow() }
-        scenario.await { repository.cancellations.get() == 1 }
+        val reopened = CloudRulesDialogFragment()
+        scenario.onActivity { activity ->
+          reopened.showNow(activity.settings().childFragmentManager, "rules")
+        }
+        scenario.await { reopened.isLoadingShown() }
         background.complete(repository.plan)
+        scenario.await { reopened.updateButton()?.isEnabled == true }
+        scenario.onActivity { reopened.dismissNow() }
         scenario.await { it.hasBadge() == true }
+        assertEquals(1, repository.calls.get())
+        assertEquals(0, repository.cancellations.get())
         active.value = 49
         scenario.await { it.hasBadge() == false }
         active.value = 48
         scenario.await { it.hasBadge() == true }
         scenario.onActivity { activity ->
-          val container = activity.supportFragmentManager.fragments.filterIsInstance<SettingsContainerFragment>().single()
-          val settings = container.childFragmentManager.findFragmentById(R.id.settings_content) as SettingsFragment
-          requireNotNull(settings.findPreference<ListPreference>(Constants.PREF_RULES_REPO))
+          requireNotNull(activity.settings().findPreference<ListPreference>(Constants.PREF_RULES_REPO))
             .callChangeListener(Constants.REPO_GITHUB)
         }
+        val obsolete = repository.nextRequest()
+        scenario.await { it.hasBadge() == false }
+        scenario.onActivity { activity ->
+          requireNotNull(activity.settings().findPreference<ListPreference>(Constants.PREF_RULES_REPO))
+            .callChangeListener(Constants.REPO_GITLAB)
+        }
         repository.nextRequest().completeExceptionally(IOException("Offline"))
+        scenario.await { repository.cancellations.get() == 1 }
+        obsolete.complete(repository.plan)
         scenario.await { it.hasBadge() == false }
       }
     } finally {

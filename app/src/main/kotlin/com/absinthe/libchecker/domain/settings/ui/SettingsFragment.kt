@@ -7,7 +7,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
@@ -22,6 +24,7 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libraries.utils.extensions.getBoolean
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -164,9 +167,13 @@ class SettingsFragment : BaseSettingsFragment() {
     settingsViewModel.updateBadgeVisible.onEach { visible ->
       showUpdateBadge(Constants.PREF_GET_UPDATES, visible)
     }.launchIn(viewLifecycleOwner.lifecycleScope)
-    settingsViewModel.rulesBadgeVisible.onEach { visible ->
-      showUpdateBadge(Constants.PREF_CLOUD_RULES, visible)
-    }.launchIn(viewLifecycleOwner.lifecycleScope)
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        settingsViewModel.ruleChecks.collectLatest { checks ->
+          checks.badgeVisible.collect { visible -> showUpdateBadge(Constants.PREF_CLOUD_RULES, visible) }
+        }
+      }
+    }
   }
 
   private fun Preference.bindClick(action: () -> Unit) {
