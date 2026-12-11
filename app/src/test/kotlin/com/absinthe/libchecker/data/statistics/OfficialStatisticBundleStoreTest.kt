@@ -28,6 +28,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -236,8 +237,24 @@ class OfficialStatisticBundleStoreTest {
     assertEquals(listOf("official.target-sdk-35-plus"), store.loadCachedStatistics().map { it.id })
   }
 
-  private fun createStore() = OfficialStatisticBundleStore(
-    rootDirectory = temporaryFolder.newFolder("store-${System.nanoTime()}"),
+  @Test
+  fun `open chart keeps its icon until the next process opens the cache`() {
+    val directory = temporaryFolder.newFolder("cache")
+    val store = createStore(directory)
+    val first = createBundle(VALID_SVG, "first.bundle")
+    val oldIcon = File(checkNotNull(store.install(manifestFor(first), first).single().icon.localPath))
+    val second = createBundle(VALID_SVG, "second.bundle", includeSecondIcon = true)
+
+    val current = store.install(manifestFor(second), second)
+
+    assertEquals(VALID_SVG, oldIcon.readText())
+    assertEquals(current, createStore(directory).loadCachedStatistics())
+    assertFalse(oldIcon.exists())
+    assertTrue(current.all { File(checkNotNull(it.icon.localPath)).isFile })
+  }
+
+  private fun createStore(directory: File = temporaryFolder.newFolder("store-${System.nanoTime()}")) = OfficialStatisticBundleStore(
+    rootDirectory = directory,
     validateCatalog = ValidateStatisticCatalogUseCase(),
     validateSvg = ValidateStatisticSvgUseCase()
   )

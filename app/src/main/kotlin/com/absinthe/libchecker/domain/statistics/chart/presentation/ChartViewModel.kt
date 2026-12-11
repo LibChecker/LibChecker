@@ -60,6 +60,7 @@ class ChartViewModel internal constructor(
   private val _statisticCatalogEditorState = MutableStateFlow(StatisticCatalogEditorState())
   val statisticCatalogEditorState = _statisticCatalogEditorState.asStateFlow()
   private var statisticCatalogRefreshJob: Job? = null
+  private val initialCatalogLoad: Job
 
   private val appListItemsState = appListRepository.items
     .map<List<LCItem>, List<LCItem>?> { it }
@@ -111,7 +112,7 @@ class ChartViewModel internal constructor(
   init {
     addCloseable(scans.attach())
     scans.request()
-    viewModelScope.launch {
+    initialCatalogLoad = viewModelScope.launch {
       applySelectedStatistics(statisticCatalogRepository.getSelectedStatistics())
     }
     viewModelScope.launch {
@@ -125,6 +126,7 @@ class ChartViewModel internal constructor(
   fun openStatisticCatalogEditor() {
     statisticCatalogRefreshJob?.cancel()
     statisticCatalogRefreshJob = viewModelScope.launch {
+      initialCatalogLoad.join()
       val cachedAvailableStatistics = statisticCatalogRepository.getAvailableStatistics()
       _statisticCatalogEditorState.value = StatisticCatalogEditorState(
         selectedStatistics = _statisticDefinitions.value,
@@ -135,7 +137,7 @@ class ChartViewModel internal constructor(
       val refreshedStatistics = statisticCatalogRepository.refreshAvailableStatistics()
       val availableStatistics = refreshedStatistics ?: cachedAvailableStatistics
       if (refreshedStatistics != null) {
-        val selectedIds = _statisticDefinitions.value.map(StatisticDefinition::id)
+        val selectedIds = statisticCatalogRepository.getSelectedStatisticIds(refreshedStatistics)
         applySelectedStatistics(resolveStatistics(selectedIds, refreshedStatistics))
       }
       _statisticCatalogEditorState.value = StatisticCatalogEditorState(
@@ -147,30 +149,28 @@ class ChartViewModel internal constructor(
   }
 
   fun addStatistic(statistic: StatisticDefinition) {
-    val selectedStatistics = _statisticDefinitions.value
-    if (selectedStatistics.any { it.id == statistic.id }) return
-    updateSelectedStatistics(selectedStatistics + statistic)
+    editSelection { ids ->
+      if (statistic.id !in ids) ids.add(statistic.id)
+    }
   }
 
   fun removeStatistic(statisticId: String) {
-    val selectedStatistics = _statisticDefinitions.value
-    if (selectedStatistics.size <= 1) return
-    updateSelectedStatistics(selectedStatistics.filterNot { it.id == statisticId })
+    if (_statisticDefinitions.value.size <= 1) return
+    editSelection { it.remove(statisticId) }
   }
 
   fun moveStatistic(fromIndex: Int, toIndex: Int) {
-    val selectedStatistics = _statisticDefinitions.value
-    if (
-      fromIndex !in selectedStatistics.indices ||
-      toIndex !in selectedStatistics.indices ||
-      fromIndex == toIndex
-    ) {
-      return
+    val visible = _statisticDefinitions.value
+    if (fromIndex !in visible.indices || toIndex !in visible.indices || fromIndex == toIndex) return
+    val moved = visible[fromIndex].id
+    val target = visible[toIndex].id
+    editSelection { ids ->
+      if (moved in ids && target in ids) {
+        ids.remove(moved)
+        val targetIndex = ids.indexOf(target)
+        ids.add(if (fromIndex < toIndex) targetIndex + 1 else targetIndex, moved)
+      }
     }
-    val reorderedStatistics = selectedStatistics.toMutableList().apply {
-      add(toIndex, removeAt(fromIndex))
-    }
-    updateSelectedStatistics(reorderedStatistics)
   }
 
   fun setLoadingProgress(progress: Int, allowDecrease: Boolean = false) {
@@ -227,13 +227,14 @@ class ChartViewModel internal constructor(
     )
   }
 
-  private fun updateSelectedStatistics(statistics: List<StatisticDefinition>) {
-    applySelectedStatistics(statistics)
-    viewModelScope.launch {
-      statisticCatalogRepository.setSelectedStatisticIds(
-        statistics.map(StatisticDefinition::id)
-      )
-    }
+  private fun editSelection(edit: (MutableList<String>) -> Unit) {
+    val available = _statisticCatalogEditorState.value.availableStatistics.ifEmpty { _statisticDefinitions.value }
+    // An unavailable official chart still occupies its place in the user's saved selection.
+    val saved = statisticCatalogRepository.getSelectedStatisticIds(available)
+    val edited = saved.toMutableList().apply(edit)
+    if (edited == saved) return
+    statisticCatalogRepository.setSelectedStatisticIds(edited)
+    applySelectedStatistics(resolveStatistics(edited, available))
   }
 
   private fun applySelectedStatistics(statistics: List<StatisticDefinition>) {

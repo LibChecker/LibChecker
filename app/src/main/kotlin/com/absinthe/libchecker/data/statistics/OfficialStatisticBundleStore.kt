@@ -9,9 +9,13 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticSvgUseCase
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.util.UUID
 import java.util.zip.ZipEntry
 import okio.HashingSink
 import okio.blackholeSink
@@ -28,18 +32,24 @@ class OfficialStatisticBundleStore(
   val downloadFile: File
     get() = File(rootDirectory, DOWNLOAD_FILE)
 
-  val currentSha256: String?
+  private val activeDirectoryName: String?
     get() = (currentPointer.takeIf { it.isFile } ?: backupPointer.takeIf { it.isFile })
-      ?.readText()
-      ?.trim()
-      ?.takeIf(SHA_256::matches)
+      ?.readText()?.trim()?.takeIf(DIRECTORY_NAME::matches)
 
-  fun loadCachedStatistics(): List<StatisticDefinition> {
-    val sha256 = currentSha256 ?: return emptyList()
-    return runCatching { loadInstalledBundle(File(bundlesDirectory, sha256)) }
-      .getOrDefault(emptyList())
+  val currentSha256: String?
+    get() = activeDirectoryName?.substringBefore('-')
+
+  fun loadCachedStatistics(): List<StatisticDefinition> = readCurrent().orEmpty()
+
+  @Synchronized
+  fun readCurrent(expectedSha256: String? = null): List<StatisticDefinition>? {
+    val name = activeDirectoryName ?: return null
+    if (expectedSha256 != null && name.substringBefore('-') != expectedSha256) return null
+    return runCatching { loadInstalledBundle(File(bundlesDirectory, name)) }
+      .getOrElseRecoverable { null }
   }
 
+  @Synchronized
   fun install(
     manifest: StatisticRemoteManifest,
     bundleFile: File
@@ -53,29 +63,32 @@ class OfficialStatisticBundleStore(
     }
 
     val parsedBundle = parseBundle(bundleFile)
-    val targetDirectory = File(bundlesDirectory, manifest.bundleSha256)
-    if (!targetDirectory.isDirectory) {
-      val stagingDirectory = File(rootDirectory, "staging-${manifest.bundleSha256}")
-      stagingDirectory.deleteRecursively()
-      check(stagingDirectory.mkdirs()) { "Unable to create chart bundle staging directory" }
-      File(stagingDirectory, CATALOG_FILE).writeBytes(parsedBundle.catalog)
+    check(bundlesDirectory.ensureDirectoryExists()) { "Unable to create chart bundle directory" }
+    // A damaged current directory may still have icon paths held by an open chart.
+    val digest = manifest.bundleSha256
+    val canonical = File(bundlesDirectory, digest)
+    val target = if (canonical.exists() || activeDirectoryName == digest) {
+      File(bundlesDirectory, "$digest-${UUID.randomUUID()}")
+    } else {
+      canonical
+    }
+    check(target.mkdir()) { "Unable to create chart bundle directory" }
+    try {
+      File(target, CATALOG_FILE).writeBytes(parsedBundle.catalog)
       parsedBundle.icons.forEach { (path, bytes) ->
-        val iconFile = File(stagingDirectory, path)
+        val iconFile = File(target, path)
         check(iconFile.parentFile?.ensureDirectoryExists() == true) {
           "Unable to create chart icon directory"
         }
         iconFile.writeBytes(bytes)
       }
-      check(bundlesDirectory.mkdirs() || bundlesDirectory.isDirectory) {
-        "Unable to create chart bundle directory"
-      }
-      check(stagingDirectory.renameTo(targetDirectory)) {
-        "Unable to publish chart bundle"
-      }
+      val definitions = loadInstalledBundle(target)
+      publishCurrent(target.name)
+      return definitions
+    } catch (failure: Throwable) {
+      target.deleteRecursively()
+      throw failure
     }
-    publishCurrent(manifest.bundleSha256)
-    removeOldBundles(manifest.bundleSha256)
-    return loadInstalledBundle(targetDirectory)
   }
 
   private fun File.sha256(): String {
@@ -138,7 +151,7 @@ class OfficialStatisticBundleStore(
       val asset = checkNotNull(definition.icon.asset)
       val iconFile = File(directory, asset)
       check(iconFile.isFile) { "Cached chart icon is missing: $asset" }
-      val iconBytes = iconFile.readBytes()
+      val iconBytes = iconFile.inputStream().use { it.readLimited(ValidateStatisticSvgUseCase.MAX_SVG_BYTES) }
       check(validateSvg(iconBytes).isEmpty()) { "Cached chart icon is invalid: $asset" }
       definition.copy(icon = definition.icon.copy(localPath = iconFile.absolutePath))
     }
@@ -169,31 +182,11 @@ class OfficialStatisticBundleStore(
     check(manifest.minimumAppVersionCode >= 0) { "Invalid minimum app version" }
   }
 
-  private fun publishCurrent(sha256: String) {
-    check(rootDirectory.mkdirs() || rootDirectory.isDirectory) {
-      "Unable to create chart cache directory"
-    }
+  private fun publishCurrent(directoryName: String) {
     val temporaryPointer = File(rootDirectory, "$CURRENT_FILE.tmp")
-    temporaryPointer.writeText("$sha256\n")
+    temporaryPointer.writeText("$directoryName\n")
+    Files.move(temporaryPointer.toPath(), currentPointer.toPath(), ATOMIC_MOVE)
     backupPointer.delete()
-    if (currentPointer.isFile) {
-      check(currentPointer.renameTo(backupPointer)) {
-        "Unable to back up chart bundle pointer"
-      }
-    }
-    if (!temporaryPointer.renameTo(currentPointer)) {
-      backupPointer.renameTo(currentPointer)
-      error("Unable to publish chart bundle pointer")
-    }
-    backupPointer.delete()
-  }
-
-  private fun removeOldBundles(currentSha256: String) {
-    bundlesDirectory.listFiles()?.forEach { directory ->
-      if (directory.name != currentSha256) {
-        directory.deleteRecursively()
-      }
-    }
   }
 
   private fun InputStream.readLimited(maximumBytes: Int): ByteArray {
@@ -205,8 +198,13 @@ class OfficialStatisticBundleStore(
     return output.toByteArray()
   }
 
-  private val bundlesDirectory: File
-    get() = File(rootDirectory, BUNDLES_DIRECTORY)
+  // This store is a process singleton. Prune before the first icon path is handed out, once.
+  private val bundlesDirectory: File by lazy {
+    File(rootDirectory, BUNDLES_DIRECTORY).also { bundles ->
+      val active = activeDirectoryName
+      bundles.listFiles()?.filter { it.name != active }?.forEach { it.deleteRecursively() }
+    }
+  }
 
   private val currentPointer: File
     get() = File(rootDirectory, CURRENT_FILE)
@@ -230,5 +228,6 @@ class OfficialStatisticBundleStore(
     private const val CURRENT_FILE = "current"
     private const val DOWNLOAD_FILE = "chart.bundle.part"
     private val SHA_256 = Regex("[a-f0-9]{64}")
+    private val DIRECTORY_NAME = Regex("[a-f0-9]{64}(-[a-f0-9-]{36})?")
   }
 }

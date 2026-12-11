@@ -42,6 +42,7 @@ COMMON = (
     "database.SnapshotRepositoryInstrumentedTest#backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports",
     "database.SnapshotRepositoryInstrumentedTest#archivePagesPreserveDuplicateNamesAndWideIdsAcrossBoundaries",
     "database.SnapshotIndexMigrationInstrumentedTest",
+    "data.statistics.OfficialChartRefreshInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",
     "data.SettingsRepositoriesInstrumentedTest",
     "data.DisplayPreferencesInstrumentedTest",

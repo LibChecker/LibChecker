@@ -55,7 +55,9 @@ class AnalyzeAppStatisticRulesUseCaseTest {
 
       override suspend fun refreshAvailableStatistics(): List<StatisticDefinition>? = selectedStatistics
 
-      override suspend fun setSelectedStatisticIds(ids: List<String>) = Unit
+      override fun getSelectedStatisticIds(availableStatistics: List<StatisticDefinition>): List<String> = selectedStatistics.map { it.id }
+
+      override fun setSelectedStatisticIds(ids: List<String>) = Unit
     },
     evidenceRepository = object : StatisticEvidenceRepository {
       override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
