@@ -8,6 +8,7 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -42,7 +43,7 @@ class CompareSnapshotCacheFailureInstrumentedTest {
     }
   }
 
-  private fun comparison(failingOperation: String, failure: RuntimeException): CompareSnapshotWithInstalledAppsUseCase {
+  private fun comparison(failingOperation: String, failure: RuntimeException): CompareSnapshotDiffsUseCase {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val previous = SnapshotItem(
       id = null,
@@ -82,6 +83,8 @@ class CompareSnapshotCacheFailureInstrumentedTest {
         throw failure
       }
       when (method) {
+        "deleteAllSnapshotDiffItems" -> Unit
+
         "getSnapshots" -> listOf(previous)
 
         "getTrackItems", "getSnapshotDiffs" -> emptyList<Any>()
@@ -94,9 +97,9 @@ class CompareSnapshotCacheFailureInstrumentedTest {
         else -> error("Unexpected repository operation: $method")
       }
     }
-    return CompareSnapshotWithInstalledAppsUseCase(
+    val compareItems = CompareSnapshotItemsUseCase()
+    val live = CompareSnapshotWithInstalledAppsUseCase(
       context.packageManager,
-      repository,
       fake<InstalledAppRepository> { method ->
         check(method == "getApplicationMap")
         mapOf(packageInfo.packageName to packageInfo)
@@ -104,7 +107,12 @@ class CompareSnapshotCacheFailureInstrumentedTest {
       object : SnapshotItemFactory {
         override fun create(packageManager: android.content.pm.PackageManager, packageInfo: PackageInfo) = current
       },
-      CompareSnapshotItemsUseCase()
+      compareItems
+    )
+    return CompareSnapshotDiffsUseCase(
+      repository,
+      CompareTrackedSnapshotListsUseCase(repository, CompareSnapshotListsUseCase(compareItems)),
+      live
     )
   }
 

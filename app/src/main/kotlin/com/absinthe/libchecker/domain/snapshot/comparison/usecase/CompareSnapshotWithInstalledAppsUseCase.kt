@@ -4,9 +4,9 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
-import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getPackageSize
@@ -16,32 +16,31 @@ import com.absinthe.libchecker.utils.fromJson
 import com.absinthe.libchecker.utils.toJson
 import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import timber.log.Timber
 
 class CompareSnapshotWithInstalledAppsUseCase(
   private val packageManager: PackageManager,
-  private val snapshotRepository: SnapshotRepository,
   private val installedAppRepository: InstalledAppRepository,
   private val snapshotItemFactory: SnapshotItemFactory,
   private val compareSnapshotItems: CompareSnapshotItemsUseCase
 ) {
 
-  suspend operator fun invoke(
-    timestamp: Long,
+  internal data class Result(
+    val rows: List<SnapshotDiffItem>,
+    val pending: List<SnapshotDiffStoringItem>
+  )
+
+  internal suspend operator fun invoke(
+    previous: List<SnapshotItem>,
+    tracked: List<TrackItem>,
+    stored: List<SnapshotDiffStoringItem>,
     onProgress: (Int) -> Unit
-  ): List<SnapshotDiffItem>? {
-    val previousMap = snapshotRepository.getSnapshots(timestamp).associateBy { it.packageName }
-
-    if (previousMap.isEmpty() || timestamp == 0L) {
-      return emptyList()
-    }
-
+  ): Result {
+    val previousMap = previous.associateBy { it.packageName }
+    val trackPackageNames = tracked.mapTo(HashSet()) { it.packageName }
+    val storedDiffMap = stored.associateBy { it.packageName }
     val currentMap = installedAppRepository.getApplicationMap(true)
-    val trackPackageNames = snapshotRepository.getTrackItems()
-      .asSequence()
-      .map { it.packageName }
-      .toSet()
     val progressTotal = currentMap.size.coerceAtLeast(1)
     val diffList = mutableListOf<SnapshotDiffItem>()
     var progressCount = 0
@@ -51,18 +50,14 @@ class CompareSnapshotWithInstalledAppsUseCase(
     }
 
     for ((packageName, snapshotItem) in previousMap) {
-      if (!currentCoroutineContext().isActive) {
-        return null
-      }
+      currentCoroutineContext().ensureActive()
       if (packageName !in currentMap) {
         diffList.add(compareSnapshotItems(snapshotItem, null, trackPackageNames)!!)
       }
     }
 
     for ((packageName, packageInfo) in currentMap) {
-      if (!currentCoroutineContext().isActive) {
-        return null
-      }
+      currentCoroutineContext().ensureActive()
       if (packageName in previousMap) {
         continue
       }
@@ -71,28 +66,17 @@ class CompareSnapshotWithInstalledAppsUseCase(
         runCatching {
           val newInfo = snapshotItemFactory.create(packageManager, packageInfo)
           diffList.add(compareSnapshotItems(null, newInfo, trackPackageNames)!!)
-        }.onFailure { e ->
-          if (e !is Exception) throw e
-          Timber.e(e)
-        }
+        }.getOrElseRecoverable { Timber.e(it) }
       } finally {
         progressCount++
         updateProgress()
       }
     }
 
-    val storedDiffMap = runCatching {
-      snapshotRepository.getSnapshotDiffs().associateBy { it.packageName }
-    }.getOrElseRecoverable { e ->
-      Timber.w(e, "Failed to read snapshot diff cache")
-      emptyMap()
-    }
     val pendingDiffStoreItems = mutableListOf<SnapshotDiffStoringItem>()
 
     for ((_, snapshotItem) in previousMap) {
-      if (!currentCoroutineContext().isActive) {
-        return null
-      }
+      currentCoroutineContext().ensureActive()
       val presentItem = currentMap[snapshotItem.packageName] ?: continue
       try {
         runCatching {
@@ -105,25 +89,14 @@ class CompareSnapshotWithInstalledAppsUseCase(
             diffList = diffList,
             pendingDiffStoreItems = pendingDiffStoreItems
           )
-        }.getOrElse { e ->
-          if (e !is Exception) throw e
-          Timber.e(e)
-        }
+        }.getOrElseRecoverable { Timber.e(it) }
       } finally {
         progressCount++
         updateProgress()
       }
     }
 
-    if (pendingDiffStoreItems.isNotEmpty()) {
-      runCatching {
-        snapshotRepository.insertSnapshotDiffs(pendingDiffStoreItems)
-      }.getOrElseRecoverable { e ->
-        Timber.w(e, "Failed to write snapshot diff cache")
-      }
-    }
-
-    return diffList
+    return Result(diffList, pendingDiffStoreItems)
   }
 
   private fun addChangedSnapshotDiff(
