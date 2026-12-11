@@ -27,9 +27,10 @@ class SnapshotArchiveUseCase(
       var total = 0
       for (node in repository.getTimeStamps()) {
         currentCoroutineContext().ensureActive()
-        val rows = repository.getArchiveRows(node.timestamp)
-        stage.append(rows)
-        total += rows.size
+        repository.forEachArchivePage(node.timestamp) { rows ->
+          stage.append(rows)
+          total += rows.size
+        }
       }
       total
     }

@@ -12,6 +12,7 @@ import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSelectionRepository
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotSettingsRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
@@ -19,6 +20,7 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
@@ -33,6 +35,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
@@ -70,13 +73,22 @@ class SnapshotRepositoryInstrumentedTest {
       val repository = LocalSnapshotRepository(dao)
       val captureBaseline = SnapshotCaptureBaseline(baseline)
       val selected = SnapshotSelection(selection)
+      var onPage: (() -> Unit)? = null
       val archive = SnapshotArchiveUseCase(
         repository,
         ProtoSnapshotArchiveCodec(),
         RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),
         captureBaseline,
         selected
-      ) { FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir)) }
+      ) {
+        val stage = FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir))
+        object : SnapshotCaptureStage by stage {
+          override fun append(items: List<SnapshotItem>) {
+            stage.append(items)
+            onPage?.invoke()
+          }
+        }
+      }
       val item = summary.toSnapshotItem().copy(
         id = null,
         dexInfo = "[]",
@@ -144,7 +156,18 @@ class SnapshotRepositoryInstrumentedTest {
       }.join()
       assertEquals(exported, committedCount)
       assertArrayEquals(output.toByteArray(), replaced.toByteArray())
-      repository.retainLatestSnapshots(0)
+      // A prune queued after the first page must see the completed archive.
+      lateinit var prune: Job
+      onPage = {
+        onPage = null
+        prune = launch(start = CoroutineStart.UNDISPATCHED) {
+          SnapshotWrites.exclusive { repository.retainLatestSnapshots(0) }
+        }
+      }
+      val concurrentExport = ByteArrayOutputStream()
+      assertEquals(exported, archive.backup { concurrentExport })
+      prune.join()
+      assertArrayEquals(output.toByteArray(), concurrentExport.toByteArray())
       assertTrue(dao.getSnapshots().isEmpty())
       val existing = TimeStampItem(12, null, "local properties")
       dao.insert(existing)
@@ -352,11 +375,54 @@ class SnapshotRepositoryInstrumentedTest {
   }
 
   @Test
+  fun archivePagesPreserveDuplicateNamesAndWideIdsAcrossBoundaries() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val original = summary.toSnapshotItem().copy(id = null)
+      val names = listOf("z", "", "a")
+      val rows = List(192) { index -> original.copy(packageName = names[index % names.size], versionCode = index.toLong()) }
+        .toMutableList()
+      // Put a tie across the page boundary, with row IDs outside the SnapshotItem Int range.
+      rows[0] = rows[0].copy(packageName = "")
+      dao.insertSnapshots(rows)
+      database.useWriterConnection { connection ->
+        connection.usePrepared("UPDATE snapshot_table SET id = id + 4294967296") { it.step() }
+      }
+      val pages = mutableListOf<Int>()
+      val versions = mutableListOf<Long>()
+      repository.forEachArchivePage(12) { page ->
+        pages += page.size
+        versions += page.map { it.versionCode }
+      }
+      assertTrue(pages.size > 1)
+      assertEquals(rows.sortedBy { it.packageName }.map { it.versionCode }, versions)
+      repository.forEachArchivePage(13) { error("Empty snapshot returned a page") }
+
+      var pageCount = 0
+      val reading = launch {
+        val reader = coroutineContext[Job]!!
+        repository.forEachArchivePage(12) {
+          pageCount++
+          reader.cancel()
+        }
+      }
+      reading.join()
+      assertTrue(reading.isCancelled)
+      assertEquals(1, pageCount)
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
   fun oversizedRowsKeepSummaryFallbackAndEmptySelectionSkipsDao() = runBlocking {
     var reads = 0
     val dao = Proxy.newProxyInstance(LCDao::class.java.classLoader, arrayOf(LCDao::class.java)) { _, method, args ->
       when (method.name) {
-        "getSnapshots", "getSnapshot" -> {
+        "getSnapshots", "getSnapshot", "firstArchivePage" -> {
           reads++
           throw SQLiteBlobTooBigException()
         }
@@ -372,7 +438,7 @@ class SnapshotRepositoryInstrumentedTest {
     assertTrue(repository.getSnapshots(12, emptyList()).isEmpty())
     assertEquals(0, reads)
     assertEquals(listOf(summary.toSnapshotItem()), repository.getSnapshots(12))
-    assertTrue(runCatching { repository.getArchiveRows(12) }.exceptionOrNull() is SQLiteBlobTooBigException)
+    assertTrue(runCatching { repository.forEachArchivePage(12) { error("Oversized input must fail") } }.exceptionOrNull() is SQLiteBlobTooBigException)
     assertEquals(summary.toSnapshotItem(), repository.getSnapshot(12, summary.packageName))
     assertEquals(
       listOf(summary.toSnapshotItem()),

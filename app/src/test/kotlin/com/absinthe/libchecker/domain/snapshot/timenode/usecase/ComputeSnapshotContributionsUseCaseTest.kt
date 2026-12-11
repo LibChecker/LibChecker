@@ -43,7 +43,7 @@ class ComputeSnapshotContributionsUseCaseTest {
       }
     }
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
-    override suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem> = emptyList()
+    override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? = null
