@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data.snapshot
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.os.SystemClock
 import com.absinthe.libchecker.database.LCDao
+import com.absinthe.libchecker.database.SnapshotComparisonKey
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
@@ -11,6 +12,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +92,43 @@ class LocalSnapshotRepository(
       currentCoroutineContext().ensureActive()
       val last = page.last()
       page = dao.nextArchivePage(timestamp, last.item.packageName, last.archiveId, ARCHIVE_PAGE_SIZE)
+    }
+  }
+
+  override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+    val old = dao.getComparisonKeys(oldTimestamp).associateBy { it.packageName }
+    if (old.isEmpty()) return null
+    val new = dao.getComparisonKeys(newTimestamp).associateBy { it.packageName }
+    if (new.isEmpty()) return null
+    return SnapshotComparisonLists(
+      comparisonDetails(oldTimestamp, old, new),
+      comparisonDetails(newTimestamp, new, old)
+    )
+  }
+
+  private suspend fun comparisonDetails(
+    timestamp: Long,
+    keys: Map<String, SnapshotComparisonKey>,
+    other: Map<String, SnapshotComparisonKey>
+  ): List<SnapshotItem> {
+    val candidates = keys.filter { (name, key) ->
+      val peer = other[name]
+      peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
+    }
+    if (candidates.isEmpty()) return emptyList()
+    if (candidates.size == keys.size) return getSnapshots(timestamp)
+    val candidateIds = candidates.values.mapTo(linkedSetOf()) { it.id }
+    return try {
+      // An oversized row anywhere in the timestamp used to switch that side to summaries.
+      // Probe unusually large skipped rows with the real projection and platform cursor.
+      val wide = dao.getWideComparisonRowIds(timestamp, WIDE_ROW_PROBE_BYTES)
+      for (batch in wide.filterNot { it in candidateIds }.chunked(8)) {
+        dao.getSnapshotsByIds(batch)
+      }
+      candidateIds.chunked(500).flatMap { dao.getSnapshotsByIds(it) }
+    } catch (e: SQLiteBlobTooBigException) {
+      Timber.w(e, "Snapshot comparison rows are too large, fallback to summaries: $timestamp")
+      getSnapshotSummaries(timestamp).filter { it.packageName in candidates }
     }
   }
 
@@ -189,6 +228,7 @@ class LocalSnapshotRepository(
   }
 
   private companion object {
+    const val WIDE_ROW_PROBE_BYTES = 64 * 1024
     const val ARCHIVE_PAGE_SIZE = 64
   }
 }

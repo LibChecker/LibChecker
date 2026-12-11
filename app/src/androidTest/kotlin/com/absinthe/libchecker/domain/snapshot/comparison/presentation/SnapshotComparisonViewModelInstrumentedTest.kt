@@ -9,6 +9,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
@@ -72,12 +73,12 @@ class SnapshotComparisonViewModelInstrumentedTest {
     val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
       override fun observeTarget(requested: Long) = flowOf(SnapshotTimestampCount(2, 17))
       override suspend fun getTrackItems() = emptyList<com.absinthe.libchecker.database.entity.TrackItem>()
-      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
-        if (timestamp == 1L) {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists {
+        if (oldTimestamp == 1L || newTimestamp == 1L) {
           blocked.complete(Unit)
           release.await()
         }
-        return listOf(item(timestamp))
+        return SnapshotComparisonLists(emptyList(), emptyList())
       }
     }
     val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
@@ -125,17 +126,17 @@ class SnapshotComparisonViewModelInstrumentedTest {
         tracked.remove(item)
       }
       override suspend fun deleteSnapshotDiff(packageName: String) = Unit
-      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
-        if (timestamp == 2L) return listOf(item(timestamp).copy(packageName = "another.app"))
-        if (deleted) return emptyList()
-        return object : AbstractList<SnapshotItem>() {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+        if (deleted) return null
+        val previous = object : AbstractList<SnapshotItem>() {
           override val size = 1
           override fun get(index: Int): SnapshotItem {
             computing.complete(Unit)
             check(release.await(10, TimeUnit.SECONDS))
-            return item(timestamp)
+            return item(oldTimestamp)
           }
         }
+        return SnapshotComparisonLists(previous, listOf(item(newTimestamp).copy(packageName = "another.app")))
       }
     }
     val workflow = TrackWorkflow(

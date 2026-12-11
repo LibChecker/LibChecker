@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.Flow
 // SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
 
+data class SnapshotComparisonKey(val id: Long, val packageName: String, val versionCode: Long, val lastUpdatedTime: Long)
+
 internal const val SNAPSHOT_TIMESTAMP_PAGE_QUERY = """
   SELECT t.timestamp, (SELECT COUNT(*) FROM snapshot_table s WHERE s.timeStamp = t.timestamp) AS count
   FROM timestamp_table t ORDER BY t.timestamp DESC LIMIT :limit OFFSET :offset
@@ -179,6 +181,25 @@ interface LCDao {
   @Transaction
   @Query("SELECT * from snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName ASC")
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
+
+  @Query("SELECT id, packageName, versionCode, lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id")
+  suspend fun getComparisonKeys(timestamp: Long): List<SnapshotComparisonKey>
+
+  @Query("SELECT * FROM snapshot_table WHERE id IN (:ids) ORDER BY packageName, id")
+  suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem>
+
+  // Measure bytes inside SQLite, without moving component payloads into the cursor.
+  @Query(
+    """
+    SELECT id FROM snapshot_table WHERE timeStamp = :timestamp AND
+      length(CAST(packageName AS BLOB)) + length(CAST(label AS BLOB)) + length(CAST(versionName AS BLOB)) +
+      length(CAST(nativeLibs AS BLOB)) + length(CAST(services AS BLOB)) + length(CAST(activities AS BLOB)) +
+      length(CAST(receivers AS BLOB)) + length(CAST(providers AS BLOB)) + length(CAST(permissions AS BLOB)) +
+      length(CAST(metadata AS BLOB)) + length(CAST(dexInfo AS BLOB)) + length(CAST(resourceInfo AS BLOB))
+      >= :limit
+    """
+  )
+  suspend fun getWideComparisonRowIds(timestamp: Long, limit: Int): List<Long>
 
   @Query("SELECT *, id AS archiveId FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id LIMIT :limit")
   suspend fun firstArchivePage(timestamp: Long, limit: Int): List<ArchiveRow>

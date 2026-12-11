@@ -20,11 +20,8 @@ class CompareTrackedSnapshotListsUseCase(
     while (true) {
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
-        val oldItems = repository.getSnapshots(oldTimestamp)
-        if (oldItems.isEmpty()) return@exclusive null
-        val newItems = repository.getSnapshots(newTimestamp)
-        if (newItems.isEmpty()) return@exclusive null
-        Inputs(oldItems, newItems, trackedPackages(), SnapshotDiffCache.inputRevisions.value)
+        val candidates = repository.getComparisonCandidates(oldTimestamp, newTimestamp) ?: return@exclusive null
+        Inputs(candidates.left, candidates.right, trackedPackages(), SnapshotDiffCache.inputRevisions.value)
       } ?: return null
 
       val rows = compareSnapshotLists(inputs.oldItems, inputs.newItems, inputs.tracked)

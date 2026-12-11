@@ -24,10 +24,6 @@ class CompareSnapshotListsUseCase(
     newMap: Map<String, SnapshotItem>,
     trackPackageNames: Set<String>
   ): List<SnapshotDiffItem> {
-    if (oldMap.isEmpty() || newMap.isEmpty()) {
-      return emptyList()
-    }
-
     val context = currentCoroutineContext()
     val diffList = mutableListOf<SnapshotDiffItem>()
 

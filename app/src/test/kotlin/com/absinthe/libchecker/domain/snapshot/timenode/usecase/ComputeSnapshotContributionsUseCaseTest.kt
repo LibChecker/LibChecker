@@ -43,6 +43,7 @@ class ComputeSnapshotContributionsUseCaseTest {
         SnapshotUpdatedApp("pkg$idx", "App $idx", time)
       }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
     }
+    override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long) = null
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()

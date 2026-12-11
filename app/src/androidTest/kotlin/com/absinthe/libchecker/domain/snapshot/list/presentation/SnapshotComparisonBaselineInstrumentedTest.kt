@@ -20,6 +20,7 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotListDisplayOptions
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemWithInstalledAppUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
@@ -580,6 +581,19 @@ class SnapshotComparisonBaselineInstrumentedTest {
         }
 
         "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
+
+        "getComparisonCandidates" -> {
+          val old = args[0] as Long
+          val new = args[1] as Long
+          if (old in timeStamps.value && new in timeStamps.value) {
+            SnapshotComparisonLists(
+              listOf(previous.copy(timeStamp = old, versionCode = restoredVersion ?: old)),
+              listOf(previous.copy(timeStamp = new, versionCode = restoredVersion ?: new))
+            )
+          } else {
+            null
+          }
+        }
 
         "getSnapshots" -> if (args[0] as Long in timeStamps.value) {
           listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long)))
