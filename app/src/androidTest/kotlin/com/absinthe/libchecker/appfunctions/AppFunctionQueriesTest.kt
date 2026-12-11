@@ -11,10 +11,14 @@ import androidx.appfunctions.ExecuteAppFunctionRequest
 import androidx.appfunctions.ExecuteAppFunctionResponse
 import androidx.appfunctions.internal.AppFunctionInventory
 import androidx.appfunctions.metadata.AppFunctionMetadata
+import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
+import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
+import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
@@ -27,6 +31,7 @@ import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
@@ -61,7 +66,7 @@ class AppFunctionQueriesTest {
   private lateinit var service: TestService
   private val constructedPackages = mutableListOf<String>()
   private var featureUpdate: FeatureUpdate? = null
-  private var missingTimestamp: Long? = null
+  private lateinit var database: LCDatabase
   private var disappearOnRead: Long? = null
   private var keepTimestamp = false
   private var cancelComparison = false
@@ -123,26 +128,22 @@ class AppFunctionQueriesTest {
       featureUpdate = (args[0] as List<*>).single() as FeatureUpdate
       Unit
     }
-    val snapshots = fake<SnapshotRepository> { method, args ->
-      when (method) {
-        "getTimeStamp" -> (args[0] as Long).let {
-          if (it == missingTimestamp && !keepTimestamp) null else TimeStampItem(it, null, null)
+    database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    val dao = database.lcDao()
+    runBlocking {
+      for (timestamp in listOf(1L, 2L)) {
+        dao.insert(TimeStampItem(timestamp, null, null))
+        dao.insert(snapshot(timestamp))
+      }
+    }
+    val local = LocalSnapshotRepository(dao)
+    val snapshots = object : SnapshotRepository by local {
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+        if (cancelComparison) throw CancellationException("test cancellation")
+        if (timestamp == disappearOnRead) {
+          if (keepTimestamp) dao.deleteSnapshots(timestamp) else dao.deleteSnapshot(timestamp)
         }
-
-        "getSnapshotCountsByTimestamp" -> listOf(1L, 2L).associateWith { if (it == missingTimestamp) 0 else 1 }
-
-        "getSnapshots" -> {
-          if (cancelComparison) throw CancellationException("test cancellation")
-          val timestamp = args[0] as Long
-          if (timestamp == disappearOnRead) missingTimestamp = timestamp
-          if (timestamp == missingTimestamp) emptyList() else listOf(snapshot(timestamp))
-        }
-
-        "getTrackItems" -> emptyList<Any>()
-
-        "deleteAllSnapshotDiffItems" -> Unit
-
-        else -> error("Unexpected snapshot operation: $method")
+        return local.getSnapshots(timestamp)
       }
     }
     val compareItems = CompareSnapshotItemsUseCase()
@@ -160,7 +161,7 @@ class AppFunctionQueriesTest {
       modules(
         module {
           single<InstalledAppRepository> { installed }
-          single<SnapshotRepository> { snapshots }
+          single<SnapshotHistoryReader> { RoomSnapshotHistoryReader(database) }
           single { compare }
           single { ComputeLibReferenceUseCase(installed, RulesRepository) }
           single { GetAppDetailFeaturesUseCase(appList, installed) }
@@ -195,6 +196,7 @@ class AppFunctionQueriesTest {
   @After
   fun tearDown() {
     container.close()
+    database.close()
   }
 
   @Test
@@ -253,6 +255,24 @@ class AppFunctionQueriesTest {
     assertEquals(2, second.total)
     assertTrue(service.findAppsUsingLibrary(permission, "permissions", offset = 2).apps.isEmpty())
     assertEquals(listOf(true, true, true), inventoryReads)
+  }
+
+  @Test
+  fun snapshotPagesPreserveEmptyNodesTotalsAndNextOffset() = runBlocking {
+    val dao = database.lcDao()
+    dao.insert(TimeStampItem(3L, null, null))
+    dao.insert(snapshot(2L).copy(packageName = "second.app"))
+    dao.insert(snapshot(4L)) // An orphan row has no public snapshot identifier.
+    assertEquals(SnapshotPage(listOf(SnapshotRecord(3, 0), SnapshotRecord(2, 2)), 3, 2), service.listSnapshots(limit = 2))
+    assertEquals(SnapshotPage(listOf(SnapshotRecord(1, 1)), 3, -1), service.listSnapshots(offset = 2, limit = 2))
+    assertEquals(SnapshotPage(emptyList(), 3, -1), service.listSnapshots(offset = Int.MAX_VALUE))
+    for (timestamp in listOf(3L, 4L)) {
+      assertThrows(AppFunctionElementNotFoundException::class.java) {
+        runBlocking { service.compareSnapshot(timestamp) }
+      }
+    }
+    dao.retainLatest(0, keep = null)
+    assertEquals(SnapshotPage(emptyList(), 0, -1), service.listSnapshots())
   }
 
   @Test

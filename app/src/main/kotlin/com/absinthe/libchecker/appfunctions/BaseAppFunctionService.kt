@@ -15,7 +15,7 @@ import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getFeat
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
@@ -38,7 +38,7 @@ import org.koin.android.ext.android.inject
 abstract class BaseAppFunctionService : JetpackAppFunctionService() {
   private val installedApps: InstalledAppRepository by inject()
   private val itemFactory: AppListItemFactory by inject()
-  private val snapshots: SnapshotRepository by inject()
+  private val snapshots: SnapshotHistoryReader by inject()
   private val compare: CompareSnapshotDiffsUseCase by inject()
 
   /**
@@ -217,12 +217,11 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
   suspend fun listSnapshots(offset: Int = 0, limit: Int? = null): SnapshotPage = withContext(Dispatchers.IO) {
     val limit = limit ?: 20
     validatePage(offset, limit)
-    val nodes = snapshots.getTimeStamps().sortedByDescending { it.timestamp }
-    val counts = snapshots.getSnapshotCountsByTimestamp()
+    val page = snapshots.page(offset, limit)
     SnapshotPage(
-      snapshots = nodes.drop(offset).take(limit).map { SnapshotRecord(it.timestamp, counts[it.timestamp] ?: 0) },
-      total = nodes.size,
-      nextOffset = nextOffset(offset, limit, nodes.size)
+      snapshots = page.timestamps.map { SnapshotRecord(it.timestamp, it.count) },
+      total = page.total,
+      nextOffset = nextOffset(offset, limit, page.total)
     )
   }
 
@@ -303,7 +302,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
   )
 
   private suspend fun requireSnapshot(timestamp: Long) {
-    if (snapshots.getTimeStamp(timestamp) == null || (snapshots.getSnapshotCountsByTimestamp()[timestamp] ?: 0) == 0) {
+    if (!snapshots.hasPopulatedSnapshot(timestamp)) {
       throw AppFunctionElementNotFoundException("Snapshot not found or empty: $timestamp. Refresh listSnapshots.")
     }
   }

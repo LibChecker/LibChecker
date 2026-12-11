@@ -25,6 +25,11 @@ import kotlinx.coroutines.flow.Flow
 // SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
 
+internal const val SNAPSHOT_TIMESTAMP_PAGE_QUERY = """
+  SELECT t.timestamp, (SELECT COUNT(*) FROM snapshot_table s WHERE s.timeStamp = t.timestamp) AS count
+  FROM timestamp_table t ORDER BY t.timestamp DESC LIMIT :limit OFFSET :offset
+"""
+
 @Dao
 interface LCDao {
   @Transaction
@@ -43,6 +48,15 @@ interface LCDao {
 
   @Query("SELECT EXISTS(SELECT 1 FROM timestamp_table WHERE timestamp = :timestamp) OR EXISTS(SELECT 1 FROM snapshot_table WHERE timeStamp = :timestamp)")
   suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean
+
+  @Query("SELECT EXISTS(SELECT 1 FROM timestamp_table WHERE timestamp = :timestamp) AND EXISTS(SELECT 1 FROM snapshot_table WHERE timeStamp = :timestamp)")
+  suspend fun hasPopulatedSnapshot(timestamp: Long): Boolean
+
+  @Query("SELECT COUNT(*) FROM timestamp_table")
+  suspend fun getTimestampCount(): Int
+
+  @Query(SNAPSHOT_TIMESTAMP_PAGE_QUERY)
+  suspend fun getTimestampPage(offset: Int, limit: Int): List<SnapshotTimestampCount>
 
   @Transaction
   suspend fun deleteSnapshot(timestamp: Long) {
