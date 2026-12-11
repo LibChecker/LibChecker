@@ -2,7 +2,6 @@ package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.data.statistics.AndroidPermissionLabelResolver
 import com.absinthe.libchecker.data.statistics.GlobalLibReferenceSettingsRepository
-import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
@@ -28,7 +27,7 @@ val statisticsReferenceModule = module {
   factory { BuildLibReferenceDetailDialogRequestUseCase(get()) }
   factory { LibReferenceComputationController.Factory(get(), get(), get(), get()) }
 
-  viewModel { LibReferenceAppsViewModel(get<AppListRepository>().items, get(), get(), get(), get()) }
+  viewModel { LibReferenceAppsViewModel(get(), get(), get(), get(), get()) }
   viewModel {
     LibReferenceViewModel(
       savedState = get(),

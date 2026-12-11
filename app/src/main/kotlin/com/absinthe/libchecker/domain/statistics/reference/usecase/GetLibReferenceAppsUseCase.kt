@@ -30,19 +30,14 @@ class GetLibReferenceAppsUseCase(
 ) {
 
   suspend operator fun invoke(request: Request): Result {
-    val targets = request.packageNames?.let { packageNames ->
-      val packageSet = packageNames.toHashSet()
-      request.items.filter { it.packageName in packageSet }
-    } ?: request.items
-
     val filteredTargets = if (request.showSystemApps) {
-      targets
+      request.items
     } else {
-      targets.filter { !it.isSystem }
+      request.items.filter { !it.isSystem }
     }
 
     val actionTargets = mutableMapOf<String, ActionTarget>()
-    val resultItems = if (request.packageNames != null) {
+    val resultItems = if (request.knownMatches) {
       if (request.type == ACTION) {
         val coroutineContext = currentCoroutineContext()
         filteredTargets.forEach { item ->
@@ -168,7 +163,7 @@ class GetLibReferenceAppsUseCase(
     val name: String,
     @LibType val type: Int,
     val showSystemApps: Boolean,
-    val packageNames: Collection<String>? = null
+    val knownMatches: Boolean = false
   )
 
   data class Result(

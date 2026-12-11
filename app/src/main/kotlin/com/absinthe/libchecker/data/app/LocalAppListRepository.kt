@@ -18,6 +18,8 @@ class LocalAppListRepository(
     return dao.getItems()
   }
 
+  override suspend fun getItemsByPackageNames(names: Set<String>): List<LCItem> = dao.getItemsByPackageNames(names)
+
   override suspend fun getItem(packageName: String): LCItem? {
     return dao.getItem(packageName)
   }
