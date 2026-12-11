@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.ui.base
 import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemLongClickActions
@@ -23,14 +24,13 @@ import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.reverseStrikeThroughAnimation
 import com.absinthe.libchecker.utils.extensions.startStrikeThroughAnimation
 import com.absinthe.libchecker.utils.showToast
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 class DetailItemLongClickController(
   private val fragment: Fragment,
   private val viewModel: DetailDialogActions,
   private val adapter: LibStringAdapter,
-  private val coroutineScope: CoroutineScope,
   private val packageName: String,
   private val type: Int,
   private val detailItemResolver: DetailItemResolver
@@ -123,35 +123,9 @@ class DetailItemLongClickController(
       return
     }
 
-    val context = fragment.requireContext()
-    arrayAdapter.add(fragment.getString(com.absinthe.libchecker.R.string.lib_detail_permission_providers))
+    arrayAdapter.add(fragment.getString(R.string.lib_detail_permission_providers))
     actionMap[arrayAdapter.count - 1] = {
-      val loading = UiUtils.createLoadingDialog(fragment.requireActivity())
-      loading.show()
-      coroutineScope.launch {
-        val items = try {
-          runCatching {
-            detailItemResolver.getPermissionProviders(actions.componentName)
-          }.getOrElse { failure ->
-            if (failure !is PackageListLoadException) throw failure
-            context.showToast(R.string.package_list_load_failed)
-            return@launch
-          }
-        } finally {
-          loading.dismiss()
-        }
-        if (items.isNotEmpty()) {
-          val encodedList = items.map { "${it.packageName}|${it.providerName}" }.toTypedArray()
-          fragment.activity?.launchLibReferencePage(
-            refName = actions.componentName,
-            refLabel = fragment.getString(com.absinthe.libchecker.R.string.lib_detail_permission_providers),
-            refType = com.absinthe.libchecker.annotation.PROVIDER,
-            refList = encodedList
-          )
-        } else {
-          context.showToast(com.absinthe.libchecker.R.string.lib_detail_permission_providers_empty)
-        }
-      }
+      fragment.showPermissionProviders(actions.componentName, detailItemResolver)
     }
   }
 
@@ -269,5 +243,34 @@ class DetailItemLongClickController(
     (adapter.getViewByPosition(position, android.R.id.title) as? TextView)?.run {
       if (shouldTurnToDisable) startStrikeThroughAnimation() else reverseStrikeThroughAnimation()
     }
+  }
+}
+
+internal fun Fragment.showPermissionProviders(permissionName: String, resolver: DetailItemResolver) = viewLifecycleOwner.lifecycleScope.launch {
+  val context = requireContext()
+  val scan = coroutineContext.job
+  val loading = UiUtils.createLoadingDialog(requireActivity()).apply {
+    setCancelable(true)
+    setCanceledOnTouchOutside(false)
+    setOnCancelListener { scan.cancel() }
+    show()
+  }
+  val items = try {
+    resolver.getPermissionProviders(permissionName).also { if (!loading.isShowing) return@launch }
+  } catch (_: PackageListLoadException) {
+    if (loading.isShowing) context.showToast(R.string.package_list_load_failed)
+    return@launch
+  } finally {
+    loading.dismiss()
+  }
+  if (items.isEmpty()) {
+    context.showToast(R.string.lib_detail_permission_providers_empty)
+  } else {
+    activity?.launchLibReferencePage(
+      refName = permissionName,
+      refLabel = getString(R.string.lib_detail_permission_providers),
+      refType = com.absinthe.libchecker.annotation.PROVIDER,
+      refList = items.map { "${it.packageName}|${it.providerName}" }.toTypedArray()
+    )
   }
 }
