@@ -17,7 +17,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.request.RulesDocumentRequest
+import com.absinthe.libchecker.api.request.rulesDocumentRequest
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -213,7 +213,7 @@ class LibraryInsightInstrumentedTest {
     val cache = Cache(File(instrumentation.targetContext.cacheDir, "sdk-details-http"), 8L * 1024 * 1024)
     if (arguments.getString("coldHttpCache") == "true") cache.evictAll()
     val client = ApiManager.okHttpClient.newBuilder().cache(cache).build()
-    val request = ApiManager.retrofit.newBuilder().client(client).build().create(RulesDocumentRequest::class.java)
+    val request = ApiManager.retrofit.rulesDocumentRequest(client)
     val repository = RemoteLibraryInsightRepository(request) { roots }
     instrumentation.sendStatus(0, Bundle().apply { putString("stream", "roots=$roots\n") })
     var definition: LibraryInsightDefinition? = null

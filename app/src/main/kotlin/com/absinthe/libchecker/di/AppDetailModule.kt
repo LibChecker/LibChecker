@@ -2,7 +2,7 @@ package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.request.RulesDocumentRequest
+import com.absinthe.libchecker.api.request.rulesDocumentRequest
 import com.absinthe.libchecker.data.app.GlobalAppDetailSettingsRepository
 import com.absinthe.libchecker.data.app.RemoteLibraryDetailRepository
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
@@ -51,8 +51,7 @@ val appDetailModule = module {
     val client = ApiManager.okHttpClient.newBuilder()
       .cache(Cache(File(androidContext().cacheDir, "sdk-details-http"), 8L * 1024 * 1024))
       .build()
-    val request = ApiManager.retrofit.newBuilder().client(client).build()
-      .create(RulesDocumentRequest::class.java)
+    val request = ApiManager.retrofit.rulesDocumentRequest(client)
     val settings = get<RuleSettingsRepository>()
     RemoteLibraryInsightRepository(request) { ApiManager.rulesRootsInPreferenceOrder(settings.remoteRepository) }
   }

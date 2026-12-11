@@ -46,6 +46,8 @@ COMMON = (
     "database.SnapshotRepositoryInstrumentedTest#contributionWallReadsOnlyUpdatesInsideEachSnapshotInterval",
     "database.SnapshotRepositoryInstrumentedTest#historyPageUsesTimestampIndexAndStaysConsistentDuringReplacement",
     "database.SnapshotIndexMigrationInstrumentedTest",
+    "data.statistics.ChartManifestReadInstrumentedTest",
+    "data.app.insight.RulesDocumentFallbackTest",
     "data.statistics.OfficialChartRefreshInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",
     "data.SettingsRepositoriesInstrumentedTest",
