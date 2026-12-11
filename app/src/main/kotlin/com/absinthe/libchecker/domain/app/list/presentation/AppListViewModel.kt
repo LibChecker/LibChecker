@@ -91,7 +91,8 @@ internal class AppListViewModel(
               items = content.items,
               backingPackageNames = content.backingPackageNames,
               rows = content.renderState.retainPendingRows(previous, pending),
-              preparedCount = count
+              preparedCount = count,
+              replacements = snapshot.replacements
             ) to content.packageStateSnapshot.takeIf { count < content.items.size }
           }
         }

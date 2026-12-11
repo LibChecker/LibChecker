@@ -113,18 +113,20 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
       ?: 0x33000000
   }
 
-  private var edgeLight: EdgeLight? = null
+  private var topLight: EdgeLight? = null
+  private var bottomLight: EdgeLight? = null
   private var edgeLightLayer: View? = null
 
   internal fun showEdgeLight(color: Int, bottom: Boolean, keyboardInset: () -> Int) {
     if (!blurEnabled || !ValueAnimator.areAnimatorsEnabled()) return
-    clearEdgeLight()
+    (if (bottom) bottomLight else topLight)?.cancel()
     // Invalidate only this child's display list while the blurred backdrop is stationary.
     val layer = edgeLightLayer ?: object : View(context) {
       private val bar = this@BlurCoordinatorLayout.findViewById<View>(R.id.appbar)
 
       override fun onDraw(canvas: Canvas) {
-        edgeLight?.draw(canvas, width, height, bar?.bottom ?: 0)
+        topLight?.draw(canvas, width, height, bar?.bottom ?: 0)
+        bottomLight?.draw(canvas, width, height, bar?.bottom ?: 0)
       }
     }.also {
       it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -133,15 +135,16 @@ class BlurCoordinatorLayout @JvmOverloads constructor(
     }
     layer.visibility = VISIBLE
     val light = EdgeLight(color, bottom, keyboardInset)
-    edgeLight = light
+    if (bottom) bottomLight = light else topLight = light
     light.start(layer) {
-      edgeLight = null
-      layer.visibility = INVISIBLE
+      if (bottom) bottomLight = null else topLight = null
+      if (topLight == null && bottomLight == null) layer.visibility = INVISIBLE
     }
   }
 
   internal fun clearEdgeLight() {
-    edgeLight?.cancel()
+    topLight?.cancel()
+    bottomLight?.cancel()
   }
 
   var blurEnabled: Boolean = false

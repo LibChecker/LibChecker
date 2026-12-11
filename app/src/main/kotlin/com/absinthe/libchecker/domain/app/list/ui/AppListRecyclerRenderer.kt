@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.ui
 
+import android.content.res.Configuration
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.RecyclerView
@@ -33,7 +34,8 @@ internal class AppListRecyclerRenderer(
   private val clearLight: () -> Unit,
   private val cancelReturnTop: () -> Unit,
   private val onCommitted: (AppListUiState.Content) -> Unit,
-  private val onRowsDisplayed: (AppListUiState.Content) -> Unit
+  private val onRowsDisplayed: (AppListUiState.Content) -> Unit,
+  private val onFeedbackHandled: (Long) -> Unit = {}
 ) {
   private val animator = ParticleRemoveItemAnimator().apply { supportsChangeAnimations = false }
   private var submitted: AppListUiState.Content? = null
@@ -41,6 +43,14 @@ internal class AppListRecyclerRenderer(
   private var applied: AppListUiState.Content? = null
   private var renderJob: Job? = null
   private var lightJob: Job? = null
+  private var handledRevision = 0L
+  private fun lightsEnabled() = list.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT && canShowLight()
+
+  private fun handled(revision: Long) {
+    handledRevision = revision
+    onFeedbackHandled(revision)
+  }
+
   private var highlightPending = false
   private var returnTopPending = false
   private var userScrolled = false
@@ -98,8 +108,9 @@ internal class AppListRecyclerRenderer(
       // A superseded diff can still commit while the next plan is being computed.
       val current = adapter.items
       val displayedRows = adapter.renderState
+      val lastHandled = handledRevision
       val plan = withContext(Dispatchers.Default) {
-        buildPlan(current, displayedRows, next)
+        buildPlan(current, displayedRows, next, lastHandled)
       }
       if (adapter.items !== current) {
         render(next)
@@ -128,9 +139,27 @@ internal class AppListRecyclerRenderer(
             onRowsDisplayed(next)
           }
           adapter.setSpaceFooterView()
+          val replacementPending = previous != null && next.revision > handledRevision && plan.replacementPositions.isNotEmpty() && lightsEnabled() && list.isShown
+          if (!replacementPending) handled(next.revision)
+          fun scheduleReplacement() {
+            if (!replacementPending || visibility != visibilityVersion) return
+            list.doOnPreDraw {
+              if (submitted?.generation == next.generation && visibility == visibilityVersion && lightsEnabled()) {
+                playReplacement(next, plan.replacementPositions)
+              }
+            }
+            list.invalidate()
+          }
           if (returning) {
             cancelReturnTop()
-            list.post { if (list.adapter === adapter && applied?.generation == next.generation) list.positionAtTop() }
+            list.post {
+              if (list.adapter === adapter && applied?.generation == next.generation) {
+                list.positionAtTop()
+                scheduleReplacement()
+              }
+            }
+          } else {
+            scheduleReplacement()
           }
           if (visibility == visibilityVersion && light != null && light.shouldPlay(returning)) playLight(light)
         }
@@ -140,22 +169,55 @@ internal class AppListRecyclerRenderer(
 
   private fun pendingLight(next: AppListUiState.Content, removed: List<Int>): AppListLight? {
     val previous = applied ?: return null
-    if (!canShowLight() || !list.isShown) return null
+    if (!lightsEnabled() || !list.isShown) return null
     val added = next.items.firstOrNull()?.packageName?.takeUnless { it in previous.backingPackageNames }
     if (added == null && removed.isEmpty()) return null
     // Measure the old layout, excluding rows obscured by the app bar or keyboard.
+    return appListLight(added, list.canScrollVertically(-1), removed, visibleRange())
+  }
+
+  private fun visibleRange(): IntRange {
     val bottom = visibleBottom()
     val visible = list.children
       .filter { it.bottom > list.paddingTop && it.top < bottom }
       .map { list.getChildAdapterPosition(it) }
       .filter { it in adapter.data.indices }
       .toList()
-    if (visible.isEmpty()) return null
-    return appListLight(added, list.canScrollVertically(-1), removed, visible.min()..visible.max())
+    return if (visible.isEmpty()) IntRange.EMPTY else visible.min()..visible.max()
+  }
+
+  private fun playReplacement(next: AppListUiState.Content, positions: List<Int>) {
+    val visible = visibleRange()
+    val targets = if (visible.isEmpty()) {
+      emptyList()
+    } else {
+      listOfNotNull(
+        positions.firstOrNull { it < visible.first },
+        positions.lastOrNull { it > visible.last }
+      )
+    }
+    if (targets.isEmpty()) {
+      handled(next.revision)
+      return
+    }
+    lightJob?.cancel()
+    lightJob = scope.launch {
+      val colors = targets.map { getLightColor(next.items[it].packageName) }
+      if (submitted?.generation != next.generation || !lightsEnabled() || !list.isShown) return@launch
+      val current = visibleRange()
+      val shown = mutableSetOf<Boolean>()
+      targets.forEachIndexed { index, position ->
+        val bottom = position > current.last
+        if (!current.isEmpty() && position !in current && shown.add(bottom)) {
+          showLight(colors[index] ?: list.context.getColorByAttr(androidx.appcompat.R.attr.colorPrimary), bottom)
+        }
+      }
+      handled(next.revision)
+    }
   }
 
   private fun playLight(light: AppListLight) {
-    if (!canShowLight()) return
+    if (!lightsEnabled()) return
     lightJob?.cancel()
     lightJob = scope.launch {
       val color = when (light) {
@@ -167,11 +229,12 @@ internal class AppListRecyclerRenderer(
 
         is AppListLight.Removal -> 0xFFFF555E.toInt()
       }
-      if (canShowLight()) showLight(color, light == AppListLight.Removal.BOTTOM)
+      if (lightsEnabled()) showLight(color, light == AppListLight.Removal.BOTTOM)
     }
   }
 
   fun hideLight() {
+    applied?.let { handled(it.revision) }
     visibilityVersion++
     lightJob?.cancel()
     clearLight()

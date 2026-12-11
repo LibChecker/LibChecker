@@ -124,7 +124,8 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
         isListReady = true
         searchDelegate.onSearchResultsApplied(state.rows.highlightText, state.items.isEmpty())
       },
-      onRowsDisplayed = appListViewModel::onRowsDisplayed
+      onRowsDisplayed = appListViewModel::onRowsDisplayed,
+      onFeedbackHandled = appSync::onFeedbackHandled
     )
     renderer = listRenderer
     binding.apply {
@@ -215,6 +216,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
+    if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) renderer?.hideLight()
     binding.list.layoutManager = createListScreenLayoutManager(newConfig)
   }
 

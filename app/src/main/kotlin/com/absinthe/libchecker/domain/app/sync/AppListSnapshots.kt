@@ -16,9 +16,9 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 
 internal class AppListSnapshots(roomItems: Flow<List<LCItem>>, scope: CoroutineScope) {
-  data class Snapshot(val items: List<LCItem>, val revision: Long)
+  data class Snapshot(val items: List<LCItem>, val revision: Long, val replacements: Map<String, Long> = emptyMap())
 
-  private data class Writes(val active: Int = 0, val completed: Long = 0, val revision: Long = 0)
+  private data class Writes(val active: Int = 0, val completed: Long = 0, val revision: Long = 0, val replacements: Map<String, Long> = emptyMap())
 
   private val writes = MutableStateFlow(Writes())
 
@@ -43,20 +43,29 @@ internal class AppListSnapshots(roomItems: Flow<List<LCItem>>, scope: CoroutineS
     return if (sameVersion) current else row
   }
 
-  val displayItems = snapshots.map { (state, rows) -> Snapshot(rows, state.revision) }
+  val displayItems = snapshots.map { (state, rows) -> Snapshot(rows, state.revision, state.replacements) }
     .onEach { latest = it }
     .distinctUntilChanged { old, new ->
       old.revision == new.revision && areAppListItemsEquivalent(old.items, new.items)
     }
 
-  fun beginWrite() {
-    writes.update { it.copy(active = it.active + 1) }
+  // Only drop feedback after the renderer has classified this revision against its viewport.
+  var displayedRevision = 0L
+    private set
+
+  fun onFeedbackHandled(revision: Long) {
+    displayedRevision = maxOf(displayedRevision, revision)
   }
 
-  fun endWrite(changed: Boolean) {
+  fun beginWrite() {
+    writes.update { it.copy(active = it.active + 1, replacements = it.replacements.filterValues { revision -> revision > displayedRevision }) }
+  }
+
+  fun endWrite(changed: Boolean, replacements: Set<String> = emptySet()) {
     // A replacement can change icons or package state even with identical Room fields.
     writes.update {
-      Writes(it.active - 1, it.completed + 1, if (changed) it.revision + 1 else it.revision)
+      val revision = if (changed) it.revision + 1 else it.revision
+      Writes(it.active - 1, it.completed + 1, revision, it.replacements + replacements.associateWith { revision })
     }
   }
 }

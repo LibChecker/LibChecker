@@ -11,12 +11,18 @@ internal class BuildAppListUpdatePlanUseCase {
   operator fun invoke(
     currentItems: List<LCItem>,
     appliedRows: AppListRenderState,
-    next: AppListUiState.Content
+    next: AppListUiState.Content,
+    handledRevision: Long
   ): Plan = traceAppListSection(TRACE_APP_LIST_BUILD_UPDATE_PLAN) {
     val removed = currentItems.indices.filter { currentItems[it].packageName !in next.backingPackageNames }
     val existing = currentItems.mapTo(mutableSetOf()) { it.packageName }
     Plan(
       removedPositions = removed,
+      replacementPositions = if (next.replacements.isEmpty()) {
+        emptyList()
+      } else {
+        next.items.indices.filter { (next.replacements[next.items[it].packageName] ?: 0L) > handledRevision }
+      },
       particleRemovalItemIds = removed.map { stableAppListItemIdForKey(currentItems[it].packageName) },
       changedRows = appliedRows.changedRows(next.items, next.items.indices, next.rows.itemViewStates, existing)
     )
@@ -24,6 +30,7 @@ internal class BuildAppListUpdatePlanUseCase {
 
   data class Plan(
     val removedPositions: List<Int>,
+    val replacementPositions: List<Int>,
     val particleRemovalItemIds: List<Long>,
     val changedRows: List<Int>
   )
