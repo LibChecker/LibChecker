@@ -12,16 +12,17 @@ import androidx.room3.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
+import com.absinthe.libchecker.utils.copyToDocument
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.withDocumentExportIo
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /** Database file operations. The caller owns the operation and any document picker. */
@@ -32,29 +33,20 @@ class RoomBackup(
 ) {
   private val context = context.applicationContext
 
-  suspend fun backup(destination: Uri): RoomBackupResult {
-    var committed: RoomBackupResult? = null
-    return try {
-      withContext(Dispatchers.IO) {
-        exportMutex.withLock {
-          withBackupCopy { input ->
-            currentCoroutineContext().ensureActive()
-            // A picked document can already exist. After truncation, finish the copy;
-            // successful close commits it even if cancellation races the return dispatch.
-            requireNotNull(context.contentResolver.openOutputStream(destination, "wt")) {
-              "Unable to open backup destination"
-            }.use { output -> input.copyTo(output) }
-            committed = RoomBackupResult(true, "success", RoomBackupResult.EXIT_CODE_SUCCESS)
+  suspend fun backup(destination: Uri): RoomBackupResult = runCatching {
+    withDocumentExportIo {
+      exportMutex.withLock {
+        withBackupCopy { input ->
+          input.copyToDocument {
+            requireNotNull(context.contentResolver.openOutputStream(destination, "wt")) { "Unable to open backup destination" }
           }
-          checkNotNull(committed)
         }
+        RoomBackupResult(true, "success", RoomBackupResult.EXIT_CODE_SUCCESS)
       }
-    } catch (cancelled: CancellationException) {
-      committed ?: throw cancelled
-    } catch (failure: Exception) {
-      Timber.e(failure, "Database backup failed")
-      RoomBackupResult(false, failure.message ?: "Database backup failed", RoomBackupResult.EXIT_CODE_ERROR)
     }
+  }.getOrElseRecoverable { failure ->
+    Timber.e(failure, "Database backup failed")
+    RoomBackupResult(false, failure.message ?: "Database backup failed", RoomBackupResult.EXIT_CODE_ERROR)
   }
 
   internal suspend fun withBackupCopy(transfer: suspend (InputStream) -> Unit) {

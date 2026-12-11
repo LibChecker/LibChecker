@@ -36,8 +36,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   before publishing and leave incomplete reads eligible for retry.
   Propagate incomplete reads through derived caches, including detail chips.
   Cache extracted native library results only when their files are versioned too.
-- Home pages share host contracts and list gestures through `ui/home/`. Export cancellation
-  follows the document commit boundary independently of displayed progress.
+- Home pages share host contracts and list gestures through `ui/home/`. For APK, .lcapps, snapshot archive and
+  database document exports, finish private preparation before opening the picked URI.
+  Check cancellation at that boundary, then complete the copy and provider close.
 
 - User-facing flows live in focused `domain/<product>/` vertical slices. Keep
   presentation state, UI, models, use cases, and repository contracts with the

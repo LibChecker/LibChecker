@@ -113,6 +113,19 @@ class ExportDocumentTest {
   }
 
   @Test
+  fun providerWriteFailureIsReportedAndPrivateCopyIsRemoved() = runBlocking {
+    val destination = object : ByteArrayOutputStream() {
+      override fun write(bytes: ByteArray, offset: Int, length: Int) = throw IOException("write")
+    }
+    val failure = runCatching {
+      writeStagedDocument({ files.root }, { destination }) { it.write(42) }
+    }.exceptionOrNull()
+    assertTrue(failure is IOException)
+    assertEquals("write", failure?.message)
+    assertTrue(files.root.listFiles()!!.isEmpty())
+  }
+
+  @Test
   fun failedOpenPreservesExistingDestination() = runBlocking {
     val destination = files.newFile().apply { writeText("original") }
     val failure = runCatching {

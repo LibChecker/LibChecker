@@ -76,7 +76,7 @@ class SnapshotBackupViewModel(
     state.update { it.copy(backup = BackupState.Running) }
     viewModelScope.launch {
       val result = runCatching {
-        withContext(Dispatchers.IO) { export() }
+        export()
       }.getOrElseRecoverable { failure ->
         Timber.e(failure)
         BackupResult.Failed
