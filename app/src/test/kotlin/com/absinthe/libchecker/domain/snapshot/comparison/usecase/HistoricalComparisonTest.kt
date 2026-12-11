@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.lang.reflect.Proxy
@@ -36,9 +37,9 @@ class HistoricalComparisonTest {
     val repository = Proxy.newProxyInstance(
       SnapshotRepository::class.java.classLoader,
       arrayOf(SnapshotRepository::class.java)
-    ) { _, method, args ->
+    ) { _, method, _ ->
       when (method.name) {
-        "getSnapshots" -> if (args[0] == 1L) previous else listOf(item("current", 2))
+        "getComparisonCandidates" -> SnapshotComparisonLists(previous, listOf(item("current", 2)))
         "getTrackItems" -> emptyList<Any>()
         else -> error(method.name)
       }

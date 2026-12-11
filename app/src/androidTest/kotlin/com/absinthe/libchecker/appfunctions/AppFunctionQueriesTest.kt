@@ -34,6 +34,7 @@ import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
@@ -138,11 +139,21 @@ class AppFunctionQueriesTest {
     }
     val local = LocalSnapshotRepository(dao)
     val snapshots = object : SnapshotRepository by local {
-      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+      private suspend fun beforeRead(timestamp: Long) {
         if (cancelComparison) throw CancellationException("test cancellation")
         if (timestamp == disappearOnRead) {
           if (keepTimestamp) dao.deleteSnapshots(timestamp) else dao.deleteSnapshot(timestamp)
         }
+      }
+
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+        beforeRead(oldTimestamp)
+        beforeRead(newTimestamp)
+        return local.getComparisonCandidates(oldTimestamp, newTimestamp)
+      }
+
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+        beforeRead(timestamp)
         return local.getSnapshots(timestamp)
       }
     }
