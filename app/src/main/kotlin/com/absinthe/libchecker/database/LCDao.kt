@@ -219,8 +219,8 @@ interface LCDao {
   @Query("SELECT lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp")
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
 
-  @Query("SELECT packageName, label, lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp")
-  suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp>
+  @Query("SELECT packageName, label, lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp AND lastUpdatedTime BETWEEN :fromInclusive AND :toInclusive")
+  suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp>
 
   @Upsert
   suspend fun insert(item: SnapshotItem)

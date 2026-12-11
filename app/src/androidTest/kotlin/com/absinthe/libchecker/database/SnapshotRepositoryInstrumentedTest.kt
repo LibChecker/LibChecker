@@ -19,6 +19,7 @@ import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
@@ -27,6 +28,7 @@ import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAutoRemoveThresholdUseCase
@@ -37,6 +39,9 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.lang.reflect.Proxy
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -375,6 +380,64 @@ class SnapshotRepositoryInstrumentedTest {
     } finally {
       file.delete()
       database.close()
+    }
+  }
+
+  @Test
+  fun contributionWallReadsOnlyUpdatesInsideEachSnapshotInterval() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = "contributions-${UUID.randomUUID()}.db"
+    val database = LCDatabase.openDatabase(name)
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val row = summary.toSnapshotItem().copy(id = null)
+      val start = LocalDate.now(ZoneOffset.UTC).minusDays(99)
+      val nodes = List(100) {
+        TimeStampItem(start.plusDays(it.toLong()).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), null, null)
+      }
+      dao.snapshotTransaction {
+        for ((index, node) in nodes.withIndex()) {
+          val previous = nodes.getOrNull(index - 1)?.timestamp ?: 0L
+          dao.insert(node)
+          dao.insertSnapshots(
+            List(500) { app ->
+              val updated = if (app < 3) node.timestamp else previous
+              row.copy(packageName = "app.$app", timeStamp = node.timestamp, lastUpdatedTime = updated)
+            }
+          )
+        }
+      }
+
+      var returned = 0
+      var queries = 0
+      val measured = object : SnapshotRepository by repository {
+        override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long) = repository.getSnapshotUpdatedApps(timestamp, fromInclusive, toInclusive).also {
+          returned += it.size
+          queries++
+        }
+      }
+      val compute = ComputeSnapshotContributionsUseCase(measured)
+      val zone = TimeZone.getTimeZone("UTC")
+      repeat(6) { run ->
+        returned = 0
+        queries = 0
+        val before = System.nanoTime()
+        val data = compute(nodes, zone)
+        val millis = (System.nanoTime() - before) / 1e6
+        println("WALL_SAMPLE run=$run rows=$returned queries=$queries ms=$millis")
+        assertEquals(300, data.totalUpdates)
+        nodes.forEachIndexed { index, node ->
+          val day = data.days.getValue(start.plusDays(index.toLong()))
+          assertEquals(listOf("app.0", "app.1", "app.2"), day.updatedApps.map { it.packageName }.sorted())
+          assertTrue(day.updatedApps.all { it.currentSnapshotTimestamp == node.timestamp && it.previousSnapshotTimestamp == nodes.getOrNull(index - 1)?.timestamp })
+        }
+        assertEquals(100, queries)
+        assertEquals(300, returned)
+      }
+    } finally {
+      database.close()
+      context.deleteDatabase(name)
     }
   }
 

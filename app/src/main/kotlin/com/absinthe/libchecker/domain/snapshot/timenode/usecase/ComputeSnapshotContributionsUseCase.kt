@@ -9,6 +9,7 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributi
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.utils.extensions.getAppName
+import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.util.TimeZone
@@ -19,7 +20,8 @@ import kotlinx.coroutines.withContext
 
 class ComputeSnapshotContributionsUseCase(
   private val snapshotRepository: SnapshotRepository,
-  private val installedAppRepository: InstalledAppRepository? = null
+  private val installedAppRepository: InstalledAppRepository? = null,
+  private val clock: Clock = Clock.systemUTC()
 ) {
 
   private data class MutableDayContribution(
@@ -38,11 +40,13 @@ class ComputeSnapshotContributionsUseCase(
     timeZone: TimeZone = TimeZone.getDefault()
   ): SnapshotContributionData = withContext(Dispatchers.Default) {
     val zoneId = timeZone.toZoneId()
-    val today = LocalDate.now(zoneId)
+    val today = LocalDate.now(clock.withZone(zoneId))
     val rawStartDate = today.minusDays(RECENT_DAYS_COUNT - 1L)
     val startDayOfWeek = rawStartDate.dayOfWeek.value
     val startDate = rawStartDate.minusDays((startDayOfWeek - 1).toLong())
     val endDate = today
+    val firstVisibleMillis = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
+    val lastVisibleMillis = endDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
 
     if (timeStamps.isEmpty()) {
       val emptyDays = mutableMapOf<LocalDate, DayContribution>()
@@ -128,24 +132,26 @@ class ComputeSnapshotContributionsUseCase(
         val nextDate = Instant.ofEpochMilli(nextTimestamp).atZone(zoneId).toLocalDate()
         if (nextDate.isBefore(startDate) || intervalStartDate.isAfter(endDate)) continue
         val updatedApps = runCatching {
-          snapshotRepository.getSnapshotUpdatedApps(nextTimestamp)
+          snapshotRepository.getSnapshotUpdatedApps(
+            nextTimestamp,
+            maxOf(currentTimestamp + 1, firstVisibleMillis),
+            minOf(nextTimestamp, lastVisibleMillis)
+          )
         }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
         for (app in updatedApps) {
-          if (app.lastUpdatedTime in (currentTimestamp + 1)..nextTimestamp) {
-            val updateDate = Instant.ofEpochMilli(app.lastUpdatedTime).atZone(zoneId).toLocalDate()
-            dayContributions[updateDate]?.let { day ->
-              if (day.updatedApps.none { it.packageName == app.packageName }) {
-                day.updatedApps.add(
-                  SnapshotUpdatedAppItem(
-                    packageName = app.packageName,
-                    label = app.label,
-                    previousSnapshotTimestamp = currentTimestamp,
-                    currentSnapshotTimestamp = nextTimestamp
-                  )
+          val updateDate = Instant.ofEpochMilli(app.lastUpdatedTime).atZone(zoneId).toLocalDate()
+          dayContributions[updateDate]?.let { day ->
+            if (day.updatedApps.none { it.packageName == app.packageName }) {
+              day.updatedApps.add(
+                SnapshotUpdatedAppItem(
+                  packageName = app.packageName,
+                  label = app.label,
+                  previousSnapshotTimestamp = currentTimestamp,
+                  currentSnapshotTimestamp = nextTimestamp
                 )
-                day.updateCount++
-              }
+              )
+              day.updateCount++
             }
           }
         }
@@ -181,26 +187,27 @@ class ComputeSnapshotContributionsUseCase(
     val firstDate = Instant.ofEpochMilli(firstTimestamp).atZone(zoneId).toLocalDate()
     val firstSnapshotUpdates = if (firstDate in startDate..endDate) {
       runCatching {
-        snapshotRepository.getSnapshotUpdatedApps(firstTimestamp)
+        snapshotRepository.getSnapshotUpdatedApps(
+          firstTimestamp,
+          firstDate.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+          firstDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
+        )
       }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
     } else {
       emptyList()
     }
     for (app in firstSnapshotUpdates) {
-      val updateDate = Instant.ofEpochMilli(app.lastUpdatedTime).atZone(zoneId).toLocalDate()
-      if (updateDate == firstDate) {
-        dayContributions[updateDate]?.let { day ->
-          if (day.updatedApps.none { it.packageName == app.packageName }) {
-            day.updatedApps.add(
-              SnapshotUpdatedAppItem(
-                packageName = app.packageName,
-                label = app.label,
-                previousSnapshotTimestamp = null,
-                currentSnapshotTimestamp = firstTimestamp
-              )
+      dayContributions[firstDate]?.let { day ->
+        if (day.updatedApps.none { it.packageName == app.packageName }) {
+          day.updatedApps.add(
+            SnapshotUpdatedAppItem(
+              packageName = app.packageName,
+              label = app.label,
+              previousSnapshotTimestamp = null,
+              currentSnapshotTimestamp = firstTimestamp
             )
-            day.updateCount++
-          }
+          )
+          day.updateCount++
         }
       }
     }
