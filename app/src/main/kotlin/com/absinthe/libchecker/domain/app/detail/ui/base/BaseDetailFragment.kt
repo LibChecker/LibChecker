@@ -120,7 +120,6 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       fragment = this,
       viewModel = viewModel,
       adapter = adapter,
-      coroutineScope = viewLifecycleOwner.lifecycleScope,
       packageName = packageName,
       type = type,
       detailItemResolver = detailItemResolver

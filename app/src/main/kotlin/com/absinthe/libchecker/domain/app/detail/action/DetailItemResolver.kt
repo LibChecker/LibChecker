@@ -32,6 +32,7 @@ import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.extensions.getAppName
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import com.absinthe.libchecker.utils.manifest.PropertiesMap
@@ -41,7 +42,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import pxb.android.axml.ValueWrapper
 import timber.log.Timber
@@ -224,24 +224,23 @@ class DetailItemResolver(
     )
   }
 
-  suspend fun getPermissionProviders(permissionName: String): List<ProviderPermissionItem> {
+  suspend fun getPermissionProviders(permissionName: String): List<ProviderPermissionItem> = withContext(Dispatchers.IO) {
     val result = mutableListOf<ProviderPermissionItem>()
     val seenPackages = mutableSetOf<String>()
     val coroutineContext = currentCoroutineContext()
 
     for (app in installedAppRepository.getApplicationList()) {
-      if (!coroutineContext.isActive) {
-        return result
-      }
+      coroutineContext.ensureActive()
 
       val packageInfo = runCatching {
         installedAppRepository.getPackageInfo(
           app.packageName,
           PackageManager.GET_PROVIDERS
         )
-      }.onFailure {
+      }.getOrElseRecoverable {
         Timber.w(it, "Failed to get package info for ${app.packageName}")
-      }.getOrNull() ?: continue
+        null
+      } ?: continue
 
       val providers = packageInfo.providers ?: continue
       for (provider in providers) {
@@ -261,7 +260,7 @@ class DetailItemResolver(
       }
     }
 
-    return result
+    result
   }
 
   private fun Any?.toPropertyValue(): String {
