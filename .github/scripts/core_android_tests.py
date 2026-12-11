@@ -17,6 +17,8 @@ COMMON = (
     "view.drawable.G2ComponentRenderingInstrumentedTest#chipsAndSegmentedControlsDrawAtCompactAndExpandedWidths",
     "utils.elf.NativeArchiveRegressionTest",
     "domain.home.HomeSearchJourneyTest",
+    "domain.home.RecentVisitsInstrumentedTest#pressingACachedShortcutSurvivesARefreshUntilRelease",
+    "domain.home.RecentVisitsInstrumentedTest#accessibleLongPressReloadsPinsChangedWhileThePopupWasClosed",
     "domain.app.sync.SyncAppListChangesInstrumentedTest",
     "data.app.LocalAppDataSourceInstrumentedTest#warmBatchReadsOnlyChangedPackagesAndPublishesTogether",
     "data.app.LocalAppDataSourceInstrumentedTest#overlappingRefreshesShareOneScanAndKeepWarmReadsAvailable",

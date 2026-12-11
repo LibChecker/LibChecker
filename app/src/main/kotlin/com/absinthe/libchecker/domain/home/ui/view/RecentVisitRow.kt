@@ -29,11 +29,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal class RecentVisitRow(context: Context, item: RecentVisitItem) : LinearLayout(context) {
+  var boundItem = item
+    private set
   private val icon = RemovalIconView(context).apply {
-    setImageDrawable(item.icon.constantState?.newDrawable(resources)?.mutate() ?: item.icon)
-    if (item.tintIcon) {
-      imageTintList = ColorStateList.valueOf(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
-    }
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+  }
+  private val title = AppCompatTextView(context).apply {
+    textSize = 15f
+    maxLines = 2
+    ellipsize = TextUtils.TruncateAt.END
+    includeFontPadding = false
+    setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
   }
   private var onRemove: (() -> Unit)? = null
@@ -75,20 +81,21 @@ internal class RecentVisitRow(context: Context, item: RecentVisitItem) : LinearL
       ColorDrawable(Color.WHITE)
     )
     addView(icon, LayoutParams(dp(32), dp(32)))
-    addView(
-      AppCompatTextView(context).apply {
-        text = item.label
-        textSize = 15f
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-        includeFontPadding = false
-        setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      },
-      LayoutParams(0, -2, 1f).apply { marginStart = dp(14) }
-    )
-    contentDescription = item.label
+    addView(title, LayoutParams(0, -2, 1f).apply { marginStart = dp(14) })
+    bind(item)
     isFocusable = true
+  }
+
+  fun bind(item: RecentVisitItem) {
+    boundItem = item
+    title.text = item.label
+    contentDescription = item.label
+    icon.setImageDrawable(item.icon.constantState?.newDrawable(resources)?.mutate() ?: item.icon)
+    icon.imageTintList = if (item.tintIcon) {
+      ColorStateList.valueOf(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
+    } else {
+      null
+    }
   }
 
   fun setOnHoldToRemove(onDrag: ((PointF) -> Boolean)? = null, action: () -> Unit) {

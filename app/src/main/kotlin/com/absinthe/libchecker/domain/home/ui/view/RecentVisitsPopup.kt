@@ -37,6 +37,7 @@ import android.widget.ScrollView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.children
 import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
@@ -82,7 +83,8 @@ class RecentVisitsPopup(
   private var draggedItem: RecentVisitItem? = null
   private var draggingRecent = false
   private var recentDropAccepted = false
-  private var recentHeader: View? = null
+  private val pinnedHeader = createHeader(R.string.shortcuts_pinned)
+  private val recentHeader = createHeader(R.string.shortcuts_recent)
   private var dragToken: String? = null
   private var dragPreview: RecentVisitDragPreview? = null
   private val dragOrigin = PointF()
@@ -222,68 +224,84 @@ class RecentVisitsPopup(
     this.items = items
     // Refresh after the drag ends so a data emission cannot detach its source mid-gesture.
     if (draggingRecent) return
-    rows.removeAllViews()
-    dropHint = null
-    addHeader(R.string.shortcuts_pinned)
-    val pinned = items?.pinned.orEmpty()
-    if (draggedItem != null) {
-      dropHint = addMessage(R.string.shortcuts_drop_hint).apply { alpha = .85f + .15f * surface.dropHighlight }
-    } else if (pinned.isEmpty()) {
-      addMessage(if (items == null) R.string.loading else R.string.shortcuts_drag_hint)
+    val previousRows = rows.children.filterIsInstance<RecentVisitRow>().associateBy { it.tag }
+    fun itemRow(item: RecentVisitItem, pinned: Boolean): View {
+      val key = Triple(item.visit.type, item.visit.name, pinned)
+      return previousRows[key]?.also { it.bind(item) }
+        ?: createItemRow(item, pinned).also { it.tag = key }
     }
-    pinned.forEach { addItem(it, pinned = true) }
-    recentHeader = addHeader(R.string.shortcuts_recent)
+
+    val pinned = items?.pinned.orEmpty()
     val recent = items?.recent.orEmpty().filterNot { item -> pinned.any { it.visit.sameDestination(item.visit) } }
-    if (recent.isEmpty()) addMessage(if (items == null) R.string.loading else R.string.recent_visits_empty)
-    recent.take(5).forEach { addItem(it, pinned = false) }
+    val ordered = buildList {
+      add(pinnedHeader)
+      dropHint = null
+      if (draggedItem != null) {
+        dropHint = createMessage(R.string.shortcuts_drop_hint).also {
+          it.alpha = .85f + .15f * surface.dropHighlight
+          add(it)
+        }
+      } else if (pinned.isEmpty()) {
+        add(createMessage(if (items == null) R.string.loading else R.string.shortcuts_drag_hint))
+      }
+      pinned.forEach { add(itemRow(it, pinned = true)) }
+      add(recentHeader)
+      if (recent.isEmpty()) add(createMessage(if (items == null) R.string.loading else R.string.recent_visits_empty))
+      recent.take(5).forEach { add(itemRow(it, pinned = false)) }
+    }
+    val retained = ordered.toHashSet()
+    for (index in rows.childCount - 1 downTo 0) {
+      if (rows.getChildAt(index) !in retained) rows.removeViewAt(index)
+    }
+    ordered.forEachIndexed { index, view ->
+      if (view.parent == null) rows.addView(view, index, LinearLayout.LayoutParams(-1, -2))
+    }
+    // Move existing children without detaching them or cancelling their touch target.
+    val firstMoved = ordered.indices.firstOrNull { rows.getChildAt(it) !== ordered[it] }
+    if (firstMoved != null) {
+      for (index in firstMoved until ordered.size) rows.bringChildToFront(ordered[index])
+    }
     if (isShowing) overlay.post { if (isShowing && !closing) positionSurface() }
   }
 
-  private fun addHeader(title: Int): View = AppCompatTextView(context).apply {
+  private fun createHeader(title: Int): View = AppCompatTextView(context).apply {
     setText(title)
     textSize = 12f
     setTypeface(typeface, android.graphics.Typeface.BOLD)
     setPadding(dp(16), dp(10), dp(16), dp(6))
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
     ViewCompat.setAccessibilityHeading(this, true)
-    rows.addView(this, LinearLayout.LayoutParams(-1, -2))
   }
 
-  private fun addMessage(message: Int): View = AppCompatTextView(context).apply {
+  private fun createMessage(message: Int): View = AppCompatTextView(context).apply {
     setText(message)
     textSize = 13f
     gravity = Gravity.CENTER_VERTICAL
     minHeight = dp(52)
     setPadding(dp(16), dp(10), dp(16), dp(10))
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
-    rows.addView(this, LinearLayout.LayoutParams(-1, -2))
   }
 
-  private fun addItem(item: RecentVisitItem, pinned: Boolean) {
-    rows.addView(
-      RecentVisitRow(context, item).apply {
-        if (pinned) ViewCompat.setStateDescription(this, context.getString(R.string.shortcuts_pinned))
-        setOnClickListener { close { onItemClick(item) } }
-        setOnHoldToRemove(onDrag = if (pinned) null else { touch -> startRecentDrag(this, item, touch) }) {
-          removeRow(this, item)
-        }
-        if (!pinned) {
-          ViewCompat.addAccessibilityAction(this, context.getString(R.string.shortcuts_pin)) { _, _ ->
-            pin(item)
-            true
-          }
-        }
-        ViewCompat.replaceAccessibilityAction(
-          this,
-          AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
-          context.getString(R.string.dialog_action_delete)
-        ) { _, _ ->
-          removeRow(this, item)
-          true
-        }
-      },
-      LinearLayout.LayoutParams(-1, -2)
-    )
+  private fun createItemRow(item: RecentVisitItem, pinned: Boolean): RecentVisitRow = RecentVisitRow(context, item).apply {
+    if (pinned) ViewCompat.setStateDescription(this, context.getString(R.string.shortcuts_pinned))
+    setOnClickListener { close { onItemClick(boundItem) } }
+    setOnHoldToRemove(onDrag = if (pinned) null else { touch -> startRecentDrag(this, boundItem, touch) }) {
+      removeRow(this, boundItem)
+    }
+    if (!pinned) {
+      ViewCompat.addAccessibilityAction(this, context.getString(R.string.shortcuts_pin)) { _, _ ->
+        pin(boundItem)
+        true
+      }
+    }
+    ViewCompat.replaceAccessibilityAction(
+      this,
+      AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+      context.getString(R.string.dialog_action_delete)
+    ) { _, _ ->
+      removeRow(this, boundItem)
+      true
+    }
   }
 
   private fun removeRow(row: View, item: RecentVisitItem) {
@@ -352,9 +370,8 @@ class RecentVisitsPopup(
   private fun isInDropTarget(x: Float, y: Float): Boolean {
     surface.getHitRect(dropBounds)
     if (draggingRecent) {
-      val header = recentHeader ?: return false
-      sectionBounds.set(0, 0, header.width, header.height)
-      overlay.offsetDescendantRectToMyCoords(header, sectionBounds)
+      sectionBounds.set(0, 0, recentHeader.width, recentHeader.height)
+      overlay.offsetDescendantRectToMyCoords(recentHeader, sectionBounds)
       dropBounds.bottom = minOf(dropBounds.bottom, sectionBounds.top)
     }
     return dropBounds.contains(x.roundToInt(), y.roundToInt())
