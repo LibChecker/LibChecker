@@ -21,9 +21,10 @@ class ResolveLibraryInsightUseCase(
     packageInfo: PackageInfo,
     localeTag: String,
     installed: Boolean = true,
+    prefetchedCatalog: LibraryInsightCatalog? = null,
     onSupported: () -> Unit = {}
   ): LibraryInsightResult {
-    val catalog = loadCatalog() ?: return LibraryInsightResult.NotSupported
+    val catalog = loadCatalog(prefetchedCatalog) ?: return LibraryInsightResult.NotSupported
     val entry = catalog.entries.firstOrNull { libraryUuid in it.libraryUuids }
       ?: return LibraryInsightResult.NotSupported
 
@@ -31,14 +32,23 @@ class ResolveLibraryInsightUseCase(
     return resolveEntry(entry, packageInfo, localeTag, installed, libraryUuid)
   }
 
-  suspend fun resolveNativeLibrary(name: String, packageInfo: PackageInfo, localeTag: String, installed: Boolean = true): LibraryInsightResult {
-    val catalog = loadCatalog() ?: return LibraryInsightResult.NotSupported
+  suspend fun resolveNativeLibrary(
+    name: String,
+    packageInfo: PackageInfo,
+    localeTag: String,
+    installed: Boolean = true,
+    prefetchedCatalog: LibraryInsightCatalog? = null
+  ): LibraryInsightResult {
+    val catalog = loadCatalog(prefetchedCatalog) ?: return LibraryInsightResult.NotSupported
     val entry = catalog.entries.singleOrNull { name in it.nativeLibraryNames } ?: return LibraryInsightResult.NotSupported
     val result = resolveEntry(entry, packageInfo, localeTag, installed)
     return if (result is LibraryInsightResult.Content) result else LibraryInsightResult.NotSupported
   }
 
-  private suspend fun loadCatalog(): LibraryInsightCatalog? = (repository.getCatalog() as? RemoteDocumentResult.Success)?.value?.takeIf(validator::isValid)
+  private suspend fun loadCatalog(prefetched: LibraryInsightCatalog?): LibraryInsightCatalog? {
+    return prefetched?.takeIf(validator::isValid)
+      ?: (repository.getCatalog() as? RemoteDocumentResult.Success)?.value?.takeIf(validator::isValid)
+  }
 
   private suspend fun resolveEntry(
     entry: LibraryInsightCatalog.Entry,

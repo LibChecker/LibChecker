@@ -3,12 +3,16 @@ package com.absinthe.libchecker.domain.app.detail.presentation
 import android.content.pm.PackageInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepository
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightResult
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
+import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.absinthe.libchecker.domain.app.detail.insight.ResolveLibraryInsightUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,11 +30,14 @@ class LibraryInsightViewModel(
   val state: StateFlow<LibraryInsightUiState> = _state.asStateFlow()
   private var request: Request? = null
   private var job: Job? = null
-  private var preloadJob: Job? = null
+  private var preloadJob: Deferred<LibraryInsightCatalog?>? = null
 
   fun preload() {
     if (preloadJob == null) {
-      preloadJob = viewModelScope.launch { repository.getCatalog() }
+      preloadJob = viewModelScope.async {
+        runCatching { (repository.getCatalog() as? RemoteDocumentResult.Success)?.value }
+          .getOrElseRecoverable { null }
+      }
     }
   }
 
@@ -56,13 +63,14 @@ class LibraryInsightViewModel(
         val context = currentCoroutineContext()
         var supported = false
         val result = runCatching {
-          preloadJob?.join()
+          val prefetched = preloadJob?.await()
+          preloadJob = null
           request.detail.readPackage(current) {
             val installed = request.detail.isInstalledTarget
             if (request.nativeLibrary) {
-              resolveLibraryInsight.resolveNativeLibrary(request.key, current, request.localeTag, installed)
+              resolveLibraryInsight.resolveNativeLibrary(request.key, current, request.localeTag, installed, prefetched)
             } else {
-              resolveLibraryInsight(request.key, current, request.localeTag, installed) {
+              resolveLibraryInsight(request.key, current, request.localeTag, installed, prefetched) {
                 context.ensureActive()
                 supported = true
                 _state.value = LibraryInsightUiState.Loading

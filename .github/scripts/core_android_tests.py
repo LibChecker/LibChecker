@@ -49,6 +49,8 @@ COMMON = (
     "database.SnapshotIndexMigrationInstrumentedTest",
     "data.statistics.ChartManifestReadInstrumentedTest",
     "data.app.insight.RulesDocumentFallbackTest",
+    "domain.app.detail.insight.LibraryInsightSessionInstrumentedTest",
+    "domain.app.detail.insight.LibraryInsightOpenMeasurementTest",
     "data.statistics.OfficialChartRefreshInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",
     "data.SettingsRepositoriesInstrumentedTest",
