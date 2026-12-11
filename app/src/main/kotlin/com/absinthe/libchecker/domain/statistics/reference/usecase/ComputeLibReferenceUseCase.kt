@@ -48,9 +48,15 @@ class ComputeLibReferenceUseCase(
   suspend fun buildIndex(
     config: ReferenceConfig,
     onProgress: (Int) -> Unit
+  ): ReferenceIndex? = buildIndex(config, null, onProgress)
+
+  internal suspend fun buildIndex(
+    config: ReferenceConfig,
+    inventory: List<PackageInfo>?,
+    onProgress: (Int) -> Unit
   ): ReferenceIndex? = traceReferenceSuspendSection(TRACE_REFERENCE_BUILD_INDEX) {
     currentCoroutineContext().ensureActive()
-    val targets = installedAppRepository.getApplicationList()
+    val targets = inventory ?: installedAppRepository.getApplicationList()
     currentCoroutineContext().ensureActive()
     val packageInfoByName = targets.associateByTo(HashMap(targets.size)) { it.packageName }
     val index = ReferenceIndexBuilder()

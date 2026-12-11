@@ -173,7 +173,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
     val option = referenceOption(category ?: "native")
     val items = livePackages(includeSystem)
     val scanner = get<ComputeLibReferenceUseCase>()
-    val index = scanner.buildIndex(ComputeLibReferenceUseCase.ReferenceConfig(includeSystem, option)) {}
+    val index = scanner.buildIndex(ComputeLibReferenceUseCase.ReferenceConfig(includeSystem, option), items) {}
     currentCoroutineContext().ensureActive()
     checkNotNull(index) { "Reference scan did not complete" }
     val references = try {
