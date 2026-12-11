@@ -43,6 +43,7 @@ COMMON = (
     "database.backup.RoomBackupInstrumentedTest",
     "database.SnapshotRepositoryInstrumentedTest#backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports",
     "database.SnapshotRepositoryInstrumentedTest#archivePagesPreserveDuplicateNamesAndWideIdsAcrossBoundaries",
+    "database.SnapshotRepositoryInstrumentedTest#contributionWallReadsOnlyUpdatesInsideEachSnapshotInterval",
     "database.SnapshotRepositoryInstrumentedTest#historyPageUsesTimestampIndexAndStaysConsistentDuringReplacement",
     "database.SnapshotIndexMigrationInstrumentedTest",
     "data.statistics.OfficialChartRefreshInstrumentedTest",

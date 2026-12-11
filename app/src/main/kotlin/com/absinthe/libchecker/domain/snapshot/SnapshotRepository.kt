@@ -20,7 +20,7 @@ interface SnapshotRepository {
   suspend fun getTimeStamp(timestamp: Long): TimeStampItem?
   suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int>
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
-  suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp>
+  suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp>
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
   suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit)
   suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem>

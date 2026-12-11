@@ -76,8 +76,8 @@ class LocalSnapshotRepository(
     return dao.getSnapshotLastUpdatedTimes(timestamp)
   }
 
-  override suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp> {
-    return dao.getSnapshotUpdatedApps(timestamp)
+  override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp> {
+    return dao.getSnapshotUpdatedApps(timestamp, fromInclusive, toInclusive)
   }
 
   // An oversized row must fail export instead of silently losing its components.

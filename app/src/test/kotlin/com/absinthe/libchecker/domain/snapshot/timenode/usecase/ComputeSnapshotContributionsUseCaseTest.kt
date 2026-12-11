@@ -9,6 +9,7 @@ import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
+import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
@@ -36,11 +37,11 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long> {
       return updatesByTimestamp[timestamp].orEmpty()
     }
-    override suspend fun getSnapshotUpdatedApps(timestamp: Long): List<SnapshotUpdatedApp> {
+    override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp> {
       queriedTimestamps.add(timestamp)
       return updatesByTimestamp[timestamp].orEmpty().mapIndexed { idx, time ->
         SnapshotUpdatedApp("pkg$idx", "App $idx", time)
-      }
+      }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
     }
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
@@ -141,6 +142,41 @@ class ComputeSnapshotContributionsUseCaseTest {
     )
     assertTrue(result.days.isNotEmpty())
     assertEquals(listOf(recent), repository.queriedTimestamps)
+  }
+
+  @Test
+  fun `first snapshot covers the entire local date across daylight saving transitions`() = runBlocking {
+    val zone = ZoneId.of("America/New_York")
+    for (day in listOf(LocalDate.of(2026, 3, 8), LocalDate.of(2026, 11, 1))) {
+      val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+      val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+      val noon = day.atTime(12, 0).atZone(zone).toInstant()
+      val snapshot = noon.toEpochMilli()
+      val repository = FakeSnapshotRepository(mapOf(snapshot to listOf(start - 1, start, end - 1, end)))
+      val result = ComputeSnapshotContributionsUseCase(repository, clock = Clock.fixed(noon, zone))(
+        listOf(TimeStampItem(snapshot, null, null)),
+        TimeZone.getTimeZone(zone)
+      )
+      assertEquals(listOf("pkg1", "pkg2"), result.days.getValue(day).updatedApps.map { it.packageName })
+      assertEquals(2, result.totalUpdates)
+    }
+  }
+
+  @Test
+  fun `same day updates keep the first matching comparison for each package`() = runBlocking {
+    val day = LocalDate.now(testZoneId)
+    val first = day.atStartOfDay(testZoneId).toInstant().toEpochMilli()
+    val second = first + 1000
+    val third = second + 1000
+    val repository = FakeSnapshotRepository(mapOf(first to listOf(first), second to listOf(second), third to listOf(third)))
+    val result = ComputeSnapshotContributionsUseCase(repository)(
+      listOf(first, second, third).map { TimeStampItem(it, null, null) },
+      TimeZone.getTimeZone(testZoneId)
+    )
+    val app = result.days.getValue(day).updatedApps.single()
+    assertEquals(first, app.previousSnapshotTimestamp)
+    assertEquals(second, app.currentSnapshotTimestamp)
+    assertEquals(1, result.totalUpdates)
   }
 
   @Test(timeout = 5000)
