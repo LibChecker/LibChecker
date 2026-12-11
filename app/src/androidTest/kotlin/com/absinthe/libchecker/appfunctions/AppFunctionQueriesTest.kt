@@ -38,6 +38,7 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibRef
 import java.lang.reflect.Proxy
 import java.util.function.Consumer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,8 +75,11 @@ class AppFunctionQueriesTest {
 
   @Before
   fun setUp() {
+    val revision = MutableStateFlow(0L)
     val installed = fake<InstalledAppRepository> { method, args ->
       when (method) {
+        "getApplicationRevision" -> revision
+
         "getApplicationList", "getInstalledPackages" -> packages
 
         "getPackageInfo" -> {
@@ -134,7 +138,6 @@ class AppFunctionQueriesTest {
       CompareTrackedSnapshotListsUseCase(snapshots, CompareSnapshotListsUseCase(compareItems)),
       CompareSnapshotWithInstalledAppsUseCase(
         context.packageManager,
-        snapshots,
         installed,
         fake<SnapshotItemFactory> { _, _ -> error("Current comparison should stop at the missing baseline") },
         compareItems

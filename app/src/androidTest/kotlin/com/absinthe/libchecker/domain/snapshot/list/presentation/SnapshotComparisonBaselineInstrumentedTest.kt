@@ -26,6 +26,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
+import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotListRenderer
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
@@ -34,11 +35,13 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeSt
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.services.CaptureState
+import java.io.File
 import java.lang.reflect.Proxy
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -47,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -423,6 +427,81 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
+  fun overlappingLiveScansReturnTheirOwnRowsWithoutOverwritingTheNewBaseline() = runBlocking {
+    val fixture = Fixture()
+    val first = fixture.whileComparisonPaused {
+      assertEquals(2L, compare(2L) {}?.single()?.versionCodeDiff?.old)
+    }
+    assertEquals(1L, first)
+    assertEquals(2L, fixture.compare(2L) {}?.single()?.versionCodeDiff?.old)
+  }
+
+  @Test
+  fun restoreDuringLiveScanRetriesSameTimestampWithoutWritingOldRows() = runBlocking {
+    val fixture = Fixture()
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val baseline = SnapshotCaptureBaseline(File(context.cacheDir, "live-comparison-test.baseline"))
+    val result = fixture.whileComparisonPaused {
+      baseline.restore { restoredVersion = 2L }
+    }
+    assertEquals(2L, result)
+    assertEquals(2, fixture.fullScans)
+    assertEquals(1, fixture.cacheWrites)
+  }
+
+  @Test
+  fun packageInvalidationDuringLiveScanDiscardsThePendingWrite() = runBlocking {
+    val fixture = Fixture()
+    fixture.whileComparisonPaused {
+      SnapshotDiffCache.invalidateLive { removed = true }
+    }
+    assertEquals(2, fixture.fullScans)
+    assertEquals(0, fixture.cacheWrites)
+  }
+
+  @Test
+  fun cancellationAfterAnalysisSkipsThePendingWrite() = runBlocking {
+    val fixture = Fixture()
+    val started = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val comparison = async(Dispatchers.IO) {
+      fixture.compare(1L) {
+        started.complete(Unit)
+        check(release.await(10, TimeUnit.SECONDS))
+      }
+    }
+    try {
+      withTimeout(5_000) { started.await() }
+      comparison.cancel()
+    } finally {
+      release.countDown()
+      comparison.cancelAndJoin()
+    }
+    assertEquals(0, fixture.cacheWrites)
+  }
+
+  // Hold the last progress callback after the diff is computed, before cache publication.
+  private suspend fun Fixture.whileComparisonPaused(action: suspend Fixture.() -> Unit): Long? = coroutineScope {
+    val started = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val comparison = async(Dispatchers.IO) {
+      compare(1L) {
+        started.complete(Unit)
+        check(release.await(10, TimeUnit.SECONDS))
+      }
+    }
+    try {
+      withTimeout(5_000) {
+        started.await()
+        action()
+      }
+    } finally {
+      release.countDown()
+    }
+    comparison.await()?.single()?.versionCodeDiff?.old
+  }
+
+  @Test
   fun canceledBaselineWriteCannotOverwriteTheFollowingComparisonCache() = runBlocking {
     val fixture = Fixture()
     fixture.compare(1L) {}
@@ -462,6 +541,9 @@ class SnapshotComparisonBaselineInstrumentedTest {
   private class Fixture {
     @Volatile var fullScans = 0
 
+    var restoredVersion: Long? = null
+    var cacheWrites = 0
+
     @Volatile var failScan = false
 
     val capture = kotlinx.coroutines.flow.MutableStateFlow<CaptureState>(CaptureState.Idle)
@@ -500,7 +582,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
         "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
 
         "getSnapshots" -> if (args[0] as Long in timeStamps.value) {
-          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long))
+          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long)))
         } else {
           emptyList<SnapshotItem>()
         }
@@ -536,6 +618,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
           beforeCacheWrite?.invoke()
           @Suppress("UNCHECKED_CAST")
           val items = args[0] as List<SnapshotDiffStoringItem>
+          cacheWrites++
           cache = items
           Unit
         }
@@ -574,7 +657,6 @@ class SnapshotComparisonBaselineInstrumentedTest {
       CompareTrackedSnapshotListsUseCase(repository, CompareSnapshotListsUseCase(compareItems)),
       CompareSnapshotWithInstalledAppsUseCase(
         InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
-        repository,
         installed,
         factory,
         compareItems

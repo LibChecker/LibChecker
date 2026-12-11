@@ -193,7 +193,7 @@ internal class SnapshotListViewModel(
     if (!canMerge()) return
     runCatching {
       val updates = withContext(Dispatchers.IO) {
-        SnapshotDiffCache.exclusive { names.forEach { repository.deleteSnapshotDiff(it) } }
+        SnapshotDiffCache.invalidateLive { names.forEach { repository.deleteSnapshotDiff(it) } }
         compareSnapshotItemWithInstalledApp.compareChanges(timestamp, names)
       }
       if (!canMerge()) return
