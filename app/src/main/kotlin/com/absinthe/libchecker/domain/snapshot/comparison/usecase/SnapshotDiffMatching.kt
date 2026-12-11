@@ -32,22 +32,26 @@ internal fun visitComponentSnapshotDiff(
   newItems: Set<String>,
   emit: (Int, String?, String?) -> Unit
 ) {
-  val removed = (oldItems - newItems).toMutableSet()
-  val added = (newItems - oldItems).toMutableSet()
+  // A new name matches the first removed component with that short name, even when several new names match it.
+  val firstRemoved = mutableMapOf<String, String>()
+  for (name in oldItems) {
+    if (name !in newItems) firstRemoved.putIfAbsent(name.substringAfterLast('.'), name)
+  }
   val movedOld = mutableSetOf<String>()
-  val movedNew = mutableSetOf<String>()
-  // Preserve first-short-name matching, including multiple new names matching one old name.
-  val firstRemoved = removed.reversed().associateBy { it.substringAfterLast('.') }
-  for (name in added) {
-    firstRemoved[name.substringAfterLast('.')]?.let { old ->
+  val added = mutableListOf<String>()
+  for (name in newItems) {
+    if (name in oldItems) continue
+    val old = firstRemoved[name.substringAfterLast('.')]
+    if (old == null) {
+      added.add(name)
+    } else {
       emit(MOVED, old, name)
       movedOld.add(old)
-      movedNew.add(name)
     }
   }
-  removed.removeAll(movedOld)
-  added.removeAll(movedNew)
-  removed.forEach { emit(REMOVED, it, null) }
+  for (name in oldItems) {
+    if (name !in newItems && name !in movedOld) emit(REMOVED, name, null)
+  }
   added.forEach { emit(ADDED, null, it) }
 }
 

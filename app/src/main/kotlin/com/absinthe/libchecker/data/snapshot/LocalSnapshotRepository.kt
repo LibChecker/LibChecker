@@ -191,8 +191,8 @@ class LocalSnapshotRepository(
     dao.insertSnapshotDiff(item)
   }
 
-  override suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>) {
-    dao.insertSnapshotDiffs(items)
+  override suspend fun publishSnapshotDiffs(items: List<SnapshotDiffStoringItem>, installedPackages: Set<String>) {
+    dao.publishSnapshotDiffs(items, installedPackages)
   }
 
   override suspend fun insertTrackItem(item: TrackItem) {

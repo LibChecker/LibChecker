@@ -9,6 +9,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
@@ -20,7 +21,12 @@ val snapshotComparisonModule = module {
   factory { BuildPackageComparisonSnapshotItemUseCase(androidContext().packageManager) }
   factory { CompareSnapshotItemsUseCase() }
   factory { CompareSnapshotListsUseCase(get()) }
-  factory { CompareSnapshotWithInstalledAppsUseCase(androidContext().packageManager, get(), get(), get()) }
+  factory {
+    val context = androidContext()
+    CompareSnapshotWithInstalledAppsUseCase(context.packageManager, get(), get(), get(), get()) {
+      snapshotResourceConfiguration(context.resources.configuration)
+    }
+  }
   single { CompareSnapshotDiffsUseCase(get(), get(), get()) }
   factory { CompareSnapshotItemWithInstalledAppUseCase(androidContext().packageManager, get(), get(), get(), get()) }
 

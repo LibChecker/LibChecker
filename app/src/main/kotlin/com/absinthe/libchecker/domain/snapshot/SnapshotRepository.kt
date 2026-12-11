@@ -34,7 +34,7 @@ interface SnapshotRepository {
   suspend fun insertSnapshots(items: List<SnapshotItem>)
   suspend fun insertTimeStamp(item: TimeStampItem)
   suspend fun insertSnapshotDiff(item: SnapshotDiffStoringItem)
-  suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>)
+  suspend fun publishSnapshotDiffs(items: List<SnapshotDiffStoringItem>, installedPackages: Set<String>)
   suspend fun insertTrackItem(item: TrackItem)
   suspend fun updateRepresentativeApps(item: TimeStampItem, expected: String?)
   suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long)

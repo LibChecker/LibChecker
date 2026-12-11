@@ -146,8 +146,10 @@ object PackageUtils {
 
         if (value.maybeResourceId()) {
           id = value.toLong()
-          runCatching {
-            value = appResources.getResourceName(id.toInt())
+          // Plain numeric metadata (counts, flags, versions) has no runtime resource package.
+          // Keep its original numeric ID and display value without loading the APK's resources.
+          if (id.toInt() ushr 24 != 0) {
+            runCatching { value = appResources.getResourceName(id.toInt()) }
           }
         }
         LibStringItem(key, id, value)

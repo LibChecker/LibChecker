@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.database
 
+import android.database.sqlite.SQLiteBlobTooBigException
 import androidx.room3.Dao
 import androidx.room3.Delete
 import androidx.room3.Embedded
@@ -21,6 +22,10 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import kotlinx.coroutines.flow.Flow
+
+// Leave room for the key columns and for text converted to UTF-16 by older framework cursors.
+private const val DIFF_PROJECTION = "packageName, lastUpdatedTime, isArchived, inputKey, " +
+  "CASE WHEN length(CAST(diffContent AS BLOB)) <= 131072 THEN diffContent ELSE '' END AS diffContent"
 
 // SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
@@ -337,9 +342,55 @@ interface LCDao {
   @Query("DELETE FROM diff_table")
   suspend fun deleteAllSnapshotDiffItems()
 
-  @Query("SELECT * from diff_table WHERE packageName = :packageName")
-  suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem?
+  @Query("SELECT $DIFF_PROJECTION FROM diff_table WHERE packageName = :packageName")
+  suspend fun getInlineSnapshotDiff(packageName: String): SnapshotDiffStoringItem?
 
-  @Query("SELECT * from diff_table")
-  suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem>
+  @Transaction
+  suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem? = getInlineSnapshotDiff(packageName)?.let { expandDiffBody(it) }
+
+  @Query("SELECT packageName FROM diff_table")
+  suspend fun getDiffPackageNames(): List<String>
+
+  @Query("DELETE FROM diff_table WHERE packageName IN (:names)")
+  suspend fun deleteDiffPackages(names: List<String>)
+
+  @Transaction
+  suspend fun publishSnapshotDiffs(items: List<SnapshotDiffStoringItem>, installedPackages: Set<String>) {
+    val obsolete = getDiffPackageNames().filterNot(installedPackages::contains)
+    obsolete.chunked(500).forEach { deleteDiffPackages(it) }
+    if (items.isNotEmpty()) insertSnapshotDiffs(items)
+  }
+
+  // Valid cached JSON is never empty. Project wide bodies separately so one large
+  // diff cannot prevent a CursorWindow from delivering all the healthy rows.
+  @Query("SELECT $DIFF_PROJECTION FROM diff_table WHERE inputKey != ''")
+  suspend fun getInlineSnapshotDiffs(): List<SnapshotDiffStoringItem>
+
+  @Query("SELECT substr(diffContent, :start, :count) FROM diff_table WHERE packageName = :name")
+  suspend fun getDiffTextChunk(name: String, start: Int, count: Int): String
+
+  @Query("SELECT * FROM diff_table WHERE inputKey != ''")
+  suspend fun getFullSnapshotDiffs(): List<SnapshotDiffStoringItem>
+
+  @Transaction
+  suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem> = try {
+    getFullSnapshotDiffs()
+  } catch (_: SQLiteBlobTooBigException) {
+    getInlineSnapshotDiffs().map { expandDiffBody(it) }
+  }
+
+  private suspend fun expandDiffBody(row: SnapshotDiffStoringItem): SnapshotDiffStoringItem {
+    if (row.diffContent.isNotEmpty()) return row
+    val body = buildString {
+      var start = 1
+      val chunkSize = 32 * 1024
+      do {
+        val chunk = getDiffTextChunk(row.packageName, start, chunkSize)
+        append(chunk)
+        // SQLite TEXT offsets count Unicode code points, not UTF-16 units.
+        start += chunkSize
+      } while (chunk.length >= chunkSize && chunk.codePointCount(0, chunk.length) == chunkSize)
+    }
+    return row.copy(diffContent = body)
+  }
 }

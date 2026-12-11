@@ -4,9 +4,11 @@ import android.content.pm.PackageInfo
 import android.database.sqlite.SQLiteFullException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
+import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.lang.reflect.Proxy
@@ -24,7 +26,7 @@ class CompareSnapshotCacheFailureInstrumentedTest {
   fun cacheReadFailureStillReturnsComputedDifferences() = verifyCacheFailure("getSnapshotDiffs")
 
   @Test
-  fun cacheWriteFailureStillReturnsComputedDifferences() = verifyCacheFailure("insertSnapshotDiffs")
+  fun cacheWriteFailureStillReturnsComputedDifferences() = verifyCacheFailure("publishSnapshotDiffs")
 
   private fun verifyCacheFailure(operation: String) = runBlocking {
     val compare = comparison(operation, SQLiteFullException("cache unavailable"))
@@ -36,7 +38,7 @@ class CompareSnapshotCacheFailureInstrumentedTest {
 
   @Test
   fun cacheCancellationPropagates() {
-    for (operation in listOf("getSnapshotDiffs", "insertSnapshotDiffs")) {
+    for (operation in listOf("getSnapshotDiffs", "publishSnapshotDiffs")) {
       val canceled = CancellationException("comparison canceled")
       val compare = comparison(operation, canceled)
       assertSame(canceled, assertThrows(CancellationException::class.java) { runBlocking { compare(1L) {} } })
@@ -69,8 +71,9 @@ class CompareSnapshotCacheFailureInstrumentedTest {
       compileSdk = 35,
       minSdk = 24
     )
-    val current = previous.copy(versionCode = 2L, lastUpdatedTime = 2L)
+    val current = previous.copy(versionCode = 2L, lastUpdatedTime = 2L, statsVersion = SnapshotItem.CURRENT_STATS_VERSION, dexStatsAvailable = true, resourceStatsAvailable = true)
     val packageInfo = PackageInfo().apply {
+      applicationInfo = context.applicationInfo
       packageName = previous.packageName
       @Suppress("DEPRECATION")
       versionCode = 2
@@ -89,7 +92,7 @@ class CompareSnapshotCacheFailureInstrumentedTest {
 
         "getTrackItems", "getSnapshotDiffs" -> emptyList<Any>()
 
-        "insertSnapshotDiffs" -> {
+        "publishSnapshotDiffs" -> {
           check(failureTriggered)
           Unit
         }
@@ -105,10 +108,11 @@ class CompareSnapshotCacheFailureInstrumentedTest {
         mapOf(packageInfo.packageName to packageInfo)
       },
       object : SnapshotItemFactory {
-        override fun create(packageManager: android.content.pm.PackageManager, packageInfo: PackageInfo) = current
+        override fun create(packageManager: android.content.pm.PackageManager, packageInfo: PackageInfo) = SnapshotRead(current)
       },
-      compareItems
-    )
+      compareItems,
+      ProtoSnapshotArchiveCodec()
+    ) { snapshotResourceConfiguration(context.resources.configuration) }
     return CompareSnapshotDiffsUseCase(
       repository,
       CompareTrackedSnapshotListsUseCase(repository, CompareSnapshotListsUseCase(compareItems)),

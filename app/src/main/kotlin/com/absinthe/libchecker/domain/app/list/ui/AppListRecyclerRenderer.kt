@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.core.view.children
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.RecyclerView
-import com.absinthe.libchecker.domain.app.list.GetAppLightColorUseCase
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_APPLY_UPDATE_MAIN
 import com.absinthe.libchecker.domain.app.list.presentation.AppListLight
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
@@ -27,7 +26,7 @@ internal class AppListRecyclerRenderer(
   private val adapter: AppAdapter,
   private val scope: CoroutineScope,
   private val buildPlan: BuildAppListUpdatePlanUseCase,
-  private val getLightColor: GetAppLightColorUseCase,
+  private val getLightColor: suspend (String) -> Int?,
   private val canShowLight: () -> Boolean,
   private val visibleBottom: () -> Int,
   private val showLight: (Int, Boolean) -> Unit,
@@ -140,12 +139,13 @@ internal class AppListRecyclerRenderer(
           }
           adapter.setSpaceFooterView()
           val replacementPending = previous != null && next.revision > handledRevision && plan.replacementPositions.isNotEmpty() && lightsEnabled() && list.isShown
+          val primary = light?.takeIf { visibility == visibilityVersion && it.shouldPlay(returning) }
           if (!replacementPending) handled(next.revision)
           fun scheduleReplacement() {
             if (!replacementPending || visibility != visibilityVersion) return
             list.doOnPreDraw {
               if (submitted?.generation == next.generation && visibility == visibilityVersion && lightsEnabled()) {
-                playReplacement(next, plan.replacementPositions)
+                playReplacement(next, plan.replacementPositions, primary)
               }
             }
             list.invalidate()
@@ -161,7 +161,7 @@ internal class AppListRecyclerRenderer(
           } else {
             scheduleReplacement()
           }
-          if (visibility == visibilityVersion && light != null && light.shouldPlay(returning)) playLight(light)
+          if (!replacementPending && primary != null) playLight(primary)
         }
       }
     }
@@ -186,7 +186,7 @@ internal class AppListRecyclerRenderer(
     return if (visible.isEmpty()) IntRange.EMPTY else visible.min()..visible.max()
   }
 
-  private fun playReplacement(next: AppListUiState.Content, positions: List<Int>) {
+  private fun playReplacement(next: AppListUiState.Content, positions: List<Int>, primary: AppListLight?) {
     val visible = visibleRange()
     val targets = if (visible.isEmpty()) {
       emptyList()
@@ -197,15 +197,19 @@ internal class AppListRecyclerRenderer(
       )
     }
     if (targets.isEmpty()) {
+      primary?.let(::playLight)
       handled(next.revision)
       return
     }
     lightJob?.cancel()
     lightJob = scope.launch {
+      // Both edges belong to one commit. Slow icon lookup for one edge must not cancel the other.
+      if (primary != null) launch { displayLight(primary) }
       val colors = targets.map { getLightColor(next.items[it].packageName) }
       if (submitted?.generation != next.generation || !lightsEnabled() || !list.isShown) return@launch
       val current = visibleRange()
       val shown = mutableSetOf<Boolean>()
+      if (primary != null) shown.add(primary == AppListLight.Removal.BOTTOM)
       targets.forEachIndexed { index, position ->
         val bottom = position > current.last
         if (!current.isEmpty() && position !in current && shown.add(bottom)) {
@@ -219,18 +223,20 @@ internal class AppListRecyclerRenderer(
   private fun playLight(light: AppListLight) {
     if (!lightsEnabled()) return
     lightJob?.cancel()
-    lightJob = scope.launch {
-      val color = when (light) {
-        is AppListLight.Install -> {
-          val accent = getLightColor(light.packageName)
-          if (!list.canScrollVertically(-1) || adapter.data.firstOrNull()?.packageName != light.packageName) return@launch
-          accent ?: list.context.getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
-        }
+    lightJob = scope.launch { displayLight(light) }
+  }
 
-        is AppListLight.Removal -> 0xFFFF555E.toInt()
+  private suspend fun displayLight(light: AppListLight) {
+    val color = when (light) {
+      is AppListLight.Install -> {
+        val accent = getLightColor(light.packageName)
+        if (!list.canScrollVertically(-1) || adapter.data.firstOrNull()?.packageName != light.packageName) return
+        accent ?: list.context.getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
       }
-      if (lightsEnabled()) showLight(color, light == AppListLight.Removal.BOTTOM)
+
+      is AppListLight.Removal -> 0xFFFF555E.toInt()
     }
+    if (lightsEnabled()) showLight(color, light == AppListLight.Removal.BOTTOM)
   }
 
   fun hideLight() {

@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-// The persisted diff table is shared by every screen and has no baseline column.
+// The persisted per-package cache is shared by every screen.
 // Serialize its readers with invalidations, including transactions replacing snapshot rows.
 internal object SnapshotDiffCache {
   private val mutex = Mutex()

@@ -17,6 +17,7 @@ import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.dex.DexStatsCollector
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -70,6 +71,20 @@ class NativeLibScanReuseInstrumentedTest {
   }
 
   @Test
+  fun installedSnapshotDirectoriesMatchFullZipReads() {
+    val targets = GlobalContext.get().get<InstalledAppRepository>().getApplicationList()
+    assertTrue(targets.size > 50)
+    for (target in targets) {
+      val expected = mutableMapOf<String, List<ZipEntry>>()
+      val actual = mutableMapOf<String, List<ZipEntry>>()
+      assertEquals(target.packageName, DexStatsCollector.collect(target, expected), DexStatsCollector.collectInstalled(target, actual))
+      fun libraries(entries: Map<String, List<ZipEntry>>) = entries.mapValues { (_, libs) -> libs.map { it.name to it.size } }
+      assertEquals(target.packageName, libraries(expected), libraries(actual))
+    }
+    InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString("stream", "Snapshot APK parity: ${targets.size} packages\n") })
+  }
+
+  @Test
   fun installedAppsMatchOriginalReader() {
     val targets = GlobalContext.get().get<InstalledAppRepository>().getApplicationList()
     assertTrue(targets.size > 50)
@@ -113,6 +128,12 @@ class NativeLibScanReuseInstrumentedTest {
               if (split) splitSourceDirs = arrayOf("$directory/split_config.arm64-v8a.apk")
             }
           }
+          val nativeEntries = mutableMapOf<String, List<ZipEntry>>()
+          val stats = DexStatsCollector.collect(target, nativeEntries)
+          assertEquals(DexStatsCollector.collect(target), stats)
+          val abi = NativeLibraryAnalyzer.getAbi(target)
+          val expectedSnapshot = abi to NativeLibraryAnalyzer.getNativeDirLibs(target, abi)
+          assertEquals("$base split=$split snapshot", expectedSnapshot, NativeLibraryAnalyzer.snapshotNativeInfo(target, null, nativeEntries))
           val expected = BaselineNativeLibReader.getNativeDirLibs(target)
           assertEquals("$base split=$split", expected, NativeLibraryAnalyzer.getNativeDirLibs(target))
           if (base == "descriptor.apk" && !split) {

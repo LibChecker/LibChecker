@@ -112,7 +112,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
       adapter = appAdapter,
       scope = viewLifecycleOwner.lifecycleScope,
       buildPlan = buildUpdatePlan,
-      getLightColor = getAppLightColor,
+      getLightColor = getAppLightColor::invoke,
       canShowLight = { isResumed && appearanceSettings.isBlurDesign },
       visibleBottom = { host?.appListVisibleBottom(listView) ?: listView.height },
       showLight = { color, bottom -> host?.showAppListLight(color, bottom) },

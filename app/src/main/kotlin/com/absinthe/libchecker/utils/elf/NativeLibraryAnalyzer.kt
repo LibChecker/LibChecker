@@ -65,51 +65,76 @@ object NativeLibraryAnalyzer {
    */
   fun getNativeDirLibs(packageInfo: PackageInfo, specifiedAbi: Int? = null, parseElf: Boolean = false, checkCancelled: () -> Unit = {}): List<LibStringItem> {
     checkCancelled()
-    val nativePath = packageInfo.applicationInfo?.nativeLibraryDir
-    val result = mutableListOf<LibStringItem>()
+    val extracted = extractedNativeLibs(packageInfo, parseElf, checkCancelled)
+    if (extracted.isNotEmpty()) return extracted
 
-    if (nativePath != null) {
-      File(nativePath).listFiles()?.let { files ->
-        val libs = files.asSequence()
-          .filter {
-            checkCancelled()
-            it.isFile && it.name.endsWith(".so")
-          }
-          .distinctBy { it.name }
-          .map {
-            LibStringItem(
-              name = it.name,
-              size = FileUtils.getFileSize(it),
-              elfInfo = parseNativeDirElfInfo(it, parseElf, checkCancelled),
-              source = it.path
-            )
-          }
-        result.addAll(libs)
-      }
+    if (specifiedAbi == null && !parseElf) {
+      return getDefaultAbiNativeLibs(packageInfo, checkCancelled).distinctBy { it.name }
     }
+    val abi =
+      specifiedAbi ?: runCatching { getAbi(packageInfo) }.getOrNull() ?: return emptyList()
 
-    if (result.isEmpty()) {
-      if (specifiedAbi == null && !parseElf) {
-        return getDefaultAbiNativeLibs(packageInfo, checkCancelled).distinctBy { it.name }
-      }
-      val abi =
-        specifiedAbi ?: runCatching { getAbi(packageInfo) }.getOrNull() ?: return emptyList()
-
-      if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) {
-        return emptyList()
-      }
-      val sourceDir = ABI_STRING_MAP[abi % MULTI_ARCH]
-      val libs = getSourceLibs(
-        packageInfo = packageInfo,
-        specifiedAbi = abi,
-        includeNativeLibsDir = false,
-        parseElf = parseElf,
-        checkCancelled = checkCancelled
-      )[sourceDir] ?: emptyList()
-      result.addAll(libs)
+    if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) {
+      return emptyList()
     }
+    val sourceDir = ABI_STRING_MAP[abi % MULTI_ARCH]
+    val libs = getSourceLibs(
+      packageInfo = packageInfo,
+      specifiedAbi = abi,
+      includeNativeLibsDir = false,
+      parseElf = parseElf,
+      checkCancelled = checkCancelled
+    )[sourceDir] ?: emptyList()
+    return libs.distinctBy { it.name }
+  }
 
-    return result.distinctBy { it.name }
+  private fun extractedNativeLibs(packageInfo: PackageInfo, parseElf: Boolean, checkCancelled: () -> Unit): List<LibStringItem> {
+    val nativePath = packageInfo.applicationInfo?.nativeLibraryDir ?: return emptyList()
+    return File(nativePath).listFiles().orEmpty().asSequence()
+      .filter {
+        checkCancelled()
+        it.isFile && it.name.endsWith(".so")
+      }
+      .map {
+        LibStringItem(
+          name = it.name,
+          size = FileUtils.getFileSize(it),
+          elfInfo = parseNativeDirElfInfo(it, parseElf, checkCancelled),
+          source = it.path
+        )
+      }
+      .toList()
+  }
+
+  internal fun snapshotNativeInfo(
+    info: PackageInfo,
+    knownAbi: Int?,
+    entries: Map<String, List<ZipEntry>>
+  ): Pair<Int, List<LibStringItem>> {
+    val base = info.applicationInfo?.sourceDir
+    val baseEntries = base?.let(entries::get)
+    if (baseEntries == null) {
+      val abi = knownAbi ?: getAbi(info)
+      return abi to getNativeDirLibs(info, abi)
+    }
+    val abi = knownAbi ?: getAbi(
+      info,
+      abiSet = scanAbiSet(File(base), info, isApk = false, ignoreArch = true, indexedBase = baseEntries)
+    )
+    val extracted = extractedNativeLibs(info, parseElf = false) {}
+    if (extracted.isNotEmpty()) return abi to extracted
+    if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) return abi to emptyList()
+    val splitPaths = getSplitsSourceDir(info).orEmpty()
+    if (splitPaths.any { it !in entries }) return abi to getNativeDirLibs(info, abi)
+    val abiName = ABI_STRING_MAP[abi % MULTI_ARCH] ?: return abi to emptyList()
+    val prefix = "lib/$abiName/"
+    val libs = (sequenceOf(baseEntries) + splitPaths.asSequence().map(entries::getValue))
+      .flatten()
+      .filter { it.name.startsWith(prefix) }
+      .distinctBy { getApkLibEntryFileName(it.name) }
+      .map { LibStringItem(getApkLibEntryFileName(it.name), it.size, elfInfo = ElfInfo()) }
+      .toList()
+    return abi to libs
   }
 
   // ABI discovery already visits every base APK entry. Keep only the matching
@@ -532,6 +557,7 @@ object NativeLibraryAnalyzer {
     isApk: Boolean,
     ignoreArch: Boolean,
     checkCancelled: () -> Unit = {},
+    indexedBase: List<ZipEntry>? = null,
     onNativeEntry: ((ZipEntry, String) -> Unit)? = null
   ): Set<Int> {
     checkCancelled()
@@ -547,34 +573,26 @@ object NativeLibraryAnalyzer {
       return abiSet
     }
 
-    fun scanArchive(archive: File) {
-      val libDirPrefix = "lib${File.separator}"
-
-      ZipFileCompat(archive).use { zipFile ->
-        zipFile.getZipEntries()
-          .asSequence()
-          .filter {
-            checkCancelled()
-            !it.isDirectory && it.name.startsWith(libDirPrefix) && it.name.endsWith(".so")
-          }
-          .mapNotNull { entry ->
-            val abiName = entry.name.removePrefix(libDirPrefix)
-              .substringBefore('/')
-              .substringBefore(File.separatorChar)
-            val abi = STRING_ABI_MAP[abiName]
-            if (abi != null && (ignoreArch || Build.SUPPORTED_ABIS.contains(abiName))) {
-              onNativeEntry?.invoke(entry, abiName)
-              abi
-            } else {
-              null
-            }
-          }
-          .toCollection(abiSet)
+    fun scanEntries(entries: Sequence<ZipEntry>) {
+      for (entry in entries) {
+        checkCancelled()
+        val name = entry.name
+        if (!name.startsWith("lib/") || !name.endsWith(".so")) continue
+        val abiName = name.substringAfter('/').substringBefore('/')
+        val abi = STRING_ABI_MAP[abiName] ?: continue
+        if (ignoreArch || abiName in Build.SUPPORTED_ABIS) {
+          onNativeEntry?.invoke(entry, abiName)
+          abiSet.add(abi)
+        }
       }
     }
 
+    fun scanArchive(archive: File) {
+      ZipFileCompat(archive).use { scanEntries(it.getZipEntries().asSequence()) }
+    }
+
     return runCatching {
-      scanArchive(file)
+      if (indexedBase == null) scanArchive(file) else scanEntries(indexedBase.asSequence())
       if (isApk) {
         // Feature and XAPK splits can contain native code under arbitrary file names.
         for (path in packageInfo.applicationInfo?.splitSourceDirs.orEmpty()) {
@@ -591,7 +609,7 @@ object NativeLibraryAnalyzer {
           if (ai.nativeLibraryDir != null && File(ai.nativeLibraryDir).exists()) {
             abiSet.addAll(getAbiListByNativeDir(ai.nativeLibraryDir))
           } else if (ai.splitSourceDirs != null) {
-            abiSet.addAll(getAbiListBySplitApks(ai.splitSourceDirs ?: emptyArray()))
+            abiSet.addAll(getAbiListBySplitApks(ai.splitSourceDirs.orEmpty()))
           }
         }
       }
@@ -621,7 +639,7 @@ object NativeLibraryAnalyzer {
       ?: mutableSetOf()
   }
 
-  private fun getAbiListBySplitApks(splitSource: Array<String>): Set<Int> {
+  private fun getAbiListBySplitApks(splitSource: Array<out String>): Set<Int> {
     return splitSource.mapNotNullTo(mutableSetOf()) { source ->
       val fileName = source.substringAfterLast(File.separator)
       if (fileName.startsWith("split_config.") && fileName.endsWith(".apk")) {
@@ -665,11 +683,11 @@ object NativeLibraryAnalyzer {
       return NO_LIBS
     }
 
-    val use32bitAbi = applicationInfo.isUse32BitAbi()
     val multiArch = applicationInfo.flags and ApplicationInfo.FLAG_MULTIARCH != 0
 
     val primaryCpuAbi = Refine.unsafeCast<ApplicationInfoHidden>(applicationInfo).primaryCpuAbi
     var abi = STRING_ABI_MAP[primaryCpuAbi]?.takeIf { !isApk || it in realAbiSet } ?: let {
+      val use32bitAbi = applicationInfo.isUse32BitAbi()
       val supportedAbiSet = realAbiSet.filter { abi ->
         Build.SUPPORTED_ABIS.contains(ABI_STRING_MAP[abi])
       }.toMutableSet()

@@ -9,4 +9,7 @@ public class ApplicationInfoHidden {
 
   public String primaryCpuAbi;
   public int privateFlags;
+  public String[] resourceDirs;
+  // Added in Android 12 for overlays including fabricated resources.
+  public String[] overlayPaths;
 }
