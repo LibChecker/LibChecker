@@ -40,6 +40,7 @@ COMMON = (
     "database.HistoricalMigrationInstrumentedTest",
     "database.backup.RoomBackupInstrumentedTest",
     "database.SnapshotRepositoryInstrumentedTest#backupRestorePreservesComparisonAcrossBatchesAndRepeatedImports",
+    "database.SnapshotRepositoryInstrumentedTest#archivePagesPreserveDuplicateNamesAndWideIdsAcrossBoundaries",
     "database.SnapshotIndexMigrationInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",
     "data.SettingsRepositoriesInstrumentedTest",

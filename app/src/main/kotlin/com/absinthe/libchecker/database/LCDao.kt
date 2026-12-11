@@ -2,6 +2,7 @@ package com.absinthe.libchecker.database
 
 import androidx.room3.Dao
 import androidx.room3.Delete
+import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
@@ -20,6 +21,9 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import kotlinx.coroutines.flow.Flow
+
+// SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
+data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
 
 @Dao
 interface LCDao {
@@ -147,6 +151,18 @@ interface LCDao {
   @Transaction
   @Query("SELECT * from snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName ASC")
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
+
+  @Query("SELECT *, id AS archiveId FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id LIMIT :limit")
+  suspend fun firstArchivePage(timestamp: Long, limit: Int): List<ArchiveRow>
+
+  @Query(
+    """
+    SELECT *, id AS archiveId FROM snapshot_table
+    WHERE timeStamp = :timestamp AND (packageName, id) > (:afterName, :afterId)
+    ORDER BY packageName, id LIMIT :limit
+    """
+  )
+  suspend fun nextArchivePage(timestamp: Long, afterName: String, afterId: Long, limit: Int): List<ArchiveRow>
 
   @Query("SELECT id, packageName, timeStamp, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime, isSystem, abi, targetApi, packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable from snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName ASC")
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotSummaryItem>

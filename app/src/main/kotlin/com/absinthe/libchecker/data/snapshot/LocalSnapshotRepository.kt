@@ -15,6 +15,8 @@ import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -79,7 +81,17 @@ class LocalSnapshotRepository(
   }
 
   // An oversized row must fail export instead of silently losing its components.
-  override suspend fun getArchiveRows(timestamp: Long): List<SnapshotItem> = dao.getSnapshots(timestamp)
+  override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) {
+    var page = dao.firstArchivePage(timestamp, ARCHIVE_PAGE_SIZE)
+    while (page.isNotEmpty()) {
+      currentCoroutineContext().ensureActive()
+      consume(page.map { it.item })
+      if (page.size < ARCHIVE_PAGE_SIZE) return
+      currentCoroutineContext().ensureActive()
+      val last = page.last()
+      page = dao.nextArchivePage(timestamp, last.item.packageName, last.archiveId, ARCHIVE_PAGE_SIZE)
+    }
+  }
 
   override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
     return runCatching {
@@ -174,5 +186,9 @@ class LocalSnapshotRepository(
 
   override suspend fun deleteAllSnapshotDiffItems() {
     dao.deleteAllSnapshotDiffItems()
+  }
+
+  private companion object {
+    const val ARCHIVE_PAGE_SIZE = 64
   }
 }
