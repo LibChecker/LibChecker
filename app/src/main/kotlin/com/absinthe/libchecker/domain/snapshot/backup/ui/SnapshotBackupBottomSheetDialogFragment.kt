@@ -271,11 +271,10 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   }
 
   private fun restoreBackup(uri: Uri) {
-    val activity = activity ?: return
+    if (activity == null) return
     activeRestoreUri = uri
     viewModel.restoreBackup(
       uri = uri,
-      cacheDir = activity.cacheDir,
       fromPicker = pickedUris.remove(uri)
     )
   }

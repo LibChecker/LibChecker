@@ -5,18 +5,21 @@ import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.backup.RoomBackup
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
-import java.io.File
+import com.absinthe.libchecker.domain.snapshot.backup.repository.StagedSnapshotBackup
 
 class LocalSnapshotDatabaseBackupRestorer(
   private val roomBackup: RoomBackup
 ) : SnapshotDatabaseBackupRestorer {
 
-  override suspend fun restore(backupFile: File): SnapshotDatabaseBackupRestoreResult {
-    val result = roomBackup.restore(backupFile) { staged, version ->
+  override suspend fun restore(
+    backup: StagedSnapshotBackup,
+    commit: suspend (replace: suspend () -> Unit) -> Unit
+  ): SnapshotDatabaseBackupRestoreResult {
+    val result = roomBackup.restoreStaged(backup.file, commit) { staged, version ->
       require(version > 0) { "Missing Room database version" }
       // Check the original identity and migrate first. On the private copy only, remove
       // Room's identity shortcut so reopening runs the generated schema validator.
-      val migration = LCDatabase.openDatabase(staged.name)
+      val migration = LCDatabase.openDatabase(staged.absolutePath)
       try {
         migration.useWriterConnection { connection ->
           connection.usePrepared("DROP TABLE room_master_table") { it.step() }
@@ -24,7 +27,7 @@ class LocalSnapshotDatabaseBackupRestorer(
       } finally {
         migration.close()
       }
-      val candidate = LCDatabase.openDatabase(staged.name)
+      val candidate = LCDatabase.openDatabase(staged.absolutePath)
       try {
         // Force Room to open and validate its migrated schema before replacing any live rows.
         candidate.useWriterConnection { }

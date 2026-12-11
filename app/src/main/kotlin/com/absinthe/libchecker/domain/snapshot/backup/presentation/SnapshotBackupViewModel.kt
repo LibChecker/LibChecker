@@ -17,7 +17,6 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePla
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.buildSnapshotBackupFileName
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,7 +107,6 @@ class SnapshotBackupViewModel(
 
   fun restoreBackup(
     uri: Uri,
-    cacheDir: File,
     fromPicker: Boolean
   ) {
     val current = state.value
@@ -118,17 +116,17 @@ class SnapshotBackupViewModel(
     state.update { it.copy(restore = RestoreState.Running(uri)) }
     viewModelScope.launch {
       val result = runCatching {
-        buildSnapshotRestorePlanUseCase.withStagedBackup(uri, cacheDir) { plan, file ->
+        buildSnapshotRestorePlanUseCase.withStagedBackup(uri) { plan, staged ->
           if ((!fromPicker || plan == SnapshotRestorePlan.DatabaseBackup) && !confirmRestore(plan)) {
             return@withStagedBackup RestoreBackupResult.Cancelled
           }
           when (plan) {
             SnapshotRestorePlan.DatabaseBackup -> {
-              val restored = restoreSnapshotDatabaseBackupUseCase.restoreStaged(file)
+              val restored = restoreSnapshotDatabaseBackupUseCase(staged)
               RestoreBackupResult.DatabaseBackup(restored.success)
             }
 
-            SnapshotRestorePlan.ArchiveBackup -> RestoreBackupResult.ArchiveBackup(restoreArchive(Uri.fromFile(file)))
+            SnapshotRestorePlan.ArchiveBackup -> RestoreBackupResult.ArchiveBackup(restoreArchive(Uri.fromFile(staged.file)))
           }
         }
       }.getOrElseRecoverable { failure ->

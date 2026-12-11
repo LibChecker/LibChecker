@@ -166,7 +166,7 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Acknowledge the receipt only after persisting the selection. When combining
   locks, acquire `SnapshotWrites`, then `SnapshotDiffCache`, then Room.
   Use `SnapshotDiffCache.mutateInputs` for writes to history or tracking so
-  historical comparisons can compute outside the lock and reject stale results.
+  historical and live comparisons can compute outside the lock and reject stale results.
   Keep cache-only maintenance under `SnapshotDiffCache.exclusive`.
   Use `SnapshotWrites.prune` for standalone deletion and retention changes.
   During capture, prune inside the publication transaction using the locks
@@ -177,9 +177,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Keep snapshot archive batches, deduplication, and timestamp updates in one
   Room transaction. Confirm external imports and all database replacements.
   Detect and restore from the same privately staged bytes.
-  For whole-database restores, validate and migrate a staged
-  copy, then replace business data in one live Room transaction. Keep the
-  shared database and its observers usable on both success and failure.
+  For whole-database restores, validate and migrate that same private file
+  before acquiring snapshot locks. Replace business data in one live Room
+  transaction, then refresh app, tracking and selection state independently.
+  Keep the shared database and its observers usable on both success and failure.
 - For snapshot checks, prefer importing an existing backup from the device
   `Download` directory before exporting a new snapshot.
 

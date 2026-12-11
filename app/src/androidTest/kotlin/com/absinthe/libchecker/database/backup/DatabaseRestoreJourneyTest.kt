@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotRestorePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotDatabaseBackupUseCase
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import kotlinx.coroutines.flow.first
@@ -55,7 +56,8 @@ class DatabaseRestoreJourneyTest {
       val restore = GlobalContext.get().get<RestoreSnapshotDatabaseBackupUseCase>()
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         scenario.onActivity { check(!it.isFinishing) }
-        val result = requireNotNull(restore(Uri.fromFile(context.getDatabasePath(name)), context.cacheDir))
+        val planner = GlobalContext.get().get<BuildSnapshotRestorePlanUseCase>()
+        val result = planner.withStagedBackup(Uri.fromFile(context.getDatabasePath(name))) { _, staged -> restore(staged) }
         assertTrue(result.message, result.success)
         assertEquals(pid, Process.myPid())
         assertSame(database, LCDatabase.getDatabase())
