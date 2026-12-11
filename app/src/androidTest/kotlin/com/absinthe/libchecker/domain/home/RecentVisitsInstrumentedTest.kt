@@ -73,14 +73,44 @@ class RecentVisitsInstrumentedTest {
       }
       instrumentation.runOnMainSync {
         store.put("recent", model)
-        model.refresh()
       }
-      val libraries = withTimeout(10_000) { model.items.filterNotNull().first().libraries }
+      val libraries = withTimeout(10_000) { model.items(libraries = true).filterNotNull().first() }
       assertEquals(currentLabel, libraries.recent.single().label)
       assertEquals("libremoved_fixture.so", libraries.pinned.single().label)
     } finally {
       instrumentation.runOnMainSync { store.clear() }
       preferences.edit(commit = true) { clear() }
+    }
+  }
+
+  @Test
+  fun accessibleLongPressReloadsPinsChangedWhileThePopupWasClosed() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val context = instrumentation.targetContext
+    val repository = GlobalContext.get().get<RecentVisitsRepository>()
+    val visit = RecentVisit("librecent_${java.util.UUID.randomUUID()}.so", NATIVE)
+    val activity = instrumentation.startActivitySync(
+      Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    ) as MainActivity
+    try {
+      fun open(): RecentVisitsPopup {
+        lateinit var popup: RecentVisitsPopup
+        instrumentation.runOnMainSync {
+          val tab = activity.findViewById<View>(R.id.navigation_classify)
+          assertTrue(tab.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+          popup = activity.popup()
+        }
+        return popup
+      }
+      val first = open()
+      assertTrue(waitUntil { first.field("items") is RecentVisitGroup })
+      instrumentation.runOnMainSync { first.dismissImmediately() }
+      runBlocking { repository.pin(visit) }
+      val reopened = open()
+      assertTrue(waitUntil { (reopened.field("items") as? RecentVisitGroup)?.pinned?.any { it.visit == visit } == true })
+    } finally {
+      instrumentation.runOnMainSync { activity.finish() }
+      runBlocking { repository.remove(visit) }
     }
   }
 
@@ -145,6 +175,52 @@ class RecentVisitsInstrumentedTest {
   @Test
   fun popupKeepsNavigationSharpWithProgressiveBarBlur() {
     if (OsUtils.atLeastT()) checkPopup(blurDesign = true)
+  }
+
+  @Test
+  fun pressingACachedShortcutSurvivesARefreshUntilRelease() {
+    val inst = InstrumentationRegistry.getInstrumentation()
+    val activity = inst.startActivitySync(
+      Intent(inst.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ) as MainActivity
+    lateinit var popup: RecentVisitsPopup
+    val cached = RecentVisitItem(RecentVisit("fixture.app"), "App", ColorDrawable(Color.RED))
+    val fresh = cached.copy(label = "Updated app", icon = ColorDrawable(Color.BLUE))
+    val sibling = cached.copy(visit = RecentVisit("other.app"), label = "Other")
+    var clicked: RecentVisitItem? = null
+    try {
+      val nav = activity.binding.navView
+      val tab = nav.findViewById<View>(R.id.navigation_app_list)
+      assertTrue(waitUntil { tab.isShown && tab.width > 0 })
+      inst.runOnMainSync {
+        popup = RecentVisitsPopup(activity.binding.root, nav, tab, false, { clicked = it }, {}, {})
+        popup.show(RecentVisitGroup(pinned = listOf(cached)))
+      }
+      assertTrue(waitUntil { popup.field("progress") == 1f })
+      inst.runOnMainSync {
+        val rows = popup.field("rows") as ViewGroup
+        val target = rows.getChildAt(1)
+        val start = SystemClock.uptimeMillis()
+        val x = target.left + target.width / 2f
+        val y = target.top + target.height / 2f
+        fun dispatch(action: Int) {
+          val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+          try {
+            assertTrue(rows.dispatchTouchEvent(event))
+          } finally {
+            event.recycle()
+          }
+        }
+        dispatch(MotionEvent.ACTION_DOWN)
+        popup.updateItems(RecentVisitGroup(pinned = listOf(fresh, sibling)))
+        assertTrue("Refresh detached the pressed shortcut", target.isAttachedToWindow)
+        assertEquals(fresh.label, target.contentDescription)
+        dispatch(MotionEvent.ACTION_UP)
+      }
+      assertTrue("The original press should open the refreshed item", waitUntil { clicked == fresh })
+    } finally {
+      inst.runOnMainSync { activity.finish() }
+    }
   }
 
   @Test

@@ -4,6 +4,9 @@ import android.graphics.PointF
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.doOnAttach
+import androidx.core.view.doOnDetach
+import androidx.core.view.doOnPreDraw
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.ActivityMainBinding
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
@@ -14,11 +17,15 @@ import com.absinthe.libchecker.view.app.FloatingNavigationBar
 import com.google.android.material.navigation.NavigationBarView
 import java.util.WeakHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 internal class HomeRecentVisitsController(
   private val binding: ActivityMainBinding,
+  private val scope: CoroutineScope,
   private val recentVisitsViewModel: RecentVisitsViewModel,
   private val revealNavigation: () -> Unit,
   private val openRecentVisit: (RecentVisitItem) -> Unit
@@ -31,16 +38,15 @@ internal class HomeRecentVisitsController(
     popup = null
   }
 
-  fun bind(navView: NavigationBarView, scope: CoroutineScope) {
+  fun bind(navView: NavigationBarView) {
+    // Prime once for the first long press. Hidden popups do no work on subsequent resumes.
+    for (libraries in listOf(false, true)) {
+      scope.launch { recentVisitsViewModel.items(libraries).filterNotNull().first() }
+    }
     bindRecentVisitsShortcuts(navView)
     navView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
       bindRecentVisitsShortcuts(navView)
     }
-    recentVisitsViewModel.items.onEach { lists ->
-      popup?.takeIf { it.isShowing }?.let { popup ->
-        popup.updateItems(if (popup.libraries) lists?.libraries else lists?.apps)
-      }
-    }.launchIn(scope)
   }
 
   private val boundRecentVisitTabs = WeakHashMap<View, Unit>()
@@ -73,9 +79,24 @@ internal class HomeRecentVisitsController(
 
   private fun showRecentVisits(anchor: View, libraries: Boolean) {
     if (popup?.isShowing == true) return
-    popup = createRecentVisitsPopup(anchor, libraries).also {
-      val lists = recentVisitsViewModel.items.value
-      it.show(if (libraries) lists?.libraries else lists?.apps)
+    show(createRecentVisitsPopup(anchor, libraries))
+  }
+
+  private fun show(window: RecentVisitsPopup) {
+    popup = window
+    val items = recentVisitsViewModel.items(window.libraries)
+    val cached = items.value
+    window.show(cached)
+    window.contentView.doOnAttach { view ->
+      fun observe() {
+        if (!view.isAttachedToWindow) return
+        val observation = items
+          .onEach { group -> if (group !== cached) window.updateItems(group) }
+          .launchIn(scope)
+        view.doOnDetach { observation.cancel() }
+      }
+      // Submit the cached rows for the first frame before a refresh can rebuild the popup.
+      if (cached == null) observe() else view.doOnPreDraw { view.post { observe() } }
     }
   }
 
@@ -102,9 +123,7 @@ internal class HomeRecentVisitsController(
       // TalkBack's labelled action offers the same operation without a spatial gesture.
       recentVisitsViewModel.pin(item)
     }
-    this.popup = popup
-    val lists = recentVisitsViewModel.items.value
-    popup.show(if (libraries) lists?.libraries else lists?.apps)
+    show(popup)
     return true
   }
 }

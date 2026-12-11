@@ -89,7 +89,7 @@ class MainActivity :
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private val appearance by lazy { HomeAppearanceController(binding, appearanceSettings.appearance) }
   private val recentVisits by lazy {
-    HomeRecentVisitsController(binding, recentVisitsViewModel, appearance::revealNavigation, ::openRecentVisit)
+    HomeRecentVisitsController(binding, lifecycleScope, recentVisitsViewModel, appearance::revealNavigation, ::openRecentVisit)
   }
   internal val recentVisitsPopup get() = recentVisits.popup
   private lateinit var pages: HomePagerController
@@ -262,7 +262,7 @@ class MainActivity :
       }
     }
 
-    recentVisits.bind(navView, lifecycleScope)
+    recentVisits.bind(navView)
 
     onBackPressedDispatcher.addBackStateHandler(
       lifecycleOwner = this,
@@ -334,7 +334,6 @@ class MainActivity :
 
   override fun onResume() {
     super.onResume()
-    recentVisitsViewModel.refresh()
     if (appListViewModel.permissionCheckPending) {
       val granted =
         ContextCompat.checkSelfPermission(

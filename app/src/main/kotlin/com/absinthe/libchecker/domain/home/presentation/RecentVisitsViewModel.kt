@@ -12,7 +12,6 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
-import com.absinthe.libchecker.domain.home.ui.view.RecentVisitLists
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.ruleChanges
@@ -24,13 +23,14 @@ import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class RecentVisitsViewModel(
@@ -42,19 +42,18 @@ class RecentVisitsViewModel(
   private val ruleCatalog: RuleCatalog,
   private val ruleSettings: RuleSettingsRepository
 ) : ViewModel() {
-  private val _items = MutableStateFlow<RecentVisitLists?>(null)
-  val items = _items.asStateFlow()
-  private var observation: Job? = null
+  private val apps = groupState(libraries = false)
+  private val libraries = groupState(libraries = true)
 
-  fun refresh() {
-    observation?.cancel()
-    observation = viewModelScope.launch {
-      combine(repository.revision, ruleSettings.ruleChanges) { revision, _ -> revision }.collectLatest {
-        _items.value = withContext(Dispatchers.IO) {
-          RecentVisitLists(loadGroup(false), loadGroup(true))
-        }
-      }
-    }
+  fun items(libraries: Boolean): StateFlow<RecentVisitGroup?> = if (libraries) this.libraries else apps
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private fun groupState(libraries: Boolean): StateFlow<RecentVisitGroup?> {
+    val changes = if (libraries) ruleSettings.ruleChanges else installedApps.applicationRevision
+    return combine(repository.revision, changes) { _, _ -> Unit }
+      .mapLatest { loadGroup(libraries) }
+      .flowOn(Dispatchers.IO)
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
   }
 
   fun record(visit: RecentVisit) {
