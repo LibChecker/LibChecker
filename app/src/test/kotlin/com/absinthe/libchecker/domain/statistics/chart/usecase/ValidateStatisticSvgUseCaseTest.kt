@@ -37,6 +37,17 @@ class ValidateStatisticSvgUseCaseTest {
   }
 
   @Test
+  fun `requires one complete XML document`() {
+    val open = """<svg viewBox="0 0 24 24">"""
+    for (invalid in listOf(open, "$open<g></svg>", "$open</svg><path/>")) {
+      assertTrue(invalid, validate(invalid.encodeToByteArray()).isNotEmpty())
+    }
+    val complete = """<svg viewBox="0 0 24 24"/>"""
+    assertTrue(validate(complete.encodeToByteArray()).isEmpty())
+    assertTrue(validate(("\uFEFF" + complete).encodeToByteArray()).isEmpty())
+  }
+
+  @Test
   fun `rejects invalid viewBox and oversized document`() {
     val invalidViewBox = validate("<svg viewBox=\"0 0 0 24\"></svg>".encodeToByteArray())
     val oversized = validate(ByteArray(64 * 1024 + 1))

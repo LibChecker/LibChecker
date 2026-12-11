@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.data.statistics
 
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
 
 class DefaultStatisticCatalogRepository(
@@ -10,15 +11,15 @@ class DefaultStatisticCatalogRepository(
 ) : StatisticCatalogRepository {
 
   override suspend fun getSelectedStatistics(): List<StatisticDefinition> {
-    val builtInStatistics = builtIn.getStatistics()
-    val availableStatistics = merge(builtInStatistics, official.getCachedStatistics())
-    val selectedIds = selectionStore.getSelectedStatisticIds()
-      ?: builtInStatistics.map(StatisticDefinition::id).also {
-        selectionStore.setSelectedStatisticIds(it)
-      }
-    val definitionsById = availableStatistics.associateBy(StatisticDefinition::id)
-    return selectedIds.mapNotNull(definitionsById::get)
+    val available = getAvailableStatistics()
+    val definitionsById = available.associateBy(StatisticDefinition::id)
+    return getSelectedStatisticIds(available).mapNotNull(definitionsById::get)
   }
+
+  override fun getSelectedStatisticIds(availableStatistics: List<StatisticDefinition>): List<String> = selectionStore.getSelectedStatisticIds()
+    ?: availableStatistics.filter { it.source == StatisticSource.BUILTIN }.map(StatisticDefinition::id).also {
+      selectionStore.setSelectedStatisticIds(it)
+    }
 
   override suspend fun getAvailableStatistics(): List<StatisticDefinition> {
     return merge(builtIn.getStatistics(), official.getCachedStatistics())
@@ -29,7 +30,7 @@ class DefaultStatisticCatalogRepository(
     return merge(builtIn.getStatistics(), officialStatistics)
   }
 
-  override suspend fun setSelectedStatisticIds(ids: List<String>) {
+  override fun setSelectedStatisticIds(ids: List<String>) {
     selectionStore.setSelectedStatisticIds(ids.distinct())
   }
 

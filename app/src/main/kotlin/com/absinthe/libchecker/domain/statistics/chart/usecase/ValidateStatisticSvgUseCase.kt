@@ -1,12 +1,18 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
+import java.io.StringReader
+import javax.xml.parsers.SAXParserFactory
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.helpers.DefaultHandler
+
 class ValidateStatisticSvgUseCase {
 
   operator fun invoke(bytes: ByteArray): List<String> {
     if (bytes.size > MAX_SVG_BYTES) {
       return listOf("SVG exceeds $MAX_SVG_BYTES bytes")
     }
-    val svg = bytes.toString(Charsets.UTF_8)
+    val svg = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
     val errors = mutableListOf<String>()
     val normalized = svg.lowercase()
 
@@ -33,6 +39,18 @@ class ValidateStatisticSvgUseCase {
       val viewBox = VIEW_BOX.find(svgStart.value)?.groupValues?.get(1)
       if (viewBox == null || !isValidViewBox(viewBox)) {
         errors += "SVG viewBox is missing or invalid"
+      }
+    }
+    if (errors.isEmpty()) {
+      // Parse the same checked text through the end of the document. A valid opening tag
+      // alone cannot distinguish an intact icon from a truncated cache file.
+      val handler = object : DefaultHandler() {
+        override fun resolveEntity(publicId: String?, systemId: String?): InputSource = throw SAXException("External entities are not supported")
+      }
+      try {
+        SAXParserFactory.newInstance().newSAXParser().parse(InputSource(StringReader(svg)), handler)
+      } catch (_: SAXException) {
+        errors += "Malformed SVG document"
       }
     }
     return errors.distinct()
