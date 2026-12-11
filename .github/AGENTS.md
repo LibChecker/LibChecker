@@ -35,9 +35,9 @@
   exists on disk, retry with `--no-daemon` to refresh SDK discovery.
   Keep the selected suites self-contained. Missing suites and skipped cases fail CI.
   Use generated APK fixtures and exported Room schemas for deterministic inputs.
-  After the managed suite, run `python3 .github/scripts/restart_restore.py --managed "$API"`
+  After the managed suite, run `python3 .github/scripts/database_restore.py --managed "$API"`
   with ANDROID_HOME set. It boots a disposable copy for first launch and real
-  ProcessPhoenix restore. The debug restore activity is disabled by default.
+  in-process database restore, including a subsequent cold read.
   API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.
   After a mismatch, run `python3 .github/scripts/core_android_tests.py 37
   app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi37`.

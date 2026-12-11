@@ -16,6 +16,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -52,6 +53,7 @@ class AppListFlipLifecycleInstrumentedTest {
           initialize = { installed.getApplicationList(true).any { it.packageName == target } },
           sync = { error("Reload must not fall back to incremental sync") },
           initialization = object : AppListInitializationStore {
+            override val databaseRevision = MutableStateFlow(0L)
             override var hasInitializedList = true
             override val needsHarmonyInitialization = false
             override fun markHarmonyInitialized() = error("Unexpected Harmony initialization")

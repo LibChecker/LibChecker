@@ -1,18 +1,26 @@
 package com.absinthe.libchecker.domain.settings.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.ViewFlipper
 import androidx.core.view.descendants
 import androidx.fragment.app.Fragment
+import androidx.preference.ListPreference
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.ui.preference.view.PreferenceItemView
 import com.absinthe.libchecker.view.app.RuleLoadingView
 import com.google.android.material.button.MaterialButton
 import java.io.IOException
@@ -20,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -32,6 +41,57 @@ import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class CloudRulesDialogInstrumentedTest {
+  @Test
+  fun rulesRowShowsUpdateUntilTheNewCatalogIsActive() = withRepository { repository ->
+    val koin = GlobalContext.get()
+    val original = koin.get<RuleSettingsRepository>()
+    val active = MutableStateFlow<Int?>(48)
+    koin.declare<RuleSettingsRepository>(object : RuleSettingsRepository by original {
+      override val activeRuleVersion = active
+      override fun selectRemoteRepository(repository: String) = Unit
+    })
+    try {
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+      val title = context.getString(R.string.cloud_rules)
+      val update = context.getString(R.string.settings_update_available)
+      fun MainActivity.hasBadge(): Boolean? {
+        return findViewById<ViewGroup>(android.R.id.content).descendants
+          .filterIsInstance<PreferenceItemView>()
+          .firstOrNull { it.isShown && it.contentDescription?.startsWith(title) == true }
+          ?.contentDescription?.contains(update)
+      }
+      ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        val background = repository.nextRequest()
+        val dialog = CloudRulesDialogFragment()
+        scenario.onActivity { activity ->
+          val container = activity.supportFragmentManager.fragments.filterIsInstance<SettingsContainerFragment>().single()
+          val settings = container.childFragmentManager.findFragmentById(R.id.settings_content) as SettingsFragment
+          dialog.showNow(settings.childFragmentManager, "rules")
+        }
+        repository.nextRequest()
+        scenario.onActivity { dialog.dismissNow() }
+        scenario.await { repository.cancellations.get() == 1 }
+        background.complete(repository.plan)
+        scenario.await { it.hasBadge() == true }
+        active.value = 49
+        scenario.await { it.hasBadge() == false }
+        active.value = 48
+        scenario.await { it.hasBadge() == true }
+        scenario.onActivity { activity ->
+          val container = activity.supportFragmentManager.fragments.filterIsInstance<SettingsContainerFragment>().single()
+          val settings = container.childFragmentManager.findFragmentById(R.id.settings_content) as SettingsFragment
+          requireNotNull(settings.findPreference<ListPreference>(Constants.PREF_RULES_REPO))
+            .callChangeListener(Constants.REPO_GITHUB)
+        }
+        repository.nextRequest().completeExceptionally(IOException("Offline"))
+        scenario.await { it.hasBadge() == false }
+      }
+    } finally {
+      koin.declare<RuleSettingsRepository>(original)
+    }
+  }
+
   @Test
   fun retryUsesOnlyOneFadeAnimation() = withRepository { repository ->
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
@@ -164,7 +224,7 @@ class CloudRulesDialogInstrumentedTest {
 
   private fun CloudRulesDialogFragment.isLoadingShown(): Boolean = root.descendants.filterIsInstance<RuleLoadingView>().single().isShown
 
-  private fun ActivityScenario<TrackActivity>.await(condition: (TrackActivity) -> Boolean) {
+  private fun <T : Activity> ActivityScenario<T>.await(condition: (T) -> Boolean) {
     val deadline = System.nanoTime() + 5_000_000_000L
     while (System.nanoTime() < deadline) {
       var matched = false

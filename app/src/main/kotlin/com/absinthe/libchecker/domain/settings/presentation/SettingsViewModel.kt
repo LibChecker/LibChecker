@@ -10,6 +10,7 @@ import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesDialogState
 import com.absinthe.libchecker.domain.settings.model.LocalePreferenceDisplayData
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.util.Locale
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 class SettingsViewModel(
   private val settingsWorkflow: SettingsWorkflow,
@@ -48,6 +51,13 @@ class SettingsViewModel(
   val respStateFlow: SharedFlow<AppUpdateInfoResult> = _respStateFlow.asSharedFlow()
   private val _updateBadgeVisible = MutableStateFlow(false)
   val updateBadgeVisible: StateFlow<Boolean> = _updateBadgeVisible.asStateFlow()
+  private val remoteRuleVersion = MutableStateFlow<Int?>(null)
+  val rulesBadgeVisible = combine(remoteRuleVersion, settingsWorkflow.activeRuleVersion) { remote, active ->
+    remote != null && active != null && remote > active
+  }
+  private var rulesCheck: Job? = null
+  private var rulesRequest = 0L
+  private var lastAcceptedRequest = 0L
   private var requestUpdateJob: Job? = null
   private var checkUpdateJob: Job? = null
 
@@ -63,7 +73,17 @@ class SettingsViewModel(
     }
   }
 
+  private fun checkForRuleUpdates() {
+    rulesCheck?.cancel()
+    rulesCheck = viewModelScope.launch {
+      runCatching { getCloudRulesVersionInfo() }.getOrElseRecoverable { error ->
+        Timber.w(error, "Could not check for rule updates")
+      }
+    }
+  }
+
   fun checkForUpdates() {
+    checkForRuleUpdates()
     if (checkUpdateJob?.isActive == true) {
       return
     }
@@ -82,10 +102,20 @@ class SettingsViewModel(
 
   fun selectRemoteRulesRepository(repository: String) {
     settingsWorkflow.selectRemoteRulesRepository(repository)
+    lastAcceptedRequest = rulesRequest
+    remoteRuleVersion.value = null
+    checkForRuleUpdates()
   }
 
   suspend fun getCloudRulesVersionInfo(): CloudRulesUpdatePlan? {
-    return settingsWorkflow.getCloudRulesVersionInfo()
+    // A cancelled dialog must not invalidate a successful same-source background check.
+    val request = ++rulesRequest
+    return settingsWorkflow.getCloudRulesVersionInfo().also { plan ->
+      if (request > lastAcceptedRequest) {
+        lastAcceptedRequest = request
+        remoteRuleVersion.value = plan?.remoteVersion
+      }
+    }
   }
 
   suspend fun getCloudRulesLocalVersion(): Int {

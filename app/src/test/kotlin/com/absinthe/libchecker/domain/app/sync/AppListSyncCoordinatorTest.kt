@@ -33,6 +33,7 @@ class AppListSyncCoordinatorTest {
   private val rows = MutableStateFlow(listOf(app))
   private val changes = MutableSharedFlow<List<PackageChangeState>>()
   private val markers = object : AppListInitializationStore {
+    override val databaseRevision = MutableStateFlow(0L)
     override var hasInitializedList = false
     override var needsHarmonyInitialization = false
     override fun markHarmonyInitialized() {
@@ -67,6 +68,57 @@ class AppListSyncCoordinatorTest {
     io = Dispatchers.Unconfined
   ).also { coordinator ->
     coordinator.displayItemsFlow.onEach { displayed.add(it.items) }.launchIn(scope)
+  }
+
+  @Test
+  fun restoreRebuildsAnAlreadyDisplayedListAndRejectsOldAcknowledgements() {
+    markers.hasInitializedList = true
+    val finish = CompletableDeferred<Unit>()
+    var scans = 0
+    val coordinator = coordinator(initialize = {
+      scans++
+      finish.await()
+      rows.value = listOf(app.copy(label = "Local"))
+      true
+    })
+    markers.hasInitializedList = false
+    markers.databaseRevision.value++
+    assertTrue(coordinator.initializing)
+    markers.markDisplayed(0)
+    coordinator.onListDisplayed()
+    assertFalse(markers.hasInitializedList)
+    finish.complete(Unit)
+    assertEquals(1, scans)
+    assertEquals("Local", displayed.last().single().label)
+    assertEquals(1, features)
+    coordinator.onListDisplayed()
+    assertTrue(markers.hasInitializedList)
+  }
+
+  @Test
+  fun restoreDuringInitializationRepeatsBeforePublishingAndDrainsQueuedChangesOnce() = runBlocking {
+    val finish = CompletableDeferred<Unit>()
+    var scans = 0
+    val coordinator = coordinator(initialize = {
+      if (++scans == 1) {
+        finish.await()
+        rows.value = listOf(app.copy(label = "Stale"))
+      } else {
+        rows.value = listOf(app.copy(label = "Local"))
+      }
+      true
+    })
+    coordinator.initItems()
+    markers.databaseRevision.value++
+    markers.databaseRevision.value++
+    val changed = listOf(PackageChangeState.Replaced("one"))
+    changes.emit(changed)
+    finish.complete(Unit)
+    assertEquals(2, scans)
+    assertEquals(listOf("One", "Local"), displayed.map { it.single().label })
+    assertEquals(listOf(Request.ApplyPackageChanges(changed)), requests)
+    assertEquals(1, features)
+    assertTrue(coordinator.appListInitialized)
   }
 
   @Test

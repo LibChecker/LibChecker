@@ -50,6 +50,7 @@ internal class AppListSyncCoordinator(
   private val queue = AppListChangeRequestQueue()
   private val writer = Mutex()
   private var changeJob: Job? = null
+  private var databaseRevision = initialization.databaseRevision.value
   private var initialRefreshRequested = false
   private var manualRefreshStart: TimeSource.Monotonic.ValueTimeMark? = null
   private val refreshing = MutableStateFlow(false)
@@ -69,6 +70,11 @@ internal class AppListSyncCoordinator(
 
   init {
     addCloseable(scans.attach())
+    viewModelScope.launch {
+      initialization.databaseRevision.collect { revision ->
+        if (revision != databaseRevision) initItems()
+      }
+    }
   }
 
   private fun runPendingFeatures() {
@@ -86,7 +92,7 @@ internal class AppListSyncCoordinator(
   }
 
   fun onListDisplayed() {
-    if (appListInitialized && isFirstLaunch) initialization.hasInitializedList = true
+    if (appListInitialized) initialization.markDisplayed(databaseRevision)
   }
 
   fun onPermissionRequired() {
@@ -118,15 +124,22 @@ internal class AppListSyncCoordinator(
     viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       var failed = false
       try {
-        runCatching {
-          appListInitialized = writer.withLock {
-            withContext(io) { initialize { progress.value = it } }
+        // A replacement can commit during a batched initialization. Keep the display
+        // gate closed and rebuild from this device before publishing or marking success.
+        do {
+          appListInitialized = false
+          databaseRevision = initialization.databaseRevision.value
+          failed = false
+          appListInitialized = try {
+            writer.withLock {
+              withContext(io) { initialize { progress.value = it } }
+            }
+          } catch (e: PackageListLoadException) {
+            Timber.w(e)
+            failed = true
+            false
           }
-        }.getOrElse { e ->
-          if (e !is PackageListLoadException) throw e
-          Timber.w(e)
-          failed = true
-        }
+        } while (isActive && databaseRevision != initialization.databaseRevision.value)
       } finally {
         progress.value = null
         val deferred = queue.takeDeferred()

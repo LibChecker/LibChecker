@@ -154,7 +154,7 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Database backup engines use application context and suspend file operations;
   keep Activity Result launchers in the page and operation state in its ViewModel.
   Never pass activity-owned backup helpers or result callbacks into retained work.
-  Once an approved database replacement starts, finish its close/restart path
+  Once an approved database replacement starts, finish its transaction and refresh
   even if the initiating page is destroyed.
 - Room schema changes require a database version bump, migration or
   auto-migration, and updated `app/schemas/`.
@@ -178,8 +178,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Room transaction. Confirm external imports and all database replacements.
   Detect and restore from the same privately staged bytes.
   For whole-database restores, validate and migrate a staged
-  copy before closing the live database. Replace the file atomically and restart
-  after closing the shared Room instance, including when replacement fails.
+  copy, then replace business data in one live Room transaction. Keep the
+  shared database and its observers usable on both success and failure.
 - For snapshot checks, prefer importing an existing backup from the device
   `Download` directory before exporting a new snapshot.
 

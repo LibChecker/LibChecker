@@ -387,7 +387,8 @@
   <string name="album_merge_archive">合并快照</string>
   <string name="album_merge_archive_message">将文件中的快照并入现有记录？</string>
   <string name="album_replace_database">替换数据库</string>
-  <string name="album_replace_database_message">将覆盖全部数据库记录，包括快照和追踪列表。此操作无法撤销，LibChecker 将重启。</string>
+  <string name="album_replace_database_message">将覆盖全部数据库记录，包括快照和追踪列表。此操作无法撤销。</string>
+  <string name="album_database_restored">数据库已恢复</string>
   <string name="album_restore_failed">恢复失败</string>
   <string name="album_restore">恢复</string>
   <string name="album_restore_from_file">从文件恢复</string>

@@ -287,7 +287,11 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
       SnapshotBackupViewModel.RestoreBackupResult.Failed -> showRestoreFailure()
 
       is SnapshotBackupViewModel.RestoreBackupResult.DatabaseBackup -> {
-        if (!result.success) showRestoreFailure()
+        if (result.success) {
+          context?.let { it.showToast(it.getString(R.string.album_database_restored)) }
+        } else {
+          showRestoreFailure()
+        }
       }
 
       is SnapshotBackupViewModel.RestoreBackupResult.ArchiveBackup -> {

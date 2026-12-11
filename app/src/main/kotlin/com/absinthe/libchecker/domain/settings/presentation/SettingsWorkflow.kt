@@ -111,6 +111,8 @@ class SettingsWorkflow(
     }
   }
 
+  val activeRuleVersion get() = ruleSettingsRepository.activeRuleVersion
+
   fun selectRemoteRulesRepository(repository: String) {
     ruleSettingsRepository.selectRemoteRepository(repository)
   }

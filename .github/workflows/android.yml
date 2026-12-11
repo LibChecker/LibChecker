@@ -129,7 +129,7 @@ jobs:
       - name: Check for missing or skipped tests
         if: always()
         run: python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" >> "$GITHUB_STEP_SUMMARY"
-      - name: Verify first launch and database restore across process restart
+      - name: Verify first launch and in-process database restore
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
@@ -145,7 +145,7 @@ jobs:
             fi
             "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "dev${API}_restore" -k "$package" <<< no
           fi
-          python3 .github/scripts/restart_restore.py --managed "$API"
+          python3 .github/scripts/database_restore.py --managed "$API"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

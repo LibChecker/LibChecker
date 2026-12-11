@@ -33,6 +33,5 @@ data class RoomBackupResult(
     const val EXIT_CODE_ERROR = 1
     const val EXIT_CODE_ERROR_BACKUP_FILE_CHOOSER = 2
     const val EXIT_CODE_ERROR_RESTORE_BACKUP_IS_ENCRYPTED = 9
-    const val EXIT_CODE_REOPEN_ORIGINAL_DATABASE = 14
   }
 }

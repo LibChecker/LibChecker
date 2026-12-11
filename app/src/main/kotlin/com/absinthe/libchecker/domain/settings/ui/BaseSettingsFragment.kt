@@ -81,7 +81,12 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
 
   protected lateinit var prefRecyclerView: RecyclerView
   protected val settingsViewModel: SettingsViewModel by viewModel()
-  protected var isGetUpdatesBadgeVisible = false
+  private val updateBadges = mutableSetOf<String>()
+
+  protected fun showUpdateBadge(key: String, visible: Boolean) {
+    val changed = if (visible) updateBadges.add(key) else updateBadges.remove(key)
+    if (changed) findPreference<Preference>(key)?.let(::rebindVisiblePreference)
+  }
   private var expandedPreferenceKey: String? = null
   private var libReferenceThreshold = LIB_REFERENCE_THRESHOLD_MIN
   private var navigationView: View? = null
@@ -335,7 +340,7 @@ abstract class BaseSettingsFragment : PreferenceFragmentCompat() {
       position = position,
       showChevron = { it.key in NAVIGATION_PREFERENCE_KEYS },
       badgeDescription = {
-        if (it.key == Constants.PREF_GET_UPDATES && isGetUpdatesBadgeVisible) {
+        if (it.key in updateBadges) {
           getString(R.string.settings_update_available)
         } else {
           null

@@ -161,12 +161,12 @@ class SettingsFragment : BaseSettingsFragment() {
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
     if (savedInstanceState == null) prepareVisiblePreferenceRows()
-    findPreference<Preference>(Constants.PREF_GET_UPDATES)?.let { preference ->
-      settingsViewModel.updateBadgeVisible.onEach { visible ->
-        isGetUpdatesBadgeVisible = visible
-        rebindVisiblePreference(preference)
-      }.launchIn(viewLifecycleOwner.lifecycleScope)
-    }
+    settingsViewModel.updateBadgeVisible.onEach { visible ->
+      showUpdateBadge(Constants.PREF_GET_UPDATES, visible)
+    }.launchIn(viewLifecycleOwner.lifecycleScope)
+    settingsViewModel.rulesBadgeVisible.onEach { visible ->
+      showUpdateBadge(Constants.PREF_CLOUD_RULES, visible)
+    }.launchIn(viewLifecycleOwner.lifecycleScope)
   }
 
   private fun Preference.bindClick(action: () -> Unit) {

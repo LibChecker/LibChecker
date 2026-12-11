@@ -3,15 +3,19 @@ package com.absinthe.libchecker.database.backup
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
-import androidx.room3.Room
+import androidx.room3.executeSQL
 import androidx.room3.testing.MigrationTestHelper
+import androidx.room3.useWriterConnection
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotDatabaseBackupRestorer
 import com.absinthe.libchecker.database.LCDatabase
+import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.TimeStampItem
+import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestoreResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupRestorer
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotRestorePlanUseCase
@@ -24,7 +28,9 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -144,32 +150,33 @@ class RoomBackupInstrumentedTest {
   }
 
   @Test
-  fun approvedReplacementStillRequestsRestartWhenItsCallerIsCancelled() = runBlocking {
+  fun approvedReplacementStillPublishesSuccessWhenItsCallerIsCancelled() = runBlocking {
     val source = File.createTempFile("approved-restore-", ".sqlite3", context.cacheDir)
     val baseline = File(context.cacheDir, "cancelled-restore.baseline")
-    val entered = CompletableDeferred<Unit>()
+    val entered = CompletableDeferred<File>()
     val release = CompletableDeferred<Unit>()
-    val restarted = CompletableDeferred<Boolean>()
+    val notified = CompletableDeferred<Unit>()
     val restorer = object : SnapshotDatabaseBackupRestorer {
       override suspend fun restore(backupFile: File): SnapshotDatabaseBackupRestoreResult {
-        entered.complete(Unit)
+        entered.complete(backupFile)
         release.await()
-        return SnapshotDatabaseBackupRestoreResult(false, "replacement failed after close", 14, requiresRestart = true)
+        return SnapshotDatabaseBackupRestoreResult(true, "success", RoomBackupResult.EXIT_CODE_SUCCESS)
       }
     }
     val restore = RestoreSnapshotDatabaseBackupUseCase(
       context.contentResolver,
       restorer,
       SnapshotCaptureBaseline(baseline)
-    ) { restarted.complete(it) }
+    ) { notified.complete(Unit) }
     try {
-      val job = launch { restore.restoreStaged(source) }
-      withTimeout(5000) { entered.await() }
+      val job = launch { restore(Uri.fromFile(source), context.cacheDir) }
+      val staged = withTimeout(5000) { entered.await() }
       job.cancel()
       release.complete(Unit)
       withTimeout(5000) { job.join() }
-      assertFalse(withTimeout(5000) { restarted.await() })
-      assertFalse(source.exists())
+      withTimeout(5000) { notified.await() }
+      assertFalse(staged.exists())
+      assertTrue(source.exists())
     } finally {
       release.complete(Unit)
       source.delete()
@@ -178,39 +185,51 @@ class RoomBackupInstrumentedTest {
   }
 
   @Test
-  fun failedReplacementKeepsOriginalDatabaseAvailableAfterReopen() = runBlocking {
-    val database = LCDatabase.openDatabase(TEST_DATABASE_NAME)
-    val original = TimeStampItem(12, null, "original")
-    database.lcDao().insert(original)
-    val result = RoomBackup(context, database, TEST_DATABASE_NAME)
-      .restore(createLegacyPlainSqliteBackup()) { staged, _ ->
-        // Simulate losing the staged file between validation and atomic replacement.
-        check(staged.delete())
-      }
-    assertEquals(false, result.success)
-    assertEquals(RoomBackupResult.EXIT_CODE_REOPEN_ORIGINAL_DATABASE, result.exitCode)
-    val reopened = LCDatabase.openDatabase(TEST_DATABASE_NAME)
+  fun failedReplacementRollsBackEarlierTablesAndKeepsTheSameDaoWritable() = runBlocking {
+    val live = LCDatabase.openDatabase(TEST_DATABASE_NAME)
+    val backupName = "roombackup_rollback_source"
     try {
-      assertEquals(listOf(original), reopened.lcDao().getTimeStamps())
+      val original = TimeStampItem(12, null, "original")
+      val dao = live.lcDao()
+      dao.insert(original)
+      dao.recordPublication(SnapshotPublication("original", 12))
+      val source = LCDatabase.openDatabase(backupName)
+      try {
+        source.lcDao().insert(TimeStampItem(13, null, "replacement"))
+        source.lcDao().insert(TrackItem("replacement"))
+      } finally {
+        source.close()
+      }
+      live.useWriterConnection {
+        it.executeSQL("CREATE TRIGGER reject_restore BEFORE INSERT ON track_table BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+      }
+      val restorer = LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME))
+      val result = restorer.restore(context.getDatabasePath(backupName))
+      assertFalse(result.success)
+      assertTrue(result.message, result.message.contains("injected failure"))
+      assertEquals(listOf(original), dao.getTimeStamps())
+      assertEquals(SnapshotPublication("original", 12), dao.pendingPublication())
+      dao.insert(TimeStampItem(14, null, "still writable"))
     } finally {
-      reopened.close()
+      live.close()
+      context.deleteDatabase(backupName)
     }
   }
 
   @Test
-  fun rejectsDamagedAndUnrelatedDatabasesThenRestoresAndReopens() = runBlocking {
+  fun rejectsDamagedAndUnrelatedDatabasesThenMigratesAndNotifiesExistingCollectors() = runBlocking {
     val live = LCDatabase.openDatabase(TEST_DATABASE_NAME)
     val sourceName = "roombackup_source_test"
     val incompleteName = "roombackup_incomplete_test"
     val cache = File(context.cacheDir, "restore-test").apply { mkdirs() }
     val baseline = File(context.cacheDir, "restore-test.baseline")
     val damaged = File(context.cacheDir, "damaged.sqlite3")
-    val restarts = mutableListOf<Boolean>()
+    var restored = 0
     val restore = RestoreSnapshotDatabaseBackupUseCase(
       context.contentResolver,
       LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME)),
       SnapshotCaptureBaseline(baseline)
-    ) { restarts.add(it) }
+    ) { restored++ }
     try {
       val original = TimeStampItem(10, null, "original")
       val replacement = TimeStampItem(20, null, "replacement")
@@ -237,7 +256,7 @@ class RoomBackupInstrumentedTest {
       suspend fun assertRejected(file: File) {
         val result = requireNotNull(restore(Uri.fromFile(file), cache))
         assertFalse("${file.name}: ${result.message}", result.success)
-        assertTrue(restarts.isEmpty())
+        assertEquals(0, restored)
         assertEquals(listOf(original), live.lcDao().getTimeStamps())
         live.lcDao().insert(original)
         assertTrue(cache.listFiles().orEmpty().isEmpty())
@@ -246,10 +265,23 @@ class RoomBackupInstrumentedTest {
       assertRejected(damaged)
       assertRejected(createLegacyPlainSqliteBackup())
       val intact = incomplete.readBytes()
+      // Android 14+ supports generated columns hidden from Room's table_info check.
+      if (android.os.Build.VERSION.SDK_INT >= 34) {
+        SQLiteDatabase.openOrCreateDatabase(incomplete, null).use { db ->
+          db.execSQL("DROP TABLE track_table")
+          db.execSQL(
+            "CREATE TABLE track_table(packageName TEXT NOT NULL PRIMARY KEY, rowid INTEGER GENERATED ALWAYS AS (1) VIRTUAL)"
+          )
+          repeat(65) { db.execSQL("INSERT INTO track_table(packageName) VALUES ('pkg$it')") }
+        }
+        assertRejected(incomplete)
+      }
       val schemaChanges = listOf(
         "DROP INDEX index_snapshot_table_timeStamp_packageName",
         "ALTER TABLE snapshot_table ADD COLUMN unexpected TEXT",
-        "DROP TABLE snapshot_table"
+        "DROP TABLE snapshot_table",
+        "CREATE VIEW unrelated AS SELECT * FROM timestamp_table",
+        "CREATE TRIGGER unrelated AFTER DELETE ON timestamp_table BEGIN DELETE FROM track_table; END"
       )
       for (change in schemaChanges) {
         incomplete.writeBytes(intact)
@@ -257,9 +289,21 @@ class RoomBackupInstrumentedTest {
         assertRejected(incomplete)
       }
 
+      val observing = CompletableDeferred<Unit>()
+      val emission = async {
+        withTimeout(15000) {
+          live.lcDao().observeTimeStamps().first { rows ->
+            if (rows == listOf(original)) observing.complete(Unit)
+            rows == listOf(replacement)
+          }
+        }
+      }
+      observing.await()
       val result = requireNotNull(restore(Uri.fromFile(valid), cache))
       assertTrue(result.message, result.success)
-      assertEquals(listOf(true), restarts)
+      assertEquals(1, restored)
+      assertEquals(listOf(replacement), emission.await())
+      assertEquals(listOf(replacement), live.lcDao().getTimeStamps())
       assertTrue(originalBackup.contentEquals(valid.readBytes()))
       assertTrue(cache.listFiles().orEmpty().isEmpty())
       val reopened = LCDatabase.openDatabase(TEST_DATABASE_NAME)
@@ -309,15 +353,57 @@ class RoomBackupInstrumentedTest {
   }
 
   @Test
-  fun restoresPlainSqliteBackupCreatedByLegacyRoomBackup() = runBlocking {
-    val legacyBackup = createLegacyPlainSqliteBackup()
-    // Restore closes the supplied database; never close the application's shared instance.
-    val database = Room.databaseBuilder(context, LCDatabase::class.java, TEST_DATABASE_NAME).build()
-    val restoreResult = RoomBackup(context, database, TEST_DATABASE_NAME).restore(legacyBackup)
-
-    assertTrue(restoreResult.message, restoreResult.success)
-    assertEquals(RoomBackupResult.EXIT_CODE_SUCCESS, restoreResult.exitCode)
-    assertRestoredDatabaseContent()
+  fun repeatedRestoreCopiesLargeRowsAndSequenceWithoutImportingPublication() = runBlocking {
+    val live = LCDatabase.openDatabase(TEST_DATABASE_NAME)
+    val backupName = "roombackup_large_source"
+    try {
+      val items = (100..230).map { LCItem("pkg.$it", "App $it", "1", 1, 0, 0, false, 0, it, 35, 0) }
+      val source = LCDatabase.openDatabase(backupName)
+      try {
+        source.lcDao().insert(items)
+        source.lcDao().recordPublication(SnapshotPublication("foreign", 1))
+        source.lcDao().insert(TrackItem("tracked"))
+        source.useWriterConnection { writer ->
+          writer.executeSQL(
+            """
+            INSERT INTO snapshot_table (
+              id, packageName, timeStamp, label, versionName, versionCode, installedTime, lastUpdatedTime,
+              isSystem, abi, targetApi, nativeLibs, services, activities, receivers, providers, permissions,
+              metadata, packageSize, compileSdk, minSdk
+            ) VALUES (7, 'large', 1, 'label', '1', 1, 0, 0, 0, 0, 0, hex(zeroblob(1600000)),
+              '[]', '[]', '[]', '[]', '[]', '[]', 0, 0, 0)
+            """.trimIndent()
+          )
+          writer.executeSQL("UPDATE sqlite_sequence SET seq = 99 WHERE name = 'snapshot_table'")
+        }
+      } finally {
+        source.close()
+      }
+      val dao = live.lcDao()
+      val restorer = LocalSnapshotDatabaseBackupRestorer(RoomBackup(context, live, TEST_DATABASE_NAME))
+      repeat(2) {
+        dao.recordPublication(SnapshotPublication("local", 2))
+        val result = restorer.restore(context.getDatabasePath(backupName))
+        assertTrue(result.message, result.success)
+        assertEquals(items, dao.getItems())
+        assertEquals(null, dao.pendingPublication())
+        assertEquals(listOf(TrackItem("tracked")), dao.getTrackItems())
+        live.useWriterConnection { writer ->
+          writer.usePrepared("SELECT id, length(nativeLibs) FROM snapshot_table") {
+            assertTrue(it.step())
+            assertEquals(7L, it.getLong(0))
+            assertEquals(3200000L, it.getLong(1))
+          }
+          writer.usePrepared("SELECT seq FROM sqlite_sequence WHERE name = 'snapshot_table'") {
+            assertTrue(it.step())
+            assertEquals(99L, it.getLong(0))
+          }
+        }
+      }
+    } finally {
+      live.close()
+      context.deleteDatabase(backupName)
+    }
   }
 
   @Test
@@ -341,25 +427,6 @@ class RoomBackupInstrumentedTest {
       )
     }
     return legacyBackup
-  }
-
-  private fun assertRestoredDatabaseContent() {
-    val restoredDatabase = context.getDatabasePath(TEST_DATABASE_NAME)
-    assertTrue(restoredDatabase.exists())
-
-    SQLiteDatabase.openDatabase(
-      restoredDatabase.absolutePath,
-      null,
-      SQLiteDatabase.OPEN_READONLY
-    ).use { database ->
-      database.rawQuery(
-        "SELECT value FROM legacy_roombackup WHERE id = 1",
-        emptyArray()
-      ).use { cursor ->
-        assertTrue(cursor.moveToFirst())
-        assertEquals("restored", cursor.getString(0))
-      }
-    }
   }
 
   private fun cleanTestFiles() {
