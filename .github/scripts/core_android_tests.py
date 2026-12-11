@@ -11,6 +11,7 @@ COMMON = (
     "domain.settings.ui.CloudRulesDialogInstrumentedTest#rulesRowShowsUpdateUntilTheNewCatalogIsActive",
     "domain.snapshot.track.ui.TrackActivityInstrumentedTest#retainedSearchReflectsReplacementTrackedPackages",
     "domain.app.list.ui.AppItemMeasureParityTest",
+    "domain.app.list.ui.AppListReplacementLightInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotRestoreConfirmationInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest",
     "domain.snapshot.detail.ui.view.SnapshotDetailHorizontalAlignmentInstrumentedTest",

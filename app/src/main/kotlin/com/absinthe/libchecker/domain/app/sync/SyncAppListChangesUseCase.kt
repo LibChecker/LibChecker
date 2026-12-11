@@ -39,6 +39,7 @@ class SyncAppListChangesUseCase(
   private suspend fun syncChangedPackages(changes: List<PackageChangeState>): Result {
     val applications = installedAppRepository.getApplicationMap()
     val updates = mutableListOf<LCItem>()
+    val replacements = mutableSetOf<String>()
     val removed = mutableListOf<String>()
     for (change in changes.latestByPackage()) {
       if (!currentCoroutineContext().isActive) return Result.Canceled
@@ -49,6 +50,7 @@ class SyncAppListChangesUseCase(
         val info = applications[name] ?: continue
         runCatching {
           updates += appListItemFactory.create(info, true)
+          if (change is PackageChangeState.Replaced) replacements += name
         }.getOrElseRecoverable {
           Timber.e(it, "requestChange: $name")
         }
@@ -56,7 +58,7 @@ class SyncAppListChangesUseCase(
     }
     if (updates.isEmpty() && removed.isEmpty()) return Result.NoChanges
     appListRepository.applyPackageChanges(updates, removed)
-    return Result.Changed
+    return Result.Changed(replacements)
   }
 
   private suspend fun refreshAll(currentItems: List<LCItem>): Result {
@@ -108,7 +110,11 @@ class SyncAppListChangesUseCase(
     if (!currentCoroutineContext().isActive) return Result.Canceled
     if (toInsert.isEmpty() && toDelete.isEmpty() && toUpdate.isEmpty()) return Result.NoChanges
     appListRepository.applyFullRefresh(toInsert, toDelete, toUpdate)
-    return Result.Changed
+    val replacements = toUpdate.filter { item ->
+      val old = dbItemMap.getValue(item.packageName)
+      item.versionCode != old.versionCode || item.installedTime != old.installedTime || item.lastUpdatedTime != old.lastUpdatedTime
+    }.mapTo(mutableSetOf()) { it.packageName }
+    return Result.Changed(replacements)
   }
 
   private fun hasLargeApplicationDiff(
@@ -139,10 +145,10 @@ class SyncAppListChangesUseCase(
     data object RefreshAll : Request()
   }
 
-  enum class Result {
-    Changed,
-    NoChanges,
-    Canceled
+  sealed interface Result {
+    data class Changed(val replacements: Set<String> = emptySet()) : Result
+    data object NoChanges : Result
+    data object Canceled : Result
   }
 
   private companion object {

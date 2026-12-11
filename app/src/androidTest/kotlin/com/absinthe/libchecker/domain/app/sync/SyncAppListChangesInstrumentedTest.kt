@@ -135,22 +135,24 @@ class SyncAppListChangesInstrumentedTest {
     try {
       val rows = LocalAppListRepository(database.lcDao())
       val sync = SyncAppListChangesUseCase(packages(installed), rows, AndroidAppListItemFactory(context))
-      assertEquals(Result.Changed, sync(Request.ApplyPackageChanges(listOf(PackageChangeState.Added(name)))))
+      assertEquals(Result.Changed(), sync(Request.ApplyPackageChanges(listOf(PackageChangeState.Added(name)))))
       assertEquals(info.firstInstallTime, rows.getItem(name)?.installedTime)
       assertEquals(Result.NoChanges, sync(Request.RefreshAll))
 
       info.firstInstallTime++
-      assertEquals(Result.Changed, sync(Request.RefreshAll))
+      assertEquals(Result.Changed(setOf(name)), sync(Request.RefreshAll))
       assertEquals(info.firstInstallTime, rows.getItem(name)?.installedTime)
       assertEquals(Result.NoChanges, sync(Request.RefreshAll))
 
       info.versionName = "replacement"
       val changes = listOf(PackageChangeState.Removed(name), PackageChangeState.Replaced(name))
-      assertEquals(Result.Changed, sync(Request.ApplyPackageChanges(changes)))
+      assertEquals(Result.Changed(setOf(name)), sync(Request.ApplyPackageChanges(changes)))
       assertEquals("replacement", rows.getItem(name)?.versionName)
 
+      // An explicit same-version replacement still signals the row with identical Room fields.
+      assertEquals(Result.Changed(setOf(name)), sync(Request.ApplyPackageChanges(listOf(PackageChangeState.Replaced(name)))))
       installed.clear()
-      assertEquals(Result.Changed, sync(Request.ApplyPackageChanges(listOf(PackageChangeState.Removed(name)))))
+      assertEquals(Result.Changed(), sync(Request.ApplyPackageChanges(listOf(PackageChangeState.Removed(name)))))
       assertNull(rows.getItem(name))
       assertEquals(Result.NoChanges, sync(Request.RefreshAll))
     } finally {

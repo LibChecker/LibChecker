@@ -4,6 +4,7 @@ import com.absinthe.libchecker.database.entity.LCItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -46,6 +47,34 @@ class AppListSnapshotsTest {
     snapshots.beginWrite()
     snapshots.endWrite(changed = false)
     assertEquals(listOf(listOf(app), listOf(app)), displayed)
+  }
+
+  @Test
+  fun delayedRoomReadKeepsReplacementsAcrossRefreshesUntilDisplayed() {
+    val reads = MutableSharedFlow<List<LCItem>>(extraBufferCapacity = 1)
+    val delayed = AppListSnapshots(reads, scope)
+    val emitted = mutableListOf<AppListSnapshots.Snapshot>()
+    delayed.displayItems.onEach { emitted.add(it) }.launchIn(scope)
+    reads.tryEmit(listOf(app))
+    delayed.beginWrite()
+    delayed.endWrite(true, setOf("one"))
+    delayed.beginWrite()
+    delayed.endWrite(false)
+    delayed.beginWrite()
+    delayed.endWrite(true, setOf("two"))
+    reads.tryEmit(listOf(app))
+    assertEquals(2, emitted.size)
+    assertEquals(mapOf("one" to 1L, "two" to 2L), emitted.last().replacements)
+    delayed.onFeedbackHandled(1)
+    delayed.beginWrite()
+    delayed.endWrite(true, setOf("one"))
+    reads.tryEmit(listOf(app))
+    assertEquals(mapOf("two" to 2L, "one" to 3L), emitted.last().replacements)
+    delayed.onFeedbackHandled(3)
+    delayed.beginWrite()
+    delayed.endWrite(false)
+    reads.tryEmit(listOf(app))
+    assertEquals(emptyMap<String, Long>(), delayed.latest?.replacements)
   }
 
   @Test

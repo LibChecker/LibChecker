@@ -15,8 +15,9 @@ internal sealed interface AppListUiState {
     val items: List<LCItem>,
     val backingPackageNames: Set<String>,
     val rows: AppListRenderState,
-    val preparedCount: Int
+    val preparedCount: Int,
+    val replacements: Map<String, Long> = emptyMap()
   ) : AppListUiState {
-    fun completed(rows: AppListRenderState) = Content(generation, revision, items, backingPackageNames, rows, items.size)
+    fun completed(rows: AppListRenderState) = Content(generation, revision, items, backingPackageNames, rows, items.size, replacements)
   }
 }

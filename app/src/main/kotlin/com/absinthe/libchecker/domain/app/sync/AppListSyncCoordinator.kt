@@ -45,6 +45,7 @@ internal class AppListSyncCoordinator(
   private val snapshots = AppListSnapshots(items, viewModelScope)
   val displayItemsFlow = snapshots.displayItems
   val latestSnapshot get() = snapshots.latest
+  fun onFeedbackHandled(revision: Long) = snapshots.onFeedbackHandled(revision)
   fun currentAppItem(row: LCItem) = snapshots.currentItem(row)
 
   private val queue = AppListChangeRequestQueue()
@@ -180,6 +181,7 @@ internal class AppListSyncCoordinator(
     changeJob?.cancel()
     changeJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
       var changed = false
+      val replacements = mutableSetOf<String>()
       try {
         runCatching {
           writer.withLock {
@@ -187,7 +189,12 @@ internal class AppListSyncCoordinator(
             refreshing.value = true
             for (input in queue.buildSyncRequests(request)) {
               val result = withContext(io) {
-                sync(input).also { if (it == SyncAppListChangesUseCase.Result.Changed) changed = true }
+                sync(input).also {
+                  if (it is SyncAppListChangesUseCase.Result.Changed) {
+                    changed = true
+                    replacements += it.replacements
+                  }
+                }
               }
               if (result == SyncAppListChangesUseCase.Result.Canceled) return@withLock
             }
@@ -204,7 +211,7 @@ internal class AppListSyncCoordinator(
           }
         }
       } finally {
-        snapshots.endWrite(changed)
+        snapshots.endWrite(changed, replacements)
         if (isActive && queue.isCurrent(request)) {
           manualRefreshStart?.let { delay(450L - it.elapsedNow().inWholeMilliseconds) }
           if (queue.isCurrent(request)) {

@@ -51,7 +51,7 @@ class AppListSyncCoordinatorTest {
 
   private fun coordinator(
     initialize: suspend ((Int) -> Unit) -> Boolean = { true },
-    sync: suspend (Request) -> Result = { Result.Changed }
+    sync: suspend (Request) -> Result = { Result.Changed() }
   ) = AppListSyncCoordinator(
     items = rows,
     changes = changes,
@@ -223,7 +223,7 @@ class AppListSyncCoordinatorTest {
       },
       sync = {
         rows.value = listOf(app.copy(label = "Final"))
-        Result.Changed
+        Result.Changed()
       }
     )
     val notifications = mutableListOf<List<PackageChangeState>>()
@@ -259,7 +259,7 @@ class AppListSyncCoordinatorTest {
       } else if (request is Request.ApplyPackageChanges) {
         rows.value = listOf(app.copy(label = "Current"))
       }
-      Result.Changed
+      Result.Changed()
     }
     coordinator.requestChange()
     changes.emit(listOf(PackageChangeState.Added("one")))
