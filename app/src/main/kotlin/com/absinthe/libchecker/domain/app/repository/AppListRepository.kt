@@ -16,17 +16,13 @@ interface AppListRepository {
 
   suspend fun getUninitializedFeaturePackageNames(): List<String>
 
-  suspend fun clearItems()
+  suspend fun replaceItems(items: List<LCItem>)
 
   suspend fun upsertItem(item: LCItem)
 
-  suspend fun insertItems(items: List<LCItem>)
-
-  suspend fun updateItems(items: List<LCItem>)
+  suspend fun applyFullRefresh(added: List<LCItem>, removed: List<String>, updated: List<LCItem>)
 
   suspend fun updateFeatures(updates: List<FeatureUpdate>)
 
   suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>)
-
-  suspend fun deleteItemsByPackageNames(packageNames: List<String>)
 }

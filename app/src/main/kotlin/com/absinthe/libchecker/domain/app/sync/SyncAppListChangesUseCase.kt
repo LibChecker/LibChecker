@@ -62,7 +62,6 @@ class SyncAppListChangesUseCase(
   private suspend fun refreshAll(currentItems: List<LCItem>): Result {
     val dbItemMap = currentItems.associateBy { it.packageName }
     var applications = installedAppRepository.getApplicationMap(true)
-    var changed = false
 
     /*
      * The application list returned with a probability only contains system applications.
@@ -80,7 +79,7 @@ class SyncAppListChangesUseCase(
 
       runCatching {
         toInsert.add(appListItemFactory.create(packageInfo, true))
-      }.onFailure { e ->
+      }.getOrElseRecoverable { e ->
         Timber.e(e, "requestChange: ${packageInfo.packageName}")
       }
     }
@@ -101,25 +100,15 @@ class SyncAppListChangesUseCase(
 
       runCatching {
         toUpdate.add(appListItemFactory.create(packageInfo, true))
-      }.onFailure { e ->
+      }.getOrElseRecoverable { e ->
         Timber.e(e, "requestChange: ${packageInfo.packageName}")
       }
     }
 
-    if (toInsert.isNotEmpty()) {
-      appListRepository.insertItems(toInsert)
-      changed = true
-    }
-    if (toDelete.isNotEmpty()) {
-      appListRepository.deleteItemsByPackageNames(toDelete)
-      changed = true
-    }
-    if (toUpdate.isNotEmpty()) {
-      appListRepository.updateItems(toUpdate)
-      changed = true
-    }
-
-    return if (changed) Result.Changed else Result.NoChanges
+    if (!currentCoroutineContext().isActive) return Result.Canceled
+    if (toInsert.isEmpty() && toDelete.isEmpty() && toUpdate.isEmpty()) return Result.NoChanges
+    appListRepository.applyFullRefresh(toInsert, toDelete, toUpdate)
+    return Result.Changed
   }
 
   private fun hasLargeApplicationDiff(

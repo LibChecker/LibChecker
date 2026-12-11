@@ -26,20 +26,16 @@ class LocalAppListRepository(
     return dao.getUninitializedFeaturePackageNames()
   }
 
-  override suspend fun clearItems() {
-    dao.deleteAllItems()
+  override suspend fun replaceItems(items: List<LCItem>) {
+    dao.replaceItems(items)
   }
 
   override suspend fun upsertItem(item: LCItem) {
     dao.upsert(item)
   }
 
-  override suspend fun insertItems(items: List<LCItem>) {
-    dao.insert(items)
-  }
-
-  override suspend fun updateItems(items: List<LCItem>) {
-    dao.updateLCItems(items)
+  override suspend fun applyFullRefresh(added: List<LCItem>, removed: List<String>, updated: List<LCItem>) {
+    dao.applyFullRefresh(added, removed, updated)
   }
 
   override suspend fun updateFeatures(updates: List<FeatureUpdate>) {
@@ -48,9 +44,5 @@ class LocalAppListRepository(
 
   override suspend fun applyPackageChanges(items: List<LCItem>, removed: List<String>) {
     dao.applyPackageChanges(items, removed)
-  }
-
-  override suspend fun deleteItemsByPackageNames(packageNames: List<String>) {
-    dao.deleteLCItemsByPackageNames(packageNames)
   }
 }
