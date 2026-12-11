@@ -48,6 +48,7 @@ COMMON = (
     "database.SnapshotRepositoryInstrumentedTest#historyPageUsesTimestampIndexAndStaysConsistentDuringReplacement",
     "database.SnapshotIndexMigrationInstrumentedTest",
     "data.statistics.ChartManifestReadInstrumentedTest",
+    "data.statistics.CachedAndroidDistributionRepositoryInstrumentedTest",
     "data.app.insight.RulesDocumentFallbackTest",
     "domain.app.detail.insight.LibraryInsightSessionInstrumentedTest",
     "domain.app.detail.insight.LibraryInsightOpenMeasurementTest",
