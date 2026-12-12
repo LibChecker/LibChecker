@@ -94,7 +94,7 @@ class DetailContentResolver(
       return@traceDetailSuspendSection emptyList()
     }
 
-    val metadata = nativeReader.getNativeMetadata(packageInfo, apkPreviewInfo, isApkPreview, onIncomplete)
+    val metadata = nativeReader.getNativeMetadata(source, apkPreviewInfo, onIncomplete)
     val nativeLibNames = resolvedItems.map { it.name }
     val rulesByNativeLibName = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_RULE_MATCH) {
       ruleCatalog.getNativeRules(nativeLibNames, source, onIncomplete)
@@ -133,23 +133,23 @@ class DetailContentResolver(
     isApk: Boolean,
     unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   ): AppDetailComponentChips {
-    return componentReader.getComponents(packageInfo, isApk, unresolvedFlags).toChips(
-      packageName = packageInfo.packageName,
-      useIntentFilterRules = true
+    return matchComponents(
+      componentReader.getComponents(packageInfo, isApk, unresolvedFlags),
+      packageInfo.packageName
     )
   }
 
-  suspend fun getComponentChips(previewInfo: ApkPreviewInfo): AppDetailComponentChips {
-    return componentReader.getComponents(previewInfo).toChips(
-      packageName = previewInfo.packageName,
-      useIntentFilterRules = false
-    )
+  internal suspend fun readComponents(
+    source: AnalysisSource,
+    preview: ApkPreviewInfo?,
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>,
+    previous: AppDetailComponents?
+  ): AppDetailComponents = when (source) {
+    is AnalysisSource.Preview -> componentReader.getComponents(requireNotNull(preview))
+    else -> componentReader.getComponents(source.info, source is AnalysisSource.Archive, unresolvedFlags, previous)
   }
 
-  private suspend fun AppDetailComponents.toChips(
-    packageName: String,
-    useIntentFilterRules: Boolean
-  ): AppDetailComponentChips = coroutineScope {
+  internal suspend fun matchComponents(components: AppDetailComponents, packageName: String): AppDetailComponentChips = coroutineScope {
     val ruleCache = ConcurrentHashMap<String, RuleBox>()
 
     suspend fun getRuleCached(name: String, @LibType type: Int, regex: Boolean): Rule? {
@@ -166,20 +166,15 @@ class DetailContentResolver(
       } else {
         null
       }
-      if (rule == null && useIntentFilterRules) {
+      if (rule == null && !components.actionsByClassName.isNullOrEmpty()) {
         val fullComponentName = if (componentName.startsWith(".")) {
           packageName + componentName
         } else {
           componentName
         }
-        intentFiltersByClassName[fullComponentName]?.let { filters ->
-          for (filter in filters) {
-            for (action in filter.actions) {
-              rule = getRuleCached(action, ACTION_IN_RULES, false)
-              if (rule != null) break
-            }
-            if (rule != null) break
-          }
+        for (action in components.actionsByClassName[fullComponentName].orEmpty()) {
+          rule = getRuleCached(action, ACTION_IN_RULES, false)
+          if (rule != null) break
         }
       }
 
@@ -199,6 +194,10 @@ class DetailContentResolver(
       )
     }
 
+    val services = components.services.orEmpty()
+    val activities = components.activities.orEmpty()
+    val receivers = components.receivers.orEmpty()
+    val providers = components.providers.orEmpty()
     val servicesDeferred = async { services.map { it.toChip(SERVICE) } }
     val activitiesDeferred = async { activities.map { it.toChip(ACTIVITY) } }
     val receiversDeferred = async { receivers.map { it.toChip(RECEIVER) } }
@@ -249,29 +248,22 @@ class DetailContentResolver(
       .toList()
   }
 
-  suspend fun getDexChips(
-    packageInfo: PackageInfo,
-    sortBySizeMode: Boolean
-  ): List<LibStringItemChip> {
-    Timber.d("getDexChipList")
-    val items = runCatching {
+  internal fun readDex(packageInfo: PackageInfo): Collection<LibStringItem> {
+    return runCatching {
       DexArchiveScanner.getDexList(packageInfo)
     }.onFailure {
       Timber.e(it)
     }.getOrDefault(emptyList())
-    if (items.isEmpty()) {
-      return emptyList()
-    }
+  }
 
-    val chipList = items.mapTo(ArrayList(items.size)) {
-      LibStringItemChip(it, ruleCatalog.getRule(it.name, DEX, true))
+  internal suspend fun matchLibraries(
+    items: Collection<LibStringItem>,
+    @LibType type: Int
+  ): List<LibStringItemChip> {
+    require(type == DEX || type == STATIC)
+    return items.map {
+      LibStringItemChip(it, ruleCatalog.getRule(it.name, type, type == DEX))
     }
-    if (sortBySizeMode) {
-      chipList.sortByDescending { it.item.name }
-    } else {
-      chipList.sortWith { a, b -> (b.rule != null).compareTo(a.rule != null) }
-    }
-    return chipList
   }
 
   fun getMetadataChips(
@@ -396,39 +388,9 @@ class DetailContentResolver(
     }.onFailure { Timber.e(it) }.getOrDefault(AppDetailSignatures(emptyList(), verificationUnavailable = true))
   }
 
-  suspend fun getStaticLibraryChips(
-    packageInfo: PackageInfo,
-    sortBySizeMode: Boolean
-  ): List<LibStringItemChip> {
-    val items = runCatching { PackageUtils.getStaticLibs(packageInfo) }.getOrDefault(emptyList())
-    if (items.isEmpty()) {
-      return emptyList()
-    }
-
-    val chipList = items.mapTo(ArrayList(items.size)) {
-      LibStringItemChip(it, ruleCatalog.getRule(it.name, STATIC, false))
-    }
-    if (sortBySizeMode) {
-      chipList.sortByDescending { it.item.name }
-    } else {
-      chipList.sortWith { a, b -> (b.rule != null).compareTo(a.rule != null) }
-    }
-    return chipList
-  }
-
-  suspend fun getStaticLibraryTabItems(
-    packageInfo: PackageInfo,
-    packageName: String,
-    sortBySizeMode: Boolean
-  ): List<LibStringItemChip> = withContext(Dispatchers.IO) {
-    val sharedLibraryFiles = packageInfo.applicationInfo?.sharedLibraryFiles
-    if (sharedLibraryFiles?.isNotEmpty() != true) {
-      return@withContext emptyList()
-    }
-
-    val installedPackageInfo = installedAppRepository.getPackageInfo(packageName)
-      ?: return@withContext emptyList()
-    getStaticLibraryChips(installedPackageInfo, sortBySizeMode)
+  internal fun readStaticLibraries(packageInfo: PackageInfo): List<LibStringItem> {
+    if (packageInfo.applicationInfo?.sharedLibraryFiles.isNullOrEmpty()) return emptyList()
+    return PackageUtils.getStaticLibs(packageInfo)
   }
 
   private fun buildNativeLibraryItemDisplayData(

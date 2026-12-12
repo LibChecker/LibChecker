@@ -93,8 +93,7 @@ val appDetailModule = module {
   factory {
     DetailContentLoader(
       contentResolver = get(),
-      appDetailSettingsRepository = get(),
-      ruleCatalog = get()
+      appDetailSettingsRepository = get()
     )
   }
   factory {

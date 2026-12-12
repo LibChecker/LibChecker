@@ -1,16 +1,21 @@
 package com.absinthe.libchecker.utils.apk
 
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.appfunctions.toEvidence
-import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
+import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
-import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class AppFunctionReaderInstrumentedTest {
@@ -44,7 +49,8 @@ class AppFunctionReaderInstrumentedTest {
 
   @Test
   fun appFunctionEvidenceUsesStableName() {
-    assertEquals("app_function", VersionedFeature(Features.Ext.APP_FUNCTION).toEvidence().name)
+    val facts = PackageFeatureEvidence(0, appFunctions = listOf(AppFunctionInfo("sample.search")))
+    assertEquals(listOf("application", "app_function"), facts.toEvidence().map { it.name })
   }
 
   @Test
@@ -80,6 +86,21 @@ class AppFunctionReaderInstrumentedTest {
       assertThrows(xml, Exception::class.java) { AppFunctionReader.readFunctions(xml.toByteArray()) }
     }
     assertTrue(AppFunctionReader.readFunctions("<appfunctions/>".toByteArray()).isEmpty())
+  }
+
+  @Test
+  fun declarationsFromReadableMembersSurviveMissingBase() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val info = PackageInfo().apply {
+      packageName = context.packageName
+      applicationInfo = ApplicationInfo().apply {
+        sourceDir = "/data/local/tmp/missing-lc-base.apk"
+        splitSourceDirs = arrayOf(context.applicationInfo.sourceDir)
+      }
+    }
+    val koin = GlobalContext.get()
+    val facts = readPackageFeatures(AnalysisSource.Archive(info), koin.get(), koin.get())
+    assertTrue(facts.appFunctions.any { it.name == "findApps" })
   }
 
   @Test

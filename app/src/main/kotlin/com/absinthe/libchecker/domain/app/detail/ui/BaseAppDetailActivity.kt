@@ -53,7 +53,6 @@ import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import com.absinthe.libchecker.utils.showToast
 import java.io.File
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import org.koin.android.ext.android.inject
@@ -337,13 +336,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
         }
       }
     }
-    lifecycleScope.launch {
-      viewModel.activeRuleVersion.filterNotNull().collect { version ->
-        val ready = viewModel.analysisState.value as? DetailAnalysisState.Ready ?: return@collect
-        if (!viewModel.rendered || isFinishing || isDestroyed) return@collect
-        if (viewModel.renderedRuleVersion != version) onPackageInfoAvailable(ready.info, renderedExtra)
-      }
-    }
   }
 
   protected var attaching = false
@@ -514,16 +506,8 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     if (isShowingBundleMember) returnToBundle() else finish()
   }
 
-  private var renderedExtra: DetailExtraBean? = null
-
   protected fun onPackageInfoAvailable(packageInfo: PackageInfo, extraBean: DetailExtraBean?, changeMode: Boolean = false) {
-    renderedExtra = extraBean
-    val version = viewModel.activeRuleVersion.value
-    // A new catalog can also match previously unmarked entries. Rebuild from the same source.
-    val rulesChanged = viewModel.rendered && viewModel.renderedRuleVersion != version
-    if (rulesChanged) pendingTabState = currentPage()
-    viewModel.renderedRuleVersion = version
-    val reuse = viewModel.rendered && !changeMode && !rulesChanged
+    val reuse = viewModel.rendered && !changeMode
     val showHarmony = isHarmonyMode && !isShowingBundleMember
     tabController.reset()
     featureListController.reset()

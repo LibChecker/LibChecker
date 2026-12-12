@@ -190,6 +190,17 @@ object NativeLibraryAnalyzer {
     }
   }
 
+  /** Name-only queries need all ABI groups, not ELF headers or presentation metadata. */
+  internal fun sourceLibraryNames(
+    info: PackageInfo,
+    abi: Int,
+    checkCancelled: () -> Unit
+  ): Map<String, List<String>> {
+    if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) return emptyMap()
+    return getSourceLibs(info, parseElf = false, checkCancelled = checkCancelled)
+      .mapValues { (_, libraries) -> libraries.map { it.name } }
+  }
+
   /**
    * Get native libraries of an app from source path
    * @param packageInfo PackageInfo

@@ -18,6 +18,9 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsStat
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
+import com.absinthe.libchecker.domain.rules.RuleRevision
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +30,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -68,7 +70,7 @@ class DetailTabsStateHolder internal constructor(
   private var analysis: DetailAnalysisSession,
   private var loader: DetailContentLoader,
   private val filters: DetailFilterController,
-  private val ruleLanguage: Flow<String>
+  private val ruleSettings: RuleSettingsRepository
 ) {
   private val scope get() = analysis.scope
   private val pkg get() = analysis.packageState
@@ -111,6 +113,9 @@ class DetailTabsStateHolder internal constructor(
     // A recreated host attaches its views to the running analysis. Mode changes call reset first.
     if (observations?.isActive == true) return
     mutableState.update { it.copy(types = types, navigation = it.navigation.resolve(types, staticPending = true)) }
+    // Snapshot the revision before starting any reads. The first asynchronous emission
+    // can already be a different catalog, so dropping it unconditionally is unsafe.
+    var revision = RuleRevision(ruleSettings.preferredRuleLanguage, ruleSettings.activeRuleVersion.value)
     observations = scope.launch {
       // Start the shared read on selection, without waiting for the pager to resume the view.
       if (!harmony) {
@@ -119,14 +124,22 @@ class DetailTabsStateHolder internal constructor(
           ensureLoaded(Key.COMPONENTS)
         }
       }
-      launch { ruleLanguage.drop(1).collectLatest { loader.refreshRuleLabels() } }
       launch {
-        val present = combine(content.staticLibItems, loader.failures) { items, errors ->
+        ruleSettings.ruleChanges.collect { current ->
+          if (current != revision) {
+            revision = current
+            loader.refreshRules(scope)
+          }
+        }
+      }
+      launch {
+        combine(content.staticLibItems, loader.failures) { items, errors ->
           items?.isNotEmpty() ?: false.takeIf { Key.STATIC_LIBS in errors }
-        }.filterNotNull().first()
-        mutableState.update { current ->
-          val available = if (present) types.toMutableList().apply { add(STATIC_LIBRARY_POSITION.coerceAtMost(size), STATIC) } else types
-          current.copy(types = available, hasStatic = present, navigation = current.navigation.resolve(available, staticPending = false))
+        }.filterNotNull().distinctUntilChanged().collect { present ->
+          mutableState.update { current ->
+            val available = if (present) types.toMutableList().apply { add(STATIC_LIBRARY_POSITION.coerceAtMost(size), STATIC) } else types
+            current.copy(types = available, hasStatic = present, navigation = current.navigation.resolve(available, staticPending = false))
+          }
         }
       }
       launch {
@@ -150,7 +163,7 @@ class DetailTabsStateHolder internal constructor(
         }
       }
     }
-    loader.probeStatic(scope, pkg, packageName)
+    loader.probeStatic(scope, pkg)
     if (harmony) loader.initAbilities(scope, packageName)
     // Both ELF alignment and Live Update feed the header even when another page opens first.
     loader.initSoAnalysisData(scope, features, pkg)
@@ -270,7 +283,7 @@ class DetailTabsStateHolder internal constructor(
       Key.METADATA -> loader.initMetaDataData(scope, pkg)
       Key.DEX -> loader.initDexData(scope, pkg)
       Key.SIGNATURES -> loader.initSignatures(scope, pkg)
-      Key.COMPONENTS -> if (pkg.isApkPreview) loader.initComponentsDataInPreview(scope, pkg) else loader.initComponentsData(scope, pkg)
+      Key.COMPONENTS -> loader.initComponentsData(scope, pkg)
       else -> Unit // Static, permissions and Harmony are session loads.
     }
   }

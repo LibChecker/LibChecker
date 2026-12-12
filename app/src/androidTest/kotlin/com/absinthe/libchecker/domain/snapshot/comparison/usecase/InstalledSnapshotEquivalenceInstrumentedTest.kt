@@ -9,10 +9,12 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.data.snapshot.AndroidSnapshotItemFactory
+import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SNAPSHOT_COMPONENT_FLAGS
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.readSnapshotFields
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
@@ -49,12 +51,13 @@ class InstalledSnapshotEquivalenceInstrumentedTest {
     val compare = CompareSnapshotWithInstalledAppsUseCase(context.packageManager, inventory, factory, CompareSnapshotItemsUseCase(), GlobalContext.get().get()) {
       snapshotResourceConfiguration(context.resources.configuration)
     }
-    val first = compare(1, emptyList(), emptyList(), emptyList()) {}
+    val plan = compare.prepare(emptyMap(), emptyList())
+    val first = checkNotNull(compare(1, plan, emptyList(), emptyList()) {})
     assertEquals(1, first.rows.size)
     assertTrue(first.pending.isEmpty())
-    val retry = compare(1, emptyList(), emptyList(), first.pending) {}
+    val retry = checkNotNull(compare(1, plan, emptyList(), first.pending) {})
     assertEquals(1, retry.pending.size)
-    assertEquals(retry.rows, compare(1, emptyList(), emptyList(), retry.pending) {}.rows)
+    assertEquals(retry.rows, compare(1, plan, emptyList(), retry.pending) {}?.rows)
     assertEquals(2, reads)
   }
 
@@ -128,8 +131,10 @@ class InstalledSnapshotEquivalenceInstrumentedTest {
     val live = CompareSnapshotWithInstalledAppsUseCase(pm, frozenInventory, factory, compare, GlobalContext.get().get()) {
       snapshotResourceConfiguration(InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration)
     }
-    val uncached = live(timestamp, baseline.values.toList(), tracking, emptyList()) {}
-    val reused = live(timestamp, baseline.values.toList(), tracking, uncached.pending) {}
+    val plan = live.prepare(baseline.mapValues { it.value.comparisonKey() }, tracking)
+    val previousRows = plan.baseline.keys.map(baseline::getValue)
+    val uncached = checkNotNull(live(timestamp, plan, previousRows, emptyList()) {})
+    val reused = checkNotNull(live(timestamp, plan, previousRows, uncached.pending) {})
     assertTrue("Uncached rows or order changed", expectedRows == uncached.rows)
     assertTrue("Reused rows or order changed", expectedRows == reused.rows)
     InstrumentationRegistry.getInstrumentation().sendStatus(
@@ -156,3 +161,5 @@ class InstalledSnapshotEquivalenceInstrumentedTest {
     }
   }
 }
+
+internal fun SnapshotItem.comparisonKey() = SnapshotComparisonKey(id?.toLong() ?: 0, packageName, versionCode, lastUpdatedTime, isArchived, packageSize)

@@ -1,8 +1,11 @@
 package com.absinthe.libchecker.domain.app.detail.presentation.content
 
+import com.absinthe.libchecker.annotation.DEX
+import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.database.entity.Features
-import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponents
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState
@@ -12,7 +15,6 @@ import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_INIT_
 import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
-import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.UiUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
@@ -21,23 +23,21 @@ import timber.log.Timber
 
 class DetailContentLoader(
   private val contentResolver: DetailContentResolver,
-  private val appDetailSettingsRepository: AppDetailSettingsRepository,
-  private val ruleCatalog: RuleCatalog
+  private val appDetailSettingsRepository: AppDetailSettingsRepository
 ) {
-  val contentState = DetailContentState(ruleCatalog)
+  val contentState = DetailContentState()
   private val loadJobsState = DetailLoadJobsState { _, error -> Timber.e(error) }
   val failures = loadJobsState.failures
 
-  suspend fun refreshRuleLabels() {
-    // Finish loads started under the old preference before replacing their prepared labels.
-    loadJobsState.awaitCurrentLoads()
-    contentState.refreshRuleLabels()
+  internal fun refreshRules(scope: CoroutineScope) {
+    contentState.invalidateNativeRules()
+    loadJobsState.refreshRules(scope)
   }
 
   internal fun replace(): DetailContentLoader {
     loadJobsState.cancelAll()
     // A cancelled blocking reader can still populate its own resolver cache before returning.
-    return DetailContentLoader(contentResolver.fresh(), appDetailSettingsRepository, ruleCatalog)
+    return DetailContentLoader(contentResolver.fresh(), appDetailSettingsRepository)
   }
 
   fun initSoAnalysisData(
@@ -79,42 +79,50 @@ class DetailContentLoader(
     packageState: DetailPackageState,
     tab: String
   ) {
-    val packageInfo = packageState.packageInfo
     val apkPreviewInfo = packageState.apkPreviewInfo
-    val source = when {
-      packageState.isApkPreview -> AnalysisSource.Preview(packageInfo)
-      packageState.isApk -> AnalysisSource.Archive(packageInfo)
-      else -> AnalysisSource.Installed(packageInfo)
-    }
+    val source = packageState.analysisSource()
     val sortBySizeMode = isSortBySizeMode()
     val key = DetailLoadJobsState.Key.NATIVE_CHIPS
     loadJobsState.cancel(key)
-    contentState.nativeLibItems.value = contentState.cachedNativeLibItems(tab, sortBySizeMode)
-    contentState.nativeLibItemsFor(tab)?.let {
-      var complete = true
-      loadJobsState.launchIfNeeded(key, scope, contentState.nativeLibItems.value != null, load = {
-        contentResolver.buildChipList(
+    val cached = contentState.cachedNativeLibItems(tab, sortBySizeMode)
+    contentState.nativeLibItems.value = cached
+    val originals = contentState.nativeLibItemsFor(tab) ?: return
+    var resolved = cached
+    loadJobsState.matchRules(
+      key = key,
+      scope = scope,
+      hasData = cached != null,
+      match = {
+        // Reuse resolved ELF data, not the old rule. Validation still needs all
+        // names for this ABI and the exact installed/archive/preview source.
+        var complete = true
+        val items = contentResolver.buildChipList(
           source = source,
           apkPreviewInfo = apkPreviewInfo,
           tab = tab,
-          items = it,
+          items = resolved?.map { it.item } ?: originals,
           sortBySize = sortBySizeMode,
           onIncomplete = { complete = false }
         )
-      }) { items ->
-        if (complete) contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
-        contentState.nativeLibItems.emit(items)
+        items to complete
       }
+    ) { (items, complete) ->
+      resolved = items.takeIf { complete }
+      if (complete) {
+        contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
+      }
+      contentState.nativeLibItems.emit(items)
     }
   }
 
-  fun probeStatic(scope: CoroutineScope, packageState: DetailPackageState, packageName: String) {
+  fun probeStatic(scope: CoroutineScope, packageState: DetailPackageState) {
     val packageInfo = packageState.packageInfo
-    loadJobsState.launchIfNeeded(
+    loadJobsState.readAndMatch(
       key = DetailLoadJobsState.Key.STATIC_LIBS,
       scope = scope,
       hasData = contentState.staticLibItems.value != null,
-      load = { contentResolver.getStaticLibraryTabItems(packageInfo, packageName, isSortBySizeMode()) },
+      read = { _: Collection<LibStringItem>? -> contentResolver.readStaticLibraries(packageInfo) },
+      match = { contentResolver.matchLibraries(it, STATIC) },
       publish = contentState.staticLibItems::emit
     )
   }
@@ -175,17 +183,12 @@ class DetailContentLoader(
     packageState: DetailPackageState
   ) {
     val packageInfo = packageState.packageInfo
-    val sortBySizeMode = isSortBySizeMode()
-    loadJobsState.launchIfNeeded(
+    loadJobsState.readAndMatch(
       key = DetailLoadJobsState.Key.DEX,
       scope = scope,
       hasData = contentState.dexLibItems.value != null,
-      load = {
-        contentResolver.getDexChips(
-          packageInfo = packageInfo,
-          sortBySizeMode = sortBySizeMode
-        )
-      },
+      read = { _: Collection<LibStringItem>? -> contentResolver.readDex(packageInfo) },
+      match = { contentResolver.matchLibraries(it, DEX) },
       publish = contentState.dexLibItems::emit
     )
   }
@@ -211,37 +214,24 @@ class DetailContentLoader(
     scope: CoroutineScope,
     packageState: DetailPackageState
   ) {
-    val packageInfo = packageState.packageInfo
-    val isApk = packageState.isApk
+    val source = packageState.analysisSource()
+    val preview = packageState.apkPreviewInfo
     val unresolvedComponentFlags = packageState.unresolvedComponentFlags
-    loadJobsState.launchIfNeeded(
+    val packageName = packageState.packageName()
+    loadJobsState.readAndMatch(
       key = DetailLoadJobsState.Key.COMPONENTS,
       scope = scope,
       hasData = contentState.hasComponentsData(),
-      load = {
-        contentResolver.getComponentChips(
-          packageInfo,
-          isApk,
-          unresolvedComponentFlags
-        )
-      }
+      read = { previous: AppDetailComponents? -> contentResolver.readComponents(source, preview, unresolvedComponentFlags, previous) },
+      complete = { it.complete },
+      match = { contentResolver.matchComponents(it, packageName) }
     ) { components ->
-      contentState.emitComponents(components) { UiUtils.getRandomColor() }
+      if (preview == null) {
+        contentState.emitComponents(components) { UiUtils.getRandomColor() }
+      } else {
+        contentState.emitComponentItems(components)
+      }
     }
-  }
-
-  fun initComponentsDataInPreview(
-    scope: CoroutineScope,
-    packageState: DetailPackageState
-  ) {
-    val previewInfo = packageState.apkPreviewInfo ?: return
-    loadJobsState.launchIfNeeded(
-      key = DetailLoadJobsState.Key.COMPONENTS,
-      scope = scope,
-      hasData = contentState.hasComponentsData(),
-      load = { contentResolver.getComponentChips(previewInfo) },
-      publish = contentState::emitComponentItems
-    )
   }
 
   fun initAbilities(

@@ -1,17 +1,28 @@
 package com.absinthe.libchecker.database
 
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.os.SystemClock
 import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
+import com.absinthe.libchecker.domain.snapshot.SnapshotRead
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
+import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.extensions.getPackageSize
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -19,10 +30,156 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class HistoricalSnapshotComparisonInstrumentedTest {
   private val compareLists = CompareSnapshotListsUseCase(CompareSnapshotItemsUseCase())
+
+  @Test
+  fun liveComparisonReadsOnlyCandidateRowsAndCacheBodies() = withRoom { database ->
+    val dao = database.lcDao()
+    val packages = 2_000
+    val size = installedSize()
+    val activities = (1..24).joinToString(prefix = "[", postfix = "]") { "\"example.Component$it\"" }
+    val baseline = (0 until packages).map { row("test.app$it", 1).copy(packageSize = size, activities = activities) }
+    dao.insertSnapshots(baseline)
+    // Even a populated, unrelated cache must not force every JSON body into memory.
+    val compareItems = CompareSnapshotItemsUseCase()
+    val cache = baseline.associate { item ->
+      val diff = requireNotNull(compareItems(item, item.copy(versionCode = 2), emptySet()))
+      item.packageName to SnapshotDiffStoringItem(item.packageName, 1, false, requireNotNull(JsonUtil.toJson(diff)), "stale")
+    }
+    dao.insertSnapshotDiffs(cache.values.toList())
+    val allRows = dao.getSnapshots(1)
+    assertEquals(packages, allRows.size)
+    for (changed in listOf(0, 20, packages)) {
+      val current = baseline.mapIndexed { index, item ->
+        if (index < changed) item.copy(versionCode = 2, services = "[\"new\"]") else item
+      }.associateBy { it.packageName }
+      val counted = CountingDao(dao)
+      val expected = allRows.mapNotNull { previous ->
+        val installed = current.getValue(previous.packageName)
+        if (previous.versionCode == installed.versionCode) null else compareItems(previous, installed, emptySet())
+      }
+      val rows = compareLive(counted, current)
+      assertEquals(changed, rows.size)
+      assertEquals(expected, rows)
+      assertEquals(changed, counted.fullRows)
+      assertEquals(changed, counted.cacheRows)
+      measureLiveRoomReads(database, allRows, cache, expected.map { it.packageName })
+    }
+  }
+
+  // Isolate Room input materialization from the synthetic inventory and APK reads.
+  // Both paths know the same candidate names. Include the key projection, filtering
+  // and wide-row probes in the optimized time, but not assertions or logging.
+  private suspend fun measureLiveRoomReads(
+    database: LCDatabase,
+    allRows: List<SnapshotItem>,
+    cache: Map<String, SnapshotDiffStoringItem>,
+    names: List<String>
+  ) {
+    val candidates = names.toSet()
+    val candidateRows = allRows.filter { it.packageName in candidates }
+    val candidateCache = cache.filterKeys { it in candidates }
+    suspend fun sample(optimized: Boolean, pair: Int) {
+      val counted = CountingDao(database.lcDao())
+      val repository = LocalSnapshotRepository(counted)
+      val start = SystemClock.elapsedRealtimeNanos()
+      val rows = if (optimized) {
+        val keys = repository.getComparisonKeys(1)
+        repository.getComparisonDetails(1, keys.filterKeys { it in candidates }, keys.size)
+      } else {
+        repository.getSnapshots(1)
+      }
+      val bodies = if (optimized) repository.getSnapshotDiffs(names) else counted.getAllSnapshotDiffs()
+      val wallUs = (SystemClock.elapsedRealtimeNanos() - start) / 1_000
+      assertEquals(if (optimized) candidateRows else allRows, rows)
+      assertEquals(if (optimized) candidateCache else cache, bodies.associateBy { it.packageName })
+      assertEquals(rows.size, counted.fullRows)
+      assertEquals(rows.size, bodies.size)
+      if (pair == 0) return
+      val path = if (optimized) "optimized" else "baseline"
+      val line = "LCBench scenario=live_snapshot_room packages=${allRows.size} changed=${names.size} pair=$pair path=$path " +
+        "wallUs=$wallUs fullRows=${counted.fullRows} cacheRows=${bodies.size}"
+      InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "$line\n") })
+    }
+    sample(false, 0)
+    sample(true, 0)
+    for (pair in 1..6) {
+      sample(pair % 2 == 0, pair)
+      sample(pair % 2 != 0, pair)
+    }
+  }
+
+  @Test
+  fun liveComparisonPreservesWideFallbackLastDuplicateTrackingAndOrder() = withDatabase { dao ->
+    val size = installedSize()
+    fun app(name: String) = row(name, 1).copy(packageSize = size)
+    dao.insertSnapshots(
+      listOf(
+        app("removed"),
+        app("duplicate"),
+        app("duplicate").copy(versionCode = 3),
+        app("archived").copy(isArchived = true),
+        app("resized").copy(packageSize = size + 1),
+        app("updated").copy(lastUpdatedTime = 0),
+        app("tracked"),
+        app("stable").copy(services = "[\"" + "s".repeat(96 * 1024) + "\"]")
+      )
+    )
+    dao.insert(TrackItem("tracked"))
+    val current = listOf("updated", "new.z", "tracked", "stable", "resized", "new.a", "duplicate", "archived")
+      .associateWith(::app)
+    val wideId = dao.getComparisonKeys(1).single { it.packageName == "stable" }.id
+    for (failWindow in listOf(false, true)) {
+      val window = object : LCDao by dao {
+        override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+          if (failWindow) throw SQLiteBlobTooBigException()
+          return dao.getSnapshots(timestamp)
+        }
+
+        override suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem> {
+          if (failWindow && wideId in ids) throw SQLiteBlobTooBigException()
+          return dao.getSnapshotsByIds(ids)
+        }
+      }
+      val original = LocalSnapshotRepository(window).getSnapshots(1).associateBy { it.packageName }
+      val compareItems = CompareSnapshotItemsUseCase()
+      val expected = listOf("removed", "new.z", "new.a", "archived", "duplicate", "resized", "tracked", "updated")
+        .map { compareItems(original[it], current[it], setOf("tracked")) }
+      val rows = compareLive(window, current)
+      assertEquals(expected, rows)
+      assertEquals(3L, rows.single { it.packageName == "duplicate" }.versionCodeDiff.old)
+    }
+  }
+
+  private fun installedSize() = PackageInfo().apply {
+    applicationInfo = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo
+  }.getPackageSize(true)
+
+  private suspend fun compareLive(dao: LCDao, current: Map<String, SnapshotItem>): List<SnapshotDiffItem> {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val inventory = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+      override fun getApplicationMap(forceUpdate: Boolean) = current.mapValues { (name, item) ->
+        PackageInfo().apply {
+          packageName = name
+          applicationInfo = context.applicationInfo
+          @Suppress("DEPRECATION")
+          versionCode = item.versionCode.toInt()
+          lastUpdateTime = item.lastUpdatedTime
+        }
+      }
+    }
+    val factory = object : SnapshotItemFactory {
+      override fun create(packageManager: PackageManager, packageInfo: PackageInfo) = SnapshotRead(current.getValue(packageInfo.packageName))
+    }
+    val repository = LocalSnapshotRepository(dao)
+    val live = CompareSnapshotWithInstalledAppsUseCase(context.packageManager, inventory, factory, CompareSnapshotItemsUseCase(), ProtoSnapshotArchiveCodec()) { byteArrayOf() }
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, compareLists), live)
+    return requireNotNull(compare(1) {})
+  }
 
   @Test
   fun comparesTwoThousandPackagesAtThreeChangeDensities() = withDatabase { dao ->
@@ -166,6 +323,9 @@ class HistoricalSnapshotComparisonInstrumentedTest {
 
   private class CountingDao(private val dao: LCDao) : LCDao by dao {
     var fullRows = 0
+    var cacheRows = 0
+
+    override suspend fun getSnapshotDiffs(names: List<String>) = dao.getSnapshotDiffs(names).also { cacheRows += it.size }
 
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = dao.getSnapshots(timestamp).also { fullRows += it.size }
 
@@ -208,11 +368,13 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     permissions = "[]", metadata = "[]", packageSize = 1024, compileSdk = 34, minSdk = 24
   )
 
-  private fun withDatabase(block: suspend (LCDao) -> Unit) = runBlocking {
+  private fun withDatabase(block: suspend (LCDao) -> Unit) = withRoom { block(it.lcDao()) }
+
+  private fun withRoom(block: suspend (LCDatabase) -> Unit) = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
     try {
-      block(database.lcDao())
+      block(database)
     } finally {
       database.close()
     }

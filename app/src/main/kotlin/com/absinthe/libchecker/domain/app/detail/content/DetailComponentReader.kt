@@ -12,43 +12,52 @@ import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.ParsedIntentFilter
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import timber.log.Timber
 
 internal class DetailComponentReader(private val installedAppRepository: InstalledAppRepository) {
   suspend fun getComponents(
     packageInfo: PackageInfo,
     isApk: Boolean,
-    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
+    unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>,
+    previous: AppDetailComponents? = null
   ): AppDetailComponents = coroutineScope {
-    val intentFiltersDeferred = async(Dispatchers.IO) {
-      packageInfo.applicationInfo?.sourceDir
-        ?.let { sourceDir ->
-          IntentFilterUtils.parseComponentsFromApk(sourceDir)
-            .associateBy(
-              keySelector = { it.className },
-              valueTransform = { it.intentFilters }
-            )
-        }
-        .orEmpty()
+    val actionsDeferred = async(Dispatchers.IO) {
+      previous?.actionsByClassName?.let { return@async it }
+      val path = packageInfo.applicationInfo?.sourceDir ?: return@async null
+      var complete = true
+      IntentFilterUtils.readComponents(listOf(path), currentCoroutineContext()::ensureActive, { complete = false })
+        .filter { it.intentFilters.isNotEmpty() }
+        .associateBy(
+          keySelector = { it.className },
+          valueTransform = { it.actions.toList() }
+        ).takeIf { complete }
     }
 
     // Each group performs independent per-component Binder reads. Keep the four narrow queries.
-    fun read(type: Int) = async(Dispatchers.IO) { packageInfo.getComponents(isApk, type, unresolvedFlags) }
-    val services = read(SERVICE)
-    val activities = read(ACTIVITY)
-    val receivers = read(RECEIVER)
-    val providers = read(PROVIDER)
+    fun read(type: Int, cached: List<StatefulComponent>?) = async(Dispatchers.IO) {
+      cached ?: runCatching { packageInfo.getComponents(isApk, type, unresolvedFlags) }.getOrElseRecoverable {
+        Timber.w(it)
+        null
+      }
+    }
+    val services = read(SERVICE, previous?.services)
+    val activities = read(ACTIVITY, previous?.activities)
+    val receivers = read(RECEIVER, previous?.receivers)
+    val providers = read(PROVIDER, previous?.providers)
 
     AppDetailComponents(
       services = services.await(),
       activities = activities.await(),
       receivers = receivers.await(),
       providers = providers.await(),
-      intentFiltersByClassName = intentFiltersDeferred.await()
+      actionsByClassName = actionsDeferred.await()
     )
   }
 
@@ -65,15 +74,15 @@ internal class DetailComponentReader(private val installedAppRepository: Install
     isApk: Boolean,
     @LibType type: Int,
     unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>
-  ): List<StatefulComponent> {
+  ): List<StatefulComponent>? {
     val components = componentInfoList(type)
     val source = if (components?.isNotEmpty() == true || isApk) {
       components
     } else {
       // Do not combine component flags here: huge apps can exceed Binder's
       // transaction limit when a single PackageInfo carries every component.
-      installedAppRepository.getPackageInfo(packageName, PackageUtils.getComponentPackageInfoFlag(type))
-        ?.componentInfoList(type)
+      val info = installedAppRepository.getPackageInfo(packageName, PackageUtils.getComponentPackageInfoFlag(type)) ?: return null
+      info.componentInfoList(type)
     }
 
     return PackageUtils.getComponentList(
@@ -96,10 +105,13 @@ internal class DetailComponentReader(private val installedAppRepository: Install
   }
 }
 
+// Null means unavailable, not empty. Keep the other groups when a later read retries it.
 data class AppDetailComponents(
-  val services: List<StatefulComponent>,
-  val activities: List<StatefulComponent>,
-  val receivers: List<StatefulComponent>,
-  val providers: List<StatefulComponent>,
-  val intentFiltersByClassName: Map<String, List<ParsedIntentFilter>> = emptyMap()
-)
+  val services: List<StatefulComponent>?,
+  val activities: List<StatefulComponent>?,
+  val receivers: List<StatefulComponent>?,
+  val providers: List<StatefulComponent>?,
+  val actionsByClassName: Map<String, List<String>>? = emptyMap()
+) {
+  val complete get() = services != null && activities != null && receivers != null && providers != null && actionsByClassName != null
+}

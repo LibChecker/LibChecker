@@ -9,6 +9,7 @@ import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
@@ -20,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class CompareSnapshotWithInstalledAppsUseCase(
@@ -39,65 +41,72 @@ class CompareSnapshotWithInstalledAppsUseCase(
 
   private data class PackageResult(val row: SnapshotDiffItem, val cacheWrite: SnapshotDiffStoringItem? = null)
 
-  internal suspend operator fun invoke(
-    timestamp: Long,
-    previous: List<SnapshotItem>,
-    tracked: List<TrackItem>,
-    stored: List<SnapshotDiffStoringItem>,
-    onProgress: (Int) -> Unit
-  ): Result {
-    var configuration = readConfiguration()
-    while (true) {
-      val resources = SnapshotResourceRevisions()
-      val result = scan(timestamp, previous, tracked, stored, configuration, resources, onProgress)
-      if (configuration == null) return result
-      val latest = readConfiguration()
-      if (configuration.contentEquals(latest) && resources.isCurrent()) return result
-      configuration = latest
+  internal class Plan(
+    val baseline: Map<String, SnapshotComparisonKey>,
+    val installed: Map<String, PackageInfo>,
+    val scanNames: List<String>,
+    val tracked: Set<String>,
+    val configuration: ByteArray?
+  )
+
+  // Read PackageManager and stat APKs outside the shared lock. Keep the very same
+  // inventory for scanning and pruning, including unchanged packages not scanned.
+  internal suspend fun prepare(
+    previous: Map<String, SnapshotComparisonKey>,
+    tracked: List<TrackItem>
+  ): Plan = withContext(scanDispatcher) {
+    val configuration = readConfiguration()
+    val installed = installedAppRepository.getApplicationMap(true)
+    val trackedNames = tracked.mapTo(HashSet()) { it.packageName }
+    val baseline = previous.filter { (name, key) ->
+      ensureActive()
+      val info = installed[name]
+      info == null || name in trackedNames || runCatching {
+        !matchesSnapshot(info, key)
+      }.getOrElseRecoverable {
+        Timber.e(it)
+        false
+      }
     }
+    // Added packages follow inventory order; existing ones follow baseline order.
+    val scanNames = buildList {
+      installed.keys.filterNotTo(this, previous::containsKey)
+      baseline.keys.filterTo(this, installed::containsKey)
+    }
+    Plan(baseline, installed, scanNames, trackedNames, configuration)
   }
 
-  private suspend fun scan(
+  internal suspend operator fun invoke(
     timestamp: Long,
+    plan: Plan,
     previous: List<SnapshotItem>,
-    tracked: List<TrackItem>,
     stored: List<SnapshotDiffStoringItem>,
-    configuration: ByteArray?,
-    resources: SnapshotResourceRevisions,
     onProgress: (Int) -> Unit
-  ): Result = coroutineScope {
+  ): Result? = coroutineScope {
+    val resources = SnapshotResourceRevisions()
     val previousMap = previous.associateBy { it.packageName }
-    val trackPackageNames = tracked.mapTo(HashSet()) { it.packageName }
     val storedDiffMap = stored.associateBy { it.packageName }
-    val currentMap = installedAppRepository.getApplicationMap(true)
     val diffList = mutableListOf<SnapshotDiffItem>()
     val pending = mutableListOf<SnapshotDiffStoringItem>()
 
-    fun compare(info: PackageInfo, baseline: SnapshotItem?) = async(scanDispatcher) {
-      runCatching {
-        compareInstalledPackage(timestamp, baseline, info, trackPackageNames, storedDiffMap[info.packageName], configuration, resources)
-      }.getOrElseRecoverable {
-        Timber.e(it)
-        null
-      }
-    }
-
     for ((packageName, snapshotItem) in previousMap) {
       ensureActive()
-      if (packageName !in currentMap) {
-        diffList.add(compareSnapshotItems(snapshotItem, null, trackPackageNames)!!)
+      if (packageName !in plan.installed) {
+        diffList.add(compareSnapshotItems(snapshotItem, null, plan.tracked)!!)
       }
     }
 
-    // Preserve the original added-then-existing order, regardless of which scan finishes first.
-    val scans = buildList {
-      for ((name, info) in currentMap) {
-        if (name !in previousMap) add(compare(info, null))
-      }
-      for ((name, baseline) in previousMap) {
-        currentMap[name]?.let { add(compare(it, baseline)) }
+    val scans = plan.scanNames.map { name ->
+      async(scanDispatcher) {
+        runCatching {
+          compareInstalledPackage(timestamp, previousMap[name], plan.installed.getValue(name), plan.tracked, storedDiffMap[name], plan.configuration, resources)
+        }.getOrElseRecoverable {
+          Timber.e(it)
+          null
+        }
       }
     }
+    if (scans.isEmpty() && plan.installed.isNotEmpty()) onProgress(100)
     for ((index, scan) in scans.withIndex()) {
       ensureActive()
       scan.await()?.let { result ->
@@ -106,7 +115,10 @@ class CompareSnapshotWithInstalledAppsUseCase(
       }
       onProgress((index + 1) * 100 / scans.size)
     }
-    Result(diffList, pending, currentMap.keys)
+    if (plan.configuration != null && (!plan.configuration.contentEquals(readConfiguration()) || !resources.isCurrent())) {
+      return@coroutineScope null
+    }
+    Result(diffList, pending, plan.installed.keys)
   }
 
   private fun compareInstalledPackage(
@@ -119,8 +131,6 @@ class CompareSnapshotWithInstalledAppsUseCase(
     resources: SnapshotResourceRevisions
   ): PackageResult? {
     val tracked = installed.packageName in trackedNames
-    if (previous != null && !tracked && matchesSnapshot(installed, previous)) return null
-
     val revision = installed.snapshotArtifactRevision()
     val key = if (configuration != null && revision != null) {
       runCatching {
@@ -153,7 +163,7 @@ class CompareSnapshotWithInstalledAppsUseCase(
     null
   }
 
-  private fun matchesSnapshot(info: PackageInfo, snapshot: SnapshotItem): Boolean = info.getVersionCode() == snapshot.versionCode &&
+  private fun matchesSnapshot(info: PackageInfo, snapshot: SnapshotComparisonKey): Boolean = info.getVersionCode() == snapshot.versionCode &&
     info.isArchivedPackage() == snapshot.isArchived &&
     info.lastUpdateTime == snapshot.lastUpdatedTime &&
     info.getPackageSize(true) == snapshot.packageSize

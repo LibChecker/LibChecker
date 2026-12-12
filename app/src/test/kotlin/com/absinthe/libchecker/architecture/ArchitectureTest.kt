@@ -61,6 +61,7 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   }
   val controller = type.isController()
   val domain = type.name.startsWith(ROOT + "domain.")
+  val appFunctions = type.name.startsWith(ROOT + "appfunctions.")
   val reader = listOf("apk", "dex", "elf").any { type.name.startsWith(ROOT + "utils.$it.") }
   val backupEngine = type.name.startsWith(ROOT + "database.backup.")
   val infrastructure = type.name.startsWith(ROOT + "utils.") ||
@@ -68,7 +69,7 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
     type.name.startsWith(ROOT + "data.")
   val owner = type.name.substringBefore('$').removeSuffix("Kt")
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
-  if (!shared && !controller && !domain && !reader && !infrastructure && !backupEngine) return emptyList()
+  if (!shared && !controller && !domain && !appFunctions && !reader && !infrastructure && !backupEngine) return emptyList()
   val sourceSlice = type.domainSlice()
   val ioDispatcherViolation = if (controller) {
     type.accessesFromSelf.firstOrNull { access ->
@@ -89,19 +90,26 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
     val target = edge.targetClass.name
     val targetType = target.substringBefore('$')
     val targetSlice = edge.targetClass.domainSlice()
+    val databaseImplementation = target.startsWith(ROOT + "database.") && !target.startsWith(ROOT + "database.entity.")
     val persistence = (shared || controller) && (
       targetType in persistenceTypes || edge.targetClass.isAnnotatedWith("androidx.room3.Dao") ||
         edge.targetClass.isAssignableTo("androidx.room3.RoomDatabase")
       )
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
+      appFunctions && (
+        target.startsWith(ROOT + "domain.app.detail.") || target.startsWith(ROOT + "data.") ||
+          databaseImplementation || edge.targetClass.isUiDependency()
+        ) ->
+        violation("ARCH-014", "Use domain contracts and shared analysis in AppFunctions: ${edge.description}")
+
       backupEngine && listOf("androidx.activity.", "androidx.fragment.", "androidx.lifecycle.", "android.app.Activity").any(target::startsWith) ->
         violation("ARCH-013", "Keep database backup independent of page lifecycle: ${edge.description}")
 
       domain && target.startsWith(ROOT + "data.") ->
         violation("ARCH-007", "Depend on domain contracts: ${edge.description}")
 
-      domain && target.startsWith(ROOT + "database.") && !target.startsWith(ROOT + "database.entity.") ->
+      domain && databaseImplementation ->
         violation("ARCH-009", "Keep domain off database implementations: ${edge.description}")
 
       (reader || useCase) && edge.targetClass.isUiDependency() ->
@@ -126,7 +134,13 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
 
 class ArchitectureTest {
   @Test fun productionBoundaries() {
-    val anchors = listOf("domain.home.ui.MainActivity", "utils.manifest.ManifestReader", "view.app.ResourcePreviewButton", "database.LCDao")
+    val anchors = listOf(
+      "domain.home.ui.MainActivity",
+      "utils.manifest.ManifestReader",
+      "view.app.ResourcePreviewButton",
+      "database.LCDao",
+      "appfunctions.BaseAppFunctionService"
+    )
     // Resolve production jars or IDE class directories without importing test fixtures.
     val locations = anchors.map {
       val resource = (ROOT + it).replace('.', '/') + ".class"
@@ -200,6 +214,19 @@ class ArchitectureTest {
     )
     assertTrue(violations(classes.get(ROOT + "domain.InvalidDatabaseDependency")).any { it.code == "ARCH-009" })
     assertTrue(violations(classes.get(ROOT + "domain.ValidEntityDependency")).none { it.code == "ARCH-009" })
+  }
+
+  @Test fun keepsAppFunctionsOnSharedAnalysisAndDomainContracts() {
+    val invalid = ROOT + "appfunctions.InvalidAppFunctionDependency"
+    val valid = ROOT + "appfunctions.ValidAppFunctionDependency"
+    val classes = ClassFileImporter().importClasses(Class.forName(invalid), Class.forName(invalid + "Kt"), Class.forName(valid))
+    val errors = violations(classes.get(invalid)) + violations(classes.get(invalid + "Kt"))
+    val targets = errors.filter { it.code == "ARCH-014" }.map { it.target }
+    assertTrue(ROOT + "domain.app.detail.presentation.DetailViewModel" in targets)
+    assertTrue(ROOT + "data.snapshot.LocalSnapshotRepository" in targets)
+    assertTrue(ROOT + "database.RulesRepository" in targets)
+    assertTrue("android.view.View" in targets)
+    assertTrue(violations(classes.get(valid)).isEmpty())
   }
 
   @Test fun rejectsInfrastructureAndCrossSliceUiDependencies() {

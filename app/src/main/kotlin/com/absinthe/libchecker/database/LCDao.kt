@@ -21,6 +21,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import kotlinx.coroutines.flow.Flow
 
 // Leave room for the key columns and for text converted to UTF-16 by older framework cursors.
@@ -31,8 +32,6 @@ private const val DIFF_PROJECTION = "packageName, lastUpdatedTime, isArchived, i
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
 
 data class ReferenceAppRow(@Embedded val item: LCItem, val labelSortKey: String, val sourceRowId: Long)
-
-data class SnapshotComparisonKey(val id: Long, val packageName: String, val versionCode: Long, val lastUpdatedTime: Long)
 
 internal const val SNAPSHOT_TIMESTAMP_PAGE_QUERY = """
   SELECT t.timestamp, (SELECT COUNT(*) FROM snapshot_table s WHERE s.timeStamp = t.timestamp) AS count
@@ -206,7 +205,7 @@ interface LCDao {
   @Query("SELECT * from snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName ASC")
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
 
-  @Query("SELECT id, packageName, versionCode, lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id")
+  @Query("SELECT id, packageName, versionCode, lastUpdatedTime, isArchived, packageSize FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id")
   suspend fun getComparisonKeys(timestamp: Long): List<SnapshotComparisonKey>
 
   @Query("SELECT * FROM snapshot_table WHERE id IN (:ids) ORDER BY packageName, id")
@@ -363,20 +362,46 @@ interface LCDao {
 
   // Valid cached JSON is never empty. Project wide bodies separately so one large
   // diff cannot prevent a CursorWindow from delivering all the healthy rows.
-  @Query("SELECT $DIFF_PROJECTION FROM diff_table WHERE inputKey != ''")
-  suspend fun getInlineSnapshotDiffs(): List<SnapshotDiffStoringItem>
+  @Query("SELECT $DIFF_PROJECTION FROM diff_table WHERE inputKey != '' AND packageName IN (:names)")
+  suspend fun getInlineSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem>
 
   @Query("SELECT substr(diffContent, :start, :count) FROM diff_table WHERE packageName = :name")
   suspend fun getDiffTextChunk(name: String, start: Int, count: Int): String
 
-  @Query("SELECT * FROM diff_table WHERE inputKey != ''")
-  suspend fun getFullSnapshotDiffs(): List<SnapshotDiffStoringItem>
+  @Query("SELECT * FROM diff_table WHERE inputKey != '' AND packageName IN (:names)")
+  suspend fun getFullSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem>
 
   @Transaction
-  suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem> = try {
-    getFullSnapshotDiffs()
-  } catch (_: SQLiteBlobTooBigException) {
-    getInlineSnapshotDiffs().map { expandDiffBody(it) }
+  @Query("SELECT * FROM diff_table WHERE inputKey != ''")
+  suspend fun getAllSnapshotDiffs(): List<SnapshotDiffStoringItem>
+
+  @Transaction
+  suspend fun getSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem> {
+    // A full change set makes multiple indexed IN queries slower than one sequential
+    // read. Only take this path if every cached package is actually a candidate.
+    val batchSize = 500
+    val selected = if (names.size > batchSize) {
+      val requested = names.toHashSet()
+      val cached = getDiffPackageNames()
+      if (cached.isEmpty()) return emptyList()
+      if (requested.containsAll(cached)) {
+        try {
+          return getAllSnapshotDiffs()
+        } catch (_: SQLiteBlobTooBigException) {
+          return cached.chunked(batchSize).flatMap { batch -> getInlineSnapshotDiffs(batch).map { expandDiffBody(it) } }
+        }
+      }
+      cached.filter(requested::contains)
+    } else {
+      names
+    }
+    return selected.chunked(batchSize).flatMap { batch ->
+      try {
+        getFullSnapshotDiffs(batch)
+      } catch (_: SQLiteBlobTooBigException) {
+        getInlineSnapshotDiffs(batch).map { expandDiffBody(it) }
+      }
+    }
   }
 
   private suspend fun expandDiffBody(row: SnapshotDiffStoringItem): SnapshotDiffStoringItem {

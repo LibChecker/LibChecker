@@ -52,6 +52,7 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class SnapshotDetailSectionBuilder(
@@ -64,7 +65,35 @@ class SnapshotDetailSectionBuilder(
   suspend operator fun invoke(
     item: SnapshotDiffItem,
     diffTextStyle: SnapshotDetailDiffTextStyle
-  ): List<SnapshotDetailSection> = withContext(Dispatchers.IO) {
+  ): List<SnapshotDetailSection> = render(readChanges(item), diffTextStyle)
+
+  internal class Report<T>(val rows: List<T>, val total: Int)
+
+  internal suspend fun <T> report(
+    item: SnapshotDiffItem,
+    limit: Int,
+    row: (category: String, name: String, text: String, ruleLabel: String) -> T
+  ): Report<T> = withContext(Dispatchers.IO) {
+    require(limit >= 0)
+    val changes = readChanges(item)
+    val rules = mutableMapOf<String, Rule?>()
+    val rows = buildList<T> {
+      for (type in orderedTypes) {
+        if (size == limit) break
+        val section = orderSnapshotDetailSectionItems(changes, type)
+        if (section.isEmpty()) continue
+        val title = context.getString(getSectionTitleRes(type))
+        for (change in section) {
+          if (size == limit) break
+          ensureActive()
+          add(row(title, change.name, buildSnapshotDetailReportItemText(change), rules.lookup(change)?.label.orEmpty()))
+        }
+      }
+    }
+    Report(rows, changes.size)
+  }
+
+  internal suspend fun readChanges(item: SnapshotDiffItem): List<SnapshotDetailItem> = withContext(Dispatchers.IO) {
     val list = mutableListOf<SnapshotDetailItem>()
 
     list.addAll(
@@ -138,31 +167,27 @@ class SnapshotDetailSectionBuilder(
       list.addAll(resourceDiffItems)
     }
 
-    buildSections(list, diffTextStyle)
+    list
   }
 
-  private suspend fun buildSections(
+  private suspend fun MutableMap<String, Rule?>.lookup(item: SnapshotDetailItem): Rule? {
+    val key = "${item.itemType}:${item.name}"
+    if (containsKey(key)) return this[key]
+    return ruleCatalog.getRule(item.name, item.itemType, true).also { this[key] = it }
+  }
+
+  internal suspend fun render(
     items: List<SnapshotDetailItem>,
     diffTextStyle: SnapshotDetailDiffTextStyle
-  ): List<SnapshotDetailSection> {
+  ): List<SnapshotDetailSection> = withContext(Dispatchers.IO) {
     val colorfulRuleIcon = appListSettingsRepository.colorfulRuleIcon
     val ruleCache = mutableMapOf<String, Rule?>()
 
-    suspend fun getRuleCached(item: SnapshotDetailItem): Rule? {
-      val key = "${item.itemType}:${item.name}"
-      if (ruleCache.containsKey(key)) {
-        return ruleCache[key]
-      }
-      return getRule(item).also {
-        ruleCache[key] = it
-      }
-    }
-
-    return orderedTypes.mapNotNull { type ->
+    orderedTypes.mapNotNull { type ->
       val sectionItems = orderSnapshotDetailSectionItems(items, type)
         .map { item ->
           val status = buildStatusDisplayData(item.diffType)
-          val rule = getRuleCached(item)
+          val rule = ruleCache.lookup(item)
           val ruleChip = buildSnapshotDetailRuleChipDisplayData(rule, colorfulRuleIcon)
           val extra = buildExtraDisplayText(item, diffTextStyle)
           SnapshotDetailItemDisplayData(
@@ -290,10 +315,6 @@ class SnapshotDetailSectionBuilder(
 
       else -> throw IllegalArgumentException("wrong diff type")
     }
-  }
-
-  private suspend fun getRule(item: SnapshotDetailItem): Rule? = withContext(Dispatchers.IO) {
-    ruleCatalog.getRule(item.name, item.itemType, true)
   }
 
   private fun addComponentDiffInfoFromJson(

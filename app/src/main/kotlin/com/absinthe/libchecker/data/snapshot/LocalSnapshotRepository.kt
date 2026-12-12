@@ -3,7 +3,6 @@ package com.absinthe.libchecker.data.snapshot
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.os.SystemClock
 import com.absinthe.libchecker.database.LCDao
-import com.absinthe.libchecker.database.SnapshotComparisonKey
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
@@ -12,6 +11,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import java.util.UUID
@@ -96,15 +96,17 @@ class LocalSnapshotRepository(
   }
 
   override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
-    val old = dao.getComparisonKeys(oldTimestamp).associateBy { it.packageName }
+    val old = getComparisonKeys(oldTimestamp)
     if (old.isEmpty()) return null
-    val new = dao.getComparisonKeys(newTimestamp).associateBy { it.packageName }
+    val new = getComparisonKeys(newTimestamp)
     if (new.isEmpty()) return null
     return SnapshotComparisonLists(
       comparisonDetails(oldTimestamp, old, new),
       comparisonDetails(newTimestamp, new, old)
     )
   }
+
+  override suspend fun getComparisonKeys(timestamp: Long) = dao.getComparisonKeys(timestamp).associateBy { it.packageName }
 
   private suspend fun comparisonDetails(
     timestamp: Long,
@@ -115,8 +117,16 @@ class LocalSnapshotRepository(
       val peer = other[name]
       peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
     }
+    return getComparisonDetails(timestamp, candidates, keys.size)
+  }
+
+  override suspend fun getComparisonDetails(
+    timestamp: Long,
+    candidates: Map<String, SnapshotComparisonKey>,
+    packageCount: Int
+  ): List<SnapshotItem> {
     if (candidates.isEmpty()) return emptyList()
-    if (candidates.size == keys.size) return getSnapshots(timestamp)
+    if (candidates.size == packageCount) return getSnapshots(timestamp)
     val candidateIds = candidates.values.mapTo(linkedSetOf()) { it.id }
     return try {
       // An oversized row anywhere in the timestamp used to switch that side to summaries.
@@ -171,8 +181,9 @@ class LocalSnapshotRepository(
     return dao.getSnapshotDiff(packageName)
   }
 
-  override suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem> {
-    return dao.getSnapshotDiffs()
+  override suspend fun getSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem> {
+    if (names.isEmpty()) return emptyList()
+    return dao.getSnapshotDiffs(names)
   }
 
   override suspend fun getTrackItems(): List<TrackItem> {
