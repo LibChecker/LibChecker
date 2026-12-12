@@ -22,7 +22,8 @@ internal object ApkArchiveStager {
     archive: File,
     cacheRoot: File,
     zipFile: ZipFileCompat,
-    entries: List<Pair<ZipEntry, String>>
+    entries: List<Pair<ZipEntry, String>>,
+    requiredBase: String? = null
   ): List<File> {
     require(entries.isNotEmpty()) { "Archive contains no APK entries" }
     require(entries.size <= MAX_APK_ENTRIES) { "Archive contains too many APK entries" }
@@ -39,6 +40,9 @@ internal object ApkArchiveStager {
     require(normalized.all { uniqueNames.add(it.second) }) {
       "Archive contains duplicate APK filenames"
     }
+    // Parsers can probe the same container in sequence. Reject a non-match before
+    // pruning the cache or writing any member, using the actual staged filenames.
+    require(requiredBase == null || requiredBase in uniqueNames) { "Missing base APK" }
     require(normalized.all { (entry, _) -> entry.size in -1..MAX_ENTRY_BYTES }) {
       "Archive contains an oversized APK entry"
     }

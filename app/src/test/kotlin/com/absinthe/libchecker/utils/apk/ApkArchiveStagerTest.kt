@@ -135,6 +135,21 @@ class ApkArchiveStagerTest {
   }
 
   @Test
+  fun `only the parser with a matching normalized base can create a staging directory`() {
+    val cache = File(temporaryFolder.root, "no-output")
+    val archive = createArchive("fixture.xapk", mapOf("dir/app.apk" to "main", "split.apk" to "feature"))
+    ZipFileCompat(archive).use { zip ->
+      val entries = zip.getZipEntries().asSequence().map { it to it.name }.toList()
+      assertThrows(IllegalArgumentException::class.java) {
+        ApkArchiveStager.stage(archive, cache, zip, entries, requiredBase = "base.apk")
+      }
+      assertFalse(cache.exists())
+      val staged = ApkArchiveStager.stage(archive, cache, zip, entries, requiredBase = "app.apk")
+      assertEquals(listOf("main", "feature"), staged.map { it.readText() })
+    }
+  }
+
+  @Test
   fun `rejects entries that collapse to the same filename`() {
     val cache = temporaryFolder.newFolder("cache")
     val archive = createArchive(

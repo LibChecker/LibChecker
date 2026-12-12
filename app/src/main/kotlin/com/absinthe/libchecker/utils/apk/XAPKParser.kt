@@ -56,6 +56,6 @@ class XAPKParser(private val file: File, private val flags: Int = 0) {
       entry to apkConfig.file.replace("config.", "split_config.")
     }
     val cacheRoot = File(LibCheckerApp.app.requireAvailableCacheDir(), "xapk")
-    return ApkArchiveStager.stage(file, cacheRoot, zipFile, entries)
+    return ApkArchiveStager.stage(file, cacheRoot, zipFile, entries, requiredBase = json.package_name + ".apk")
   }
 }

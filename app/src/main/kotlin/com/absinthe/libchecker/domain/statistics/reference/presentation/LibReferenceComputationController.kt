@@ -94,6 +94,8 @@ class LibReferenceComputationController(
             } ?: return@withLock
           val invalidate = synchronized(requestLock) {
             if (generation != request || scanRevision != applicationRevision.value) return@withLock
+            // Show positive evidence now, but retry missing manifests on the next request.
+            if (!index.complete) scanConfig = null
             if (scanConfig != null) cachedIndex = index
             rulesDirty.also { rulesDirty = false }
           }

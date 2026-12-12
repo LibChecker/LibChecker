@@ -22,8 +22,7 @@ class APKSParser(private val file: File, private val flags: Int = 0) {
   private fun parse(): PackageInfo {
     ZipFileCompat(file).use { zipFile ->
       val apkFiles = dumpApks(zipFile)
-      val baseApkFile = apkFiles.firstOrNull { it.name == "base.apk" }
-        ?: throw Exception("Failed to get base.apk entry")
+      val baseApkFile = apkFiles.single { it.name == BASE_APK }
       return PackageManagerCompat.getPackageArchiveInfo(baseApkFile.path, flags)
         ?.also { pai ->
           pai.applicationInfo?.let { ai ->
@@ -49,13 +48,14 @@ class APKSParser(private val file: File, private val flags: Int = 0) {
     val entries = zipFile.getZipEntries()
       .asSequence()
       .filter { it.isDirectory.not() && it.name.endsWith(".apk") }
-      .map { it to it.name.substringAfterLast(File.separator) }
+      .map { it to it.name }
       .toList()
     val cacheRoot = File(LibCheckerApp.app.requireAvailableCacheDir(), "apks")
-    return ApkArchiveStager.stage(file, cacheRoot, zipFile, entries)
+    return ApkArchiveStager.stage(file, cacheRoot, zipFile, entries, requiredBase = BASE_APK)
   }
 
   private companion object {
+    const val BASE_APK = "base.apk"
     const val SPLIT_NAME_ATTRIBUTE = "split"
   }
 }

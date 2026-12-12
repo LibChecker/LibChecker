@@ -8,23 +8,24 @@ import android.content.pm.ProviderInfo
 import android.content.pm.ServiceInfo
 import android.os.Bundle
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.ParsedComponent
-import com.absinthe.libchecker.utils.extensions.declaredApkPaths
+import com.absinthe.libchecker.utils.actionsByComponent
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
-internal fun indexActions(components: List<ParsedComponent>): Map<Pair<Int, String>, List<String>> {
-  return components.groupBy { it.type to it.className }.mapValues { (_, declarations) ->
-    declarations.flatMap { it.actions }.distinct().sorted()
-  }
+internal fun indexActions(components: Sequence<ParsedComponent>): Map<Pair<Int, String>, List<String>> {
+  return components.actionsByComponent().mapValues { (_, actions) -> actions.sorted() }
 }
 
-internal fun parseIntentActions(packageInfo: PackageInfo, issues: ExportIssues): Map<Pair<Int, String>, List<String>> {
-  val components = IntentFilterUtils.readComponents(packageInfo.declaredApkPaths(), onIncomplete = {
+internal suspend fun parseIntentActions(packageInfo: PackageInfo, issues: ExportIssues): Map<Pair<Int, String>, List<String>> {
+  val components = IntentFilterUtils.readComponents(packageInfo, currentCoroutineContext()::ensureActive) {
     issues.missing.add("manifest")
-  })
-  return indexActions(components.toList())
+  }
+  return indexActions(components)
 }
 
 internal suspend fun buildComponents(
@@ -43,7 +44,7 @@ internal suspend fun buildComponents(
       buildComponent(packageInfo, it, "receiver", "receivers", parsedActions[RECEIVER to it.name].orEmpty())
     },
     providers = (reader.components("providers", PackageManager.GET_PROVIDERS) ?: packageInfo).providers.orEmpty().map {
-      buildComponent(packageInfo, it, "provider", "providers", emptyList())
+      buildComponent(packageInfo, it, "provider", "providers", parsedActions[PROVIDER to it.name].orEmpty())
     }
   )
 }

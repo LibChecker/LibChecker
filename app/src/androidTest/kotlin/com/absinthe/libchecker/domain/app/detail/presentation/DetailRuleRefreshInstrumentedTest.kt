@@ -192,18 +192,19 @@ class DetailRuleRefreshInstrumentedTest {
   @Test fun componentPriorityAndActionFallbackCanChangeInEitherDirection() = runBlocking {
     val components = AppDetailComponents(
       services = listOf(StatefulComponent("sdk.Service", processName = ""), StatefulComponent(".Local", processName = "")),
-      activities = emptyList(),
+      activities = listOf(StatefulComponent(".Local", processName = "")),
       receivers = emptyList(),
       providers = emptyList(),
-      actionsByClassName = mapOf("sdk.Service" to listOf("sdk.ACTION"), "owner.Local" to listOf("other", "sdk.ACTION"))
+      actionsByComponent = mapOf((SERVICE to "sdk.Service") to setOf("sdk.ACTION"), (SERVICE to "owner.Local") to setOf("other", "sdk.ACTION"))
     )
     version.value = 2
     val direct = resolver.matchComponents(components, "owner").services
     assertEquals(SERVICE, direct.first().rule?.libType)
     assertNull(direct.last().rule)
     version.value = 3
-    val fallback = resolver.matchComponents(components, "owner").services
-    assertEquals(listOf(ACTION_IN_RULES, ACTION_IN_RULES), fallback.map { it.rule?.libType })
+    val fallback = resolver.matchComponents(components, "owner")
+    assertEquals(listOf(ACTION_IN_RULES, ACTION_IN_RULES), fallback.services.map { it.rule?.libType })
+    assertNull(fallback.activities.single().rule)
     version.value = 1
     assertEquals(listOf(null, null), resolver.matchComponents(components, "owner").services.map { it.rule })
   }

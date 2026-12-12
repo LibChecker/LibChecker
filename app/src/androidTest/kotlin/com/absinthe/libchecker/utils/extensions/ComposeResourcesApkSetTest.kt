@@ -17,13 +17,16 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.appfunctions.toEvidence
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.database.RulesRepository
@@ -51,6 +54,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.list.export.ExportIssues
+import com.absinthe.libchecker.domain.app.list.export.parseIntentActions
 import com.absinthe.libchecker.domain.app.list.export.readExportBuildFeatures
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
@@ -64,6 +68,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAt
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestElement
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -149,6 +155,82 @@ class ComposeResourcesApkSetTest {
     val installedPermission = StatisticArtifactQuery.RequestedPermissions(listOf("installed.only"))
     assertEquals(true, repository.matchesAll(row, setOf(installedPermission))[installedPermission])
     assertEquals(1, lookups)
+  }
+
+  @Test
+  fun declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences() = runBlocking {
+    fun NodeVisitor.declare(ns: String, tag: String, vararg actions: String) {
+      child(null, tag).apply {
+        attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Shared"))
+        child(null, "intent-filter").apply {
+          for (action in actions) {
+            child(null, "action").apply {
+              attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(action))
+              end()
+            }
+          }
+          end()
+        }
+        end()
+      }
+    }
+    val base = write("base.apk", apk(packageName) { declare(it, "activity", "z", "b") })
+    val split = File(directory, "feature.apk")
+    write("split_unrelated.apk", apk(packageName, "other") { declare(it, "receiver", "unrelated") })
+    val info = PackageInfo().apply {
+      packageName = this@ComposeResourcesApkSetTest.packageName
+      applicationInfo = ApplicationInfo().apply {
+        sourceDir = base.path
+        splitSourceDirs = arrayOf(split.path, base.path, split.path)
+      }
+    }
+    val source = AnalysisSource.Archive(info)
+    val koin = GlobalContext.get()
+    val detail = koin.get<DetailContentResolver>()
+    val statistics = koin.get<StatisticEvidenceRepository>()
+    val activity = ACTIVITY to "$packageName.Shared"
+    val receiver = RECEIVER to "$packageName.Shared"
+    val broadcast = StatisticArtifactQuery.ManifestReceiverActions(listOf("broadcast"))
+    val other = StatisticArtifactQuery.ManifestReceiverActions(listOf("a", "unrelated"))
+    val partial = detail.readComponents(source, null, emptyMap(), null)
+    assertFalse(partial.complete)
+    assertEquals(listOf("z", "b"), partial.actionsByComponent.getValue(activity).toList())
+    assertNull(statistics.matchesAll(source, setOf(broadcast))[broadcast])
+    val issues = ExportIssues()
+    assertEquals(listOf("b", "z"), parseIntentActions(info, issues)[activity])
+    assertEquals(setOf("manifest"), issues.missing)
+
+    write(
+      split.name,
+      apk(packageName, "feature") {
+        declare(it, "activity", "a", "z")
+        declare(it, "receiver", "broadcast", "b")
+      }
+    )
+    val recovered = detail.readComponents(source, null, emptyMap(), partial)
+    assertTrue(recovered.complete)
+    assertEquals(listOf("z", "b", "a"), recovered.actionsByComponent.getValue(activity).toList())
+    assertEquals(listOf("broadcast", "b"), recovered.actionsByComponent.getValue(receiver).toList())
+    assertEquals(mapOf(activity to listOf("a", "b", "z"), receiver to listOf("b", "broadcast")), parseIntentActions(info, ExportIssues()))
+    assertEquals(mapOf(broadcast to true, other to false), statistics.matchesAll(source, setOf(broadcast, other)))
+
+    val installed = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+        assertEquals(0, flags)
+        assertFalse(resolveFrozenArchiveInfo)
+        return info
+      }
+    }
+    val config = ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.ACTION)
+    val index = checkNotNull(ComputeLibReferenceUseCase(installed, RulesRepository).buildIndex(config, listOf(info)) {})
+    assertEquals(setOf("z", "b", "a", "broadcast"), index.snapshotReferences().map { it.name }.toSet())
+    assertTrue(index.snapshotReferences().all { it.type == ACTION && it.packageNames == setOf(packageName) })
+    val apps = GetLibReferenceAppsUseCase(installed, RulesRepository)
+    val row = LCItem(packageName, "App", "1", info.getVersionCode(), 0, 0, false, 0, 0, 35, 0)
+    for ((name, type) in listOf("broadcast" to RECEIVER, "b" to ACTIVITY)) {
+      val result = apps(GetLibReferenceAppsUseCase.Request(listOf(row), name, ACTION, true))
+      assertEquals(GetLibReferenceAppsUseCase.ActionTarget("$packageName.Shared", type), result.actionTargets[packageName])
+    }
   }
 
   @Test

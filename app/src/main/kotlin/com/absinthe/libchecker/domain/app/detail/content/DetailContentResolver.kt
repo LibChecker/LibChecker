@@ -166,13 +166,13 @@ class DetailContentResolver(
       } else {
         null
       }
-      if (rule == null && !components.actionsByClassName.isNullOrEmpty()) {
+      if (rule == null && components.actionsByComponent.isNotEmpty()) {
         val fullComponentName = if (componentName.startsWith(".")) {
           packageName + componentName
         } else {
           componentName
         }
-        for (action in components.actionsByClassName[fullComponentName].orEmpty()) {
+        for (action in components.actionsByComponent[componentType to fullComponentName].orEmpty()) {
           rule = getRuleCached(action, ACTION_IN_RULES, false)
           if (rule != null) break
         }
