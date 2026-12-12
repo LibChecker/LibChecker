@@ -31,6 +31,7 @@ import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.FileUtils
+import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.DexOptimizationReader.getDexFileOptimizationInfo
 import com.absinthe.libchecker.utils.extensions.PREINSTALLED_TIMESTAMP
@@ -154,13 +155,14 @@ class DetailAppInfoResolver(
   }
 
   suspend fun getAppInstallSourceDetails(packageName: String): AppInstallSourceDetails? = withContext(Dispatchers.IO) {
-    val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@withContext null
+    val packageInfo = installedAppRepository.getPackageInfo(packageName, resolveFrozenArchiveInfo = false) ?: return@withContext null
+    val app = packageInfo.applicationInfo ?: return@withContext null
+    if (!app.isInstalledForCurrentUser()) return@withContext null
     AppInstallSourceDetails(
       installSource = installedAppRepository.getInstallSource(packageName),
-      installedTime = packageInfo.getInstalledTimeDisplayData(
-        showInstalledTime = !installedAppRepository.getPackageState(packageName).isFrozen
-      ),
-      dexoptInfo = packageInfo.getDexFileOptimizationInfo()
+      installedTime = packageInfo.getInstalledTimeDisplayData(showInstalledTime = !FreezeUtils.isAppFrozen(app)),
+      dexoptInfo = packageInfo.getDexFileOptimizationInfo(),
+      isPreinstalled = app.isFactorySystemApp()
     )
   }
 

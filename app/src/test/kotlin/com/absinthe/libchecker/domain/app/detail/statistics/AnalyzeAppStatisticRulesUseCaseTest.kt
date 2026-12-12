@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.statistics
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
@@ -46,7 +47,8 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     predicateDefinition("official.flutter", StatisticSource.OFFICIAL),
     facetsDefinition()
   )
-  private var evidenceBatchCount = 0
+  private val batches = mutableListOf<Set<StatisticArtifactQuery>>()
+  private var unreadable = false
   private var analyzedPackageName: String? = null
   private val useCase = AnalyzeAppStatisticRulesUseCase(
     catalogRepository = object : StatisticCatalogRepository {
@@ -61,9 +63,11 @@ class AnalyzeAppStatisticRulesUseCaseTest {
       override fun setSelectedStatisticIds(ids: List<String>) = Unit
     },
     evidenceRepository = object : StatisticEvidenceRepository {
-      override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
-        error("Single-app analysis must use the PackageInfo batch API")
-      }
+      override fun matchesAll(
+        item: LCItem,
+        queries: Set<StatisticArtifactQuery>,
+        checkCancellation: () -> Unit
+      ): Nothing = error("Single-app analysis must use the analysis source")
 
       override fun matchesAll(
         source: AnalysisSource,
@@ -71,10 +75,11 @@ class AnalyzeAppStatisticRulesUseCaseTest {
         onProgress: (Int) -> Unit,
         checkCancellation: () -> Unit
       ): Map<StatisticArtifactQuery, Boolean> {
-        evidenceBatchCount++
+        batches += queries
         analyzedPackageName = source.info.packageName
         onProgress(50)
         onProgress(100)
+        if (unreadable) return emptyMap()
         return queries.associateWith { query ->
           query == flutterQuery || query == securityPasteQuery
         }
@@ -83,7 +88,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
   )
 
   @Test
-  fun `analyzes selected official rules in chart order with one evidence batch`() = runBlocking {
+  fun `analyzes selected official rules in chart order once per required stage`() = runBlocking {
     val progress = mutableListOf<Int>()
 
     val result = useCase(AnalysisSource.Archive(packageInfo()), progress::add)
@@ -93,7 +98,10 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     assertEquals(emptyList<String>(), result[0].matchedFacetIds)
     assertTrue(result[1].matched)
     assertEquals(listOf("security-paste-view"), result[1].matchedFacetIds)
-    assertEquals(1, evidenceBatchCount)
+    assertEquals(2, batches.size)
+    assertEquals(setOf(flutterQuery), batches.first())
+    assertEquals(2, batches.last().size)
+    assertTrue(batches.last().all { it is StatisticArtifactQuery.DexClasses })
     assertEquals("com.example.app", analyzedPackageName)
     assertEquals(0, progress.first())
     assertEquals(100, progress.last())
@@ -103,13 +111,12 @@ class AnalyzeAppStatisticRulesUseCaseTest {
   @Test
   fun `returns empty without scanning when chart has no selected online rules`() = runBlocking {
     selectedStatistics = listOf(predicateDefinition("builtin.local", StatisticSource.BUILTIN))
-    evidenceBatchCount = 0
     val progress = mutableListOf<Int>()
 
     val result = useCase(AnalysisSource.Archive(packageInfo()), progress::add)
 
     assertTrue(result.isEmpty())
-    assertEquals(0, evidenceBatchCount)
+    assertTrue(batches.isEmpty())
     assertEquals(listOf(0, 100), progress)
   }
 
@@ -176,7 +183,46 @@ class AnalyzeAppStatisticRulesUseCaseTest {
   @Test
   fun `metadata previews cannot match negative conditions or query installed evidence`() = runBlocking {
     assertTrue(useCase(AnalysisSource.Preview(packageInfo())).isEmpty())
-    assertEquals(0, evidenceBatchCount)
+    assertTrue(batches.isEmpty())
+  }
+
+  @Test fun decisiveSdkAndNativeHitsSkipDexAcrossDefinitions() = runBlocking {
+    val native = StatisticConditionSpec(
+      evidence = StatisticEvidence.NATIVE_LIBRARY,
+      operator = StatisticComparisonOperator.CONTAINS,
+      value = StatisticPredicateValue(string = flutterQuery.name)
+    )
+    val dex = checkNotNull(facetsDefinition().calculation.facets).items.first().condition
+    val sdk = StatisticConditionSpec(
+      evidence = StatisticEvidence.TARGET_SDK,
+      operator = StatisticComparisonOperator.GREATER_THAN_OR_EQUAL,
+      value = StatisticPredicateValue(integer = 35)
+    )
+    fun rule(id: String, condition: StatisticConditionSpec) = predicateDefinition(
+      id,
+      StatisticSource.OFFICIAL,
+      StatisticPredicateSpec(title("yes"), title("no"), condition = condition)
+    )
+    selectedStatistics = listOf(
+      rule("sdk", StatisticConditionSpec(any = listOf(dex, sdk))),
+      rule("native", StatisticConditionSpec(any = listOf(dex, native))),
+      rule("again", native)
+    )
+    val results = useCase(AnalysisSource.Archive(packageInfo()))
+    assertEquals(listOf("sdk", "native", "again"), results.map { it.definition.id })
+    assertTrue(results.all { it.matched })
+    assertEquals(listOf(setOf(flutterQuery)), batches)
+  }
+
+  @Test fun failedEvidenceDoesNotTurnIntoAMatchUnderNot() = runBlocking {
+    unreadable = true
+    val dex = checkNotNull(facetsDefinition().calculation.facets).items.first().condition
+    val predicate = StatisticPredicateSpec(title("yes"), title("no"), condition = StatisticConditionSpec(not = dex))
+    selectedStatistics = listOf(predicateDefinition("not", StatisticSource.OFFICIAL, predicate), facetsDefinition())
+    val results = useCase(AnalysisSource.Archive(packageInfo()))
+    assertEquals(2, results.size)
+    assertTrue(results.all { it.unknown && !it.matched && it.matchedFacetIds.isEmpty() })
+    assertEquals(1, batches.size)
   }
 
   private fun packageInfo() = PackageInfo().apply {

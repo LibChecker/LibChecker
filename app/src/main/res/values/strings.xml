@@ -294,6 +294,7 @@
   <string name="lib_detail_app_last_updated_time">Last installation time: </string>
   <string name="lib_detail_app_install_source_empty">Unknown</string>
   <string name="lib_detail_app_install_source_empty_detail">Shell or uninstalled app</string>
+  <string name="lib_detail_app_install_source_preinstalled_detail">Included in the system image</string>
   <string name="lib_detail_app_install_source_shizuku_usage">Android only provides the installation requester to apps with install privileges, so Shizuku is required</string>
   <string name="lib_detail_app_install_source_shizuku_permission_not_granted">Shizuku not authorized</string>
   <string name="lib_detail_app_install_source_shizuku_permission_not_granted_detail">Click here for Shizuku authorization for installation requester</string>
@@ -327,6 +328,12 @@
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">Copied to clipboard</string>
   <string name="snapshot_history_update_failed">Snapshot update failed</string>
+  <string name="snapshot_activities_incomplete">Could not read activities. Comparison is incomplete.</string>
+  <string name="snapshot_stats_limit">Snapshot not saved: analysis limit reached</string>
+  <string name="snapshot_stats_unreadable">Snapshot not saved: incomplete app statistics</string>
+  <string name="snapshot_retry_keep">History is unchanged. Choose Keep for the previous snapshot and try again.</string>
+  <string name="snapshot_retry_retention">History is unchanged. Raise the snapshot limit or turn off automatic deletion, then try again.</string>
+  <string name="snapshot_retry_keep_and_retention">History is unchanged. Choose Keep for the previous snapshot and raise the snapshot limit or turn off automatic deletion, then try again.</string>
   <string name="snapshot_report_share_failed">Failed to share snapshot report</string>
   <string name="toast_use_another_file_manager">Please use another file manager to open the APK</string>
   <string name="toast_document_picker_unavailable">Enable a system file picker</string>

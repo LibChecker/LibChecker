@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.action
 
+import android.content.pm.PackageInfo
+import com.absinthe.lc.rulesbundle.R
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceAction
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemContent
@@ -53,14 +55,30 @@ class AppInstallSourceDisplayTest {
     )
 
     val installer = checkNotNull(display.installingApp)
-    val installerMessage = installer.content as AppInstallSourceItemContent.Message
-    assertEquals(0, installerMessage.iconRes)
-    assertEquals("Unknown", installerMessage.appName)
-    assertEquals("Shell or removed app", installerMessage.packageName)
-    assertEquals(true, installerMessage.showAbiInfo)
+    val status = installer.content as AppInstallSourceItemContent.Status
+    assertNull(status.iconRes)
+    assertEquals("Unknown", status.label)
+    assertEquals("Shell or removed app", status.description)
+    assertEquals("Installer, Unknown, Shell or removed app", installer.contentDescription)
     assertNull(installer.action)
     assertSame(installedTime, display.installedTime)
     assertSame(dexoptInfo, display.dexoptInfo)
+  }
+
+  @Test
+  fun `both unknown roles share one visual status but announce their own title`() {
+    val display = buildDisplay(
+      details = AppInstallSourceDetails(AppInstallSource(null, null, null), null, null),
+      requesterAccess = AppInstallSourceRequesterAccess.Available
+    )
+    val requester = checkNotNull(display.originatingApp)
+    val installer = checkNotNull(display.installingApp)
+    assertEquals(AppInstallSourceItemContent.Status(null, "Unknown", "Shell or removed app"), requester.content)
+    assertEquals(requester.content, installer.content)
+    assertEquals("Requester, Unknown, Shell or removed app", requester.contentDescription)
+    assertEquals("Installer, Unknown, Shell or removed app", installer.contentDescription)
+    assertNull(requester.action)
+    assertNull(installer.action)
   }
 
   @Test
@@ -87,17 +105,16 @@ class AppInstallSourceDisplayTest {
       )
 
       val requester = checkNotNull(display.originatingApp)
-      val message = requester.content as AppInstallSourceItemContent.Message
-      assertEquals("Requester $access", message.appName)
-      assertEquals("Shizuku usage", message.packageName)
-      assertEquals("Detail $access", message.versionInfo)
-      assertEquals(false, message.showAbiInfo)
+      val message = requester.content as AppInstallSourceItemContent.ShizukuPrompt
+      assertEquals("Requester $access", message.name)
+      assertEquals("Shizuku usage", message.usage)
+      assertEquals("Detail $access", message.detail)
       assertEquals(expectedAction, requester.action)
     }
   }
 
   @Test
-  fun `hides package rows when source data is unavailable`() {
+  fun `retains installer package as a non interactive label when related app data is unavailable`() {
     val display = buildDisplay(
       details = AppInstallSourceDetails(
         installSource = AppInstallSource(
@@ -106,13 +123,80 @@ class AppInstallSourceDisplayTest {
           installingPackageName = "installer.package"
         ),
         installedTime = null,
-        dexoptInfo = null
+        dexoptInfo = null,
+        isPreinstalled = true
       ),
       requesterAccess = AppInstallSourceRequesterAccess.Available
     )
 
     assertNull(display.originatingApp)
-    assertNull(display.installingApp)
+    val installer = checkNotNull(display.installingApp)
+    val status = installer.content as AppInstallSourceItemContent.Status
+    assertEquals("installer.package", status.label)
+    assertNull(status.description)
+    assertEquals("Installer, installer.package", installer.contentDescription)
+    assertNull(installer.action)
+  }
+
+  @Test
+  fun `only an unknown installer on a factory app is preinstalled, never its requester`() {
+    val details = AppInstallSourceDetails(
+      installSource = AppInstallSource(null, null, null),
+      installedTime = null,
+      dexoptInfo = null,
+      isPreinstalled = true
+    )
+    val display = buildDisplay(details, requesterAccess = AppInstallSourceRequesterAccess.Available)
+    val installer = checkNotNull(display.installingApp)
+    val status = installer.content as AppInstallSourceItemContent.Status
+    assertEquals(R.drawable.ic_lib_android, status.iconRes)
+    assertEquals("Preinstalled app", status.label)
+    assertEquals("Included in the system image", status.description)
+    assertEquals("Installer, Preinstalled app, Included in the system image", installer.contentDescription)
+    assertNull(installer.action)
+    assertEquals("Requester, Unknown, Shell or removed app", display.originatingApp?.contentDescription)
+    val unavailable = buildDisplay(details.copy(installSource = null), requesterAccess = AppInstallSourceRequesterAccess.Available)
+    assertNull(unavailable.installingApp)
+  }
+
+  @Test
+  fun `resolved installer always takes precedence over the factory label`() {
+    val item = testItem("store.package")
+    val store = RelatedAppDisplayData(
+      item = item,
+      packageInfo = PackageInfo().apply { packageName = item.packageName },
+      packageName = item.packageName,
+      label = "Store",
+      versionInfo = "1",
+      abiInfo = "arm64-v8a",
+      abiBadgeRes = null,
+      isHarmony = false
+    )
+    val details = AppInstallSourceDetails(AppInstallSource(null, null, item.packageName), null, null, isPreinstalled = true)
+    val display = buildDisplay(details, installingApp = store, requesterAccess = AppInstallSourceRequesterAccess.Unsupported)
+    assertEquals(AppInstallSourceItemContent.RelatedApp(store), display.installingApp?.content)
+    assertEquals(AppInstallSourceAction.OpenApp(item), display.installingApp?.action)
+    assertNull(display.originatingApp)
+  }
+
+  @Test
+  fun `legacy Android never prompts for a requester and preserves independent sections`() {
+    val time = AppInstalledTimeDisplayData("First", "Last")
+    val dex = DexFileOptimizationInfo("speed", "install")
+    val details = AppInstallSourceDetails(AppInstallSource(null, null, null), time, dex)
+    val display = buildDisplay(details, requesterAccess = AppInstallSourceRequesterAccess.Unsupported)
+    assertNull(display.originatingApp)
+    assertEquals("Installer, Unknown, Shell or removed app", display.installingApp?.contentDescription)
+    assertSame(time, display.installedTime)
+    assertSame(dex, display.dexoptInfo)
+    val oreo = buildDisplay(
+      details.copy(dexoptInfo = null, isPreinstalled = true),
+      requesterAccess = AppInstallSourceRequesterAccess.Unsupported
+    )
+    assertNull(oreo.originatingApp)
+    assertEquals("Installer, Preinstalled app, Included in the system image", oreo.installingApp?.contentDescription)
+    assertSame(time, oreo.installedTime)
+    assertNull(oreo.dexoptInfo)
   }
 
   @Test
@@ -171,6 +255,8 @@ class AppInstallSourceDisplayTest {
     val strings = AppInstallSourceDisplayStrings(
       originatingTitle = "Requester",
       installingTitle = "Installer",
+      preinstalledAppName = "Preinstalled app",
+      preinstalledDescription = "Included in the system image",
       unknownAppName = "Unknown",
       unknownPackageDescription = "Shell or removed app",
       shizukuUsage = "Shizuku usage",

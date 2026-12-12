@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.room3.Room
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
+import com.absinthe.libchecker.data.snapshot.findInstalledSnapshotPackage
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
@@ -49,6 +50,8 @@ class SnapshotBenchmarkActivity : ComponentActivity() {
         packageManager,
         repository,
         koin.get(),
+        koin.get(),
+        ::findInstalledSnapshotPackage,
         SnapshotSelection(selection),
         koin.get(),
         RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),

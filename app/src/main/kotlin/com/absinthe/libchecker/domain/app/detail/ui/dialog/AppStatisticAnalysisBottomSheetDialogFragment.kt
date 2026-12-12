@@ -11,6 +11,7 @@ import com.absinthe.libchecker.domain.app.detail.statistics.AppStatisticAnalysis
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppStatisticAnalysisBottomSheetView
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -21,7 +22,8 @@ class AppStatisticAnalysisBottomSheetDialogFragment : BaseBottomSheetViewDialogF
 
   private val viewModel: DetailViewModel by activityViewModel()
   private val resolveStatisticIconFile: ResolveStatisticIconFileUseCase by inject()
-  private var analysisAllowed = true
+  private var awaitingPackage: Job? = null
+  private var owner: Long? = null
 
   override fun initRootView(): AppStatisticAnalysisBottomSheetView {
     return AppStatisticAnalysisBottomSheetView(
@@ -44,26 +46,23 @@ class AppStatisticAnalysisBottomSheetDialogFragment : BaseBottomSheetViewDialogF
 
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
-    lifecycleScope.launch {
-      lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         viewModel.appStatisticAnalysisState.collect(root::bind)
       }
     }
-    if (viewModel.isPackageInfoAvailable()) {
+    awaitingPackage = viewLifecycleOwner.lifecycleScope.launch {
+      viewModel.packageInfoStateFlow.filterNotNull().first()
+      owner = viewModel.analysisId
       viewModel.analyzeOnlineStatistics()
-    } else {
-      lifecycleScope.launch {
-        viewModel.packageInfoStateFlow.filterNotNull().first()
-        if (analysisAllowed) {
-          viewModel.analyzeOnlineStatistics()
-        }
-      }
     }
   }
 
   override fun onDismiss(dialog: DialogInterface) {
-    analysisAllowed = false
-    viewModel.cancelOnlineStatisticAnalysis()
+    awaitingPackage?.cancel()
+    awaitingPackage = null
+    if (owner == viewModel.analysisId) viewModel.cancelOnlineStatisticAnalysis()
+    owner = null
     super.onDismiss(dialog)
   }
 }

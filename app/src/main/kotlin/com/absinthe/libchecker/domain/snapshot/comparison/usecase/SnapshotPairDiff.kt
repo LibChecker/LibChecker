@@ -8,7 +8,8 @@ internal fun snapshotPairDiff(
   newInfo: SnapshotItem,
   packageName: String,
   updateTime: Long,
-  tracked: Boolean = false
+  tracked: Boolean = false,
+  activitiesComplete: Boolean = true
 ): SnapshotDiffItem {
   val hasComparableDexStats = oldInfo.hasDexStats() && newInfo.hasDexStats()
   val hasComparableResourceStats =
@@ -25,7 +26,7 @@ internal fun snapshotPairDiff(
     minSdkDiff = SnapshotDiffItem.DiffNode(oldInfo.minSdk, newInfo.minSdk),
     nativeLibsDiff = textDiff(oldInfo.nativeLibs, newInfo.nativeLibs),
     servicesDiff = textDiff(oldInfo.services, newInfo.services),
-    activitiesDiff = textDiff(oldInfo.activities, newInfo.activities),
+    activitiesDiff = if (activitiesComplete) textDiff(oldInfo.activities, newInfo.activities) else SnapshotDiffItem.DiffNode(oldInfo.activities),
     receiversDiff = textDiff(oldInfo.receivers, newInfo.receivers),
     providersDiff = textDiff(oldInfo.providers, newInfo.providers),
     permissionsDiff = textDiff(oldInfo.permissions, newInfo.permissions),
@@ -47,7 +48,8 @@ internal fun snapshotPairDiff(
       SnapshotDiffItem.DiffNode("")
     },
     isTrackItem = tracked,
-    archivedDiff = SnapshotDiffItem.DiffNode(oldInfo.isArchived, newInfo.isArchived)
+    archivedDiff = SnapshotDiffItem.DiffNode(oldInfo.isArchived, newInfo.isArchived),
+    activitiesIncomplete = !activitiesComplete
   )
 }
 

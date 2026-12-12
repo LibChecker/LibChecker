@@ -57,6 +57,22 @@ internal fun visitManifest(bytes: ByteArray?, visitor: Supplier<NodeVisitor>) {
   }
 }
 
+// Unlike the best-effort display readers, a predicate must not treat an absent
+// or partially parsed manifest as evidence that an attribute is missing.
+internal fun visitCheckedManifest(apk: File, root: NodeVisitor) {
+  val bytes = readArchiveManifest(apk) ?: throw IOException("Cannot read AndroidManifest.xml")
+  validateBinaryXml(bytes)
+  var visitedRoot = false
+  AxmlReader(bytes).accept(object : AxmlVisitor() {
+    override fun child(ns: String?, name: String?): NodeVisitor {
+      require(!visitedRoot && ns == null && name == "manifest") { "Invalid manifest root" }
+      visitedRoot = true
+      return root
+    }
+  })
+  require(visitedRoot) { "Missing manifest root" }
+}
+
 internal fun renderResourceOrNull(render: Callable<CharSequence>): CharSequence? = runCatching {
   render.call()
 }.getOrElse { failure ->

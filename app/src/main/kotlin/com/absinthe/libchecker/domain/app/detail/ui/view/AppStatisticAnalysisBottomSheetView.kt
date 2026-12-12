@@ -229,10 +229,10 @@ private class AppStatisticAnalysisItemView(context: Context) : LinearLayout(cont
     val titleText = analysis.definition.title.resolve(context)
     val detailText = analysis.resolveDetail(context)
     val statusText = context.getString(
-      if (analysis.matched) {
-        R.string.app_detail_online_rules_matched
-      } else {
-        R.string.app_detail_online_rules_unmatched
+      when {
+        analysis.unknown -> R.string.unknown
+        analysis.matched -> R.string.app_detail_online_rules_matched
+        else -> R.string.app_detail_online_rules_unmatched
       }
     )
 
@@ -270,6 +270,7 @@ private class AppStatisticAnalysisItemView(context: Context) : LinearLayout(cont
   }
 
   private fun AppStatisticRuleAnalysis.resolveDetail(context: Context): String {
+    if (unknown) return ""
     return when (definition.calculation.kind) {
       StatisticCalculationKind.PREDICATE -> definition.calculation.predicate?.let { predicate ->
         if (matched) predicate.matchedTitle.resolve(context) else predicate.unmatchedTitle.resolve(context)

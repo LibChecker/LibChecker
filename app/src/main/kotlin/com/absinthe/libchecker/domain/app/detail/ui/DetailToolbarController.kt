@@ -41,6 +41,7 @@ class DetailToolbarController(
   }
 
   fun setupBaseActions(
+    onlineRuleAnalysisVisible: Boolean,
     showHarmonyToggle: Boolean,
     onHarmonyToggle: () -> Unit
   ) {
@@ -48,6 +49,7 @@ class DetailToolbarController(
     updateState {
       it.copy(
         baseActionsReady = true,
+        onlineRuleAnalysisVisible = onlineRuleAnalysisVisible,
         harmonyToggleVisible = showHarmonyToggle
       )
     }

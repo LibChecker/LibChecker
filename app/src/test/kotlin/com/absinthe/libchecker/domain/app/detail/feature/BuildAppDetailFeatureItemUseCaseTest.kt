@@ -28,6 +28,24 @@ class BuildAppDetailFeatureItemUseCaseTest {
   }
 
   @Test
+  fun installSourceOpensWithoutInstallerMetadataOnlyForInstalledTargets() {
+    val build = BuildAppDetailFeatureItemUseCase()
+    val request = AppDetailFeatureItemRequest(
+      feature = VersionedFeature(Features.Ext.APPLICATION_INSTALL_SOURCE),
+      currentFeatureCount = 3,
+      apkAnalyticsMode = false,
+      canShowInstallSource = true,
+      canShowAppIcons = false,
+      appIcons = emptyList()
+    )
+    val item = requireNotNull(build(request))
+    assertEquals(AppDetailFeatureAction.InstallSource, item.action)
+    assertEquals(1, item.position)
+    assertNull(build(request.copy(apkAnalyticsMode = true)))
+    assertNull(build(request.copy(canShowInstallSource = false)))
+  }
+
+  @Test
   fun r8OnlyFeatureHasR8LabelAndDialogEntry() {
     val item = BuildAppDetailFeatureItemUseCase()(
       AppDetailFeatureItemRequest(

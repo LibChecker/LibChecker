@@ -14,12 +14,20 @@ import pxb.android.axml.NodeVisitor;
 public class ApplicationReader {
   private final ArrayMap<String, Object> properties = new ArrayMap<>();
 
-  private ApplicationReader(File apk) throws IOException {
-    ManifestReader.acceptManifest(apk, () -> new ManifestTagVisitor(null));
+  private ApplicationReader(File apk, boolean checked) throws IOException {
+    if (checked) {
+      XmlInputKt.visitCheckedManifest(apk, new ManifestTagVisitor(null));
+    } else {
+      ManifestReader.acceptManifest(apk, () -> new ManifestTagVisitor(null));
+    }
   }
 
   public static Map<String, Object> getManifestProperties(File apk) throws IOException {
-    return new ApplicationReader(apk).properties;
+    return new ApplicationReader(apk, false).properties;
+  }
+
+  public static Map<String, Object> getCheckedManifestProperties(File apk) throws IOException {
+    return new ApplicationReader(apk, true).properties;
   }
 
   private ApplicationReader(byte[] bytes) throws IOException {

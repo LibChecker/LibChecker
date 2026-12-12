@@ -94,6 +94,7 @@ val appListModule = module {
     AppListSyncCoordinator(
       items = apps.items,
       changes = get<InstalledAppRepository>().packageChanges,
+      displayChanges = get<AppDataSource>().displayChanges,
       hasItems = apps::hasItems,
       initialize = initialize::invoke,
       sync = sync::invoke,

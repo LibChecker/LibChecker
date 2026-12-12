@@ -1,17 +1,46 @@
 package com.absinthe.libchecker.utils.dex
 
+import android.content.pm.ApplicationInfo
+import android.content.pm.ApplicationInfoHidden
 import android.content.pm.PackageInfo
 import android.os.Build
-import com.absinthe.libchecker.utils.OsUtils
+import android.os.SystemProperties
+import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.utils.ShizukuManager
+import dev.rikka.tools.refine.Refine
 import hidden.DexFileHidden
 import timber.log.Timber
 
 object DexOptimizationReader {
   fun PackageInfo.getDexFileOptimizationInfo(): DexFileOptimizationInfo? {
-    val sourceDir = applicationInfo?.sourceDir ?: return null
-    return getDexFileOptimizationInfoFromPackageDump(sourceDir)
-      ?: getDexFileOptimizationInfoFromDexFile(sourceDir)
+    return readOptimizationInfo(
+      sdk = Build.VERSION.SDK_INT,
+      primaryAbi = { Refine.unsafeCast<ApplicationInfoHidden>(it).primaryCpuAbi },
+      deviceAbi = { Build.SUPPORTED_ABIS.firstOrNull() },
+      systemProperty = { SystemProperties.get(it) },
+      packageDump = ::readPackageDump,
+      dexFile = ::readDexFile
+    )
+  }
+
+  internal fun PackageInfo.readOptimizationInfo(
+    sdk: Int,
+    primaryAbi: (ApplicationInfo) -> String?,
+    deviceAbi: () -> String?,
+    systemProperty: (String) -> String?,
+    packageDump: (String) -> String?,
+    dexFile: (String, String) -> DexFileOptimizationInfo?
+  ): DexFileOptimizationInfo? {
+    if (sdk < Build.VERSION_CODES.P) return null
+    val app = applicationInfo ?: return null
+    val sourceDir = app.sourceDir ?: return null
+    val abi = runCatching { primaryAbi(app) }.getOrNull()?.takeIf(String::isNotBlank) ?: deviceAbi()
+    // Like PackageManager's InstructionSets, use the target ABI and account for native bridges.
+    val instructionSet = ABI_TO_INSTRUCTION_SET_MAP[abi]?.let { isa ->
+      runCatching { systemProperty("ro.dalvik.vm.isa.$isa") }.getOrNull()?.takeIf(String::isNotBlank) ?: isa
+    }
+    return packageDump(packageName)?.let { parseDexoptDump(it, packageName, sourceDir, instructionSet) }
+      ?: instructionSet?.let { dexFile(sourceDir, it) }
   }
 
   data class DexFileOptimizationInfo(
@@ -27,7 +56,7 @@ object DexOptimizationReader {
     val isPrimaryAbi: Boolean
   )
 
-  private fun PackageInfo.getDexFileOptimizationInfoFromPackageDump(sourceDir: String): DexFileOptimizationInfo? {
+  private fun readPackageDump(packageName: String): String? {
     if (!ShizukuManager.requireAvailable()) {
       return null
     }
@@ -36,18 +65,11 @@ object DexOptimizationReader {
       ShizukuManager.dumpPackageService(arrayOf(packageName))
     }.onFailure {
       Timber.w(it, "getDexFileOptimizationInfo: package dump failed")
-    }.getOrNull()?.let { dump ->
-      parseDexoptDump(dump, packageName, sourceDir)
-    }?.also {
-      Timber.d("getDexFileOptimizationInfo: status=${it.status}, reason=${it.reason}, isa=${it.instructionSet}")
-    }
+    }.getOrNull()
   }
 
-  private fun PackageInfo.getDexFileOptimizationInfoFromDexFile(sourceDir: String): DexFileOptimizationInfo? {
-    if (!OsUtils.atLeastP()) {
-      return null
-    }
-    val instructionSet = ABI_TO_INSTRUCTION_SET_MAP[Build.SUPPORTED_ABIS.firstOrNull()] ?: return null
+  @RequiresApi(Build.VERSION_CODES.P)
+  private fun readDexFile(sourceDir: String, instructionSet: String): DexFileOptimizationInfo? {
     return runCatching {
       val info = DexFileHidden.getDexFileOptimizationInfo(sourceDir, instructionSet)
       DexFileOptimizationInfo(info.status, info.reason, instructionSet)
@@ -61,7 +83,8 @@ object DexOptimizationReader {
   private fun parseDexoptDump(
     dump: String,
     packageName: String,
-    sourceDir: String
+    sourceDir: String,
+    preferredInstructionSet: String?
   ): DexFileOptimizationInfo? {
     val entries = mutableListOf<DexoptDumpInfo>()
     var inDexoptState = false
@@ -109,10 +132,8 @@ object DexOptimizationReader {
       }
     }
 
-    val preferredInstructionSet = ABI_TO_INSTRUCTION_SET_MAP[Build.SUPPORTED_ABIS.firstOrNull()]
     val entry = entries.firstOrNull { it.isPrimaryAbi }
       ?: entries.firstOrNull { it.instructionSet == preferredInstructionSet }
-      ?: entries.firstOrNull()
     return entry?.let {
       DexFileOptimizationInfo(it.status, it.reason, it.instructionSet)
     }

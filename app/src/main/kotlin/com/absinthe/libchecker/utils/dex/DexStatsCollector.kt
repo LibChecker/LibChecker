@@ -4,7 +4,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.dex.DexArchiveScanner
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.toJson
 import com.squareup.moshi.JsonClass
 import java.io.File
@@ -37,7 +37,8 @@ object DexStatsCollector {
     val entries: List<DexEntryInfo>,
     val resourceEntries: List<ResourceEntryInfo>,
     val isDexComplete: Boolean,
-    val isResourceComplete: Boolean
+    val isResourceComplete: Boolean,
+    val limitExceeded: Boolean = false
   ) {
     val resourcesSize: Long
       get() = resourceEntries.sumOf(ResourceEntryInfo::size)
@@ -89,7 +90,7 @@ object DexStatsCollector {
 
   internal fun collect(sources: List<DexSource>, nativeEntries: MutableMap<String, List<ZipEntry>>? = null): DexStats {
     return runCatching {
-      require(sources.size <= MAX_SOURCE_COUNT)
+      if (sources.size > MAX_SOURCE_COUNT) return INCOMPLETE_STATS.copy(limitExceeded = true)
       require(sources.distinctBy(DexSource::name).size == sources.size)
       var remainingDexEntries = MAX_DEX_ENTRY_COUNT
       var remainingLibraries = if (nativeEntries == null) 0 else InstalledApkDirectory.MAX_INDEXED_LIBRARIES
@@ -110,30 +111,23 @@ object DexStatsCollector {
         }
       }
       val collectedEntries = sourceStats.flatMap { it.dexEntries.orEmpty() }.sortedBy(DexEntryInfo::name)
-      require(collectedEntries.size <= MAX_DEX_ENTRY_COUNT)
-      require(collectedEntries.sumOf(DexEntryInfo::size) <= MAX_TOTAL_DEX_SIZE)
-      var isDexComplete = sourceStats.all { it.dexEntries != null }
       val resourceEntries = sourceStats
         .flatMap { it.resourceEntries.orEmpty() }
         .sortedBy(ResourceEntryInfo::name)
-      var isResourceComplete = sourceStats.all { it.resourceEntries != null }
-      isDexComplete = isDexComplete &&
-        isValidStoredDexStats(collectedEntries) &&
-        fitsStoredJson(collectedEntries, DexEntryInfo::name)
-      isResourceComplete = isResourceComplete &&
-        isValidStoredResourceStats(
-          resourceEntries,
-          resourceEntries.sumOf(ResourceEntryInfo::size)
-        ) &&
-        fitsStoredJson(resourceEntries, ResourceEntryInfo::name)
+      // A limit in one projection must not discard the other projection.
+      val dexLimit = exceedsDexBudget(collectedEntries) || !fitsStoredJson(collectedEntries, DexEntryInfo::name)
+      val resourceLimit = exceedsResourceBudget(resourceEntries) || !fitsStoredJson(resourceEntries, ResourceEntryInfo::name)
+      val isDexComplete = !dexLimit && sourceStats.all { it.dexEntries != null } && validDexEntries(collectedEntries)
+      val isResourceComplete = !resourceLimit && sourceStats.all { it.resourceEntries != null } && validResourceEntries(resourceEntries)
 
       DexStats(
         entries = if (isDexComplete) collectedEntries else emptyList(),
         resourceEntries = if (isResourceComplete) resourceEntries else emptyList(),
         isDexComplete = isDexComplete,
-        isResourceComplete = isResourceComplete
+        isResourceComplete = isResourceComplete,
+        limitExceeded = dexLimit || resourceLimit || sourceStats.any { it.limitExceeded }
       )
-    }.getOrDefault(INCOMPLETE_STATS)
+    }.getOrElseRecoverable { INCOMPLETE_STATS }
   }
 
   // Each validated entry has at most three numeric fields (10 digits each). The keys,
@@ -144,41 +138,28 @@ object DexStatsCollector {
     return upperBound <= MAX_STORED_STATS_JSON_LENGTH || entries.toJson().orEmpty().length <= MAX_STORED_STATS_JSON_LENGTH
   }
 
-  internal fun isValidStoredDexStats(entries: List<DexEntryInfo>): Boolean {
-    if (entries.size > MAX_DEX_ENTRY_COUNT) return false
-    if (entries.distinctBy(DexEntryInfo::name).size != entries.size) return false
-    if (entries.any { entry ->
-        entry.name.length > MAX_ENTRY_NAME_LENGTH ||
-          !entry.name.matches(STORED_DEX_ENTRY_REGEX) ||
-          entry.size !in 0..MAX_DEX_ENTRY_SIZE ||
-          entry.classCount < 0 ||
-          entry.crc32 !in 0..MAX_CRC32
-      }
-    ) {
-      return false
-    }
-    if (entries.sumOf(DexEntryInfo::size) > MAX_TOTAL_DEX_SIZE) return false
-    return true
-  }
+  internal fun isValidStoredDexStats(entries: List<DexEntryInfo>): Boolean = !exceedsDexBudget(entries) && validDexEntries(entries)
+
+  private fun exceedsDexBudget(entries: List<DexEntryInfo>): Boolean = entries.size > MAX_DEX_ENTRY_COUNT ||
+    entries.any { it.name.length > MAX_ENTRY_NAME_LENGTH || it.size > MAX_DEX_ENTRY_SIZE } ||
+    entries.sumOf(DexEntryInfo::size) > MAX_TOTAL_DEX_SIZE
+
+  private fun validDexEntries(entries: List<DexEntryInfo>): Boolean = entries.distinctBy(DexEntryInfo::name).size == entries.size &&
+    entries.all { it.name.matches(STORED_DEX_ENTRY_REGEX) && it.size >= 0 && it.classCount >= 0 && it.crc32 in 0..MAX_CRC32 }
 
   internal fun isValidStoredResourceStats(
     entries: List<ResourceEntryInfo>,
     resourcesSize: Long
   ): Boolean {
-    if (entries.size > MAX_SOURCE_COUNT) return false
-    if (entries.distinctBy(ResourceEntryInfo::name).size != entries.size) return false
-    if (entries.any { entry ->
-        entry.name.length > MAX_ENTRY_NAME_LENGTH ||
-          !entry.name.matches(STORED_RESOURCE_ENTRY_REGEX) ||
-          entry.size !in 0..MAX_RESOURCES_SIZE ||
-          entry.crc32 !in 0..MAX_CRC32
-      }
-    ) {
-      return false
-    }
-    return resourcesSize in 0..MAX_TOTAL_RESOURCES_SIZE &&
-      entries.sumOf(ResourceEntryInfo::size) == resourcesSize
+    return !exceedsResourceBudget(entries) && validResourceEntries(entries) && entries.sumOf(ResourceEntryInfo::size) == resourcesSize
   }
+
+  private fun exceedsResourceBudget(entries: List<ResourceEntryInfo>): Boolean = entries.size > MAX_SOURCE_COUNT ||
+    entries.any { it.name.length > MAX_ENTRY_NAME_LENGTH || it.size > MAX_RESOURCES_SIZE } ||
+    entries.sumOf(ResourceEntryInfo::size) > MAX_TOTAL_RESOURCES_SIZE
+
+  private fun validResourceEntries(entries: List<ResourceEntryInfo>): Boolean = entries.distinctBy(ResourceEntryInfo::name).size == entries.size &&
+    entries.all { it.name.matches(STORED_RESOURCE_ENTRY_REGEX) && it.size >= 0 && it.crc32 in 0..MAX_CRC32 }
 
   private fun readSourceStats(
     source: DexSource,
@@ -195,6 +176,11 @@ object DexStatsCollector {
     return runCatching {
       ZipFileCompat(File(source.path)).use { zipFile ->
         var libraries = nativeEntries?.let { mutableListOf<ZipEntry>() }
+        var limitExceeded = false
+        fun incomplete(error: Exception): Nothing? {
+          if (error is StatsLimitExceeded) limitExceeded = true
+          return null
+        }
         val dexEntries = runCatching {
           zipFile.getZipEntries()
             .asSequence()
@@ -204,9 +190,9 @@ object DexStatsCollector {
               }
               DexArchiveScanner.isDexEntryName(entry.name)
             }
-            .take(remainingDexEntries + 1)
-            .map { entry ->
-              require(entry.size in 0..MAX_DEX_ENTRY_SIZE && entry.crc in 0..MAX_CRC32)
+            .mapIndexed { index, entry ->
+              require(entry.size >= 0 && entry.crc in 0..MAX_CRC32)
+              if (index >= remainingDexEntries || entry.size > MAX_DEX_ENTRY_SIZE) throw StatsLimitExceeded()
               DexEntryInfo(
                 name = "${source.name}/${entry.name}",
                 classCount = zipFile.getInputStream(entry).use { StreamingDexClassScanner.countClasses(it, entry.size) },
@@ -216,16 +202,15 @@ object DexStatsCollector {
             }
             .toList()
             .also { entries ->
-              require(entries.size <= remainingDexEntries)
               require(entries.distinctBy(DexEntryInfo::name).size == entries.size)
             }
-        }.getOrNull()
+        }.getOrElseRecoverable(::incomplete)
         // Only publish an exhaustive directory listing; a failed DEX read may have stopped iteration early.
         if (dexEntries != null) libraries?.let { nativeEntries?.put(source.path, it) }
         val resourceEntries = runCatching {
           zipFile.getEntry(RESOURCES_ARSC)?.let { entry ->
-            require(entry.size in 0..MAX_RESOURCES_SIZE)
-            require(entry.crc in 0..MAX_CRC32)
+            require(entry.size >= 0 && entry.crc in 0..MAX_CRC32)
+            if (entry.size > MAX_RESOURCES_SIZE) throw StatsLimitExceeded()
             listOf(
               ResourceEntryInfo(
                 name = "${source.name}/$RESOURCES_ARSC",
@@ -234,13 +219,14 @@ object DexStatsCollector {
               )
             )
           }.orEmpty()
-        }.getOrNull()
+        }.getOrElseRecoverable(::incomplete)
         SourceStats(
           dexEntries = dexEntries,
-          resourceEntries = resourceEntries
+          resourceEntries = resourceEntries,
+          limitExceeded = limitExceeded
         )
       }
-    }.getOrElse {
+    }.getOrElseRecoverable {
       SourceStats(
         dexEntries = null,
         resourceEntries = null
@@ -248,9 +234,12 @@ object DexStatsCollector {
     }
   }
 
+  private class StatsLimitExceeded : Exception()
+
   private data class SourceStats(
     val dexEntries: List<DexEntryInfo>?,
-    val resourceEntries: List<ResourceEntryInfo>?
+    val resourceEntries: List<ResourceEntryInfo>?,
+    val limitExceeded: Boolean = false
   )
 
   private const val BASE_SOURCE_NAME = "base"

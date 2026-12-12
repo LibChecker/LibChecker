@@ -31,8 +31,13 @@ class BuildPredicateStatisticDataUseCaseTest {
         checkCancellation: () -> Unit
       ): Nothing = error("Chart scans must query installed packages")
 
-      override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
-        return query in artifactMatches[packageName].orEmpty()
+      override fun matchesAll(
+        item: LCItem,
+        queries: Set<StatisticArtifactQuery>,
+        checkCancellation: () -> Unit
+      ): Map<StatisticArtifactQuery, Boolean> {
+        if (item.packageName == "unreadable") return emptyMap()
+        return queries.associateWith { it in artifactMatches[item.packageName].orEmpty() }
       }
     }
   )
@@ -173,6 +178,24 @@ class BuildPredicateStatisticDataUseCaseTest {
 
     assertEquals(listOf("enabled"), result?.matched?.map { it.packageName })
     assertEquals(listOf("disabled"), result?.unmatched?.map { it.packageName })
+  }
+
+  @Test
+  fun `a failed read is neither a match nor an established negative`() = runBlocking {
+    val query = StatisticArtifactQuery.ArchiveEntries(listOf("assets/marker"))
+    artifactMatches["present"] = mutableSetOf(query)
+    val items = listOf("present", "absent", "unreadable").map { item(it, 35) }
+    val negative = StatisticConditionSpec(
+      not = StatisticConditionSpec(
+        evidence = StatisticEvidence.ARCHIVE_ENTRY,
+        operator = StatisticComparisonOperator.CONTAINS_ANY,
+        value = StatisticPredicateValue(strings = query.names)
+      )
+    )
+    val result = requireNotNull(useCase(BuildPredicateStatisticDataUseCase.Request(items, predicate.copy(condition = negative), true)))
+    assertEquals(listOf(items[1]), result.matched)
+    assertEquals(listOf(items[0]), result.unmatched)
+    assertEquals(listOf(items[2]), result.unknown)
   }
 
   @Test

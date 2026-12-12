@@ -1,22 +1,37 @@
 package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 
-internal class AppListSnapshots(roomItems: Flow<List<LCItem>>, scope: CoroutineScope) {
-  data class Snapshot(val items: List<LCItem>, val revision: Long, val replacements: Map<String, Long> = emptyMap())
+internal class AppListSnapshots(
+  roomItems: Flow<List<LCItem>>,
+  scope: CoroutineScope,
+  displayChanges: StateFlow<PackageDisplayChange> = MutableStateFlow(PackageDisplayChange())
+) {
+  data class Snapshot(
+    val items: List<LCItem>,
+    val revision: Long,
+    val replacements: Map<String, Long> = emptyMap(),
+    val display: PackageDisplayChange = PackageDisplayChange()
+  ) {
+    fun isDisplayDeltaAfter(previous: Snapshot): Boolean = display.revision == previous.display.revision + 1 && revision == previous.revision && areAppListItemsEquivalent(previous.items, items)
+  }
 
   private data class Writes(val active: Int = 0, val completed: Long = 0, val revision: Long = 0, val replacements: Map<String, Long> = emptyMap())
 
@@ -43,10 +58,18 @@ internal class AppListSnapshots(roomItems: Flow<List<LCItem>>, scope: CoroutineS
     return if (sameVersion) current else row
   }
 
-  val displayItems = snapshots.map { (state, rows) -> Snapshot(rows, state.revision, state.replacements) }
+  // A package can be disabled without changing any Room field. Keep these updates
+  // behind the same writer gate, but don't advance the install/upgrade feedback key.
+  val displayItems = snapshots.combine(displayChanges) { (state, rows), display ->
+    if (state == writes.value && display.revision == displayChanges.value.revision) {
+      Snapshot(rows, state.revision, state.replacements, display)
+    } else {
+      null
+    }
+  }.filterNotNull()
     .onEach { latest = it }
     .distinctUntilChanged { old, new ->
-      old.revision == new.revision && areAppListItemsEquivalent(old.items, new.items)
+      old.revision == new.revision && old.display.revision == new.display.revision && areAppListItemsEquivalent(old.items, new.items)
     }
 
   // Only drop feedback after the renderer has classified this revision against its viewport.
@@ -71,6 +94,7 @@ internal class AppListSnapshots(roomItems: Flow<List<LCItem>>, scope: CoroutineS
 }
 
 private fun areAppListItemsEquivalent(old: List<LCItem>, new: List<LCItem>): Boolean {
+  if (old === new) return true
   return old.size == new.size && old.indices.all { index ->
     val oldItem = old[index]
     val newItem = new[index]

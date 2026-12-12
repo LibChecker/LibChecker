@@ -15,7 +15,6 @@ import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
 import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getPermissionsList
@@ -36,7 +35,7 @@ internal suspend fun BaseAppFunctionService.analyzeEvidence(
   val results = when (category) {
     "features" -> {
       val evidence = readPackageFeatures(AnalysisSource.Installed(info), installed, get())
-      val source = if (OsUtils.atLeastR()) installed.getInstallSource(info.packageName) else null
+      val source = installed.getInstallSource(info.packageName)
       buildList {
         addAll(evidence.toEvidence())
         if (source?.installingPackageName != null) {

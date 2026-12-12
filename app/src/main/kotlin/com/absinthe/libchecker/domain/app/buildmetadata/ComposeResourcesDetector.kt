@@ -22,25 +22,32 @@ object ComposeResourcesDetector {
   fun PackageInfo.usesComposeMultiplatformResources(
     openedBaseZip: IZipFile? = null,
     checkCancelled: () -> Unit = {}
-  ): Boolean {
+  ): Boolean = probeComposeResources(openedBaseZip, checkCancelled) == true
+
+  internal fun PackageInfo.probeComposeResources(
+    openedBaseZip: IZipFile?,
+    checkCancelled: () -> Unit
+  ): Boolean? {
     checkCancelled()
-    val sourceDir = applicationInfo?.sourceDir ?: return false
+    val sourceDir = applicationInfo?.sourceDir ?: return null
     return runCatching {
       val splits = evidenceSplits(installed = true)
-      fun detect(base: IZipFile): Boolean {
-        return hasComposeMultiplatformResources({ base.anyMember(splits, checkCancelled, it) }, checkCancelled) {
+      fun detect(base: IZipFile): Boolean? {
+        var incomplete = false
+        val found = hasComposeMultiplatformResources({ base.anyMember(splits, checkCancelled, it) }, checkCancelled, { incomplete = true }) {
           buildList {
             add(base.readApkIdentity())
             for (file in splits) {
               checkCancelled()
               add(ZipFileCompat(file).use { it.readApkIdentity() })
             }
-          }.isMatchingApkSet(packageName)
+          }.isMatchingApkSet(packageName).also { if (!it) incomplete = true }
         }
+        return found.takeIf { it || !incomplete }
       }
       if (openedBaseZip != null) detect(openedBaseZip) else ZipFileCompat(File(sourceDir)).use(::detect)
     }.getOrElseRecoverable { e ->
-      false
+      null
     }
   }
 
@@ -52,10 +59,11 @@ object ComposeResourcesDetector {
   internal fun PackageInfo.hasComposeMultiplatformResources(
     anyApk: ((IZipFile) -> Boolean) -> Boolean,
     checkCancelled: () -> Unit = {},
+    onFailure: ((Exception) -> Unit)? = null,
     matchesPackage: () -> Boolean
   ): Boolean {
     if (!anyApk { it.hasComposePayload(checkCancelled) } || !matchesPackage()) return false
-    return hasRuntime(anyApk, checkCancelled)
+    return hasRuntime(anyApk, checkCancelled, onFailure)
   }
 
   // The detail scan has already checked the payload and validated every split
@@ -70,10 +78,10 @@ object ComposeResourcesDetector {
     ZipFileCompat(file).use(test)
   }
 
-  private fun PackageInfo.hasRuntime(anyApk: ((IZipFile) -> Boolean) -> Boolean, checkCancelled: () -> Unit): Boolean {
+  private fun PackageInfo.hasRuntime(anyApk: ((IZipFile) -> Boolean) -> Boolean, checkCancelled: () -> Unit, onFailure: ((Exception) -> Unit)? = null): Boolean {
     val hasResourcesProvider = providers?.any { it.name == COMPOSE_RESOURCES_PROVIDER } == true
     return hasResourcesProvider || anyApk { zip ->
-      DexArchiveScanner.findDexClasses(zip, COMPOSE_RESOURCES_CLASS_PATTERNS, checkCancelled = checkCancelled)
+      DexArchiveScanner.scanDexClasses(zip, COMPOSE_RESOURCES_CLASS_PATTERNS, hasAny = false, checkCancelled = checkCancelled, onFailure = onFailure)
         .contains(COMPOSE_RESOURCES_CLASS_PATTERN)
     }
   }

@@ -24,8 +24,18 @@ object Features {
 
 // Reserved persistence bit. Rotate it when evidence rules change so old rows are
 // refreshed in normal batches, including after restoring an older database.
-// Bits 29 and 30 predate the shared AGP fallback policy.
-internal const val CURRENT_FEATURE_SCAN = 1 shl 28
+// Older scans (bits 28–30) cannot distinguish a complete negative from a DEX budget limit.
+internal const val CURRENT_FEATURE_SCAN = 1 shl 27
+private const val USAGE_BUDGET_EXHAUSTED = 1 shl 26
+
+/** Null is unknown, not absence. Only a complete scan can establish negative usage. */
+internal fun Int.featureEvidence(flag: Int): Boolean? = when {
+  this == -1 -> null
+  this and flag != 0 -> true
+  this and CURRENT_FEATURE_SCAN == 0 -> null
+  this and USAGE_BUDGET_EXHAUSTED != 0 && (flag == Features.KOTLIN_USED || flag == Features.JETPACK_COMPOSE) -> null
+  else -> false
+}
 
 enum class FeatureScanStatus { COMPLETE, RETRY, BUDGET_EXHAUSTED }
 
@@ -38,5 +48,10 @@ data class FeatureUpdate(
 ) {
   val complete get() = status == FeatureScanStatus.COMPLETE
   val needsRetry get() = status == FeatureScanStatus.RETRY
-  val storedFlags get() = if (!needsRetry) flags or CURRENT_FEATURE_SCAN else flags
+  val storedFlags
+    get() = when (status) {
+      FeatureScanStatus.COMPLETE -> flags or CURRENT_FEATURE_SCAN
+      FeatureScanStatus.BUDGET_EXHAUSTED -> flags or CURRENT_FEATURE_SCAN or USAGE_BUDGET_EXHAUSTED
+      FeatureScanStatus.RETRY -> flags
+    }
 }

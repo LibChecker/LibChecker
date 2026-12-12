@@ -7,11 +7,24 @@ import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
 import com.absinthe.libchecker.domain.snapshot.list.ui.snapshotRowChanges
 import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffItemIdFor
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.utils.JsonUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SnapshotDiffUtilTest {
+
+  @Test
+  fun recoveryRebindsEvenWithEqualCountsAndLegacyPayloadsRemainComplete() {
+    val old = snapshotDiffItem("[]").copy(changed = 0)
+    val partial = old.copy(activitiesIncomplete = true)
+    val adapter = JsonUtil.moshi.adapter(SnapshotDiffItem::class.java)
+    assertEquals(partial, adapter.fromJson(adapter.toJson(partial)))
+    val legacy = adapter.toJson(old).replace(",\"activitiesIncomplete\":false", "")
+    assertFalse("activitiesIncomplete" in legacy)
+    assertEquals(old, adapter.fromJson(legacy))
+    assertFalse(SnapshotDiffUtil().areContentsTheSame(partial, old))
+  }
 
   @Test
   fun dexContentChangeRebindsWhenIndicatorCountIsStable() {

@@ -32,7 +32,7 @@ class DetailFeatureController(
       feature = feature,
       currentFeatureCount = currentFeatureCount,
       apkAnalyticsMode = apkAnalyticsMode(),
-      canShowInstallSource = OsUtils.atLeastR(),
+      canShowInstallSource = viewModel.isInstalledTarget,
       canShowAppIcons = OsUtils.atLeastT()
     ) ?: return null
 
@@ -52,7 +52,7 @@ class DetailFeatureController(
 
       AppDetailFeatureAction.AppInformation -> AppInformationDialogFragment().showForSource(activity, viewModel.loadedPackageSource)
 
-      AppDetailFeatureAction.InstallSource -> if (OsUtils.atLeastR()) {
+      AppDetailFeatureAction.InstallSource -> if (viewModel.isInstalledTarget && viewModel.loadedPackageSource != null) {
         FeaturesDialog.showAppInstallSourceDialog(activity, packageInfo().packageName)
       }
 

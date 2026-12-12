@@ -1,8 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.ui.dialog
 
-import android.os.Build
-import androidx.annotation.RequiresApi
+import androidx.core.view.isInvisible
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceAction
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceRequesterAccess
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -11,12 +12,12 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel.Ap
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppInstallSourceBottomSheetView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.ShizukuManager
 import com.absinthe.libchecker.utils.ShizukuManager.Availability
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
-@RequiresApi(Build.VERSION_CODES.R)
 class AppInstallSourceBSDFragment : BaseBottomSheetViewDialogFragment<AppInstallSourceBottomSheetView>() {
 
   private val viewModel: DetailViewModel by activityViewModel()
@@ -33,24 +34,28 @@ class AppInstallSourceBSDFragment : BaseBottomSheetViewDialogFragment<AppInstall
     if (packageName == null) {
       return
     }
-    lifecycleScope.launch {
+    viewLifecycleOwner.lifecycleScope.launch {
       viewModel.appInstallSourceDetailsResults.collect(::handleAppInstallSourceDetailsResult)
     }
-    registerBinderReceivedRefresh()
-  }
-
-  override fun onResume() {
-    super.onResume()
-    loadAppInstallSourceDisplay()
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        // Returning to a reference can replace the target without pausing the host.
+        viewModel.packageInfoStateFlow.collect { loadAppInstallSourceDisplay() }
+      }
+    }
+    if (OsUtils.atLeastP()) registerBinderReceivedRefresh()
   }
 
   private fun handleAppInstallSourceDetailsResult(loadResult: AppInstallSourceDetailsResult) {
     if (loadResult.analysisId != viewModel.analysisId || loadResult.packageName != packageName) {
       return
     }
-    loadResult.display?.let {
-      root.bind(it, ::handleAction)
+    val display = loadResult.display ?: return dismissAllowingStateLoss()
+    val boundId = loadResult.analysisId
+    root.bind(display) { action ->
+      if (boundId == viewModel.analysisId && viewModel.loadedPackageSource == packageName) handleAction(action)
     }
+    root.isInvisible = false
   }
 
   private fun handleAction(action: AppInstallSourceAction) {
@@ -93,17 +98,27 @@ class AppInstallSourceBSDFragment : BaseBottomSheetViewDialogFragment<AppInstall
   }
 
   private fun refreshShizukuDependentViews() {
-    if (context == null) {
-      return
-    }
-    loadAppInstallSourceDisplay()
+    if (isResumed && view != null) loadAppInstallSourceDisplay()
   }
 
   private fun loadAppInstallSourceDisplay() {
     val packageName = packageName ?: return
+    if (!viewModel.isInstalledTarget || viewModel.requestedPackageSource != packageName) {
+      root.isInvisible = true
+      dismissAllowingStateLoss()
+      return
+    }
+    if (viewModel.loadedPackageSource == null) {
+      root.isInvisible = true
+      return
+    }
     viewModel.loadAppInstallSourceDetails(
       packageName = packageName,
-      requesterAccess = ShizukuManager.getAvailability().toRequesterAccess()
+      requesterAccess = if (OsUtils.atLeastR()) {
+        ShizukuManager.getAvailability().toRequesterAccess()
+      } else {
+        AppInstallSourceRequesterAccess.Unsupported
+      }
     )
   }
 

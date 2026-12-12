@@ -13,7 +13,9 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -193,6 +195,7 @@ class DexStatsCollectorTest {
     val stats = DexStatsCollector.collect(archive.path)
 
     assertTrue(stats.entries.isEmpty())
+    assertFalse(stats.limitExceeded)
     assertTrue(stats.isDexComplete.not())
     assertTrue(stats.isResourceComplete)
     assertEquals(3L, stats.resourcesSize)
@@ -213,14 +216,61 @@ class DexStatsCollectorTest {
 
   @Test
   fun rejectsArchivesWithTooManyDexEntries() {
+    val dex = createDex("Lcom/example/TooMany;")
     val entries = (1..101).associate { index ->
-      "classes$index.dex" to byteArrayOf(1)
+      "classes$index.dex" to dex
     }
-    val archive = createArchive("many.apk", entries)
+    val archive = createArchive("many.apk", entries + ("resources.arsc" to byteArrayOf(1)))
+    for (installed in listOf(false, true)) {
+      val stats = DexStatsCollector.collect(listOf(DexStatsCollector.DexSource("base", archive.path, installed)))
+      assertTrue(stats.limitExceeded)
+      assertFalse(stats.isDexComplete)
+      assertTrue(stats.isResourceComplete)
+      assertEquals(1L, stats.resourcesSize)
+    }
+  }
 
-    val stats = DexStatsCollector.collect(archive.path)
+  @Test
+  fun sourceLimitIsNotAnUnreadableArchiveOrCancellation() {
+    val empty = createArchive("empty.apk", emptyMap())
+    val sources = List(65) { DexStatsCollector.DexSource("split:s$it", empty.path) }
+    assertFalse(DexStatsCollector.collect(sources.take(64)).limitExceeded)
+    assertTrue(DexStatsCollector.collect(sources).limitExceeded)
+    val missing = DexStatsCollector.collect(File(temporaryFolder.root, "missing.apk").path)
+    assertFalse(missing.isDexComplete || missing.isResourceComplete || missing.limitExceeded)
+    val cancelled = object : AbstractList<DexStatsCollector.DexSource>() {
+      override val size = 1
+      override fun get(index: Int): DexStatsCollector.DexSource = throw CancellationException()
+    }
+    assertThrows(CancellationException::class.java) { DexStatsCollector.collect(cancelled) }
+  }
 
-    assertEquals(DexStatsCollector.DexStats(emptyList(), emptyList(), false, true), stats)
+  @Test
+  fun totalDexBudgetAcrossValidSourcesPreservesResourceStatistics() {
+    // Reuse one compressed fixture under distinct split names, not a half-gigabyte allocation.
+    val dex = createDex("Lcom/example/Large;").copyOf(9 * 1024 * 1024)
+    val archive = createArchive("large.apk", mapOf("classes.dex" to dex, "resources.arsc" to byteArrayOf(1)))
+    val sources = List(57) { DexStatsCollector.DexSource("split:s$it", archive.path, installed = true) }
+    val below = DexStatsCollector.collect(sources.dropLast(1))
+    assertTrue(below.isDexComplete && !below.limitExceeded)
+    val over = DexStatsCollector.collect(sources)
+    assertTrue(over.limitExceeded && !over.isDexComplete)
+    assertTrue(over.isResourceComplete)
+    assertEquals(57L, over.resourcesSize)
+  }
+
+  @Test
+  fun oversizedResourceNamesKeepTheDexProjection() {
+    val archive = createArchive(
+      "long-source.apk",
+      mapOf("classes.dex" to createDex("Lcom/example/LongSource;"), "resources.arsc" to byteArrayOf(1))
+    )
+    // The DEX name is exactly 256 characters, the resource name is longer.
+    val source = DexStatsCollector.DexSource("split:" + "x".repeat(238), archive.path)
+    val stats = DexStatsCollector.collect(listOf(source))
+    assertTrue(stats.limitExceeded && !stats.isResourceComplete)
+    assertTrue(stats.isDexComplete)
+    assertEquals(1, stats.entries.single().classCount)
   }
 
   @Test
@@ -229,7 +279,8 @@ class DexStatsCollectorTest {
     val file = createArchive("many-valid.apk", (1..90).associate { "classes$it.dex" to dex })
     fun collectWithName(name: String) = DexStatsCollector.collect(listOf(DexStatsCollector.DexSource("split:$name", file.path)))
     assertTrue(collectWithName("a".repeat(150)).isDexComplete)
-    assertTrue(!collectWithName("\u0001".repeat(150)).isDexComplete)
+    val escaped = collectWithName("\u0001".repeat(150))
+    assertTrue(escaped.limitExceeded && !escaped.isDexComplete)
   }
 
   @Test
@@ -253,6 +304,7 @@ class DexStatsCollectorTest {
       val stats = DexStatsCollector.collect(over, indexed)
       assertEquals(DexStatsCollector.collect(over.map { it.copy(installed = false) }), stats)
       assertTrue(stats.isDexComplete && stats.isResourceComplete)
+      assertFalse(stats.limitExceeded)
       assertEquals(1L, stats.resourcesSize)
       assertTrue(indexed.isEmpty())
     }
@@ -280,13 +332,14 @@ class DexStatsCollectorTest {
 
   @Test
   fun rejectsTooManyDexEntriesAcrossSources() {
+    val dex = createDex("Lcom/example/AcrossSplits;")
     val first = createArchive(
       "first.apk",
-      (1..60).associate { index -> "classes$index.dex" to byteArrayOf(1) }
+      (1..60).associate { index -> "classes$index.dex" to dex }
     )
     val second = createArchive(
       "second.apk",
-      (61..101).associate { index -> "classes$index.dex" to byteArrayOf(1) }
+      (61..101).associate { index -> "classes$index.dex" to dex }
     )
 
     val stats = DexStatsCollector.collect(
@@ -296,7 +349,7 @@ class DexStatsCollectorTest {
       )
     )
 
-    assertEquals(DexStatsCollector.DexStats(emptyList(), emptyList(), false, true), stats)
+    assertEquals(DexStatsCollector.DexStats(emptyList(), emptyList(), false, true, limitExceeded = true), stats)
   }
 
   @Test
@@ -314,6 +367,7 @@ class DexStatsCollectorTest {
     assertTrue(stats.entries.isEmpty())
     assertTrue(stats.isDexComplete.not())
     assertTrue(stats.isResourceComplete)
+    assertTrue(stats.limitExceeded)
   }
 
   @Test

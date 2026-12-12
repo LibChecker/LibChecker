@@ -21,21 +21,25 @@ data class AppInstallSourceItemDisplay(
 )
 
 sealed interface AppInstallSourceItemContent {
+  data class Status(
+    @DrawableRes val iconRes: Int?,
+    val label: String,
+    val description: String? = null
+  ) : AppInstallSourceItemContent
+
   data class RelatedApp(
     val data: RelatedAppDisplayData
   ) : AppInstallSourceItemContent
 
-  data class Message(
-    @DrawableRes val iconRes: Int = 0,
-    val appName: String,
-    val packageName: String,
-    val versionInfo: String,
-    val abiInfo: String,
-    val showAbiInfo: Boolean
+  data class ShizukuPrompt(
+    val name: String,
+    val usage: String,
+    val detail: String
   ) : AppInstallSourceItemContent
 }
 
 enum class AppInstallSourceRequesterAccess {
+  Unsupported,
   Available,
   ShizukuNotRunning,
   ShizukuLowVersion,

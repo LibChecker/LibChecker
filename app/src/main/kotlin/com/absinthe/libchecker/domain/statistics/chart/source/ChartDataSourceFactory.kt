@@ -38,7 +38,7 @@ internal class ChartDataSourceFactory(
         ChartDataSourcePlan.Pie(
           BinaryStatisticChartDataSource(items, predicate.matchedTitle, predicate.unmatchedTitle, statistic.icon) { _, sourceItems, progress ->
             chartDataProvider.buildPredicateStatisticData(sourceItems, predicate, progress)?.let {
-              BinaryStatisticChartData(it.matched, it.unmatched)
+              BinaryStatisticChartData(it.matched, it.unmatched, unknown = it.unknown)
             }
           }
         )
@@ -53,7 +53,8 @@ internal class ChartDataSourceFactory(
               BinaryStatisticChartData(
                 data.matched,
                 data.unmatched,
-                data.matchedFacetIds.mapValues { (_, ids) -> ids.mapNotNull(titles::get) }
+                data.matchedFacetIds.mapValues { (_, ids) -> ids.mapNotNull(titles::get) },
+                data.unknown
               )
             }
           }

@@ -1,28 +1,19 @@
 package com.absinthe.libchecker.domain.statistics.chart.repository
 
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAttributeQuery
 
+/** A batch contains only established answers: absent keys are unreadable, never negative evidence. */
 interface StatisticEvidenceRepository {
 
-  fun matches(packageName: String, query: StatisticArtifactQuery): Boolean
-
+  /** Bind every stage to the same installation, even across a concurrent package update. */
   fun matchesAll(
-    packageName: String,
-    queries: Set<StatisticArtifactQuery>
-  ): Map<StatisticArtifactQuery, Boolean> {
-    return queries.associateWith { query -> matches(packageName, query) }
-  }
-
-  fun matchesAll(
-    packageName: String,
+    item: LCItem,
     queries: Set<StatisticArtifactQuery>,
-    checkCancellation: () -> Unit
-  ): Map<StatisticArtifactQuery, Boolean> {
-    checkCancellation()
-    return matchesAll(packageName, queries).also { checkCancellation() }
-  }
+    checkCancellation: () -> Unit = {}
+  ): Map<StatisticArtifactQuery, Boolean>
 
   /** A detail source already includes declared permissions. Never resolve an archive by package name. */
   fun matchesAll(

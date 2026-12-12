@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -181,11 +182,29 @@ class DetailViewModel(
       val result = detailPackageLoader.loadAppDetailPackage(packageName)
       ensureActive()
       if (analysisId != id) return@launch
-      when (result) {
-        is GetAppDetailPackageUseCase.Result.Available -> ready(next, result.packageInfo)
-        GetAppDetailPackageUseCase.Result.Archived -> analysis.value = DetailAnalysisState.Failed(next, DetailAnalysisState.Failure.ARCHIVED)
-        GetAppDetailPackageUseCase.Result.NotFound -> analysis.value = DetailAnalysisState.Failed(next, DetailAnalysisState.Failure.NOT_FOUND)
-      }
+      publishInstalled(next, result)
+    }
+  }
+
+  // Owned by the visible host. The session guards the read against a concurrent
+  // target switch, including A -> B -> A, without retaining the Activity.
+  internal suspend fun refreshInstallation(beforeReload: () -> Unit) {
+    val owner = session
+    val target = owner.target as? DetailAnalysisTarget.Installed ?: return
+    val loaded = analysisState.first { owner !== session || it !is DetailAnalysisState.Loading }
+    if (owner !== session || loaded !is DetailAnalysisState.Ready) return
+    val result = owner.read { detailPackageLoader.replacementFor(loaded.info) } ?: return
+    if (owner !== session || analysisState.value !== loaded) return
+    beforeReload()
+    beginPackageLoad(target)
+    publishInstalled(target, result)
+  }
+
+  private fun publishInstalled(target: DetailAnalysisTarget.Installed, result: GetAppDetailPackageUseCase.Result) {
+    when (result) {
+      is GetAppDetailPackageUseCase.Result.Available -> ready(target, result.packageInfo)
+      GetAppDetailPackageUseCase.Result.Archived -> analysis.value = DetailAnalysisState.Failed(target, DetailAnalysisState.Failure.ARCHIVED)
+      GetAppDetailPackageUseCase.Result.NotFound -> analysis.value = DetailAnalysisState.Failed(target, DetailAnalysisState.Failure.NOT_FOUND)
     }
   }
 

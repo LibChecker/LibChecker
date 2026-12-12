@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.sync
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.usecase.ObserveAppListLoadingUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationRepository
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
@@ -32,6 +33,7 @@ class AppListSyncCoordinatorTest {
   private val app = LCItem("one", "One", "1", 1, 1, 1, false, 0, 0, 35, 0)
   private val rows = MutableStateFlow(listOf(app))
   private val changes = MutableSharedFlow<List<PackageChangeState>>()
+  private val display = MutableStateFlow(PackageDisplayChange())
   private val markers = object : AppListInitializationStore {
     override val databaseRevision = MutableStateFlow(0L)
     override var hasInitializedList = false
@@ -55,6 +57,7 @@ class AppListSyncCoordinatorTest {
   ) = AppListSyncCoordinator(
     items = rows,
     changes = changes,
+    displayChanges = display,
     hasItems = { rows.value.isNotEmpty() },
     initialize = initialize,
     sync = {
@@ -119,6 +122,35 @@ class AppListSyncCoordinatorTest {
     assertEquals(listOf(Request.ApplyPackageChanges(changed)), requests)
     assertEquals(1, features)
     assertTrue(coordinator.appListInitialized)
+  }
+
+  @Test
+  fun displayOnlyUpdatesWaitForSyncWithoutCreatingReplacementFeedback() = runBlocking {
+    val release = CompletableDeferred<Unit>()
+    val coordinator = coordinator {
+      display.value = PackageDisplayChange(1, setOf("one"))
+      release.await()
+      Result.NoChanges
+    }
+    coordinator.requestChange()
+    assertEquals(1, displayed.size)
+    assertEquals(0L, coordinator.latestSnapshot?.display?.revision)
+    release.complete(Unit)
+    val updated = checkNotNull(coordinator.latestSnapshot)
+    assertEquals(2, displayed.size)
+    assertEquals(1L, updated.display.revision)
+    assertEquals(0L, updated.revision)
+    assertTrue(updated.replacements.isEmpty())
+
+    rows.value = listOf(app.copy(features = 32))
+    coordinator.requestChange()
+    assertEquals(2, displayed.size)
+    assertEquals(32, coordinator.currentAppItem(app).features)
+
+    display.value = PackageDisplayChange(2, setOf("one"))
+    assertEquals(3, displayed.size)
+    assertEquals(2, requests.size)
+    assertEquals(0L, coordinator.latestSnapshot?.revision)
   }
 
   @Test

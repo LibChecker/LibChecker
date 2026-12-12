@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.content.Context
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.text.Html
 import android.text.style.ImageSpan
 import android.view.View
@@ -11,7 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout.LayoutParams
 import android.widget.ScrollView
 import androidx.annotation.OptIn
-import androidx.annotation.RequiresApi
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.text.bold
@@ -39,6 +38,11 @@ import com.google.android.material.badge.BadgeUtils
 import com.google.android.material.badge.ExperimentalBadgeUtils
 
 object FeaturesDialog {
+
+  private fun AlertDialog.Builder.showForAnalysis(context: Context) {
+    val dialog = show()
+    (context as? BaseAppDetailActivity)?.bindFeatureDialog(dialog)
+  }
 
   internal fun showSplitApksDialog(activity: FragmentActivity, source: String?, position: AppBundleSheetPosition? = null) {
     AppBundleBottomSheetDialogFragment.forPosition(position).showForSource(activity, source)
@@ -94,7 +98,7 @@ object FeaturesDialog {
       }
     }
 
-    dialog.show()
+    dialog.showForAnalysis(context)
     Telemetry.recordEvent(
       Constants.Event.FEATURE_DIALOG,
       mapOf(Telemetry.Param.CONTENT to context.getString(spec.titleRes))
@@ -108,7 +112,6 @@ object FeaturesDialog {
     }
   }
 
-  @RequiresApi(Build.VERSION_CODES.R)
   fun showAppInstallSourceDialog(activity: FragmentActivity, packageName: String) {
     AppInstallSourceBSDFragment()
       .putArguments(EXTRA_PACKAGE_NAME to packageName)
@@ -195,7 +198,7 @@ object FeaturesDialog {
       .setView(scrollView)
       .setPositiveButton(android.R.string.ok, null)
 
-    dialog.show()
+    dialog.showForAnalysis(context)
     Telemetry.recordEvent(
       Constants.Event.FEATURE_DIALOG,
       mapOf(Telemetry.Param.CONTENT to context.getString(titleRes))

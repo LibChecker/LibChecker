@@ -17,13 +17,13 @@ class CompareSnapshotItemsUseCase {
 
   operator fun invoke(oldInfo: SnapshotItem?, newInfo: SnapshotItem?, trackPackageNames: Set<String>): SnapshotDiffItem? = compare(oldInfo, newInfo, trackPackageNames, null)
 
-  internal fun compareInstalled(oldInfo: SnapshotItem?, read: SnapshotRead?, tracked: Set<String>): SnapshotDiffItem? = compare(oldInfo, read?.item, tracked, read?.fields)
+  internal fun compareInstalled(oldInfo: SnapshotItem?, read: SnapshotRead?, tracked: Set<String>): SnapshotDiffItem? = compare(oldInfo, read?.item, tracked, read)
 
   private fun compare(
     oldInfo: SnapshotItem?,
     newInfo: SnapshotItem?,
     trackPackageNames: Set<String>,
-    currentFields: SnapshotFields?
+    currentRead: SnapshotRead?
   ): SnapshotDiffItem? {
     if (oldInfo == null && newInfo == null) {
       return null
@@ -54,7 +54,8 @@ class CompareSnapshotItemsUseCase {
         newInstalled = newInstalled,
         deleted = !newInstalled,
         isTrackItem = targetInfo.packageName in trackPackageNames,
-        archivedDiff = SnapshotDiffItem.DiffNode(targetInfo.isArchived)
+        archivedDiff = SnapshotDiffItem.DiffNode(targetInfo.isArchived),
+        activitiesIncomplete = currentRead?.activitiesComplete == false
       )
     } else {
       return snapshotPairDiff(
@@ -62,9 +63,10 @@ class CompareSnapshotItemsUseCase {
         newInfo,
         packageName = newInfo.packageName,
         updateTime = newInfo.lastUpdatedTime,
-        tracked = newInfo.packageName in trackPackageNames
+        tracked = newInfo.packageName in trackPackageNames,
+        activitiesComplete = currentRead?.activitiesComplete != false
       ).apply {
-        val diffIndicator = compareDiffIndicator(this, currentFields)
+        val diffIndicator = compareDiffIndicator(this, currentRead?.fields)
         added = diffIndicator.added
         removed = diffIndicator.removed
         changed = diffIndicator.changed
@@ -123,9 +125,8 @@ class CompareSnapshotItemsUseCase {
   }
 
   private fun compareComponentsDiff(diffNode: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?): DiffIndicator {
-    if (diffNode.new == null) {
-      return DiffIndicator(removed = Int.MAX_VALUE)
-    }
+    // A live query failure is unknown, not evidence that every old component disappeared.
+    if (diffNode.new == null) return DiffIndicator()
 
     if (diffNode.old == diffNode.new) return DiffIndicator()
     val oldSet = SnapshotJsonLists.names.read(diffNode.old).orEmpty().toSet()

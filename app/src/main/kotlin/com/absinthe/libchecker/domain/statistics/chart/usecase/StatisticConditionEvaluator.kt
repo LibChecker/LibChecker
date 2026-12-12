@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticComparisonOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticEvidence
@@ -11,26 +10,28 @@ internal class StatisticConditionEvaluator {
 
   /** Resolve cheap facts first, then batch only evidence still needed by unresolved branches. */
   fun evaluateStaged(
-    item: LCItem,
+    targetApi: Int?,
     conditions: List<StatisticConditionSpec>,
     resolve: (Set<StatisticArtifactQuery>) -> Map<StatisticArtifactQuery, Boolean>
-  ): List<Boolean> {
-    val known = LinkedHashMap<StatisticArtifactQuery, Boolean>()
+  ): List<Boolean?> {
+    // Missing result = indeterminate for this evaluation. Remember the attempt so a
+    // failed read can't spin the loop or become a positive match under NOT.
+    val known = LinkedHashMap<StatisticArtifactQuery, Boolean?>()
     while (true) {
       val pending = LinkedHashSet<StatisticArtifactQuery>()
-      val results = conditions.map { partial(item, it, known, pending) }
-      if (results.all { it != null }) return results.map { checkNotNull(it) }
+      val results = conditions.map { partial(targetApi, it, known, pending) }
+      if (pending.isEmpty()) return results
       val stage = pending.minOf(::cost)
       val queries = pending.filterTo(LinkedHashSet()) { cost(it) == stage }
       val resolved = resolve(queries)
-      queries.forEach { known[it] = resolved[it] == true }
+      queries.forEach { known[it] = resolved[it] }
     }
   }
 
   private fun partial(
-    item: LCItem,
+    targetApi: Int?,
     condition: StatisticConditionSpec,
-    known: Map<StatisticArtifactQuery, Boolean>,
+    known: Map<StatisticArtifactQuery, Boolean?>,
     pending: MutableSet<StatisticArtifactQuery>
   ): Boolean? {
     val children = condition.all ?: condition.any
@@ -39,7 +40,7 @@ internal class StatisticConditionEvaluator {
       val isAll = condition.all != null
       var unknown = false
       for (child in children) {
-        val result = partial(item, child, known, childPending)
+        val result = partial(targetApi, child, known, childPending)
         if (result == !isAll) return !isAll
         if (result == null) unknown = true
       }
@@ -47,66 +48,24 @@ internal class StatisticConditionEvaluator {
       pending += childPending
       return null
     }
-    condition.not?.let { return partial(item, it, known, pending)?.not() }
+    condition.not?.let { return partial(targetApi, it, known, pending)?.not() }
     if (condition.evidence == StatisticEvidence.TARGET_SDK) {
-      return matches(item, condition, known)
+      return compare(
+        actual = targetApi?.toLong() ?: return null,
+        expected = checkNotNull(condition.value?.integer),
+        operator = checkNotNull(condition.operator)
+      )
     }
     val query = condition.artifactQuery()
-    return known[query] ?: run {
-      pending += query
-      null
-    }
+    if (query !in known) pending += query
+    return known[query]
   }
 
-  private fun cost(query: StatisticArtifactQuery): Int = when (query) {
+  fun cost(query: StatisticArtifactQuery): Int = when (query) {
     is StatisticArtifactQuery.RequestedPermissions, is StatisticArtifactQuery.ApplicationIconTraits -> 0
     is StatisticArtifactQuery.NativeLibrary, is StatisticArtifactQuery.ArchiveEntries -> 0
     is StatisticArtifactQuery.ManifestReceiverActions, is StatisticArtifactQuery.ManifestAttribute -> 1
     is StatisticArtifactQuery.DexClasses -> 2
-  }
-
-  fun collectArtifactQueries(condition: StatisticConditionSpec): Set<StatisticArtifactQuery> {
-    val queries = LinkedHashSet<StatisticArtifactQuery>()
-    condition.collectArtifactQueries(queries)
-    return queries
-  }
-
-  fun matches(
-    item: LCItem,
-    condition: StatisticConditionSpec,
-    artifactMatches: Map<StatisticArtifactQuery, Boolean>
-  ): Boolean = matches(item.targetApi.toInt(), condition, artifactMatches)
-
-  fun matches(
-    targetApi: Int,
-    condition: StatisticConditionSpec,
-    artifactMatches: Map<StatisticArtifactQuery, Boolean>
-  ): Boolean {
-    condition.all?.let { return it.all { child -> matches(targetApi, child, artifactMatches) } }
-    condition.any?.let { return it.any { child -> matches(targetApi, child, artifactMatches) } }
-    condition.not?.let { return !matches(targetApi, it, artifactMatches) }
-
-    val evidence = checkNotNull(condition.evidence)
-    val operator = checkNotNull(condition.operator)
-    val value = checkNotNull(condition.value)
-    return when (evidence) {
-      StatisticEvidence.TARGET_SDK -> compare(
-        actual = targetApi.toLong(),
-        expected = checkNotNull(value.integer),
-        operator = operator
-      )
-
-      else -> artifactMatches[condition.artifactQuery()] == true
-    }
-  }
-
-  private fun StatisticConditionSpec.collectArtifactQueries(
-    destination: MutableSet<StatisticArtifactQuery>
-  ) {
-    all?.forEach { it.collectArtifactQueries(destination) }
-    any?.forEach { it.collectArtifactQueries(destination) }
-    not?.collectArtifactQueries(destination)
-    if (evidence != null && evidence != StatisticEvidence.TARGET_SDK) destination += artifactQuery()
   }
 
   private fun StatisticConditionSpec.artifactQuery(): StatisticArtifactQuery {

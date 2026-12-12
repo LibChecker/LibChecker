@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.database.entity.featureEvidence
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -31,10 +32,10 @@ class BuildDetailedKotlinChartDataUseCase(
       async {
         scanSlots.withPermit {
           currentCoroutineContext().ensureActive()
-          val version = if (item.features and Features.KOTLIN_USED == 0) {
-            UNUSED
-          } else {
-            kotlinVersionRepository.getVersion(item.packageName)
+          val version = when (item.features.featureEvidence(Features.KOTLIN_USED)) {
+            true -> kotlinVersionRepository.getVersion(item.packageName)
+            false -> UNUSED
+            null -> null
           }
           progressMutex.withLock {
             completed++

@@ -338,11 +338,13 @@ class SharedDetailViewsInstrumentedTest {
     ) {}
     sheet.measureAndLayout()
     val expandedHeight = sheet.height
-    sheet.children.filterIsInstance<AppInstallDetailSectionView>().forEach { section ->
+    val sections = sheet.descendants.filterIsInstance<AppInstallDetailSectionView>().toList()
+    assertEquals(2, sections.size)
+    sections.forEach { section ->
       val title = section.getChildAt(0)
       val card = section.children.filterIsInstance<MaterialCardView>().single()
       assertEquals(sheet.width - sheet.paddingStart - sheet.paddingEnd, card.width)
-      assertEquals(sheet.paddingStart, section.left)
+      assertEquals(sheet.paddingLeft, sheet.boundsOf(section).left)
       assertEquals(section.width, card.width)
       assertEquals(title.bottom + 8.dp, card.top)
       assertEquals(card.bottom, section.height)
@@ -353,31 +355,75 @@ class SharedDetailViewsInstrumentedTest {
     sheet.bind(AppInstallSourceBottomSheetDisplay(null, null, null, null)) {}
     sheet.measureAndLayout()
     assertTrue(sheet.height < expandedHeight)
-    assertTrue(sheet.children.filterIsInstance<AppInstallDetailSectionView>().all { it.visibility == View.GONE })
+    assertTrue(sections.all { it.visibility == View.GONE })
+  }
+
+  @Test
+  fun installSourceScrollsToDexoptWithFixedHeaderInShortWindows() = instrumentation.runOnMainSync {
+    val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
+    val sheet = AppInstallSourceBottomSheetView(context)
+    val unknown = AppInstallSourceItemContent.Status(null, "Unknown", "Shell or uninstalled app")
+    sheet.bind(
+      AppInstallSourceBottomSheetDisplay(
+        AppInstallSourceItemDisplay("Requester", unknown, "Requester, Unknown", null),
+        AppInstallSourceItemDisplay("Installer", unknown, "Installer, Unknown", null),
+        AppInstalledTimeDisplayData("2024", "2026"),
+        DexFileOptimizationInfo("speed-profile", "bg-dexopt")
+      )
+    ) {}
+    sheet.measure(
+      View.MeasureSpec.makeMeasureSpec(568.dp, View.MeasureSpec.EXACTLY),
+      View.MeasureSpec.makeMeasureSpec(320.dp, View.MeasureSpec.AT_MOST)
+    )
+    sheet.layout(0, 0, sheet.measuredWidth, sheet.measuredHeight)
+    val header = sheet.boundsOf(sheet.getHeaderView())
+    val dex = sheet.descendants.filterIsInstance<AppDexoptItemView>().single()
+    val viewport = checkNotNull(sheet.descendants.filterIsInstance<ViewGroup>().firstOrNull { it.canScrollVertically(1) }) {
+      "Installation details must scroll in a 320dp-tall window"
+    }
+    assertTrue(sheet.height <= 320.dp)
+    assertTrue(dex.height > 0 && sheet.boundsOf(dex).bottom > sheet.height - sheet.paddingBottom)
+    viewport.scrollTo(0, viewport.getChildAt(0).height)
+    assertTrue(viewport.canScrollVertically(-1))
+    assertFalse(viewport.canScrollVertically(1))
+    assertEquals(header, sheet.boundsOf(sheet.getHeaderView()))
+    val visibleDex = sheet.boundsOf(dex)
+    assertTrue(visibleDex.top >= header.bottom)
+    assertTrue(visibleDex.bottom <= sheet.height - sheet.paddingBottom)
   }
 
   @Test
   fun installSourceDefaultIconUsesSystemIconPlaceholder() = instrumentation.runOnMainSync {
     val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
     val view = AppInstallSourceItemView(context)
-    val message = AppInstallSourceItemContent.Message(
-      iconRes = 0,
-      appName = "Unknown",
-      packageName = "Shell",
-      versionInfo = "",
-      abiInfo = "",
-      showAbiInfo = false
-    )
-    view.bind(
-      AppInstallSourceItemDisplay("Title", message, "Description", null)
-    ) {}
+    val unknown = AppInstallSourceItemContent.Status(null, "Unknown", "Shell or uninstalled app")
+    fun bind(content: AppInstallSourceItemContent) {
+      view.bind(AppInstallSourceItemDisplay("Title", content, "Description", null)) {}
+      view.measureAndLayout(272.dp)
+    }
+    bind(unknown)
     val card = view.children.filterIsInstance<AppItemView>().single()
+    val icon = checkNotNull(card.findViewById<ImageView>(R.id.install_source_icon))
     val expected = requireNotNull(AppIconPlaceholder.newDrawable(context)).toBitmap(96, 96)
-    assertTrue(expected.sameAs(card.container.icon.drawable.toBitmap(96, 96)))
-    view.bind(
-      AppInstallSourceItemDisplay("Title", message.copy(iconRes = R.drawable.ic_icon_blueprint), "Description", null)
-    ) {}
-    assertTrue(expected.sameAs(card.container.icon.drawable.toBitmap(96, 96)))
+    assertTrue(expected.sameAs(icon.drawable.toBitmap(96, 96)))
+    assertEquals(View.GONE, card.container.visibility)
+    val compactHeight = card.height
+    bind(AppInstallSourceItemContent.ShizukuPrompt("Shizuku", "Usage", "Grant permission"))
+    assertEquals(View.VISIBLE, card.container.visibility)
+    assertEquals("Grant permission", card.container.versionInfo.text.toString())
+    bind(AppInstallSourceItemContent.Status(R.drawable.ic_install_source_unknown, "store.package"))
+    assertTrue(icon.imageTintList != null)
+    val androidLogo = com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android
+    bind(AppInstallSourceItemContent.Status(androidLogo, "Factory", "System image"))
+    assertTrue(icon.imageTintList == null && icon.background == null)
+    assertEquals(0, icon.paddingLeft + icon.paddingTop + icon.paddingRight + icon.paddingBottom)
+    val expectedLogo = requireNotNull(context.getDrawable(androidLogo)).toBitmap(96, 96)
+    assertTrue(expectedLogo.sameAs(icon.drawable.toBitmap(96, 96)))
+    bind(unknown)
+    assertTrue(expected.sameAs(icon.drawable.toBitmap(96, 96)))
+    assertTrue(icon.imageTintList == null && icon.background == null)
+    assertEquals(View.GONE, card.container.visibility)
+    assertEquals(compactHeight, card.height)
   }
 
   @Test

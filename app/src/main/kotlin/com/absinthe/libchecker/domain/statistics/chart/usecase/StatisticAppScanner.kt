@@ -14,21 +14,24 @@ internal class StatisticAppScanner(private val evidence: StatisticEvidenceReposi
     showSystemApps: Boolean,
     conditions: List<StatisticConditionSpec>,
     onProgress: suspend (Int) -> Unit,
-    onMatches: (LCItem, List<Boolean>) -> Unit = { _, _ -> }
+    onMatches: (LCItem, List<Boolean?>) -> Unit = { _, _ -> }
   ): PredicateStatisticData {
     val targets = if (showSystemApps) items else items.filterNot { it.isSystem }
     val matched = mutableListOf<LCItem>()
     val unmatched = mutableListOf<LCItem>()
+    val unknown = mutableListOf<LCItem>()
     val context = currentCoroutineContext()
     var progress = 0
     targets.forEachIndexed { index, item ->
       context.ensureActive()
-      val matches = evaluator.evaluateStaged(item, conditions) { queries ->
-        evidence.matchesAll(item.packageName, queries, context::ensureActive)
+      val matches = evaluator.evaluateStaged(item.targetApi.toInt(), conditions) { queries ->
+        evidence.matchesAll(item, queries, context::ensureActive)
       }
-      if (matches.any { it }) {
+      if (true in matches) {
         matched += item
         onMatches(item, matches)
+      } else if (null in matches) {
+        unknown += item
       } else {
         unmatched += item
       }
@@ -39,6 +42,6 @@ internal class StatisticAppScanner(private val evidence: StatisticEvidenceReposi
         onProgress(progress)
       }
     }
-    return PredicateStatisticData(matched, unmatched)
+    return PredicateStatisticData(matched, unmatched, unknown)
   }
 }

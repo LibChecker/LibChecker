@@ -11,6 +11,7 @@ import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
+import com.absinthe.libchecker.data.snapshot.findInstalledSnapshotPackage
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
@@ -64,6 +65,8 @@ class SnapshotRoundTripJourneyTest {
         context.packageManager,
         repository,
         koin.get(),
+        koin.get(),
+        ::findInstalledSnapshotPackage,
         selected,
         settings,
         refresh,

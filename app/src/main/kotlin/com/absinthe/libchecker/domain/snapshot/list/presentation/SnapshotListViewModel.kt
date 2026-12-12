@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,10 +61,17 @@ internal class SnapshotListViewModel(
 ) : ViewModel() {
   private val state = MutableStateFlow(SnapshotUiState(query = savedState["query"] ?: "", capture = captureState.value))
   internal val uiState = state.asStateFlow()
-  enum class Failure { PACKAGE_LIST, CAPTURE }
+  sealed interface Failure {
+    data object PackageList : Failure
+    data class Capture(val result: CaptureState.Finished) : Failure
+  }
 
-  private val failures = Channel<Failure>(Channel.CONFLATED)
-  val effect = failures.receiveAsFlow()
+  // Refreshing after a failed capture can itself fail while the tab is hidden.
+  // Conflate each reason separately, and discard advice superseded by a later capture.
+  private val loadFailures = Channel<Failure.PackageList>(Channel.CONFLATED)
+  private val captureFailures = Channel<Failure.Capture>(Channel.CONFLATED)
+  val effect = merge(captureFailures.receiveAsFlow(), loadFailures.receiveAsFlow())
+    .filter { it !is Failure.Capture || it.result == captureState.value }
   private var items = emptyList<SnapshotDiffItem>()
   private var displayedItems = items
   private var comparedTarget = state.value.dropTarget
@@ -80,7 +89,7 @@ internal class SnapshotListViewModel(
     viewModelScope.launch {
       captureState.collect { capture ->
         if (capture is CaptureState.Finished && capture != initial) {
-          if (capture.timestamp == null) failures.trySend(Failure.CAPTURE)
+          if (capture.timestamp == null) captureFailures.trySend(Failure.Capture(capture))
           beginComparison(capture)
           sync.resumeAfterCapture(Target(selectedSnapshotTimestamp, true))
         } else {
@@ -282,6 +291,6 @@ internal class SnapshotListViewModel(
   }
 
   private fun reportLoadFailure() {
-    failures.trySend(Failure.PACKAGE_LIST)
+    loadFailures.trySend(Failure.PackageList)
   }
 }

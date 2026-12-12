@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.usecase.ObserveAppListLoadingUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onEach
@@ -39,10 +41,11 @@ internal class AppListSyncCoordinator(
   observeLoading: ObserveAppListLoadingUseCase,
   private val initialization: AppListInitializationStore,
   private val scans: FeatureScanCoordinator,
+  displayChanges: StateFlow<PackageDisplayChange> = MutableStateFlow(PackageDisplayChange()),
   scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
   private val io: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel(scope) {
-  private val snapshots = AppListSnapshots(items, viewModelScope)
+  private val snapshots = AppListSnapshots(items, viewModelScope, displayChanges)
   val displayItemsFlow = snapshots.displayItems
   val latestSnapshot get() = snapshots.latest
   fun onFeedbackHandled(revision: Long) = snapshots.onFeedbackHandled(revision)

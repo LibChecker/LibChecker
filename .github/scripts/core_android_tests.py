@@ -41,6 +41,12 @@ COMMON = (
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#backReturnsToTheAppThatOpenedReferences",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationPreservesNestedReferenceHistory",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationReattachesButExplicitReloadStartsANewAnalysis",
+    "domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#entryRequiresCurrentUserInstallationButNotAnEnabledApp",
+    "domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#sourceSheetSurvivesRecreationButClosesOnInPlaceReferenceReturn",
+    "domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#distinguishesSystemImageFromInstalledDebugAppAndMissingTarget",
+    "domain.app.detail.ui.view.SharedDetailViewsInstrumentedTest#installSectionsKeepCardBoundsCopyAndHiddenHeight",
+    "domain.app.detail.ui.view.SharedDetailViewsInstrumentedTest#installSourceScrollsToDexoptWithFixedHeaderInShortWindows",
+    "domain.app.detail.ui.view.SharedDetailViewsInstrumentedTest#installSourceDefaultIconUsesSystemIconPlaceholder",
     "domain.app.detail.presentation.AppPackageExportInstrumentedTest",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#unrelatedDetailRequestClearsReferenceHistory",
     "database.HistoricalMigrationInstrumentedTest",
@@ -71,6 +77,8 @@ COMMON = (
 
 def selectors(api):
     suites = list(COMMON)
+    if api < 30:
+        suites.append("domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#legacyLookupExposesOnlyTheInstallerAndDistinguishesMissingTargets")
     if api >= 29:
         suites.append("domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationResolvesStaleMemberAgainstItsParentAndFallsBackWhenMissing")
         suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")

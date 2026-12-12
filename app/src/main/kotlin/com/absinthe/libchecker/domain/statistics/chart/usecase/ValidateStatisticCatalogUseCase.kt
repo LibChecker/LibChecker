@@ -8,6 +8,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionS
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexMethodReference
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticEvidence
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFingerprint
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateValue
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
@@ -80,6 +82,16 @@ class ValidateStatisticCatalogUseCase {
           }
           if (definition.source != StatisticSource.BUILTIN) {
             errors += "External statistic cannot invoke a native chart operator: ${definition.id}"
+          } else {
+            val needsFeatures = when (definition.calculation.nativeOperator) {
+              StatisticNativeOperator.KOTLIN, StatisticNativeOperator.JETPACK_COMPOSE, StatisticNativeOperator.APP_BUNDLE -> true
+              else -> false
+            }
+            if (definition.requiresFeatureInitialization != needsFeatures ||
+              (definition.fingerprint == StatisticFingerprint.FEATURES) != needsFeatures
+            ) {
+              errors += "Native statistic has inconsistent feature dependencies: ${definition.id}"
+            }
           }
         }
 

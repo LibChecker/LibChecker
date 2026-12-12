@@ -9,13 +9,14 @@ import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
+import com.absinthe.libchecker.domain.app.detail.action.isInstalledForCurrentUser
 import com.absinthe.libchecker.domain.app.detail.model.AppIconItem
 import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.extensions.getVersionCode
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -39,16 +40,8 @@ class GetAppDetailFeaturesUseCase(
 
     emitFeature(VersionedFeature(Features.Ext.APPLICATION_PROP))
 
-    if (OsUtils.atLeastR() && !isApk) {
-      val info = installedAppRepository.getInstallSource(packageInfo.packageName)
-      if (info?.installingPackageName != null) {
-        emitFeature(
-          VersionedFeature(
-            Features.Ext.APPLICATION_INSTALL_SOURCE,
-            info.initiatingPackageName
-          )
-        )
-      }
+    if (!isApk && packageInfo.applicationInfo?.isInstalledForCurrentUser() == true) {
+      emitFeature(VersionedFeature(Features.Ext.APPLICATION_INSTALL_SOURCE))
     }
 
     val featureContext = currentCoroutineContext()
@@ -107,13 +100,7 @@ class GetAppDetailFeaturesUseCase(
   // A task intent or reference return location can outlive the target installation.
   private suspend fun installedFeatures(info: PackageInfo): Int {
     val cached = appListRepository.getItem(info.packageName) ?: return 0
-    if (cached.isArchived || cached.packageName != info.packageName ||
-      cached.versionCode != info.getVersionCode() || cached.installedTime != info.firstInstallTime ||
-      cached.lastUpdatedTime != info.lastUpdateTime
-    ) {
-      return 0
-    }
-    return cached.features
+    return if (!cached.isArchived && info.sameInstalledVersion(cached)) cached.features else 0
   }
 
   private fun getArchiveAppIcons(packageInfo: PackageInfo, checkCancelled: () -> Unit): List<AppIconItem> {

@@ -9,11 +9,12 @@ import androidx.appfunctions.AppFunctionElementNotFoundException
 import androidx.appfunctions.AppFunctionInvalidArgumentException
 import androidx.appfunctions.AppFunctionService as JetpackAppFunctionService
 import androidx.appfunctions.AppFunctionServiceEntryPoint
+import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
-import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getFeatures
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.probeFeature
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
+import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
@@ -67,37 +68,45 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
     validateQuery(query)
     val feature = feature.orEmpty()
     val flag = featureFlag(feature)
-    val candidates = livePackages(includeSystem).filter {
-      it.packageName.contains(query, true) || it.getAppName(packageManager).orEmpty().contains(query, true)
-    }
+    val needsMetadata = flag == Features.PWA || flag == Features.XPOSED_MODULE
+    val context = currentCoroutineContext()
     val warnings = mutableListOf<String>()
-    val matches = candidates.filter { item ->
-      currentCoroutineContext().ensureActive()
-      if (flag == null) {
-        true
-      } else {
-        val info = installedApps.getPackageInfo(item.packageName, PackageManager.GET_META_DATA)
-        if (info == null || info.isArchivedPackage()) {
-          warnings.add("${item.packageName}: feature not analyzed")
-          false
+    val page = mutableListOf<PackageInfo>()
+    var total = 0
+    for (item in livePackages(includeSystem)) {
+      context.ensureActive()
+      if (!item.packageName.contains(query, true) && !item.getAppName(packageManager).orEmpty().contains(query, true)) continue
+      if (flag != null) {
+        val info = if (needsMetadata && !item.isArchivedPackage()) {
+          // The package can change after enumeration. Frozen archive lookups
+          // retain install/version identity, but not the installed uid or flags.
+          installedApps.getPackageInfo(item.packageName, PackageManager.GET_META_DATA)
+            ?.takeIf { it.sameInstalledVersion(item) }
         } else {
-          if (feature == "compose_resources") {
-            info.usesComposeMultiplatformResources(checkCancelled = currentCoroutineContext()::ensureActive)
-          } else {
-            val coroutineContext = currentCoroutineContext()
-            info.getFeatures(coroutineContext::ensureActive) and flag != 0
+          item
+        }
+        when (info?.probeFeature(flag, checkCancelled = context::ensureActive)) {
+          true -> Unit
+
+          false -> continue
+
+          null -> {
+            warnings.add("${item.packageName}: feature not analyzed")
+            continue
           }
         }
       }
+      if (total >= offset && page.size < limit) page.add(item)
+      total++
     }
     AppPage(
-      apps = matches.drop(offset).take(limit).map {
-        currentCoroutineContext().ensureActive()
+      apps = page.map {
+        context.ensureActive()
         itemFactory.create(it, delayInitFeatures = true)
           .toRecord(if (feature.isEmpty()) emptyList() else listOf(feature))
       },
-      total = matches.size,
-      nextOffset = nextOffset(offset, limit, matches.size),
+      total = total,
+      nextOffset = nextOffset(offset, limit, total),
       observedAt = System.currentTimeMillis(),
       warnings = warnings
     )
@@ -323,7 +332,8 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       },
       if (newInstalled) "" else versionNameDiff.old,
       if (deleted) "" else versionNameDiff.new ?: versionNameDiff.old,
-      added, removed, changed, moved, report?.rows.orEmpty(), report?.total ?: 0
+      added, removed, changed, moved, report?.rows.orEmpty(), report?.total ?: 0,
+      activitiesIncomplete = activitiesIncomplete
     )
   }
 }
