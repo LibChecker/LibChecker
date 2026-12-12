@@ -15,12 +15,13 @@ class CompareTrackedSnapshotListsUseCase(
 
   suspend fun byTimestamp(
     oldTimestamp: Long,
-    newTimestamp: Long
+    newTimestamp: Long,
+    onlyPackage: String? = null
   ): List<SnapshotDiffItem>? {
     while (true) {
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
-        val candidates = repository.getComparisonCandidates(oldTimestamp, newTimestamp) ?: return@exclusive null
+        val candidates = repository.getComparisonCandidates(oldTimestamp, newTimestamp, onlyPackage) ?: return@exclusive null
         Inputs(candidates.left, candidates.right, trackedPackages(), SnapshotDiffCache.inputRevisions.value)
       } ?: return null
 

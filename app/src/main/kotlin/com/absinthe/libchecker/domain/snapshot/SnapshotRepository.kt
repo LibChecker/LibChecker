@@ -23,7 +23,7 @@ interface SnapshotRepository {
   suspend fun getSnapshotCountsByTimestamp(): Map<Long, Int>
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
   suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp>
-  suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists?
+  suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String? = null): SnapshotComparisonLists?
   suspend fun getComparisonKeys(timestamp: Long): Map<String, SnapshotComparisonKey>
   suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int): List<SnapshotItem>
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
@@ -43,7 +43,7 @@ interface SnapshotRepository {
   suspend fun deleteSnapshotsAndTimeStamp(timestamp: Long)
   suspend fun deleteTrackItem(item: TrackItem)
   suspend fun retainLatestSnapshots(count: Int, keep: Long? = null)
-  suspend fun deleteDuplicateSnapshotItems()
+  suspend fun deleteDuplicateSnapshotItems(timestamps: Set<Long>)
   suspend fun deleteSnapshotDiff(packageName: String)
   suspend fun deleteAllSnapshotDiffItems()
 }

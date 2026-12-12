@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceArchives
@@ -18,12 +19,16 @@ import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtif
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
-import com.absinthe.libchecker.utils.dex.FastDexFileFactory
+import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
+import com.absinthe.libchecker.utils.dex.ZipDexContainer2
+import com.absinthe.libchecker.utils.dex.openDexArchive
+import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -34,7 +39,8 @@ import timber.log.Timber
 
 class AndroidStatisticEvidenceRepository(
   private val packageManager: PackageManager,
-  private val installedAppRepository: InstalledAppRepository
+  private val installedAppRepository: InstalledAppRepository,
+  private val openDex: (File) -> IZipFile = ::openDexArchive
 ) : StatisticEvidenceRepository {
   private val dexMatchCache = LruCache<DexMatchCacheKey, Boolean>(DEX_CACHE_SIZE)
   private val archiveEntryMatchCache =
@@ -320,79 +326,66 @@ class AndroidStatisticEvidenceRepository(
       }
     }
 
-    readableSourceFiles.forEachIndexed sourceLoop@{ fileIndex, sourceFile ->
+    fun scanEntry(dexFile: DexBackedDexFile, progress: (Int, Int) -> Unit) {
+      val stringSection = dexFile.stringSection
+      val eligibleQueries = unmatchedGroups.associateWith { group ->
+        group.queries.filter { query ->
+          checkCancellation()
+          query.stringConstants.isEmpty() ||
+            query.stringConstants.any { constant -> stringSection.binarySearch(constant) >= 0 }
+        }
+      }.filterValues { it.isNotEmpty() }
+      if (eligibleQueries.isEmpty()) return
+      var remaining = eligibleQueries.size
+      val classCount = dexFile.classes.size.coerceAtLeast(1)
+      for ((classIndex, classDef) in dexFile.classes.withIndex()) {
+        if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
+        eligibleQueries.forEach { (group, queries) ->
+          if (group in unmatchedGroups && queries.any { query -> classDef.matches(query, checkCancellation, onIncomplete) }) {
+            results[group] = true
+            unmatchedGroups -= group
+            remaining--
+          }
+        }
+        if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) progress(classIndex, classCount)
+        if (remaining == 0) break
+      }
+    }
+
+    readableSourceFiles.forEachIndexed { fileIndex, sourceFile ->
+      checkCancellation()
       if (unmatchedGroups.isEmpty()) {
-        checkCancellation()
         onProgress(100)
         return results
       }
-      checkCancellation()
-      val (container, entryNames) = runCatching {
-        val loaded = FastDexFileFactory.loadDexContainer(sourceFile, Opcodes.getDefault(), checkCancellation)
-        loaded to loaded.dexEntryNames.toList()
-      }.getOrElse { error ->
-        if (error is CancellationException) throw error
+      runCatching {
+        openDex(sourceFile).use { zip ->
+          val container = ZipDexContainer2(sourceFile, Opcodes.getDefault(), zip, MAX_BUFFERED_DEX_BYTES, checkCancellation)
+          val entries = container.dexEntryNames
+          for ((entryIndex, name) in entries.withIndex()) {
+            checkCancellation()
+            if (unmatchedGroups.isEmpty()) break
+            runCatching {
+              val entry = checkNotNull(zip.getEntry(name))
+              // dexlib keeps the underlying byte array alive while visiting classes.
+              sharedDexReadBudget.withEntry(entry.size, checkCancellation) {
+                val dexFile = checkNotNull(container.getEntry(name)).dexFile
+                scanEntry(dexFile) { index, count ->
+                  reportProgress(fileIndex, entryIndex, entries.size, index, count)
+                }
+              }
+            }.getOrElseRecoverable { error ->
+              onIncomplete()
+              Timber.w(error, "Unable to scan statistic DEX entry %s from %s", name, sourceFile)
+            }
+            reportProgress(fileIndex, entryIndex, entries.size, 0, 1)
+          }
+        }
+      }.getOrElseRecoverable { error ->
         onIncomplete()
         Timber.w(error, "Unable to scan statistic DEX evidence from %s", sourceFile)
-        reportProgress(fileIndex, 0, 1, 0, 1)
-        return@sourceLoop
       }
-      if (entryNames.isEmpty()) {
-        reportProgress(fileIndex, 0, 1, 0, 1)
-        return@sourceLoop
-      }
-      entryNames.forEachIndexed entryLoop@{ entryIndex, entryName ->
-        if (unmatchedGroups.isEmpty()) {
-          checkCancellation()
-          onProgress(100)
-          return results
-        }
-        checkCancellation()
-        runCatching {
-          val dexFile = container.getEntry(entryName)?.dexFile
-          if (dexFile == null) {
-            onIncomplete()
-            reportProgress(fileIndex, entryIndex, entryNames.size, 0, 1)
-            return@entryLoop
-          }
-          val stringSection = dexFile.stringSection
-          val eligibleQueries = unmatchedGroups.associateWith { group ->
-            group.queries.filter { query ->
-              checkCancellation()
-              query.stringConstants.isEmpty() ||
-                query.stringConstants.any { constant -> stringSection.binarySearch(constant) >= 0 }
-            }
-          }.filterValues { it.isNotEmpty() }
-          if (eligibleQueries.isEmpty()) {
-            reportProgress(fileIndex, entryIndex, entryNames.size, 0, 1)
-            return@entryLoop
-          }
-          val matchedGroups = mutableSetOf<StatisticArtifactQuery.DexClasses>()
-          val classCount = dexFile.classes.size.coerceAtLeast(1)
-          for ((classIndex, classDef) in dexFile.classes.withIndex()) {
-            if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
-            eligibleQueries.forEach { (group, queries) ->
-              if (group !in matchedGroups && queries.any { query -> classDef.matches(query, checkCancellation, onIncomplete) }) {
-                matchedGroups += group
-              }
-            }
-            if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0 || classIndex == classCount - 1) {
-              reportProgress(fileIndex, entryIndex, entryNames.size, classIndex, classCount)
-            }
-            if (matchedGroups.size == eligibleQueries.size) break
-          }
-          reportProgress(fileIndex, entryIndex, entryNames.size, classCount - 1, classCount)
-          matchedGroups.forEach { group ->
-            results[group] = true
-            unmatchedGroups -= group
-          }
-        }.getOrElse { error ->
-          if (error is CancellationException) throw error
-          onIncomplete()
-          Timber.w(error, "Unable to scan statistic DEX entry %s from %s", entryName, sourceFile)
-          reportProgress(fileIndex, entryIndex, entryNames.size, 0, 1)
-        }
-      }
+      reportProgress(fileIndex, 0, 1, 0, 1)
     }
     onProgress(100)
     return results

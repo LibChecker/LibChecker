@@ -220,6 +220,12 @@ class SnapshotRepositoryInstrumentedTest {
 
       captureBaseline.capture(12) {}
       val bytes = output.toByteArray()
+      val revision = SnapshotWrites.target(12)
+      val empty = runCatching { archive.restore(byteArrayOf().inputStream()) }
+      assertTrue(empty.exceptionOrNull() is IllegalArgumentException)
+      assertTrue(SnapshotWrites.isCurrent(revision, 12))
+      assertEquals(12L, selected.getCurrentTimestamp())
+      assertOriginalState(expectedBaseline = 12L)
       val blankName = ByteArrayOutputStream().also { ProtoSnapshotArchiveCodec().write(item.copy(packageName = " "), it) }
       for (invalid in listOf(byteArrayOf(0), blankName.toByteArray())) {
         assertTrue(runCatching { archive.restore((bytes + invalid).inputStream()) }.exceptionOrNull() is IllegalArgumentException)
@@ -266,6 +272,11 @@ class SnapshotRepositoryInstrumentedTest {
       assertOriginalState()
       execute("DROP TRIGGER reject_timestamp")
 
+      // An unrelated legacy snapshot may contain duplicate identities with different evidence.
+      val unrelated = item.copy(timeStamp = 9, packageName = "other")
+      dao.insert(TimeStampItem(9, SnapshotRepresentativeApps.encode(listOf("other")), null))
+      dao.insertSnapshots(listOf(unrelated, unrelated.copy(activities = "[\"other.Main\"]")))
+      val untouched = dao.getSnapshots(9)
       val counts = Channel<Int>(Channel.UNLIMITED)
       val observer = launch {
         selected.observeTarget(repository).collect { counts.send(it.count) }
@@ -280,7 +291,8 @@ class SnapshotRepositoryInstrumentedTest {
               val count = counts.receive()
             } while (count != 101)
           }
-          assertEquals(mapOf(12L to 102, 123L to 101), repository.getSnapshotCountsByTimestamp())
+          assertEquals(mapOf(9L to 2, 12L to 102, 123L to 101), repository.getSnapshotCountsByTimestamp())
+          assertEquals(untouched, dao.getSnapshots(9))
           assertEquals(existing.systemProps, dao.getTimeStamp(12)?.systemProps)
           assertEquals(before, compare())
         }
@@ -290,6 +302,38 @@ class SnapshotRepositoryInstrumentedTest {
     } finally {
       database.close()
       baseline.delete()
+    }
+  }
+
+  @Test
+  fun archiveDeduplicationKeepsLocalRowsAcrossTimestampBatches() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val dao = database.lcDao()
+      val repository = LocalSnapshotRepository(dao)
+      val row = summary.toSnapshotItem().copy(id = null)
+      // Binding every timestamp twice in one statement would exceed the legacy 999-variable limit.
+      val timestamps = (1L..501L).toSet()
+      val original = timestamps.map { row.copy(timeStamp = it, label = "local.$it") }
+      dao.insertSnapshots(original)
+      val stored = dao.getSnapshots().associateBy { it.timeStamp }
+      repeat(2) {
+        dao.snapshotTransaction {
+          dao.insertSnapshots(original.map { it.copy(label = "imported") })
+          dao.insertSnapshots(original.map { it.copy(versionCode = 2) })
+          repository.deleteDuplicateSnapshotItems(timestamps)
+        }
+        val groups = dao.getSnapshots().groupBy { it.timeStamp }
+        assertEquals(timestamps, groups.keys)
+        for ((timestamp, rows) in groups) {
+          assertEquals(2, rows.size)
+          assertEquals(stored.getValue(timestamp), rows.single { it.versionCode == 1L })
+          assertEquals(2L, rows.single { it.versionCode != 1L }.versionCode)
+        }
+      }
+    } finally {
+      database.close()
     }
   }
 
@@ -592,6 +636,12 @@ class SnapshotRepositoryInstrumentedTest {
         db.rawQuery("EXPLAIN QUERY PLAN $SNAPSHOT_TIMESTAMP_PAGE_QUERY", arrayOf("1", "1")).use { cursor ->
           val plan = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
           assertTrue(plan.toString(), plan.any { "index_snapshot_table_timeStamp_packageName" in it && "timeStamp=?" in it })
+        }
+        // Match Room's collection expansion for both the delete and the grouped subquery.
+        val dedup = SNAPSHOT_ARCHIVE_DEDUP_QUERY.replace(":timestamps", "?, ?")
+        db.rawQuery("EXPLAIN QUERY PLAN $dedup", arrayOf("1", "2", "1", "2")).use { cursor ->
+          val plan = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
+          assertEquals(plan.toString(), 2, plan.count { "index_snapshot_table_timeStamp_packageName" in it && "timeStamp=?" in it })
         }
       }
     } finally {

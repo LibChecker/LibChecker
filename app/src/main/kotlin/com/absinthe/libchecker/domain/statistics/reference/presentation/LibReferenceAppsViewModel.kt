@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.PROVIDER
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
@@ -19,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -43,6 +43,8 @@ internal class LibReferenceAppsViewModel(
     val packages: List<String>?
   )
 
+  class LiveInputs(val revision: Long, val showSystemApps: Boolean)
+
   sealed interface State {
     val query: Query
 
@@ -53,7 +55,8 @@ internal class LibReferenceAppsViewModel(
     class Ready(
       override val query: Query,
       val apps: GetLibReferenceAppsUseCase.Result,
-      val rows: AppListRenderState
+      val rows: AppListRenderState,
+      val inputs: LiveInputs?
     ) : State {
       fun target(packageName: String): Pair<String, Int> = when (query.type) {
         ACTION -> apps.actionTargets[packageName]?.let { it.name to it.type } ?: (packageName to ACTION)
@@ -76,18 +79,28 @@ internal class LibReferenceAppsViewModel(
       state.filterIsInstance<State.Loading>().flatMapLatest { request ->
         val query = request.query
         val source = query.packages?.let { encoded ->
-          flow { emit(appList.getItemsByPackageNames(encoded.mapTo(mutableSetOf()) { it.substringBefore('|') })) }
-        } ?: appList.items
-        source.mapLatest { load(query, it) }
-          .flowOn(Dispatchers.IO)
+          flow<State> {
+            val items = appList.getItemsByPackageNames(encoded.mapTo(mutableSetOf()) { it.substringBefore('|') })
+            val apps = getApps(GetLibReferenceAppsUseCase.Request(items, query.name, query.type, settings.showSystemApps, knownMatches = true))
+            emit(load(query, apps, null))
+          }
+        } ?: combine(getApps.applicationRevision, settings.showSystemAppsValues, ::LiveInputs).flatMapLatest { inputs ->
+          // Retire the membership scan and row construction together.
+          getApps.observe(appList.items, query.name, query.type, inputs.showSystemApps)
+            .mapLatest { load(query, it, inputs) }
+        }
+        source.flowOn(Dispatchers.IO)
           .catch { failure ->
             if (failure is CancellationException || failure !is Exception) throw failure
             Timber.w(failure)
             emit(State.Failed(query))
           }
       }.collect { result ->
-        // A previous request can already have buffered a result when a new intent arrives.
-        if (state.value?.query === result.query) state.value = result
+        // A completed result can already be buffered when any of these inputs changes.
+        if (state.value?.query !== result.query) return@collect
+        val inputs = (result as? State.Ready)?.inputs
+        if (inputs != null && (inputs.revision != getApps.applicationRevision.value || inputs.showSystemApps != settings.showSystemApps)) return@collect
+        state.value = result
       }
     }
   }
@@ -98,9 +111,8 @@ internal class LibReferenceAppsViewModel(
 
   suspend fun icon(query: Query): Int = resolveReferenceIcon(query.name, query.type, rules.getReferenceRule(query.name, query.type))
 
-  private suspend fun load(query: Query, items: List<LCItem>): State {
-    val apps = getApps(GetLibReferenceAppsUseCase.Request(items, query.name, query.type, settings.showSystemApps, knownMatches = query.packages != null))
+  private suspend fun load(query: Query, apps: GetLibReferenceAppsUseCase.Result, inputs: LiveInputs?): State {
     val rows = buildRows(BuildAppListItemViewStatesUseCase.Request(apps.items, settings.appListDisplayOptions))
-    return State.Ready(query, apps, AppListRenderState(itemViewStates = rows))
+    return State.Ready(query, apps, AppListRenderState(itemViewStates = rows), inputs)
   }
 }

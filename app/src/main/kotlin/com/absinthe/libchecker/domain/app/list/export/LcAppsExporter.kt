@@ -5,12 +5,10 @@ import android.content.pm.PackageInfo
 import android.os.SystemClock
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.processInOrder
 import java.io.OutputStream
 import java.util.Date
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -108,26 +106,6 @@ object LcAppsExporter {
     }
 
     return entries
-  }
-
-  // Bound both active work and completed results waiting for the single ZIP writer.
-  internal suspend fun <P, T> processInOrder(
-    packages: List<P>,
-    limit: Int,
-    prepare: suspend (Int, P) -> T,
-    consume: suspend (T) -> Unit
-  ) = coroutineScope {
-    require(limit > 0)
-    val pending = ArrayDeque<Deferred<T>>()
-    for ((index, pkg) in packages.withIndex()) {
-      currentCoroutineContext().ensureActive()
-      pending.addLast(async { prepare(index, pkg) })
-      if (pending.size == limit) consume(pending.removeFirst().await())
-    }
-    while (pending.isNotEmpty()) {
-      currentCoroutineContext().ensureActive()
-      consume(pending.removeFirst().await())
-    }
   }
 
   private suspend fun encodeIcon(

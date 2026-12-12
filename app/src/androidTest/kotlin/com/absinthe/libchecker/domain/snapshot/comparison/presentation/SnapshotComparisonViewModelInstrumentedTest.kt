@@ -73,7 +73,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
     val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
       override fun observeTarget(requested: Long) = flowOf(SnapshotTimestampCount(2, 17))
       override suspend fun getTrackItems() = emptyList<com.absinthe.libchecker.database.entity.TrackItem>()
-      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists {
         if (oldTimestamp == 1L || newTimestamp == 1L) {
           blocked.complete(Unit)
           release.await()
@@ -126,7 +126,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
         tracked.remove(item)
       }
       override suspend fun deleteSnapshotDiff(packageName: String) = Unit
-      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists? {
         if (deleted) return null
         val previous = object : AbstractList<SnapshotItem>() {
           override val size = 1

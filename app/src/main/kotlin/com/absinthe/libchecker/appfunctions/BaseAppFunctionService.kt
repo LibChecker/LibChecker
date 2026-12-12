@@ -265,7 +265,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
     }
     requireSnapshot(fromTimestamp)
     if (toTimestamp != 0L) requireSnapshot(toTimestamp)
-    val diffs = compare(fromTimestamp, toTimestamp.takeIf { it != 0L }) {}
+    val diffs = compare(fromTimestamp, toTimestamp.takeIf { it != 0L }, onlyPackage = packageName.ifEmpty { null }) {}
     currentCoroutineContext().ensureActive()
     // Snapshot deletion is independent of the comparison cache's mutex.
     requireSnapshot(fromTimestamp)
@@ -274,13 +274,10 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       throw AppFunctionElementNotFoundException("Snapshot data unavailable. Refresh listSnapshots.")
     }
     val filtered = diffs.filter {
-      (packageName.isEmpty() || it.packageName == packageName) &&
-        (
-          it.newInstalled || it.deleted || !it.isNothingChanged() ||
-            it.versionCodeDiff.new != it.versionCodeDiff.old ||
-            it.versionNameDiff.new != it.versionNameDiff.old ||
-            it.packageSizeDiff.new != it.packageSizeDiff.old
-          )
+      it.newInstalled || it.deleted || !it.isNothingChanged() ||
+        it.versionCodeDiff.new != it.versionCodeDiff.old ||
+        it.versionNameDiff.new != it.versionNameDiff.old ||
+        it.packageSizeDiff.new != it.packageSizeDiff.old
     }.sortedBy { it.packageName }
     ComparisonPage(
       fromTimestamp = fromTimestamp,

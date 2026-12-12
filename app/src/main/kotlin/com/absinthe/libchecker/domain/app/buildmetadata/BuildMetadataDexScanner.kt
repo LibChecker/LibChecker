@@ -1,7 +1,9 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
 import com.absinthe.libchecker.utils.dex.ZipDexContainer2
+import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
@@ -13,19 +15,14 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.Semaphore
-import java.util.concurrent.TimeUnit
 import java.util.zip.Adler32
 import java.util.zip.CheckedInputStream
 import java.util.zip.ZipEntry
-import kotlinx.coroutines.CancellationException
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 import okio.buffer
 import okio.source
 
-internal const val MAX_BUILD_METADATA_DEX_BYTES = 64L * 1024 * 1024
-private val dexBudget = DexReadBudget(minOf(Runtime.getRuntime().maxMemory() / 8, MAX_BUILD_METADATA_DEX_BYTES).toInt())
 private const val DIRECT_READ_BYTES = 1024L * 1024
 private const val WINDOW_BYTES = 32L * 1024
 internal const val KOTLIN_METADATA_ANNOTATION = "Lkotlin/Metadata;"
@@ -33,30 +30,6 @@ internal const val R8_MARKER_PREFIX = "~~R8{"
 private val idTableItemSizes = intArrayOf(4, 4, 12, 8, 8, 32) // string, type, proto, field, method, class
 private val kotlinMarker = KOTLIN_METADATA_ANNOTATION.encodeUtf8()
 private val r8Marker = R8_MARKER_PREFIX.encodeUtf8()
-
-// Reserve the whole entry atomically. A supported DEX larger than the shared
-// budget can still be read, but must run alone. Visitors borrow the DEX only.
-internal class DexReadBudget(private val capacity: Int) {
-  private val bytes = Semaphore(capacity, true)
-
-  fun withEntry(size: Long, checkCancelled: () -> Unit, read: () -> Unit) {
-    if (size !in 0..MAX_BUILD_METADATA_DEX_BYTES) throw IOException("Unsupported DEX size: $size")
-    val weight = size.coerceIn(1L, capacity.toLong()).toInt()
-    runCatching {
-      while (!bytes.tryAcquire(weight, 50, TimeUnit.MILLISECONDS)) checkCancelled()
-    }.getOrElse { interrupted ->
-      if (interrupted !is InterruptedException) throw interrupted
-      Thread.currentThread().interrupt()
-      throw CancellationException("Interrupted waiting for DEX memory", interrupted)
-    }
-    try {
-      checkCancelled()
-      read()
-    } finally {
-      bytes.release(weight)
-    }
-  }
-}
 
 internal fun visitBuildMetadataDexFiles(
   apk: File,
@@ -68,19 +41,19 @@ internal fun visitBuildMetadataDexFiles(
   visit: (DexBackedDexFile) -> Unit
 ): Boolean {
   val markers = listOfNotNull(kotlinMarker.takeIf { readKotlin }, r8Marker.takeIf { readR8 })
-  val container = ZipDexContainer2(apk, Opcodes.getDefault(), zip, MAX_BUILD_METADATA_DEX_BYTES, checkCancelled)
+  val container = ZipDexContainer2(apk, Opcodes.getDefault(), zip, MAX_BUFFERED_DEX_BYTES, checkCancelled)
   var complete = true
   runCatching {
     for (name in container.dexEntryNames) {
       checkCancelled()
       runCatching {
         val entry = zip.getEntry(name) ?: continue
-        if (entry.size in (DIRECT_READ_BYTES + 1)..MAX_BUILD_METADATA_DEX_BYTES &&
+        if (entry.size in (DIRECT_READ_BYTES + 1)..MAX_BUFFERED_DEX_BYTES &&
           !zip.mayContainMetadata(entry, markers, checkCancelled)
         ) {
           continue
         }
-        dexBudget.withEntry(entry.size, checkCancelled) {
+        sharedDexReadBudget.withEntry(entry.size, checkCancelled) {
           container.getEntry(name)?.dexFile?.let(visit)
         }
       }.getOrElseRecoverable { e ->

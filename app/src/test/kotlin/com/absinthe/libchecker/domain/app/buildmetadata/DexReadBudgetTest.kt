@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
+import com.absinthe.libchecker.utils.dex.DexReadBudget
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch

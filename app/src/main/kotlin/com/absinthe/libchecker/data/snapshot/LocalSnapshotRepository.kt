@@ -95,14 +95,14 @@ class LocalSnapshotRepository(
     }
   }
 
-  override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+  override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists? {
     val old = getComparisonKeys(oldTimestamp)
     if (old.isEmpty()) return null
     val new = getComparisonKeys(newTimestamp)
     if (new.isEmpty()) return null
     return SnapshotComparisonLists(
-      comparisonDetails(oldTimestamp, old, new),
-      comparisonDetails(newTimestamp, new, old)
+      comparisonDetails(oldTimestamp, old, new, onlyPackage),
+      comparisonDetails(newTimestamp, new, old, onlyPackage)
     )
   }
 
@@ -111,9 +111,11 @@ class LocalSnapshotRepository(
   private suspend fun comparisonDetails(
     timestamp: Long,
     keys: Map<String, SnapshotComparisonKey>,
-    other: Map<String, SnapshotComparisonKey>
+    other: Map<String, SnapshotComparisonKey>,
+    onlyPackage: String?
   ): List<SnapshotItem> {
     val candidates = keys.filter { (name, key) ->
+      if (onlyPackage != null && name != onlyPackage) return@filter false
       val peer = other[name]
       peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
     }
@@ -226,8 +228,11 @@ class LocalSnapshotRepository(
     dao.retainLatest(count, keep)
   }
 
-  override suspend fun deleteDuplicateSnapshotItems() {
-    dao.deleteDuplicateSnapshotItems()
+  override suspend fun deleteDuplicateSnapshotItems(timestamps: Set<Long>) {
+    // The archive transaction spans every batch. Room binds each timestamp twice.
+    for (batch in timestamps.chunked(400)) {
+      dao.deleteDuplicateSnapshotItems(batch)
+    }
   }
 
   override suspend fun deleteSnapshotDiff(packageName: String) {
