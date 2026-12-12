@@ -24,7 +24,8 @@ object Features {
 
 // Reserved persistence bit. Rotate it when evidence rules change so old rows are
 // refreshed in normal batches, including after restoring an older database.
-internal const val CURRENT_FEATURE_SCAN = 1 shl 30
+// Bits 29 and 30 predate the shared AGP fallback policy.
+internal const val CURRENT_FEATURE_SCAN = 1 shl 28
 
 enum class FeatureScanStatus { COMPLETE, RETRY, BUDGET_EXHAUSTED }
 

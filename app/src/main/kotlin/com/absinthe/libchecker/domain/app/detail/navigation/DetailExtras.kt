@@ -9,17 +9,15 @@ const val EXTRA_LC_ITEM = "EXTRA_LC_ITEM"
 const val EXTRA_TEXT = "text"
 
 // Task intents outlive the installation and its R8 class names.
-private const val FEATURES = "detail_features"
 private const val VARIANT = "detail_variant"
 
 internal fun Intent.putDetailExtra(extra: DetailExtraBean?) = apply {
   if (extra != null) {
-    putExtra(FEATURES, extra.features)
     putExtra(VARIANT, extra.variant)
   }
 }
 
 internal fun Intent.detailExtra(): DetailExtraBean? {
-  if (!hasExtra(FEATURES) || !hasExtra(VARIANT)) return null
-  return DetailExtraBean(getIntExtra(FEATURES, -1), getShortExtra(VARIANT, 0))
+  if (!hasExtra(VARIANT)) return null
+  return DetailExtraBean(getShortExtra(VARIANT, 0))
 }

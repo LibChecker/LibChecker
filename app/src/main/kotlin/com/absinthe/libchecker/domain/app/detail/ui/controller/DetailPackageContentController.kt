@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.app.detail.ui.controller
 
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.database.entity.Features
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailTabSpecBuilder
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
@@ -22,7 +21,6 @@ class DetailPackageContentController(
 
   fun bind(
     packageInfo: PackageInfo,
-    extraBean: DetailExtraBean?,
     packageName: String,
     isHarmonyMode: Boolean,
     uiGeneration: Int,
@@ -45,12 +43,11 @@ class DetailPackageContentController(
         .distinctUntilChanged()
         .collect { (type, hasStatic) -> tabController.render(type, hasStatic, staticLibraryTitle) }
     }
-    if (!reuse) initFeatureItems(packageInfo, extraBean?.features ?: -1, uiGeneration)
+    if (!reuse) initFeatureItems(packageInfo, uiGeneration)
   }
 
   private fun initFeatureItems(
     packageInfo: PackageInfo,
-    featureMask: Int,
     uiGeneration: Int
   ) {
     if (viewModel.isApkPreview) {
@@ -58,7 +55,7 @@ class DetailPackageContentController(
     } else {
       viewModel.setFeatureLoading(true)
       if (uiGeneration == viewModel.tabs.session) {
-        viewModel.initFeatures(packageInfo, featureMask)
+        viewModel.initFeatures(packageInfo)
       }
     }
   }

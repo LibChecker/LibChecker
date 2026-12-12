@@ -37,6 +37,7 @@ import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isPageSizeCompat
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.extensions.getVersionCode
 import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -48,7 +49,7 @@ class GetAppDetailFeaturesUseCase(
 
   suspend operator fun invoke(
     packageInfo: PackageInfo,
-    cachedFeatures: Int,
+    cachedFeatures: Int? = null,
     isApk: Boolean,
     onFeature: suspend (VersionedFeature) -> Unit = {},
     onAppIcons: suspend (List<AppIconItem>) -> Unit = {}
@@ -74,7 +75,7 @@ class GetAppDetailFeaturesUseCase(
     }
 
     val featureContext = currentCoroutineContext()
-    val previous = if (isApk || cachedFeatures == -1) 0 else cachedFeatures
+    val previous = if (isApk) 0 else (cachedFeatures ?: installedFeatures(packageInfo)).takeUnless { it == -1 } ?: 0
     val archive = runCatching {
       packageInfo.applicationInfo?.sourceDir?.let { ZipFileCompat(File(it)) }
     }.getOrElseRecoverable { e ->
@@ -143,6 +144,18 @@ class GetAppDetailFeaturesUseCase(
     return AppDetailFeatures(features, appIcons)
   }
 
+  // A task intent or reference return location can outlive the target installation.
+  private suspend fun installedFeatures(info: PackageInfo): Int {
+    val cached = appListRepository.getItem(info.packageName) ?: return 0
+    if (cached.isArchived || cached.packageName != info.packageName ||
+      cached.versionCode != info.getVersionCode() || cached.installedTime != info.firstInstallTime ||
+      cached.lastUpdatedTime != info.lastUpdateTime
+    ) {
+      return 0
+    }
+    return cached.features
+  }
+
   private data class ArchiveEvidence(
     val flags: Int,
     val update: FeatureUpdate?,
@@ -206,7 +219,8 @@ class GetAppDetailFeaturesUseCase(
       readOptional { fonts?.scanSplit(file.path, split) }
     }
     checkCancelled()
-    val update = if (scan) packageInfo.collectFeatures(base, usage, failed, checkCancelled) else null
+    val agp = base.readAgpVersion(checkCancelled)
+    val update = if (scan) packageInfo.collectFeatures(base, usage, failed, checkCancelled, agp) else null
     val flags = when {
       update == null -> previous
       update.complete -> update.flags
@@ -217,7 +231,7 @@ class GetAppDetailFeaturesUseCase(
       update,
       versions.kotlin,
       versions.compose,
-      readOptional { base.readAgpVersion() },
+      agp.version,
       r8,
       fonts?.entries.orEmpty(),
       hasPayload && !failed && readOptional { packageInfo.confirmComposeResources(base, splits, checkCancelled) } == true,

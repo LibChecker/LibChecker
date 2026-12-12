@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticComparisonOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
@@ -23,6 +24,13 @@ class BuildPredicateStatisticDataUseCaseTest {
   private val artifactMatches = mutableMapOf<String, MutableSet<StatisticArtifactQuery>>()
   private val useCase = BuildPredicateStatisticDataUseCase(
     object : StatisticEvidenceRepository {
+      override fun matchesAll(
+        source: AnalysisSource,
+        queries: Set<StatisticArtifactQuery>,
+        onProgress: (Int) -> Unit,
+        checkCancellation: () -> Unit
+      ): Nothing = error("Chart scans must query installed packages")
+
       override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
         return query in artifactMatches[packageName].orEmpty()
       }

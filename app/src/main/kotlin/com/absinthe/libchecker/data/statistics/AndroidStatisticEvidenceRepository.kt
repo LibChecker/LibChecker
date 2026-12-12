@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceArchives
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
@@ -63,27 +64,21 @@ class AndroidStatisticEvidenceRepository(
     }
     if (packageEvidenceOnly && queries.any { it is StatisticArtifactQuery.RequestedPermissions }) {
       val info = installedPermissionsInfo(packageName) ?: return queries.associateWith { false }
-      return evaluate(info, queries, {}, checkCancellation) { info }
+      return evaluate(AnalysisSource.Installed(info), queries, {}, checkCancellation) { info }
     }
     val packageInfo = installedAppRepository.getPackageInfo(packageName)
       ?: return queries.associateWith { false }
-    return matchesAll(packageInfo, queries, {}, checkCancellation)
+    return evaluate(AnalysisSource.Installed(packageInfo), queries, {}, checkCancellation) {
+      installedPermissionsInfo(packageName)
+    }
   }
 
   override fun matchesAll(
-    packageInfo: PackageInfo,
-    queries: Set<StatisticArtifactQuery>,
-    onProgress: (Int) -> Unit
-  ): Map<StatisticArtifactQuery, Boolean> = matchesAll(packageInfo, queries, onProgress) {}
-
-  override fun matchesAll(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     queries: Set<StatisticArtifactQuery>,
     onProgress: (Int) -> Unit,
     checkCancellation: () -> Unit
-  ): Map<StatisticArtifactQuery, Boolean> = evaluate(packageInfo, queries, onProgress, checkCancellation) {
-    installedPermissionsInfo(packageInfo.packageName)
-  }
+  ): Map<StatisticArtifactQuery, Boolean> = evaluate(source, queries, onProgress, checkCancellation) { source.info }
 
   private fun installedPermissionsInfo(packageName: String): PackageInfo? = installedAppRepository.getPackageInfo(
     packageName,
@@ -92,15 +87,15 @@ class AndroidStatisticEvidenceRepository(
   )
 
   private fun evaluate(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     queries: Set<StatisticArtifactQuery>,
     onProgress: (Int) -> Unit,
     checkCancellation: () -> Unit,
     permissionInfo: () -> PackageInfo?
   ): Map<StatisticArtifactQuery, Boolean> {
     checkCancellation()
-    if (queries.isEmpty()) {
-      checkCancellation()
+    val packageInfo = source.info
+    if (source is AnalysisSource.Preview || queries.isEmpty()) {
       onProgress(100)
       return emptyMap()
     }
@@ -126,7 +121,12 @@ class AndroidStatisticEvidenceRepository(
       if (iconQueries.isNotEmpty()) {
         val info = packageInfo.applicationInfo
         val adaptive = info != null && info.icon != 0 && readPackageEvidence(packageInfo.packageName) {
-          packageManager.getDrawable(info.packageName, info.icon, info) is AdaptiveIconDrawable
+          val icon = if (source is AnalysisSource.Archive) {
+            packageManager.getResourcesForApplication(info).getDrawable(info.icon, null)
+          } else {
+            packageManager.getDrawable(info.packageName, info.icon, info)
+          }
+          icon is AdaptiveIconDrawable
         } == true
         iconQueries.forEach { query -> results[query] = adaptive && "adaptive" in query.names }
       }
@@ -139,12 +139,12 @@ class AndroidStatisticEvidenceRepository(
       val version = packageInfo.artifactVersion()
       val nativeQueries = queries.filterIsInstance<StatisticArtifactQuery.NativeLibrary>()
       if (nativeQueries.isNotEmpty()) {
-        val nativeDirectory = packageInfo.applicationInfo?.nativeLibraryDir?.let(::File)
-        val extractedLibraries = nativeDirectory?.listFiles()
-          ?.filter { it.isFile && it.extension == "so" }
-          .orEmpty()
-        val libraryNames = if (extractedLibraries.isNotEmpty()) {
-          extractedLibraries.mapTo(mutableSetOf(), File::getName)
+        val libraryNames = if (source is AnalysisSource.Archive) {
+          val entries = nativeQueries.associate { query ->
+            query.name to NativeLibraryAnalyzer.STRING_ABI_MAP.keys.map { abi -> "lib/$abi/${query.name}" }
+          }
+          val found = packageInfo.readArchiveEntries(version?.sourcePaths.orEmpty(), entries.values.flatten().toSet(), checkCancellation) {}
+          entries.filterValues { names -> names.any(found::contains) }.keys
         } else {
           NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, parseElf = false, checkCancelled = checkCancellation)
             .mapTo(mutableSetOf()) { it.name }

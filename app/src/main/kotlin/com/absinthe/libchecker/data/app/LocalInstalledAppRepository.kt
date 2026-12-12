@@ -50,6 +50,8 @@ class LocalInstalledAppRepository(
     return appDataSource.getApplicationMap(forceUpdate)
   }
 
+  override fun refreshApplicationMap(knownPackages: Set<String>): Map<String, PackageInfo> = appDataSource.refreshApplicationMap(knownPackages)
+
   override fun getApplicationCount(forceUpdate: Boolean): Int {
     return appDataSource.getApplicationCount(forceUpdate)
   }

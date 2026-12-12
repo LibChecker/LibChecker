@@ -77,9 +77,87 @@ class LocalAppDataSourceInstrumentedTest {
   private fun installed(name: String) = PackageInfo().apply {
     packageName = name
     applicationInfo = ApplicationInfo().apply {
+      packageName = name
       flags = ApplicationInfo.FLAG_INSTALLED
       sourceDir = "/$name.apk"
     }
+  }
+
+  @Test
+  fun aPartialFullScanIsNeverExposedAndAConfirmedMassRemovalCanStillPublish() {
+    val complete = List(40) { installed("app.$it") }
+    val partial = complete.take(2)
+    var packages = complete
+    var applications = complete
+    var checks = 0
+    lateinit var source: LocalAppDataSource
+    source = LocalAppDataSource(
+      hostPackage = "app.0",
+      readInstalledApplications = {
+        checks++
+        assertSame(complete.first(), source.getApplicationMap()["app.0"])
+        assertEquals(complete.size, source.getApplicationCount())
+        applications.map { checkNotNull(it.applicationInfo) }
+      }
+    ) { packages }
+    val previous = source.getApplicationList()
+    assertEquals(0, checks)
+    packages = partial
+    assertThrows(PackageListLoadException::class.java) { source.getApplicationList(true) }
+    assertSame(previous, source.getApplicationList())
+    assertEquals(0L, source.applicationRevision.value)
+
+    applications = partial
+    assertEquals(partial, source.getApplicationList(true))
+    assertEquals(1L, source.applicationRevision.value)
+    assertEquals(2, checks)
+    source.getApplicationMap(true)
+    assertEquals(2, checks)
+  }
+
+  @Test
+  fun aColdSystemOnlyEnumerationRetriesBeforePublishing() {
+    val complete = listOf(installed("system"), installed("host"))
+    var scans = 0
+    val source = LocalAppDataSource(
+      hostPackage = "host",
+      readInstalledApplications = { complete.map { checkNotNull(it.applicationInfo) } }
+    ) {
+      if (++scans == 1) complete.take(1) else complete
+    }
+    assertEquals(complete, source.getApplicationList())
+    assertEquals(2, scans)
+    assertEquals(0L, source.applicationRevision.value)
+  }
+
+  @Test
+  fun aJoiningRoomRefreshProtectsAnInFlightColdReadFromPartialResults() {
+    val started = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val complete = List(40) { installed("app.$it") }
+    var scans = 0
+    val source = LocalAppDataSource(readInstalledApplications = { complete.map { checkNotNull(it.applicationInfo) } }) {
+      if (++scans == 1) {
+        started.countDown()
+        assertTrue(release.await(10, TimeUnit.SECONDS))
+        complete.take(2)
+      } else {
+        complete
+      }
+    }
+    val capture = FutureTask { source.getApplicationList(true) }
+    val sync = FutureTask { source.refreshApplicationMap(complete.mapTo(hashSetOf()) { it.packageName }) }
+    Thread(capture).start()
+    try {
+      assertTrue(started.await(5, TimeUnit.SECONDS))
+      startWaiting(sync)
+    } finally {
+      release.countDown()
+    }
+    assertEquals(complete, capture.get(5, TimeUnit.SECONDS))
+    assertEquals(complete, sync.get(5, TimeUnit.SECONDS).values.toList())
+    assertEquals(2, scans)
+    assertEquals(0L, source.applicationRevision.value)
   }
 
   @Test

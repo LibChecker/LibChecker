@@ -49,7 +49,7 @@ import org.koin.dsl.module
 
 val appListModule = module {
   single<AppListSettingsRepository> { GlobalAppListSettingsRepository(get()) }
-  single<AppDataSource> { LocalAppDataSource() }
+  single<AppDataSource> { LocalAppDataSource(hostPackage = androidContext().packageName) }
   single { LocalPackageChangeObserver(androidContext(), get()) }
   single<InstalledAppRepository> { LocalInstalledAppRepository(get(), get()) }
   single<AppListRepository> { LocalAppListRepository(get()) }

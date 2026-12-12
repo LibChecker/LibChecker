@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 class LocalAppDataSource(
+  private val hostPackage: String? = null,
+  private val readInstalledApplications: (Long) -> List<ApplicationInfo> = PackageManagerCompat::getInstalledApplications,
   private val readPackage: (String, Long) -> PackageInfo = PackageManagerCompat::getPackageInfo,
   private val readInstalledPackages: (Long) -> List<PackageInfo> = PackageManagerCompat::getInstalledPackages
 ) : AppDataSource {
@@ -23,12 +25,15 @@ class LocalAppDataSource(
   private val revision = MutableStateFlow(0L)
   override val applicationRevision = revision.asStateFlow()
 
-  private class Applications(val byName: Map<String, PackageInfo>) {
+  private class Applications(val byName: Map<String, PackageInfo>, val crossChecked: Boolean = false) {
     val list = byName.values.toList()
   }
 
   private class Refresh {
     var failure: PackageListLoadException? = null
+
+    @Volatile
+    var roomBaseline: Set<String> = emptySet()
   }
 
   // Serialize all writers so a late enumeration cannot overwrite a newer broadcast.
@@ -48,50 +53,83 @@ class LocalAppDataSource(
 
   override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = applications(forceUpdate).byName
 
+  override fun refreshApplicationMap(knownPackages: Set<String>): Map<String, PackageInfo> = applications(true, knownPackages).byName
+
   override fun getApplicationCount(forceUpdate: Boolean): Int = applications(forceUpdate).list.size
 
   override fun getRandomApplicationInfo(forceUpdate: Boolean): ApplicationInfo? = applications(forceUpdate).list.randomOrNull()?.applicationInfo
 
   override fun getApexPackageNames(): Set<String> = apexPackageSet
 
-  private fun applications(forceUpdate: Boolean): Applications {
+  private fun applications(forceUpdate: Boolean, knownPackages: Set<String> = emptySet()): Applications {
     // Capture before waiting. Overlapping requests share the same outcome, including
     // failure, but a request starting after completion always gets a fresh attempt.
     val refresh = nextRefresh
     if (!forceUpdate) published?.let { return it }
+    // A cold scan already in PackageManager can still use a joining caller's Room rows.
+    if (knownPackages.isNotEmpty()) refresh.roomBaseline = knownPackages
     return synchronized(writer) {
-      if (refresh === nextRefresh) {
-        try {
-          publishInstalledApplications()
-        } catch (failure: PackageListLoadException) {
-          // Cancellation and interruption belong to the caller. A waiting caller
-          // can still perform the refresh when the original reader exits early.
-          if (failure.cause is InterruptedException) throw failure
-          refresh.failure = failure
-        }
-        nextRefresh = Refresh()
+      if (refresh !== nextRefresh) {
+        refresh.failure?.let { throw it }
+        val shared = checkNotNull(published)
+        // If the baseline arrived after validation, don't use an unchecked result for mass deletion.
+        if (shared.crossChecked || !shared.byName.isMissingMany(knownPackages)) return@synchronized shared
       }
-      refresh.failure?.let { throw it }
+      val pending = nextRefresh
+      try {
+        publishInstalledApplications(knownPackages, pending)
+      } catch (failure: PackageListLoadException) {
+        // Cancellation and interruption belong to the caller. A waiting caller
+        // can still perform the refresh when the original reader exits early.
+        if (failure.cause is InterruptedException) throw failure
+        pending.failure = failure
+      }
+      nextRefresh = Refresh()
+      pending.failure?.let { throw it }
       checkNotNull(published)
     }
   }
 
-  private fun publishInstalledApplications() {
+  private fun publishInstalledApplications(knownPackages: Set<String>, refresh: Refresh) {
     val refreshed = runCatching {
-      loadApplications()
-        .filter { it.isVisiblePackageInfo() }
-        .associateBy { it.packageName }
+      var candidate = visiblePackages()
+      // Some devices return just system packages without throwing. Check suspicious
+      // losses before exposing them to snapshot capture, comparisons or Room deletes.
+      val checkInventory = (hostPackage != null && hostPackage !in candidate) ||
+        candidate.isMissingMany(published?.byName?.keys.orEmpty()) ||
+        candidate.isMissingMany(knownPackages.ifEmpty { refresh.roomBaseline })
+      if (checkInventory) {
+        val expected = readInstalledApplications(packageFlags)
+          .filter { it.isVisibleInstallation() }
+          .mapTo(hashSetOf()) { it.packageName }
+        check(hostPackage == null || hostPackage in expected) { "Incomplete installed application enumeration" }
+        if (!candidate.keys.containsAll(expected)) {
+          candidate = visiblePackages()
+          check(candidate.keys.containsAll(expected)) { "Incomplete installed package enumeration" }
+        }
+      }
+      Applications(candidate, crossChecked = checkInventory)
     }.getOrElseRecoverable { e ->
       throw PackageListLoadException(e)
     }
     // The first reader may itself be scanning references. Only invalidate an existing
     // collection, and ignore fresh PackageInfo instances with identical scan inputs.
     val changed = published?.let { previous ->
-      previous.byName.size != refreshed.size ||
-        refreshed.any { (name, info) -> !info.sameInstallation(previous.byName[name]) }
+      previous.byName.size != refreshed.byName.size ||
+        refreshed.byName.any { (name, info) -> !info.sameInstallation(previous.byName[name]) }
     }
-    published = Applications(refreshed)
+    published = refreshed
     if (changed == true) revision.value++
+  }
+
+  private fun visiblePackages(): Map<String, PackageInfo> = loadApplications().filter { it.isVisiblePackageInfo() }.associateBy { it.packageName }
+
+  private fun Map<String, PackageInfo>.isMissingMany(previous: Set<String>): Boolean {
+    var missing = 0
+    for (name in previous) {
+      if (name !in this && ++missing > LARGE_REMOVAL_THRESHOLD) return true
+    }
+    return false
   }
 
   private fun PackageInfo.sameInstallation(other: PackageInfo?): Boolean {
@@ -113,10 +151,12 @@ class LocalAppDataSource(
   }
 
   private fun PackageInfo.isVisiblePackageInfo(): Boolean {
-    if (isArchivedPackage()) return true
-    val info = applicationInfo ?: return false
+    return isArchivedPackage() || applicationInfo?.isVisibleInstallation() == true
+  }
+
+  private fun ApplicationInfo.isVisibleInstallation(): Boolean {
     // A per-package lookup can expose a system APK path even when it isn't installed for this user.
-    return info.flags and ApplicationInfo.FLAG_INSTALLED != 0 && (info.sourceDir != null || info.publicSourceDir != null)
+    return flags and ApplicationInfo.FLAG_INSTALLED != 0 && (sourceDir != null || publicSourceDir != null)
   }
 
   /**
@@ -191,5 +231,9 @@ class LocalAppDataSource(
     published = Applications(applicationMap)
     revision.value++
     changes.filter { it.packageName in updates }
+  }
+
+  private companion object {
+    const val LARGE_REMOVAL_THRESHOLD = 30
   }
 }

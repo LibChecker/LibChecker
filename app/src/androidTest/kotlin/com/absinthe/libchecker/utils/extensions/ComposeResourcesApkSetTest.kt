@@ -29,6 +29,7 @@ import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
@@ -102,6 +103,42 @@ class ComposeResourcesApkSetTest {
   @After
   fun tearDown() {
     shell("rm -rf ${directory.path}")
+  }
+
+  @Test
+  fun detailOnlyReusesFeatureBitsFromTheCurrentInstallation() = runBlocking {
+    val owner = instrumentation.targetContext.packageName
+    val file = write("base.apk", apk(owner, extraEntries = mapOf("META-INF/androidx.compose.ui_ui.version" to "1.0.0")))
+    val info = packageInfo(file)
+    val koin = GlobalContext.get()
+    val current = LCItem(owner, owner, "1", info.longVersionCode, 12, 34, false, 0, CURRENT_FEATURE_SCAN, 35, 0)
+    info.firstInstallTime = current.installedTime
+    info.lastUpdateTime = current.lastUpdatedTime
+    var row: LCItem? = current
+    var writes = 0
+    var reads = 0
+    val repository = object : AppListRepository by koin.get<AppListRepository>() {
+      override suspend fun getItem(packageName: String): LCItem? {
+        reads++
+        return row
+      }
+
+      override suspend fun updateFeatures(updates: List<FeatureUpdate>) {
+        writes += updates.size
+      }
+    }
+    val useCase = GetAppDetailFeaturesUseCase(repository, koin.get())
+    assertFalse(useCase(info, isApk = false).features.any { it.featureType == Features.JETPACK_COMPOSE })
+    assertEquals(0, writes)
+    for (stale in listOf(current.copy(installedTime = 11), current.copy(lastUpdatedTime = 33), current.copy(versionCode = 0), null)) {
+      row = stale
+      assertTrue(useCase(info, isApk = false).features.any { it.featureType == Features.JETPACK_COMPOSE })
+    }
+    assertEquals(4, writes)
+    row = current
+    assertTrue(useCase(info, isApk = true).features.any { it.featureType == Features.JETPACK_COMPOSE })
+    assertEquals(5, reads)
+    assertEquals(4, writes)
   }
 
   @Test
@@ -236,13 +273,13 @@ class ComposeResourcesApkSetTest {
     val evidence = GlobalContext.get().get<StatisticEvidenceRepository>()
     assertEquals(
       mapOf(composeEntry to true, foreignEntry to false),
-      evidence.matchesAll(info, setOf(composeEntry, foreignEntry))
+      evidence.matchesAll(AnalysisSource.Archive(info), setOf(composeEntry, foreignEntry))
     )
     val missingBase = PackageInfo().apply {
       packageName = info.packageName
       applicationInfo = ApplicationInfo().apply { splitSourceDirs = arrayOf(valid.path) }
     }
-    assertEquals(false, evidence.matchesAll(missingBase, setOf(composeEntry))[composeEntry])
+    assertEquals(false, evidence.matchesAll(AnalysisSource.Archive(missingBase), setOf(composeEntry))[composeEntry])
     val update = info.scanFeatures()
     assertTrue(update.needsRetry)
     assertEquals(0, update.flags and Features.KOTLIN_USED)

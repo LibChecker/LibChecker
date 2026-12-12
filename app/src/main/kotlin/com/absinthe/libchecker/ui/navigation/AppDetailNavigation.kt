@@ -49,7 +49,7 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
       .putExtra(EXTRA_PACKAGE_NAME, item.packageName)
       .putExtra(EXTRA_REF_NAME, refName)
       .putExtra(EXTRA_REF_TYPE, refType)
-      .putDetailExtra(DetailExtraBean(item.features, item.variant))
+      .putDetailExtra(DetailExtraBean(item.variant))
     if (this is LibReferenceActivity) {
       this.intent.getStringExtra(EXTRA_REFERENCE_ORIGIN)?.let { intent.putExtra(EXTRA_REFERENCE_ORIGIN, it) }
     }

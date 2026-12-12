@@ -19,6 +19,7 @@ import com.absinthe.libchecker.constant.Constants.ERROR
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.action.ExtractNativeLibraryUseCase
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
@@ -170,7 +171,7 @@ class MissingPackageMetadataInstrumentedTest {
           splitSourceDirs = arrayOf(context.applicationInfo.sourceDir)
         }
       }
-      val matched = repository.matchesAll(packageInfo, setOf(query))
+      val matched = repository.matchesAll(AnalysisSource.Archive(packageInfo), setOf(query))
       assertEquals(mapOf(query to true), matched)
       assertTrue("Truncated DEX entry must not be reported as an error: $errors", errors.isEmpty())
     } finally {

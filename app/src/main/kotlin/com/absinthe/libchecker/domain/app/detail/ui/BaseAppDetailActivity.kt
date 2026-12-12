@@ -573,7 +573,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
     packageContentController.bind(
       packageInfo = packageInfo,
-      extraBean = extraBean,
       packageName = packageName,
       isHarmonyMode = showHarmony,
       uiGeneration = uiGeneration,
