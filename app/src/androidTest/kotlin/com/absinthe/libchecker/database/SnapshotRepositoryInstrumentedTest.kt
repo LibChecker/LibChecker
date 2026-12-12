@@ -87,7 +87,9 @@ class SnapshotRepositoryInstrumentedTest {
       val wide = healthy.copy(packageName = "wide", diffContent = "[" + "\"📦数据\",".repeat(300_000) + "null]")
       val dead = (1..1100).map { healthy.copy(packageName = "removed.$it", inputKey = "") }
       dao.insertSnapshotDiffs(listOf(wide, healthy) + dead)
-      val loaded = dao.getSnapshotDiffs().associateBy { it.packageName }
+      val partial = dao.getSnapshotDiffs(listOf("small") + dead.map { it.packageName })
+      assertEquals(listOf(healthy), partial)
+      val loaded = dao.getSnapshotDiffs(listOf("small", "wide") + dead.map { it.packageName }).associateBy { it.packageName }
       assertEquals(setOf("small", "wide"), loaded.keys)
       assertEquals(healthy, loaded["small"])
       assertTrue(wide == loaded["wide"])

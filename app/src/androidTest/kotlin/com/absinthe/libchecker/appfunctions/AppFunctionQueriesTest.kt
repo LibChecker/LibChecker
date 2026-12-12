@@ -26,12 +26,13 @@ import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
-import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
-import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
@@ -153,9 +154,9 @@ class AppFunctionQueriesTest {
         return local.getComparisonCandidates(oldTimestamp, newTimestamp)
       }
 
-      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
+      override suspend fun getComparisonKeys(timestamp: Long) = run {
         beforeRead(timestamp)
-        return local.getSnapshots(timestamp)
+        local.getComparisonKeys(timestamp)
       }
     }
     val compareItems = CompareSnapshotItemsUseCase()
@@ -177,7 +178,8 @@ class AppFunctionQueriesTest {
           single<SnapshotHistoryReader> { RoomSnapshotHistoryReader(database) }
           single { compare }
           single { ComputeLibReferenceUseCase(installed, RulesRepository) }
-          single { GetAppDetailFeaturesUseCase(appList, installed) }
+          single<AppListRepository> { appList }
+          single<RuleCatalog> { RulesRepository }
           single<CloudRulesRepository> {
             fake { method, _ ->
               check(method == "getLocalVersion")
@@ -224,11 +226,27 @@ class AppFunctionQueriesTest {
   }
 
   @Test
-  fun featureQueryReturnsDetectedKotlinVersion() {
-    val kotlin = VersionedFeature(Features.KOTLIN_USED, extras = mapOf("Kotlin" to "2.1.20", "Gradle" to "8.13"))
-    assertEquals(EvidenceRecord("features", "kotlin", "2.1.20", ""), kotlin.toEvidence())
-    assertEquals("1.8.0", VersionedFeature(Features.JETPACK_COMPOSE, version = "1.8.0").toEvidence().value)
-    assertEquals("", VersionedFeature(Features.KOTLIN_USED).toEvidence().value)
+  fun featureQueryReportsActualBuildVersionsAndNotR8AsAgp() {
+    val facts = PackageFeatureEvidence(
+      flags = Features.KOTLIN_USED or Features.JETPACK_COMPOSE,
+      kotlin = KotlinBuildMetadata(kotlinVersion = "2.1.20", gradleVersion = "8.13"),
+      compose = "1.8.0",
+      r8 = setOf("9.5.28")
+    )
+    val records = facts.toEvidence().associateBy { it.name }
+    assertEquals(EvidenceRecord("features", "kotlin", "2.1.20", ""), records["kotlin"])
+    assertEquals("1.8.0", records["compose"]?.value)
+    assertTrue("agp" !in records)
+    assertEquals("", facts.copy(kotlin = KotlinBuildMetadata()).toEvidence().single { it.name == "kotlin" }.value)
+  }
+
+  @Test
+  fun nativeAndComponentQueriesNeedNoDetailBindings() = runBlocking {
+    val native = service.analyzeApp(context.packageName, category = "native")
+    assertTrue(native.evidence.all { it.category == "native" })
+    val services = service.analyzeApp(context.packageName, category = "services")
+    assertTrue(services.evidence.isNotEmpty())
+    assertTrue(services.evidence.all { it.category == "services" })
   }
 
   @Test

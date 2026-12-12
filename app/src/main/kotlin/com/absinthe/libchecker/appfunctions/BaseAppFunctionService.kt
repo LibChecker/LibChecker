@@ -17,7 +17,6 @@ import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
@@ -308,15 +307,10 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
   }
 
   private suspend fun SnapshotDiffItem.toChange(includeDetails: Boolean): AppChange {
-    val details = if (includeDetails) {
-      get<SnapshotDetailSectionBuilder>()(this, SnapshotDetailDiffTextStyle(null, arrowColor = 0))
-        .flatMap { section ->
-          section.items.map {
-            EvidenceRecord(section.title, it.item.name, it.reportText, it.ruleChip?.label.orEmpty())
-          }
-        }
+    val report = if (includeDetails) {
+      get<SnapshotDetailSectionBuilder>().report(this, limit = 100, row = ::EvidenceRecord)
     } else {
-      emptyList()
+      null
     }
     return AppChange(
       packageName, labelDiff.new ?: labelDiff.old,
@@ -329,7 +323,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       },
       if (newInstalled) "" else versionNameDiff.old,
       if (deleted) "" else versionNameDiff.new ?: versionNameDiff.old,
-      added, removed, changed, moved, details.take(100), details.size
+      added, removed, changed, moved, report?.rows.orEmpty(), report?.total ?: 0
     )
   }
 }

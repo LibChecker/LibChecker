@@ -11,11 +11,10 @@ import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponentChips
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
-import com.absinthe.libchecker.domain.rules.RuleCatalog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class DetailContentState(private val ruleCatalog: RuleCatalog) {
+class DetailContentState {
   private var nativeLibItemsByTab: Map<String, List<LibStringItem>> = emptyMap()
   private val nativeChipItemsByTab = mutableMapOf<NativeChipCacheKey, List<LibStringItemChip>>()
 
@@ -42,18 +41,8 @@ class DetailContentState(private val ruleCatalog: RuleCatalog) {
   private val processes = MutableStateFlow<Map<String, Int>>(emptyMap())
   val processesMap = processes.asStateFlow()
 
-  suspend fun refreshRuleLabels() {
+  internal fun invalidateNativeRules() {
     synchronized(nativeChipItemsByTab) { nativeChipItemsByTab.clear() }
-    val flows = listOf(nativeLibItems, staticLibItems, metaDataItems, permissionsItems, dexLibItems) +
-      (0 until componentsMap.size()).map { componentsMap.valueAt(it) }
-    flows.forEach { flow ->
-      val items = flow.value ?: return@forEach
-      val updated = items.map { item ->
-        val rule = item.rule ?: return@map item
-        item.copy(rule = ruleCatalog.getRule(rule.libName, rule.libType, true))
-      }
-      flow.compareAndSet(items, updated)
-    }
   }
 
   suspend fun emitNativeLibTabs(itemsByTab: Map<String, List<LibStringItem>>) {
@@ -91,7 +80,8 @@ class DetailContentState(private val ruleCatalog: RuleCatalog) {
     components: AppDetailComponentChips,
     processColor: () -> Int
   ) {
-    processes.value = components.processNames.associateWith { processColor() }
+    val previous = processes.value
+    processes.value = components.processNames.associateWith { previous[it] ?: processColor() }
     emitComponentItems(components)
   }
 

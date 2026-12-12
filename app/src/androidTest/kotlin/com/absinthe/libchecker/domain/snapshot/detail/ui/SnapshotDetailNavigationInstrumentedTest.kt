@@ -8,29 +8,125 @@ import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.appfunctions.EvidenceRecord
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
+import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
+import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotNoDiffBSDFragment
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.rulesbundle.Rule
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotDetailNavigationInstrumentedTest {
+  @Test fun boundedReportMatchesDisplayedDetailsWithoutRenderingOffPageRows() = runBlocking {
+    val koin = GlobalContext.get()
+    var lookups = 0
+    val catalog = object : RuleCatalog by RulesRepository {
+      override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+        lookups++
+        return if (type == ACTIVITY) Rule(name, type, "Known SDK", 42, null, null, false) else null
+      }
+    }
+    val plain = object : AppListSettingsRepository by koin.get<AppListSettingsRepository>() {
+      override val colorfulRuleIcon: Boolean get() = error("A text report must not load icon preferences")
+    }
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val display = SnapshotDetailSectionBuilder(context, koin.get(), koin.get(), catalog)
+    val reports = SnapshotDetailSectionBuilder(context, koin.get(), plain, catalog)
+    val sample = snapshotDiffItem().copy(
+      servicesDiff = SnapshotDiffItem.DiffNode("[]", """["sdk.Entry"]"""),
+      activitiesDiff = SnapshotDiffItem.DiffNode("""["old.Entry"]""", """["sdk.Entry"]"""),
+      dexInfoDiff = SnapshotDiffItem.DiffNode(
+        "[]",
+        """[{"name":"classes10.dex","size":12,"classCount":1,"crc32":1},{"name":"classes2.dex","size":10,"classCount":2,"crc32":2}]"""
+      ),
+      resourcesSizeDiff = SnapshotDiffItem.DiffNode(10L, 20L)
+    )
+    val many = (1..120).joinToString(prefix = "[", postfix = "]") { "\"permission.$it\"" }
+    val large = sample.copy(permissionsDiff = SnapshotDiffItem.DiffNode("[]", many))
+    for (item in listOf(snapshotDiffItem(), sample, large)) {
+      val expected = display(item, SnapshotDetailDiffTextStyle(null, arrowColor = 0)).flatMap { section ->
+        section.items.map { EvidenceRecord(section.title, it.item.name, it.reportText, it.ruleChip?.label.orEmpty()) }
+      }
+      if (item === sample) {
+        assertEquals(listOf("sdk.Entry", "sdk.Entry", "classes2.dex", "classes10.dex", "resources.arsc"), expected.map { it.name })
+        assertEquals(listOf("", "Known SDK"), expected.take(2).map { it.ruleLabel })
+      }
+      if (item === large) assertTrue(expected.size > 100)
+      lookups = 0
+      val report = reports.report(item, limit = 100, row = ::EvidenceRecord)
+      assertEquals(expected.take(100), report.rows)
+      assertEquals(expected.size, report.total)
+      assertEquals(report.rows.size, lookups)
+    }
+  }
+
+  @Test fun catalogChangesReuseParsedDifferencesAndRefreshAccessibilityLabels() = runBlocking {
+    val koin = GlobalContext.get()
+    val version = MutableStateFlow<Int?>(1)
+    val settings = object : RuleSettingsRepository by koin.get<RuleSettingsRepository>() {
+      override val activeRuleVersion = version
+      override val ruleLanguage = MutableStateFlow("en")
+    }
+    val catalog = object : RuleCatalog by RulesRepository {
+      override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+        check(type == ACTIVITY && name == "sdk.Activity")
+        return if (version.value == 2) Rule(name, type, "New SDK", 42, null, null, false) else null
+      }
+    }
+    val builder = SnapshotDetailSectionBuilder(ApplicationProvider.getApplicationContext(), koin.get(), koin.get(), catalog)
+    val model = SnapshotDetailViewModel(koin.get(), builder, koin.get(), koin.get(), koin.get(), settings)
+    try {
+      val item = snapshotDiffItem().copy(activitiesDiff = SnapshotDiffItem.DiffNode("[]", """["sdk.Activity"]"""))
+      model.show(item, SnapshotDetailDiffTextStyle(null, arrowColor = 0))
+      suspend fun row(label: String?) = withTimeout(5000) {
+        model.sections.filterNotNull().first { it.single().items.single().ruleChip?.label == label }.single().items.single()
+      }
+      val original = row(null)
+      version.value = 2
+      val matched = row("New SDK")
+      assertSame(original.item, matched.item)
+      assertTrue(matched.description.contains("New SDK"))
+      version.value = 3
+      val removed = row(null)
+      assertSame(original.item, removed.item)
+      assertEquals(original.description, removed.description)
+    } finally {
+      model.viewModelScope.cancel()
+    }
+  }
+
   @Test fun largePopupArgumentsAndSavedStateStaySmallAndRecreate() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val directory = File(context.cacheDir, "snapshot_details")

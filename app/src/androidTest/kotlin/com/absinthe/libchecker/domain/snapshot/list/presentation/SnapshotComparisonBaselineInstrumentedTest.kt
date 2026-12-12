@@ -30,6 +30,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.comparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
@@ -572,6 +573,31 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
+  fun replacementDuringInventoryDiscardsOldKeysBeforeLoadingDetails() = runBlocking {
+    val fixture = Fixture()
+    val started = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    fixture.beforeInventory = {
+      fixture.beforeInventory = null
+      started.complete(Unit)
+      check(release.await(10, TimeUnit.SECONDS))
+    }
+    val comparison = async(Dispatchers.IO) { fixture.compare(1L) {} }
+    try {
+      withTimeout(5_000) {
+        started.await()
+        SnapshotDiffCache.mutateInputs { fixture.restoredVersion = 2L }
+      }
+    } finally {
+      release.countDown()
+    }
+    assertEquals(2L, comparison.await()?.single()?.versionCodeDiff?.old)
+    assertEquals(2, fixture.fullScans)
+    assertEquals(1, fixture.detailReads)
+    assertEquals(1, fixture.cacheWrites)
+  }
+
+  @Test
   fun restoreDuringLiveScanRetriesSameTimestampWithoutWritingOldRows() = runBlocking {
     val fixture = Fixture()
     val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -675,6 +701,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
   private class Fixture {
     @Volatile var fullScans = 0
+    var beforeInventory: (() -> Unit)? = null
+    var detailReads = 0
 
     var restoredVersion: Long? = null
     var cacheWrites = 0
@@ -731,10 +759,15 @@ class SnapshotComparisonBaselineInstrumentedTest {
           }
         }
 
-        "getSnapshots" -> if (args[0] as Long in timeStamps.value) {
-          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long)))
+        "getComparisonKeys" -> if (args[0] as Long in timeStamps.value) {
+          mapOf(previous.packageName to previous.copy(versionCode = restoredVersion ?: (args[0] as Long)).comparisonKey())
         } else {
-          emptyList<SnapshotItem>()
+          emptyMap<String, Any>()
+        }
+
+        "getComparisonDetails" -> {
+          detailReads++
+          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long)))
         }
 
         "getTimeStamp" -> TimeStampItem(args[0] as Long, null, systemProps)
@@ -757,7 +790,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
           Unit
         }
 
-        "getSnapshotDiffs" -> cache
+        "getSnapshotDiffs" -> cache.filter { it.packageName in (args[0] as List<*>) }
 
         "deleteAllSnapshotDiffItems" -> {
           cache = emptyList()
@@ -782,6 +815,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
     private val installed = fake<InstalledAppRepository> { method, args ->
       when (method) {
         "getApplicationMap" -> {
+          beforeInventory?.invoke()
           if (args[0] == true) fullScans++
           if (failScan) throw PackageListLoadException(IllegalStateException("scan failed"))
           buildMap {

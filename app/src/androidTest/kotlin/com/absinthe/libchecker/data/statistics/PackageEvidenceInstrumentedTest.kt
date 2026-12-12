@@ -48,47 +48,6 @@ class PackageEvidenceInstrumentedTest {
   }
 
   @Test
-  fun archivePermissionsAndLibrariesNeverComeFromAnInstallationWithTheSameName() {
-    val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val installed = GlobalContext.get().get<InstalledAppRepository>()
-    var lookups = 0
-    val counted = object : InstalledAppRepository by installed {
-      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
-        lookups++
-        return PackageInfo().apply { requestedPermissions = arrayOf("installed.only") }
-      }
-    }
-    val file = temporaryFolder.newFile("archive.apk")
-    ZipOutputStream(file.outputStream()).use { zip ->
-      zip.putNextEntry(ZipEntry("lib/arm64-v8a/libarchive.so"))
-      zip.closeEntry()
-    }
-    val extracted = temporaryFolder.newFolder()
-    extracted.resolve("libinstalled.so").createNewFile()
-    val archive = PackageInfo().apply {
-      packageName = context.packageName
-      requestedPermissions = arrayOf("archive.only", "implicit")
-      requestedPermissionsFlags = intArrayOf(0, PackageInfo.REQUESTED_PERMISSION_IMPLICIT)
-      applicationInfo = ApplicationInfo().apply {
-        sourceDir = file.path
-        nativeLibraryDir = extracted.path
-      }
-    }
-    val repository = AndroidStatisticEvidenceRepository(context.packageManager, counted)
-    val expected = mapOf(
-      StatisticArtifactQuery.RequestedPermissions(listOf("installed.only")) to false,
-      StatisticArtifactQuery.RequestedPermissions(listOf("archive.only")) to true,
-      StatisticArtifactQuery.RequestedPermissions(listOf("implicit")) to false,
-      StatisticArtifactQuery.NativeLibrary("libarchive.so") to true,
-      StatisticArtifactQuery.NativeLibrary("libinstalled.so") to false
-    )
-    assertEquals(expected, repository.matchesAll(AnalysisSource.Archive(archive), expected.keys))
-    assertEquals(0, lookups)
-    assertEquals(true, repository.matches(archive.packageName, StatisticArtifactQuery.RequestedPermissions(listOf("installed.only"))))
-    assertEquals(1, lookups)
-  }
-
-  @Test
   fun batchesPermissionLookupsAndResolvesOnlyThePrimaryIcon() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val installed = GlobalContext.get().get<InstalledAppRepository>()

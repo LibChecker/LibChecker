@@ -7,6 +7,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import java.time.Clock
@@ -44,13 +45,15 @@ class ComputeSnapshotContributionsUseCaseTest {
       }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
     }
     override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long) = null
+    override suspend fun getComparisonKeys(timestamp: Long) = emptyMap<String, SnapshotComparisonKey>()
+    override suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int) = emptyList<SnapshotItem>()
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? = null
     override suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem? = null
-    override suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem> = emptyList()
+    override suspend fun getSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem> = emptyList()
     override suspend fun getTrackItems(): List<TrackItem> = emptyList()
     override suspend fun insertSnapshots(items: List<SnapshotItem>) {}
     override suspend fun insertTimeStamp(item: TimeStampItem) {}

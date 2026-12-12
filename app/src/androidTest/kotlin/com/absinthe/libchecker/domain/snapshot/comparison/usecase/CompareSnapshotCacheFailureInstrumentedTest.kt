@@ -88,7 +88,9 @@ class CompareSnapshotCacheFailureInstrumentedTest {
       when (method) {
         "deleteAllSnapshotDiffItems" -> Unit
 
-        "getSnapshots" -> listOf(previous)
+        "getComparisonKeys" -> mapOf(previous.packageName to previous.comparisonKey())
+
+        "getComparisonDetails" -> listOf(previous)
 
         "getTrackItems", "getSnapshotDiffs" -> emptyList<Any>()
 

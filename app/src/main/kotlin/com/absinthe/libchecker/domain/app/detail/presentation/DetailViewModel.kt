@@ -91,11 +91,9 @@ class DetailViewModel(
 
   private var session = DetailAnalysisSession(viewModelScope, 0, null)
   override val featureState get() = session.featureState
-  override val tabs = DetailTabsStateHolder(session, detailContentLoader, filters, ruleSettings.ruleLanguage)
+  override val tabs = DetailTabsStateHolder(session, detailContentLoader, filters, ruleSettings)
   private val analysis = MutableStateFlow<DetailAnalysisState>(DetailAnalysisState.Idle)
   internal val analysisState = analysis.asStateFlow()
-  internal val activeRuleVersion get() = ruleSettings.activeRuleVersion
-  internal var renderedRuleVersion: Int? = null
   internal val rendered get() = session.rendered
 
   internal fun canReattach(source: String) = !session.refreshRequired && requestedPackageSource == source

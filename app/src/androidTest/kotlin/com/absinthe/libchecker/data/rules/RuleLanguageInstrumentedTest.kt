@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.data.rules
 
+import android.content.pm.PackageInfo
 import android.view.ContextThemeWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,17 +9,19 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetState
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailContentDisplay
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDisplay
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailLocaleDisplay
-import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
+import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.SPUtils
 import com.google.android.material.tabs.TabLayout
 import java.util.Locale
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -72,20 +75,24 @@ class RuleLanguageInstrumentedTest {
       assertNull(SPUtils.sp.getString(Constants.PREF_RULE_LANGUAGE, null))
       Locale.setDefault(Locale.US)
       assertEquals("en", ruleSettings.preferredRuleLanguage)
-      val state = DetailContentState(RulesRepository)
-      val english = requireNotNull(RulesRepository.getRule("libxguardian.so", NATIVE, true))
-      assertEquals("Xinge Push", english.label)
-      val items = listOf(LibStringItemChip(LibStringItem("libxguardian.so"), english))
-      state.nativeLibItems.value = items
-      state.cacheNativeLibItems("arm64-v8a", true, items)
+      val loader = GlobalContext.get().get<DetailContentLoader>()
+      val state = loader.contentState
+      val preview = DetailPackageState(DetailAnalysisTarget.Preview("test")).apply {
+        packageInfo = PackageInfo().apply { packageName = "example" }
+      }
+      state.emitNativeLibTabs(mapOf("arm64-v8a" to listOf(LibStringItem("libxguardian.so"))))
+      coroutineScope { loader.loadSoAnalysisData(this, preview, "arm64-v8a") }
+      val items = requireNotNull(state.nativeLibItems.value)
+      assertEquals("Xinge Push", items.single().rule!!.label)
       Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
       for ((language, label) in listOf("zh-Hans" to "信鸽推送", "ja" to "Xinge Push", "zh_Hant" to "信鸽推送", "en" to "Xinge Push")) {
         ruleSettings.preferredRuleLanguage = language
-        state.refreshRuleLabels()
+        state.cacheNativeLibItems("x86", true, items)
+        coroutineScope { loader.refreshRules(this) }
         assertEquals(language, SPUtils.sp.getString(Constants.PREF_RULE_LANGUAGE, null))
         assertEquals(label, state.nativeLibItems.value!!.single().rule!!.label)
         assertEquals(label, RulesRepository.getRule("libxguardian.so", NATIVE, true)!!.label)
-        assertNull(state.cachedNativeLibItems("arm64-v8a", true))
+        assertNull(state.cachedNativeLibItems("x86", true))
       }
     } finally {
       Locale.setDefault(systemLocale)

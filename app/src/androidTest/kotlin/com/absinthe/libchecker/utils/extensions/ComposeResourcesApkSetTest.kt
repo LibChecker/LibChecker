@@ -25,6 +25,7 @@ import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
+import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
@@ -48,6 +49,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
+import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.list.export.ExportIssues
 import com.absinthe.libchecker.domain.app.list.export.readExportBuildFeatures
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
@@ -103,6 +105,46 @@ class ComposeResourcesApkSetTest {
   @After
   fun tearDown() {
     shell("rm -rf ${directory.path}")
+  }
+
+  @Test
+  fun archivePermissionsAndLibrariesNeverComeFromAnInstallationWithTheSameName() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val installed = GlobalContext.get().get<InstalledAppRepository>()
+    var lookups = 0
+    val counted = object : InstalledAppRepository by installed {
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+        lookups++
+        return PackageInfo().apply {
+          this.packageName = packageName
+          requestedPermissions = arrayOf("installed.only")
+          requestedPermissionsFlags = intArrayOf(0)
+        }
+      }
+    }
+    val file = write("archive.apk", apk(context.packageName, extraEntries = mapOf("lib/arm64-v8a/libarchive.so" to "archive")))
+    val extracted = write("libinstalled.so", byteArrayOf(1))
+    val archive = PackageInfo().apply {
+      packageName = context.packageName
+      requestedPermissions = arrayOf("archive.only", "implicit")
+      requestedPermissionsFlags = intArrayOf(0, PackageInfo.REQUESTED_PERMISSION_IMPLICIT)
+      applicationInfo = ApplicationInfo().apply {
+        sourceDir = file.path
+        nativeLibraryDir = extracted.parent
+      }
+    }
+    val repository = AndroidStatisticEvidenceRepository(context.packageManager, counted)
+    val expected = mapOf(
+      StatisticArtifactQuery.RequestedPermissions(listOf("installed.only")) to false,
+      StatisticArtifactQuery.RequestedPermissions(listOf("archive.only")) to true,
+      StatisticArtifactQuery.RequestedPermissions(listOf("implicit")) to false,
+      StatisticArtifactQuery.NativeLibrary("libarchive.so") to true,
+      StatisticArtifactQuery.NativeLibrary("libinstalled.so") to false
+    )
+    assertEquals(expected, repository.matchesAll(AnalysisSource.Archive(archive), expected.keys))
+    assertEquals(0, lookups)
+    assertEquals(true, repository.matches(archive.packageName, StatisticArtifactQuery.RequestedPermissions(listOf("installed.only"))))
+    assertEquals(1, lookups)
   }
 
   @Test
@@ -423,7 +465,10 @@ class ComposeResourcesApkSetTest {
 
     val installed = useCase(base, cachedFeatures = 0, isApk = false)
     val feature = installed.features.single { it.featureType == Features.Ext.BUNDLED_FONTS }
-    assertEquals("bundled_fonts", feature.toEvidence().name)
+    val koin = GlobalContext.get()
+    val facts = readPackageFeatures(AnalysisSource.Installed(base), koin.get(), koin.get())
+    assertTrue(facts.toEvidence().any { it.name == "bundled_fonts" })
+    assertEquals(feature.bundledFonts, facts.fonts)
     val font = feature.bundledFonts.single()
     assertEquals(split.path, font.apkPath)
     assertEquals("res/RV.otf", font.entryName)

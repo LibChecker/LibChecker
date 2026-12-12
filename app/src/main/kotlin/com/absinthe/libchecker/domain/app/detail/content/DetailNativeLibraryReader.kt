@@ -7,6 +7,7 @@ import com.absinthe.libchecker.constant.Constants.ERROR
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.constant.Constants.NO_LIBS
 import com.absinthe.libchecker.constant.Constants.OVERLAY
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_ACTIVITY_NAMES
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_LIBS
@@ -103,11 +104,12 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     }
   }
 
-  private fun getNativeActivityLibNames(packageInfo: PackageInfo, isApkPreview: Boolean): Set<String>? {
-    if (isApkPreview) {
+  private fun getNativeActivityLibNames(source: AnalysisSource): Set<String>? {
+    if (source is AnalysisSource.Preview) {
       return emptySet()
     }
-    val activityPackageInfo = if (packageInfo.activities != null) {
+    val packageInfo = source.info
+    val activityPackageInfo = if (source is AnalysisSource.Archive || packageInfo.activities != null) {
       packageInfo
     } else {
       installedAppRepository.getPackageInfo(
@@ -127,22 +129,23 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
   }
 
   fun getNativeMetadata(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     apkPreviewInfo: ApkPreviewInfo?,
-    isApkPreview: Boolean,
     onIncomplete: () -> Unit = {}
   ): NativeMetadata {
+    val packageInfo = source.info
+    val isApkPreview = source is AnalysisSource.Preview
     val sourceFile = packageInfo.applicationInfo?.sourceDir?.let(::File)
     val cacheKey = NativeMetadataCacheKey(
       packageName = apkPreviewInfo?.packageName ?: packageInfo.packageName,
       revision = ArtifactRevision.capture(packageInfo.lastUpdateTime, listOfNotNull(sourceFile)),
       previewPreload = apkPreviewInfo?.appProps?.get(ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY),
-      isApkPreview = isApkPreview
+      sourceType = source.javaClass
     )
     nativeMetadataCache?.takeIf { it.first == cacheKey }?.let { return it.second }
 
     val activities = traceDetailSection(TRACE_DETAIL_NATIVE_ACTIVITY_NAMES) {
-      getNativeActivityLibNames(packageInfo, isApkPreview)
+      getNativeActivityLibNames(source)
     }
     val preload = traceDetailSection(TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES) {
       getZygotePreloadNativeLibNames(packageInfo, apkPreviewInfo)
@@ -199,7 +202,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     val packageName: String,
     val revision: ArtifactRevision,
     val previewPreload: String?,
-    val isApkPreview: Boolean
+    val sourceType: Class<out AnalysisSource>
   )
 }
 

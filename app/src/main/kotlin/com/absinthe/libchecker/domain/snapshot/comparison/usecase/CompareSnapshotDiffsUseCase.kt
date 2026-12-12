@@ -4,6 +4,7 @@ import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
@@ -22,11 +23,11 @@ class CompareSnapshotDiffsUseCase(
 
   private data class Inputs(
     val revision: Long,
-    val reader: Long,
-    val previous: List<SnapshotItem>,
-    val tracked: List<TrackItem>,
-    val stored: List<SnapshotDiffStoringItem>
+    val previous: Map<String, SnapshotComparisonKey>,
+    val tracked: List<TrackItem>
   )
+
+  private class Details(val previous: List<SnapshotItem>, val stored: List<SnapshotDiffStoringItem>)
 
   suspend operator fun invoke(
     previousTimestamp: Long,
@@ -39,24 +40,35 @@ class CompareSnapshotDiffsUseCase(
       return compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp)
     }
 
+    var reader: Long? = null
     while (true) {
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
-        val previous = snapshotRepository.getSnapshots(previousTimestamp)
+        val previous = snapshotRepository.getComparisonKeys(previousTimestamp)
         if (previous.isEmpty() || previousTimestamp == 0L) return@exclusive null
-        val stored = runCatching { snapshotRepository.getSnapshotDiffs() }.getOrElseRecoverable {
+        // Retrying a stale inventory or configuration must not overtake a newer reader.
+        if (reader == null) reader = ++latestReader
+        Inputs(SnapshotDiffCache.liveRevision, previous, snapshotRepository.getTrackItems())
+      } ?: return emptyList()
+
+      val plan = compareSnapshotWithInstalledApps.prepare(inputs.previous, inputs.tracked)
+      val details = SnapshotDiffCache.exclusive {
+        // A restore can replace even the same timestamp and row IDs during enumeration.
+        if (inputs.revision != SnapshotDiffCache.liveRevision) return@exclusive null
+        val previous = snapshotRepository.getComparisonDetails(previousTimestamp, plan.baseline, inputs.previous.size)
+        val stored = runCatching { snapshotRepository.getSnapshotDiffs(plan.scanNames) }.getOrElseRecoverable {
           Timber.w(it, "Failed to read snapshot diff cache")
           emptyList()
         }
-        Inputs(SnapshotDiffCache.liveRevision, ++latestReader, previous, snapshotRepository.getTrackItems(), stored)
-      } ?: return emptyList()
+        Details(previous, stored)
+      } ?: continue
 
       currentCoroutineContext().ensureActive()
-      val result = compareSnapshotWithInstalledApps(previousTimestamp, inputs.previous, inputs.tracked, inputs.stored, onProgress)
+      val result = compareSnapshotWithInstalledApps(previousTimestamp, plan, details.previous, details.stored, onProgress) ?: continue
       val current = SnapshotDiffCache.exclusive {
         currentCoroutineContext().ensureActive()
         if (inputs.revision != SnapshotDiffCache.liveRevision) return@exclusive false
-        if (inputs.reader == latestReader) {
+        if (reader == latestReader) {
           runCatching { snapshotRepository.publishSnapshotDiffs(result.pending, result.installedPackages) }.getOrElseRecoverable {
             Timber.w(it, "Failed to write snapshot diff cache")
           }

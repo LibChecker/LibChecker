@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.presentation
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -14,6 +15,81 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DetailLoadJobsStateTest {
+  @Test
+  fun aFailedStaticMatchRetriesFromTheSameInputAndClearsTheError() = runBlocking {
+    val key = DetailLoadJobsState.Key.STATIC_LIBS
+    val jobs = DetailLoadJobsState { _, _ -> }
+    val results = mutableListOf<String>()
+    var reads = 0
+    var matches = 0
+    jobs.readAndMatch(
+      key = key,
+      scope = this,
+      hasData = false,
+      read = { _: String? -> "library " + ++reads },
+      match = {
+        if (++matches == 1) error("catalog unavailable")
+        it
+      }
+    ) { results.add(it) }
+    jobs.awaitCurrentLoads()
+    assertEquals(setOf(key), jobs.failures.value)
+    jobs.refreshRules(this)
+    jobs.awaitCurrentLoads()
+    assertEquals(listOf("library 1"), results)
+    assertEquals(1, reads)
+    assertTrue(jobs.failures.value.isEmpty())
+  }
+
+  @Test
+  fun ruleChangesKeepPendingReadsAndOnlyPublishTheNewestMatch() = runBlocking {
+    val jobs = DetailLoadJobsState()
+    val readStarted = CompletableDeferred<Unit>()
+    val finishRead = CompletableDeferred<Unit>()
+    val oldMatch = CompletableDeferred<Unit>()
+    val releaseOld = CountDownLatch(1)
+    val reads = AtomicInteger()
+    val matches = AtomicInteger()
+    val rows = mutableListOf<String>()
+    coroutineScope {
+      jobs.readAndMatch(
+        key = DetailLoadJobsState.Key.DEX,
+        scope = this,
+        hasData = false,
+        read = { _: String? ->
+          reads.incrementAndGet()
+          readStarted.complete(Unit)
+          finishRead.await()
+          "SDK"
+        },
+        match = { name ->
+          val version = matches.incrementAndGet()
+          if (version == 1) {
+            oldMatch.complete(Unit)
+            assertTrue(releaseOld.await(10, TimeUnit.SECONDS))
+          }
+          "$name $version"
+        }
+      ) { rows.add(it) }
+      try {
+        withTimeout(5000) { readStarted.await() }
+        jobs.refreshRules(this)
+        finishRead.complete(Unit)
+        withTimeout(5000) { oldMatch.await() }
+        jobs.refreshRules(this)
+        withTimeout(5000) { jobs.awaitCurrentLoads() }
+        assertEquals(listOf("SDK 2"), rows)
+        jobs.cancelAll()
+        jobs.refreshRules(this)
+      } finally {
+        releaseOld.countDown()
+      }
+    }
+    assertEquals(1, reads.get())
+    assertEquals(2, matches.get())
+    assertEquals(listOf("SDK 2"), rows)
+  }
+
   @Test
   fun sharedComponentReadRunsOnceAndFailureCanBeRetried() = runBlocking {
     val key = DetailLoadJobsState.Key.COMPONENTS

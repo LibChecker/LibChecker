@@ -6,6 +6,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import kotlinx.coroutines.flow.Flow
@@ -23,13 +24,15 @@ interface SnapshotRepository {
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
   suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp>
   suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists?
+  suspend fun getComparisonKeys(timestamp: Long): Map<String, SnapshotComparisonKey>
+  suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int): List<SnapshotItem>
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
   suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit)
   suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem>
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem>
   suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
   suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem?
-  suspend fun getSnapshotDiffs(): List<SnapshotDiffStoringItem>
+  suspend fun getSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem>
   suspend fun getTrackItems(): List<TrackItem>
   suspend fun insertSnapshots(items: List<SnapshotItem>)
   suspend fun insertTimeStamp(item: TimeStampItem)

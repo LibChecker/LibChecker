@@ -8,15 +8,16 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
-import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
-import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
-import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
+import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getPermissionsList
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -34,19 +35,25 @@ internal suspend fun BaseAppFunctionService.analyzeEvidence(
   }
   val results = when (category) {
     "features" -> {
-      get<GetAppDetailFeaturesUseCase>()(info, cachedFeatures = -1, isApk = false).features
-        .filter { it.featureType != Features.Ext.APPLICATION_ICONS }
-        .map { it.toEvidence() }
+      val evidence = readPackageFeatures(AnalysisSource.Installed(info), installed, get())
+      val source = if (OsUtils.atLeastR()) installed.getInstallSource(info.packageName) else null
+      buildList {
+        addAll(evidence.toEvidence())
+        if (source?.installingPackageName != null) {
+          add(EvidenceRecord(category, "install_source", source.initiatingPackageName.orEmpty(), ""))
+        }
+      }
     }
 
     "native" -> {
-      val resolver = get<DetailContentResolver>()
-      val libraries = resolver.getNativeLibraries(info, null, false, false, item.abi.toInt())
-      libraries.itemsByAbi.flatMap { (abi, libs) ->
-        currentCoroutineContext().ensureActive()
-        resolver.buildChipList(AnalysisSource.Installed(info), null, abi, libs, false).map {
-          EvidenceRecord(category, it.item.name, abi, it.rule?.label.orEmpty())
-        }
+      val rules = get<RuleCatalog>()
+      val source = AnalysisSource.Installed(info)
+      val context = currentCoroutineContext()
+      val libraries = NativeLibraryAnalyzer.sourceLibraryNames(info, item.abi.toInt(), context::ensureActive)
+      libraries.flatMap { (abi, names) ->
+        context.ensureActive()
+        val matches = rules.getNativeRules(names, source) {}
+        names.map { EvidenceRecord(category, it, abi, matches[it]?.label.orEmpty()) }
       }
     }
 
@@ -65,29 +72,36 @@ internal suspend fun BaseAppFunctionService.analyzeEvidence(
       }
       val packageInfo = installed.getPackageInfo(info.packageName, PackageUtils.getComponentPackageInfoFlag(type))
         ?: throw AppFunctionElementNotFoundException("Package became unavailable: ${info.packageName}")
+      val rules = get<RuleCatalog>()
       PackageUtils.getComponentStringList(packageInfo, type, false).map {
         currentCoroutineContext().ensureActive()
-        EvidenceRecord(category, it, "", RulesRepository.getRule(it, type, true)?.label.orEmpty())
+        EvidenceRecord(category, it, "", rules.getRule(it, type, true)?.label.orEmpty())
       }
     }
   }
   return results.sortedWith(compareBy({ it.name }, { it.value }))
 }
 
-internal fun VersionedFeature.toEvidence(): EvidenceRecord {
-  val name = featureNames.entries.firstOrNull { it.value == featureType }?.key
-    ?: extraFeatureNames[featureType] ?: "feature_$featureType"
-  val value = if (featureType == Features.KOTLIN_USED) extras?.get("Kotlin") else version
-  return EvidenceRecord("features", name, value.orEmpty(), "")
+internal fun PackageFeatureEvidence.toEvidence(): List<EvidenceRecord> = buildList {
+  fun record(name: String, version: String? = null) {
+    add(EvidenceRecord("features", name, version.orEmpty(), ""))
+  }
+  record("application")
+  for ((name, flag) in featureNames) {
+    if (flag == Features.COMPOSE_MULTIPLATFORM_RESOURCES) {
+      if (hasComposeResources) record(name)
+    } else if (flags and flag != 0) {
+      val version = when (flag) {
+        Features.KOTLIN_USED -> kotlin.kotlinVersion
+        Features.JETPACK_COMPOSE -> compose
+        Features.AGP -> agp
+        else -> null
+      }
+      record(name, version)
+    }
+  }
+  if (flags and Features.PLAY_SIGNING != 0) record("play_signing")
+  if (fonts.isNotEmpty()) record("bundled_fonts")
+  if (appFunctions.isNotEmpty()) record("app_function")
+  if (isPageSizeCompat) record("16kb_compatibility")
 }
-
-private val extraFeatureNames = mapOf(
-  Features.Ext.APP_FUNCTION to "app_function",
-  Features.Ext.BUNDLED_FONTS to "bundled_fonts",
-  Features.Ext.APPLICATION_PROP to "application",
-  Features.Ext.APPLICATION_INSTALL_SOURCE to "install_source",
-  Features.Ext.ELF_PAGE_SIZE_16KB to "16kb_page_size",
-  Features.Ext.ELF_PAGE_SIZE_16KB_COMPAT to "16kb_compatibility",
-  Features.PLAY_SIGNING to "play_signing",
-  Features.LIVE_UPDATE_NOTIFICATION to "live_update_notification"
-)

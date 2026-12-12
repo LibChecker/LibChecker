@@ -46,8 +46,9 @@ internal class SnapshotDetailViewModel(
     sectionJob?.cancel()
     content.value = null
     sectionJob = viewModelScope.launch {
+      val changes = buildSections.readChanges(item)
       ruleSettings.ruleChanges.collectLatest {
-        content.value = buildSections(item, style)
+        content.value = buildSections.render(changes, style)
       }
     }
   }
