@@ -29,6 +29,7 @@ class LocalPackageChangeObserver(
   private data class PendingChange(val change: PackageChangeState, val retriesLeft: Int = 2)
 
   private val pendingChanges = linkedMapOf<String, PendingChange>()
+  private val pendingStates = mutableSetOf<String>()
   private var dispatchJob: Job? = null
 
   private val packageReceiver by lazy {
@@ -38,34 +39,49 @@ class LocalPackageChangeObserver(
         Timber.d("package receiver received: ${intent.action}, data: ${intent.data}")
 
         val packageName = intent.data?.encodedSchemeSpecificPart.orEmpty()
-        val change = packageChangeFromBroadcast(
-          intent.action,
-          packageName,
-          intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
-        ) ?: return
-        pendingChanges[packageName] = PendingChange(change)
+        if (intent.action == Intent.ACTION_PACKAGE_CHANGED) {
+          val components = intent.getStringArrayExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST)
+          if (packageName.isBlank() || (!components.isNullOrEmpty() && packageName !in components)) return
+          if (packageName !in pendingChanges) pendingStates.add(packageName)
+        } else {
+          val change = packageChangeFromBroadcast(
+            intent.action,
+            packageName,
+            intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+          ) ?: return
+          pendingStates.remove(packageName)
+          pendingChanges[packageName] = PendingChange(change)
+        }
         if (dispatchJob?.isActive == true) return
 
         // Bound the wait from the first event even during a continuous batch.
         dispatchJob = coroutineScope?.launch {
-          while (pendingChanges.isNotEmpty()) {
+          while (pendingChanges.isNotEmpty() || pendingStates.isNotEmpty()) {
             delay(PACKAGE_BATCH_WINDOW_MS)
             val batch = pendingChanges.values.toList()
+            val states = pendingStates.toSet()
             pendingChanges.clear()
-            val applied = withContext(Dispatchers.IO) { apps.updateApplications(batch.map { it.change }) }
-            val resolved = applied.mapTo(hashSetOf()) { it.packageName }
-            for (pending in batch) {
-              val name = pending.change.packageName
-              // A newer broadcast received during the lookup owns its own retry budget.
-              if (name !in resolved && pending.retriesLeft > 0) {
-                pendingChanges.putIfAbsent(name, pending.copy(retriesLeft = pending.retriesLeft - 1))
-              }
-            }
-            if (applied.isNotEmpty()) _packageChanges.emit(applied)
+            pendingStates.clear()
+            if (batch.isNotEmpty()) dispatchChanges(batch)
+            if (states.isNotEmpty()) withContext(Dispatchers.IO) { apps.refreshPackageStates(states) }
           }
         }
       }
     }
+  }
+
+  private suspend fun dispatchChanges(batch: List<PendingChange>) {
+    val applied = withContext(Dispatchers.IO) { apps.updateApplications(batch.map { it.change }) }
+    val resolved = applied.mapTo(hashSetOf()) { it.packageName }
+    for (pending in batch) {
+      val name = pending.change.packageName
+      // A newer broadcast received during the lookup owns its own retry budget.
+      if (name !in resolved && pending.retriesLeft > 0) {
+        pendingChanges.putIfAbsent(name, pending.copy(retriesLeft = pending.retriesLeft - 1))
+        pendingStates.remove(name)
+      }
+    }
+    if (applied.isNotEmpty()) _packageChanges.emit(applied)
   }
 
   fun start(scope: CoroutineScope) {
@@ -74,6 +90,7 @@ class LocalPackageChangeObserver(
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REPLACED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addAction(Intent.ACTION_PACKAGE_CHANGED)
       addDataScheme("package")
     }
     runCatching {
@@ -85,6 +102,7 @@ class LocalPackageChangeObserver(
     dispatchJob?.cancel()
     dispatchJob = null
     pendingChanges.clear()
+    pendingStates.clear()
     coroutineScope = null
     runCatching {
       context.unregisterReceiver(packageReceiver)

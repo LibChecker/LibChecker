@@ -8,8 +8,10 @@ import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.ui.statistics.resolveDrawable
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 object AppStatisticRuleDetailsDialog {
 
@@ -37,7 +39,7 @@ object AppStatisticRuleDetailsDialog {
         }
       }.joinToString("\n\n")
 
-      BaseAlertDialogBuilder(context)
+      val dialog = BaseAlertDialogBuilder(context)
         .setIcon(analysis.definition.icon.resolveDrawable(context, resolveStatisticIconFile))
         .setTitle(analysis.definition.title.resolve(context))
         .setMessage(message)
@@ -46,6 +48,14 @@ object AppStatisticRuleDetailsDialog {
           context.openUrlInBrowser(details.referenceUrl)
         }
         .show()
+      // A rule description can include matches from the old installation.
+      try {
+        suspendCancellableCoroutine<Unit> { continuation ->
+          dialog.setOnDismissListener { continuation.resume(Unit) }
+        }
+      } finally {
+        dialog.dismiss()
+      }
     }
   }
 

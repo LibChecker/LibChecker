@@ -45,12 +45,20 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
       ),
       animate = request.animateStateIndicator
     )
-    val versionInfo = LCAppUtils.getDiffString(
+    val version = LCAppUtils.getDiffString(
       diff = item.buildSnapshotVersionDisplayDiff(context.getString(R.string.snapshot_version_archived)),
       isNewOrDeleted = isNewOrDeleted,
       highlightDiffColor = request.highlightDiffColor,
       emphasizeDiffs = request.emphasizeDiffs
     )
+    val versionInfo = if (item.activitiesIncomplete) {
+      buildSpannedString {
+        if (version.isNotBlank()) appendLine(version)
+        append(context.getString(R.string.snapshot_activities_incomplete))
+      }
+    } else {
+      version
+    }
     val packageSize = buildPackageSizeDisplayData(
       packageSizeDiff = item.packageSizeDiff,
       isNewOrDeleted = isNewOrDeleted,

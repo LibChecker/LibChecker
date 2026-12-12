@@ -2,7 +2,9 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Parcel
+import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
@@ -22,6 +24,7 @@ import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
+import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotNoDiffBSDFragment
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
@@ -32,6 +35,7 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -49,6 +53,80 @@ import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotDetailNavigationInstrumentedTest {
+  @Test fun newInstallPopupShowsBothInstallationAndIncompleteActivities() = runBlocking {
+    val koin = GlobalContext.get()
+    val original = koin.get<SnapshotDetailPayloadRepository>()
+    val item = snapshotDiffItem().copy(
+      newInstalled = true,
+      activitiesDiff = SnapshotDiffItem.DiffNode("[]"),
+      activitiesIncomplete = true,
+      changed = 0
+    )
+    try {
+      koin.declare<SnapshotDetailPayloadRepository>(object : SnapshotDetailPayloadRepository by original {
+        override suspend fun load(id: String) = item
+      })
+      ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+        val popup = SnapshotNoDiffBSDFragment.newInstance("partial-new")
+        scenario.onActivity { popup.showNow(it.supportFragmentManager, "partial-new") }
+        withTimeout(10_000) {
+          var ready = false
+          while (!ready) {
+            scenario.onActivity { activity ->
+              val labels = (popup.requireView() as ViewGroup).descendants.filterIsInstance<TextView>()
+                .filter { it.isShown && it.getGlobalVisibleRect(Rect()) }.map { it.text.toString() }.toList()
+              ready = labels.any { activity.getString(R.string.snapshot_detail_new_install_title) in it }
+              if (ready) assertTrue("New install hides incomplete activities", labels.any { activity.getString(R.string.snapshot_activities_incomplete) in it })
+            }
+            if (!ready) delay(20)
+          }
+        }
+      }
+    } finally {
+      koin.declare(original)
+    }
+  }
+
+  @Test fun incompleteActivitiesReplaceTheEmptyMessageAndLeaveKnownServiceChangesVisible() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val koin = GlobalContext.get()
+    val original = koin.get<SnapshotDetailPayloadRepository>()
+    val partial = snapshotDiffItem().copy(
+      packageName = context.packageName,
+      activitiesDiff = SnapshotDiffItem.DiffNode("""["old.Activity"]"""),
+      activitiesIncomplete = true,
+      changed = 0
+    )
+    val mixed = partial.copy(servicesDiff = SnapshotDiffItem.DiffNode("[]", """["sdk.KnownService"]"""), added = 1)
+    val warning = context.getString(R.string.snapshot_activities_incomplete)
+    val unchanged = context.getString(R.string.snapshot_empty_list_title)
+    try {
+      koin.declare<SnapshotDetailPayloadRepository>(object : SnapshotDetailPayloadRepository by original {
+        override suspend fun load(id: String) = if (id == "partial") partial else mixed
+      })
+      for (id in listOf("partial", "mixed")) {
+        ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, id)).use { scenario ->
+          withTimeout(10_000) {
+            var ready = false
+            while (!ready) {
+              scenario.onActivity { host ->
+                val labels = host.binding.root.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+                if (warning in labels) {
+                  assertFalse(unchanged in labels)
+                  assertFalse(labels.any { "old.Activity" in it })
+                  ready = if (id == "mixed") labels.any { "KnownService" in it } else true
+                }
+              }
+              if (!ready) delay(20)
+            }
+          }
+        }
+      }
+    } finally {
+      koin.declare(original)
+    }
+  }
+
   @Test fun boundedReportMatchesDisplayedDetailsWithoutRenderingOffPageRows() = runBlocking {
     val koin = GlobalContext.get()
     var lookups = 0

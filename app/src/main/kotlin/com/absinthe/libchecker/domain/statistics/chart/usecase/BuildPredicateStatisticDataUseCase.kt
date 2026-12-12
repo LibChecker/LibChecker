@@ -25,5 +25,6 @@ class BuildPredicateStatisticDataUseCase(
 
 data class PredicateStatisticData(
   val matched: List<LCItem>,
-  val unmatched: List<LCItem>
+  val unmatched: List<LCItem>,
+  val unknown: List<LCItem>
 )

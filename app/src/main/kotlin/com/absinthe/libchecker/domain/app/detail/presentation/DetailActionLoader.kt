@@ -96,6 +96,7 @@ class DetailActionLoader(
   ): AppInstallSourceBottomSheetDisplay? {
     val details = appInfoResolver.getAppInstallSourceDetails(packageName) ?: return null
     val installSource = details.installSource
+    if (installSource == null && details.installedTime == null && details.dexoptInfo == null) return null
     return coroutineScope {
       val originatingApp = async {
         if (requesterAccess == AppInstallSourceRequesterAccess.Available) {

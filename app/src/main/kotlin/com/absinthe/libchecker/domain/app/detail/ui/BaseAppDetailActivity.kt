@@ -11,6 +11,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
 import androidx.core.os.BundleCompat
+import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
@@ -28,6 +29,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisStat
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFilterState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailAppIconDrawableBuilder
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailFeatureController
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailHeaderController
@@ -36,6 +38,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageComp
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageContentController
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailStateObserverController
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailTabController
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AlternativeLaunchBSDFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleSheetPosition
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoPackageShareController
@@ -53,6 +56,7 @@ import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import com.absinthe.libchecker.utils.showToast
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import org.koin.android.ext.android.inject
@@ -262,6 +266,34 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   protected var isHarmonyMode = false
     private set
   private var pendingTabState: DetailPageState? = null
+
+  internal fun bindFeatureDialog(dialog: AlertDialog) {
+    val owner = viewModel.analysisId
+    val lifetime = lifecycleScope.launch {
+      try {
+        viewModel.analysisState.first { viewModel.analysisId != owner }
+      } finally {
+        dialog.dismiss()
+      }
+    }
+    dialog.setOnDismissListener { lifetime.cancel() }
+  }
+
+  protected fun prepareInstallationReload() {
+    pendingTabState = currentPage()
+    // Close one-shot results before their reader is cancelled. Source-aware sheets
+    // rebind on the next package, and document transfers belong to the host.
+    for (fragment in supportFragmentManager.fragments) {
+      if (fragment is BaseDetailFragment<*>) {
+        // ELF, signature, library and permission sheets belong to the outgoing tab.
+        fragment.childFragmentManager.fragments.filterIsInstance<DialogFragment>().forEach { it.dismissAllowingStateLoss() }
+      } else if (fragment is AppStatisticAnalysisBottomSheetDialogFragment ||
+        fragment is AppInfoBottomSheetDialogFragment || fragment is AlternativeLaunchBSDFragment
+      ) {
+        fragment.dismissAllowingStateLoss()
+      }
+    }
+  }
 
   internal open fun initialPage(intent: Intent): DetailPageState? = null
 
@@ -545,6 +577,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     val packageName = headerResult.packageName
 
     toolbarController.setupBaseActions(
+      onlineRuleAnalysisVisible = viewModel.onlineStatisticRulesAvailable.value,
       showHarmonyToggle = extraBean?.variant == Constants.VARIANT_HAP,
       onHarmonyToggle = {
         isHarmonyMode = !isHarmonyMode

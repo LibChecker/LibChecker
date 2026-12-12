@@ -23,6 +23,8 @@ class DetailPackageLoader(
     return getAppDetailPackage(packageName)
   }
 
+  internal suspend fun replacementFor(info: PackageInfo) = getAppDetailPackage.replacementFor(info)
+
   suspend fun getApkPreviewInfo(url: String): Result<ApkPreviewInfo> {
     return withContext(Dispatchers.IO) {
       ApkPreview(url).parse()

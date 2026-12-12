@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.domain.app.list.presentation
 
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.SystemClock
 import androidx.appcompat.widget.SearchView
@@ -10,11 +12,24 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.data.app.LocalAppDataSource
+import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
+import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase.Format
+import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
+import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
+import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
+import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import java.util.concurrent.LinkedBlockingQueue
@@ -35,6 +50,95 @@ import org.koin.androidx.viewmodel.ext.android.getViewModel
 import org.koin.core.context.GlobalContext
 
 class AppListViewModelInstrumentedTest {
+  @Test
+  @Suppress("DEPRECATION")
+  fun aSingleDisabledPackageInAThousandRebuildsOnlyItsRowWithoutInstallFeedback() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val koin = GlobalContext.get()
+    val settings = object : AppListSettingsRepository by koin.get<AppListSettingsRepository>() {
+      override val displayOptions = AdvancedOptions.DEFAULT_OPTIONS
+    }
+    val inventory = List(1000) {
+      val name = "test.app.${it.toString().padStart(3, '0')}"
+      LCItem(name, name, "1", 1, 1, 1, false, 0, 0, 35, 0)
+    }
+    val disabled = mutableSetOf<String>()
+    val source = LocalAppDataSource {
+      inventory.map { item ->
+        PackageInfo().apply {
+          packageName = item.packageName
+          versionCode = 1
+          firstInstallTime = 1
+          lastUpdateTime = 1
+          applicationInfo = ApplicationInfo().apply {
+            packageName = item.packageName
+            sourceDir = "/${item.packageName}.apk"
+            flags = ApplicationInfo.FLAG_INSTALLED
+            enabled = packageName !in disabled
+          }
+        }
+      }
+    }
+    val installed = LocalInstalledAppRepository(source, LocalPackageChangeObserver(context, source))
+    val resolved = mutableListOf<String>()
+    val counted = object : InstalledAppRepository by installed {
+      override fun getApexPackageNames() = emptySet<String>()
+      override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> {
+        val map = source.getApplicationMap(forceUpdate)
+        return object : Map<String, PackageInfo> by map {
+          override fun get(key: String): PackageInfo? {
+            resolved.add(key)
+            return map[key]
+          }
+        }
+      }
+    }
+    val rows = object : AppListRepository by koin.get<AppListRepository>() {
+      override suspend fun getItems() = inventory
+      override suspend fun applyFullRefresh(added: List<LCItem>, removed: List<String>, updated: List<LCItem>) {
+        error("An enabled-state change must not touch Room")
+      }
+    }
+    val sync = SyncAppListChangesUseCase(counted, rows, koin.get())
+    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(counted), counted)
+    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(counted), builder)
+    withTimeout(30_000) {
+      withContext(Dispatchers.Main) {
+        val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
+        suspend fun render(): AppListUiState.Content {
+          model.update(AppListSnapshots.Snapshot(inventory, 0, display = source.displayChanges.value))
+          val first = model.uiState.first { it is AppListUiState.Content } as AppListUiState.Content
+          model.onRowsDisplayed(first)
+          return model.uiState.first { it is AppListUiState.Content && it.preparedCount == inventory.size } as AppListUiState.Content
+        }
+        var previous = render()
+        for (position in listOf(2, 999)) {
+          val name = inventory[position].packageName
+          resolved.clear()
+          disabled.add(name)
+          val result = withContext(Dispatchers.IO) { sync(SyncAppListChangesUseCase.Request.RefreshAll) }
+          assertEquals(SyncAppListChangesUseCase.Result.NoChanges, result)
+          val next = render()
+          assertEquals(listOf(name), resolved)
+          assertEquals(AppListItemViewState.PackageBadge.Frozen, next.rows.itemViewStates.getValue(name).packageBadge)
+          val plan = BuildAppListUpdatePlanUseCase()(previous.items, previous.rows, next, 0)
+          assertEquals(listOf(position), plan.changedRows)
+          assertTrue(plan.replacementPositions.isEmpty())
+          assertTrue(plan.removedPositions.isEmpty())
+          assertEquals(previous.revision, next.revision)
+          previous = next
+        }
+        // Two invalidations while detached cannot be reconstructed from the last delta alone.
+        for (item in disabled.toList()) {
+          disabled.remove(item)
+          withContext(Dispatchers.IO) { source.getApplicationList(true) }
+        }
+        val restored = render()
+        assertTrue(restored.rows.itemViewStates.values.none { it.packageBadge != null })
+      }
+    }
+  }
+
   @Test
   fun bothCollectorsReceiveTheSameDisplayChange() = runBlocking {
     val settings = GlobalContext.get().get<AppListSettingsRepository>()

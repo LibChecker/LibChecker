@@ -6,6 +6,7 @@ import androidx.core.graphics.toColorInt
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.source.impl.FeatureFlagChartDataSource
 import com.absinthe.libchecker.domain.statistics.chart.source.impl.PageSize16KBChartDataSource
@@ -34,7 +35,7 @@ class PieChartDataSourceInstrumentedTest {
     )
     for ((kind, label, colors) in cases) {
       val matched = item("matched", kind.featureFlag)
-      val unmatched = item("unmatched", 0)
+      val unmatched = item("unmatched", CURRENT_FEATURE_SCAN)
       val items = listOf(matched, unmatched, matched.copy(packageName = "system", isSystem = true))
       val source = FeatureFlagChartDataSource(items, kind) { targets, feature ->
         assertEquals(kind, feature)
@@ -57,6 +58,23 @@ class PieChartDataSourceInstrumentedTest {
         assertEquals(listOf(colors.first.toColorInt(), colors.second.toColorInt()), data.colors)
         assertTrue(data.valueFormatter is PercentFormatter)
       }
+    }
+  }
+
+  @Test
+  fun unknownAppsHaveASeparateSelectableSlice() = runBlocking {
+    val items = listOf(item("yes", Kind.AppBundle.featureFlag), item("no", CURRENT_FEATURE_SCAN), item("pending", -1))
+    val source = FeatureFlagChartDataSource(items, Kind.AppBundle) { targets, kind ->
+      BuildFeatureFlagChartDataUseCase()(BuildFeatureFlagChartDataUseCase.Request(targets, kind, false))
+    }
+    val chart = newChart()
+    source.fillChartView(chart) {}
+    assertEquals(listOf(items.last()), source.getListByXValue(2))
+    withContext(Dispatchers.Main) {
+      val data = requireNotNull(chart.data!!.dataSet)
+      assertEquals(3, data.entryCount)
+      assertEquals(chart.context.getString(R.string.unknown), data.getEntryForIndex(2).label)
+      assertEquals(1f, data.getEntryForIndex(2).y, 0f)
     }
   }
 

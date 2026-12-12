@@ -3,7 +3,9 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceAction
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomSheetDisplay
@@ -61,7 +63,19 @@ class AppInstallSourceBottomSheetView(context: Context) : BottomSheetScaffoldVie
       marginStart = -paddingStart
       marginEnd = -paddingEnd
     }
-    contentViews.forEach { addView(it) }
+    val content = LinearLayout(context).apply {
+      orientation = VERTICAL
+      contentViews.forEach {
+        it.isVisible = false
+        addView(it)
+      }
+    }
+    addContentView(
+      NestedScrollView(context).apply {
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        addView(content, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+      }
+    )
   }
 
   fun bind(

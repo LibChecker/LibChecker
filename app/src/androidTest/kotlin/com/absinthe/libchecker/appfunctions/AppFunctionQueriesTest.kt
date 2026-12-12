@@ -29,18 +29,21 @@ import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
+import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.snapshot.SnapshotHistoryReader
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
+import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import java.lang.reflect.Proxy
@@ -58,6 +61,7 @@ import org.junit.runner.RunWith
 import org.koin.core.Koin
 import org.koin.core.KoinApplication
 import org.koin.core.component.KoinComponent
+import org.koin.core.context.GlobalContext
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
@@ -68,11 +72,13 @@ class AppFunctionQueriesTest {
   private lateinit var container: KoinApplication
   private lateinit var service: TestService
   private val constructedPackages = mutableListOf<String>()
+  private var installSource: AppInstallSource? = null
   private var featureUpdate: FeatureUpdate? = null
   private lateinit var database: LCDatabase
   private var disappearOnRead: Long? = null
   private var keepTimestamp = false
   private var cancelComparison = false
+  private var liveRead: SnapshotRead? = null
 
   private val packages = listOf(
     packageInfo("test.z", "Other"),
@@ -83,6 +89,7 @@ class AppFunctionQueriesTest {
   private var inventory = packages
   private var nextInventory: List<PackageInfo>? = null
   private val inventoryReads = mutableListOf<Boolean>()
+  private val metadataReads = mutableListOf<String>()
 
   @Before
   fun setUp() {
@@ -90,6 +97,11 @@ class AppFunctionQueriesTest {
     val installed = fake<InstalledAppRepository> { method, args ->
       when (method) {
         "getApplicationRevision" -> revision
+
+        "getApplicationMap" -> {
+          val row = checkNotNull(liveRead).item
+          mapOf(row.packageName to packageInfo(row.packageName, row.label))
+        }
 
         "getApplicationList" -> {
           inventoryReads.add(args[0] as Boolean)
@@ -102,10 +114,23 @@ class AppFunctionQueriesTest {
 
         "getPackageInfo" -> {
           val flags = args[1] as Int
+          if (flags == PackageManager.GET_META_DATA) metadataReads.add(args[0] as String)
           if (flags == PackageManager.GET_PERMISSIONS) {
             return@fake inventory.firstOrNull { it.packageName == args[0] }
           }
-          context.packageManager.getPackageInfo(context.packageName, flags).apply {
+          val info = if (flags == PackageManager.GET_META_DATA && args[0] != context.packageName) {
+            val row = inventory.firstOrNull { it.packageName == args[0] } ?: return@fake null
+            PackageInfo().apply {
+              packageName = row.packageName
+              longVersionCode = row.longVersionCode
+              firstInstallTime = row.firstInstallTime
+              lastUpdateTime = row.lastUpdateTime
+              applicationInfo = row.applicationInfo
+            }
+          } else {
+            context.packageManager.getPackageInfo(context.packageName, flags)
+          }
+          info.apply {
             applicationInfo = ApplicationInfo(applicationInfo!!).apply {
               metaData = if (flags and PackageManager.GET_META_DATA != 0) {
                 Bundle().apply {
@@ -121,7 +146,7 @@ class AppFunctionQueriesTest {
           }
         }
 
-        "getInstallSource" -> null
+        "getInstallSource" -> installSource
 
         else -> error("Unexpected installed-app operation: $method")
       }
@@ -166,7 +191,7 @@ class AppFunctionQueriesTest {
       CompareSnapshotWithInstalledAppsUseCase(
         context.packageManager,
         installed,
-        fake<SnapshotItemFactory> { _, _ -> error("Current comparison should stop at the missing baseline") },
+        fake<SnapshotItemFactory> { _, _ -> checkNotNull(liveRead) { "Current comparison should stop at the missing baseline" } },
         compareItems,
         ProtoSnapshotArchiveCodec()
       ) { byteArrayOf() }
@@ -177,6 +202,7 @@ class AppFunctionQueriesTest {
           single<InstalledAppRepository> { installed }
           single<SnapshotHistoryReader> { RoomSnapshotHistoryReader(database) }
           single { compare }
+          single { GlobalContext.get().get<SnapshotDetailSectionBuilder>() }
           single { ComputeLibReferenceUseCase(installed, RulesRepository) }
           single<AppListRepository> { appList }
           single<RuleCatalog> { RulesRepository }
@@ -220,9 +246,25 @@ class AppFunctionQueriesTest {
     val result = service.analyzeApp(context.packageName, category = "features")
     val names = result.evidence.map { it.name }.toSet()
     assertTrue(names.containsAll(setOf("pwa", "xposed", "play_signing")))
+    assertTrue("install_source" !in names)
     val update = checkNotNull(featureUpdate)
     assertEquals(context.packageName, update.packageName)
     assertEquals(expectedBits, update.storedFlags and expectedBits)
+  }
+
+  @Test
+  fun featureQueryReportsInitiatorOnlyWhenAnInstallerIsRecorded() = runBlocking {
+    val source = AppInstallSource("test.initiator", "test.requester", "test.installer")
+    installSource = source
+    val known = service.analyzeApp(context.packageName, category = "features")
+    assertEquals(
+      EvidenceRecord("features", "install_source", "test.initiator", ""),
+      known.evidence.single { it.name == "install_source" }
+    )
+
+    installSource = source.copy(installingPackageName = null)
+    val unknown = service.analyzeApp(context.packageName, category = "features")
+    assertTrue(unknown.evidence.none { it.name == "install_source" })
   }
 
   @Test
@@ -259,6 +301,78 @@ class AppFunctionQueriesTest {
     constructedPackages.clear()
     assertTrue(service.findApps(query = "target", offset = 2, limit = 1).apps.isEmpty())
     assertTrue(constructedPackages.isEmpty())
+  }
+
+  @Test
+  fun featureFilterPagesOnlyConfirmedMatchesWithoutReadingUnrelatedMetadata() = runBlocking {
+    inventory = listOf("z", "b", "a", "c").map { suffix ->
+      packageInfo("test.$suffix", "Target $suffix").apply {
+        if (suffix != "a") applicationInfo!!.splitSourceDirs = arrayOf("split.apk")
+      }
+    }
+    val page = service.findApps(feature = "split_apks", offset = 1, limit = 1)
+    assertEquals(3, page.total)
+    assertEquals(2, page.nextOffset)
+    assertEquals(listOf("test.c"), page.apps.map { it.packageName })
+    assertEquals(listOf("split_apks"), page.apps.single().matches)
+    assertEquals(listOf("test.c"), constructedPackages)
+    assertTrue(page.warnings.isEmpty())
+    assertTrue(service.findApps(feature = "split_apks", offset = Int.MAX_VALUE).apps.isEmpty())
+    assertTrue(metadataReads.isEmpty())
+    val unknown = service.findApps(feature = "agp", limit = 1)
+    assertEquals(0, unknown.total)
+    assertEquals(-1, unknown.nextOffset)
+    assertEquals(4, unknown.warnings.size)
+    assertTrue(metadataReads.isEmpty())
+    assertEquals(listOf("test.c"), constructedPackages)
+    assertEquals(null, featureUpdate)
+  }
+
+  @Test
+  fun metadataFiltersExcludeArchivedPackagesAndReportIncompleteReads() = runBlocking {
+    val archived = object : PackageInfo() {
+      override fun getArchiveTimeMillis() = 1L
+    }.apply {
+      packageName = "test.archived"
+      applicationInfo = ApplicationInfo().apply { nonLocalizedLabel = "Target archive" }
+    }
+    inventory = packages + archived
+    for (feature in listOf("pwa", "xposed")) {
+      metadataReads.clear()
+      val page = service.findApps(query = "target", feature = feature, limit = 1)
+      assertEquals(listOf("test.b", "test.c"), metadataReads)
+      assertEquals(2, page.total)
+      assertEquals(1, page.nextOffset)
+      assertEquals("test.b", page.apps.single().packageName)
+      assertTrue(page.warnings.single().contains("test.archived"))
+    }
+    assertEquals(null, featureUpdate)
+  }
+
+  @Test
+  fun metadataFromAnotherInstallationCannotMatchTheEnumeratedRow() = runBlocking {
+    for (feature in listOf("pwa", "xposed")) {
+      inventory = listOf("updated", "reinstalled", "frozen").map { suffix ->
+        packageInfo("test.$suffix", "Target $suffix").apply {
+          longVersionCode = 1
+          firstInstallTime = 10
+          lastUpdateTime = 20
+        }
+      }
+      nextInventory = inventory.map { item ->
+        packageInfo(item.packageName, "Target").apply {
+          longVersionCode = if (packageName == "test.updated") 2 else 1
+          firstInstallTime = if (packageName == "test.reinstalled") 15 else 10
+          lastUpdateTime = 20
+          if (packageName == "test.frozen") applicationInfo!!.enabled = false
+        }
+      }
+      val page = service.findApps(feature = feature, limit = 1)
+      assertEquals(listOf("test.frozen"), page.apps.map { it.packageName })
+      assertEquals(1, page.total)
+      assertEquals(-1, page.nextOffset)
+      assertEquals(listOf("test.reinstalled", "test.updated"), page.warnings.map { it.substringBefore(':') })
+    }
   }
 
   @Test
@@ -337,6 +451,19 @@ class AppFunctionQueriesTest {
     assertThrows(AppFunctionElementNotFoundException::class.java) {
       runBlocking { service.compareSnapshot(1L) }
     }
+  }
+
+  @Test
+  fun incompleteActivitiesAreReportedWithoutInventingChanges() = runBlocking {
+    val row = snapshot(1L)
+    liveRead = SnapshotRead(row, activitiesComplete = false)
+    val uncertain = service.compareSnapshot(1L, packageName = row.packageName).changes.single()
+    assertTrue(uncertain.activitiesIncomplete)
+    assertEquals(0, uncertain.added + uncertain.removed + uncertain.changed + uncertain.moved)
+    assertEquals(0, uncertain.detailCount)
+    assertTrue(uncertain.details.isEmpty())
+    liveRead = SnapshotRead(row)
+    assertEquals(0, service.compareSnapshot(1L, packageName = row.packageName).total)
   }
 
   @Test

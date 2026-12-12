@@ -15,7 +15,8 @@ import com.absinthe.libchecker.view.AViewGroup
 class SnapshotPackageChangeView(
   context: Context,
   @DrawableRes illustration: Int,
-  @StringRes message: Int
+  @StringRes message: Int,
+  activitiesIncomplete: Boolean = false
 ) : AViewGroup(context) {
 
   private val image = ImageView(context).apply {
@@ -34,6 +35,11 @@ class SnapshotPackageChangeView(
         it.topMargin = 16.dp
       }
       text = context.getString(message)
+      if (activitiesIncomplete) {
+        textAlignment = TEXT_ALIGNMENT_CENTER
+        append("\n")
+        append(context.getString(R.string.snapshot_activities_incomplete))
+      }
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceTitleLarge))
       addView(this)
     }

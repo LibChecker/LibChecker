@@ -28,6 +28,8 @@ private fun Context.displayStrings(): AppInstallSourceDisplayStrings {
   return AppInstallSourceDisplayStrings(
     originatingTitle = getString(R.string.lib_detail_app_install_source_originating_package),
     installingTitle = getString(R.string.lib_detail_app_install_source_installing_package),
+    preinstalledAppName = getString(R.string.snapshot_preinstalled_app),
+    preinstalledDescription = getString(R.string.lib_detail_app_install_source_preinstalled_detail),
     unknownAppName = getString(R.string.lib_detail_app_install_source_empty),
     unknownPackageDescription = getString(R.string.lib_detail_app_install_source_empty_detail),
     shizukuUsage = getString(R.string.lib_detail_app_install_source_shizuku_usage),
@@ -51,6 +53,8 @@ private fun Context.displayStrings(): AppInstallSourceDisplayStrings {
 internal data class AppInstallSourceDisplayStrings(
   val originatingTitle: String,
   val installingTitle: String,
+  val preinstalledAppName: String,
+  val preinstalledDescription: String,
   val unknownAppName: String,
   val unknownPackageDescription: String,
   val shizukuUsage: String,
@@ -68,28 +72,43 @@ internal fun buildAppInstallSourceBottomSheetDisplay(
 ): AppInstallSourceBottomSheetDisplay {
   val installSource = request.details.installSource
   val originatingApp = installSource?.let {
-    if (request.requesterAccess == AppInstallSourceRequesterAccess.Available) {
-      buildPackageItemDisplay(
-        title = strings.originatingTitle,
-        packageName = it.originatingPackageName,
-        data = request.originatingApp,
-        strings = strings
-      )
-    } else {
-      buildShizukuPromptDisplay(
+    when (request.requesterAccess) {
+      AppInstallSourceRequesterAccess.Unsupported -> null
+
+      AppInstallSourceRequesterAccess.Available -> if (it.originatingPackageName.isNullOrBlank()) {
+        strings.unknownSource(strings.originatingTitle)
+      } else {
+        request.originatingApp?.let { app -> buildPackageItemDisplay(strings.originatingTitle, app) }
+      }
+
+      else -> buildShizukuPromptDisplay(
         title = strings.originatingTitle,
         requesterAccess = request.requesterAccess,
         strings = strings
       )
     }
   }
-  val installingApp = installSource?.let {
-    buildPackageItemDisplay(
-      title = strings.installingTitle,
-      packageName = it.installingPackageName,
-      data = request.installingApp,
-      strings = strings
+  val installer = installSource?.installingPackageName?.takeIf(String::isNotBlank)
+  val installingApp = when {
+    installSource == null -> null
+
+    installer != null && request.installingApp?.packageInfo != null -> buildPackageItemDisplay(strings.installingTitle, request.installingApp)
+
+    installer != null -> buildStatusDisplay(
+      strings.installingTitle,
+      AppInstallSourceItemContent.Status(R.drawable.ic_install_source_unknown, installer)
     )
+
+    request.details.isPreinstalled -> buildStatusDisplay(
+      strings.installingTitle,
+      AppInstallSourceItemContent.Status(
+        com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android,
+        strings.preinstalledAppName,
+        strings.preinstalledDescription
+      )
+    )
+
+    else -> strings.unknownSource(strings.installingTitle)
   }
   return AppInstallSourceBottomSheetDisplay(
     originatingApp = originatingApp,
@@ -99,32 +118,20 @@ internal fun buildAppInstallSourceBottomSheetDisplay(
   )
 }
 
-private fun buildPackageItemDisplay(
-  title: String,
-  packageName: String?,
-  data: RelatedAppDisplayData?,
-  strings: AppInstallSourceDisplayStrings
-): AppInstallSourceItemDisplay? {
-  if (packageName == null) {
-    return AppInstallSourceItemDisplay(
-      title = title,
-      content = AppInstallSourceItemContent.Message(
-        iconRes = 0,
-        appName = strings.unknownAppName,
-        packageName = strings.unknownPackageDescription,
-        versionInfo = VERSION_PLACEHOLDER,
-        abiInfo = ABI_PLACEHOLDER,
-        showAbiInfo = true
-      ),
-      contentDescription = buildAppListItemDescription(
-        title,
-        strings.unknownAppName,
-        strings.unknownPackageDescription
-      ),
-      action = null
-    )
-  }
-  data ?: return null
+private fun AppInstallSourceDisplayStrings.unknownSource(title: String): AppInstallSourceItemDisplay {
+  return buildStatusDisplay(title, AppInstallSourceItemContent.Status(null, unknownAppName, unknownPackageDescription))
+}
+
+private fun buildStatusDisplay(title: String, status: AppInstallSourceItemContent.Status): AppInstallSourceItemDisplay {
+  return AppInstallSourceItemDisplay(
+    title = title,
+    content = status,
+    contentDescription = buildAppListItemDescription(title, status.label, status.description),
+    action = null
+  )
+}
+
+private fun buildPackageItemDisplay(title: String, data: RelatedAppDisplayData): AppInstallSourceItemDisplay {
   return AppInstallSourceItemDisplay(
     title = title,
     content = AppInstallSourceItemContent.RelatedApp(data),
@@ -147,38 +154,19 @@ private fun buildShizukuPromptDisplay(
   val prompt = checkNotNull(strings.shizukuPrompts[requesterAccess]) {
     "Shizuku prompt strings are required for $requesterAccess."
   }
-  val action: AppInstallSourceAction? = when (requesterAccess) {
-    AppInstallSourceRequesterAccess.ShizukuNotRunning,
-    AppInstallSourceRequesterAccess.ShizukuLowVersion -> null
-
-    AppInstallSourceRequesterAccess.ShizukuPermissionDenied -> {
-      AppInstallSourceAction.RequestShizukuPermission
-    }
-
-    AppInstallSourceRequesterAccess.Available -> {
-      error("Available requester access does not require a Shizuku prompt.")
-    }
-  }
   return AppInstallSourceItemDisplay(
     title = title,
-    content = AppInstallSourceItemContent.Message(
-      iconRes = com.absinthe.lc.rulesbundle.R.drawable.ic_lib_shizuku,
-      appName = prompt.appName,
-      packageName = strings.shizukuUsage,
-      versionInfo = prompt.detail,
-      abiInfo = "",
-      showAbiInfo = false
-    ),
+    content = AppInstallSourceItemContent.ShizukuPrompt(prompt.appName, strings.shizukuUsage, prompt.detail),
     contentDescription = buildAppListItemDescription(
       title,
       prompt.appName,
       strings.shizukuUsage,
       prompt.detail
     ),
-    action = action
+    action = if (requesterAccess == AppInstallSourceRequesterAccess.ShizukuPermissionDenied) {
+      AppInstallSourceAction.RequestShizukuPermission
+    } else {
+      null
+    }
   )
 }
-
-private const val VERSION_PLACEHOLDER =
-  "                                                                            "
-private const val ABI_PLACEHOLDER = "                                            "

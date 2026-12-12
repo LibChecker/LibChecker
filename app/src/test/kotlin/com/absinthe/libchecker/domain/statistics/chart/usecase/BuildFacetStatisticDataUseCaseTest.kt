@@ -31,16 +31,13 @@ class BuildFacetStatisticDataUseCaseTest {
         checkCancellation: () -> Unit
       ): Nothing = error("Chart scans must query installed packages")
 
-      override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
-        error("Facet evaluation must use the batch evidence API")
-      }
-
       override fun matchesAll(
-        packageName: String,
-        queries: Set<StatisticArtifactQuery>
+        item: LCItem,
+        queries: Set<StatisticArtifactQuery>,
+        checkCancellation: () -> Unit
       ): Map<StatisticArtifactQuery, Boolean> {
         batchQueries += queries
-        return queries.associateWith { query -> query in artifactMatches[packageName].orEmpty() }
+        return queries.associateWith { query -> query in artifactMatches[item.packageName].orEmpty() }
       }
     }
   )

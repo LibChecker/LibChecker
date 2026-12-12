@@ -5,12 +5,15 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
+import com.absinthe.libchecker.utils.extensions.getVersionCode
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +42,7 @@ class PackageEvidenceInstrumentedTest {
       applicationInfo = ApplicationInfo().apply { sourceDir = file.path }
     }
     val query = StatisticArtifactQuery.ArchiveEntries(listOf("assets/evidence"))
-    assertEquals(false, repository.matchesAll(AnalysisSource.Archive(info), setOf(query))[query])
+    assertNull(repository.matchesAll(AnalysisSource.Archive(info), setOf(query))[query])
 
     file.writeBytes(valid)
     check(file.setLastModified(modified))
@@ -69,7 +72,8 @@ class PackageEvidenceInstrumentedTest {
     val missing = StatisticArtifactQuery.RequestedPermissions(listOf("example.permission.IMPLICIT"))
     val adaptive = StatisticArtifactQuery.ApplicationIconTraits(listOf("adaptive"))
     val queries = setOf(explicit, missing, adaptive)
-    assertEquals(mapOf(explicit to true, missing to false, adaptive to true), repository.matchesAll(info.packageName, queries))
+    val row = LCItem(info.packageName, "app", "1", info.getVersionCode(), info.firstInstallTime, info.lastUpdateTime, false, 0, 0, 35, 0)
+    assertEquals(mapOf(explicit to true, missing to false, adaptive to true), repository.matchesAll(row, queries))
     assertEquals(1, lookups)
 
     val noIcon = PackageInfo().apply {
@@ -78,5 +82,9 @@ class PackageEvidenceInstrumentedTest {
     }
     assertEquals(mapOf(adaptive to false), repository.matchesAll(AnalysisSource.Installed(noIcon), setOf(adaptive)))
     assertEquals(1, lookups)
+
+    val stale = row.copy(installedTime = info.firstInstallTime - 1)
+    assertEquals(emptyMap<StatisticArtifactQuery, Boolean>(), repository.matchesAll(stale, queries))
+    assertEquals(2, lookups)
   }
 }

@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
@@ -83,10 +84,16 @@ class LocalInstalledAppRepository(
   }
 
   override fun getInstallSource(packageName: String): AppInstallSource? {
-    if (!OsUtils.atLeastR()) {
-      return null
-    }
     return runCatching {
+      if (!OsUtils.atLeastR()) {
+        @Suppress("DEPRECATION")
+        val installer = SystemServices.packageManager.getInstallerPackageName(packageName)
+        return@runCatching AppInstallSource(
+          initiatingPackageName = null,
+          originatingPackageName = null,
+          installingPackageName = installer
+        )
+      }
       PackageUtils.getInstallSourceInfo(packageName)?.let {
         AppInstallSource(
           initiatingPackageName = it.initiatingPackageName,

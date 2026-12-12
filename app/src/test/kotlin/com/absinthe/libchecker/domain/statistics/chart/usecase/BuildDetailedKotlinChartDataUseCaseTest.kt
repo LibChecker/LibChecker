@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
@@ -82,7 +83,7 @@ class BuildDetailedKotlinChartDataUseCaseTest {
     lastUpdatedTime = 0,
     isSystem = system,
     abi = 0,
-    features = if (kotlin) Features.KOTLIN_USED else 0,
+    features = if (kotlin) Features.KOTLIN_USED else CURRENT_FEATURE_SCAN,
     targetApi = 35,
     variant = 0
   )

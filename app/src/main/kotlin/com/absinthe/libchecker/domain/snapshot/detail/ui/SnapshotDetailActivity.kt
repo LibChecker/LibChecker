@@ -10,6 +10,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.widget.FrameLayout
 import androidx.core.view.MenuProvider
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.SimpleItemAnimator
@@ -192,11 +193,12 @@ class SnapshotDetailActivity :
 
     adapter.stateView =
       when {
-        entity.newInstalled -> SnapshotPackageChangeView(this, R.drawable.ic_yes, R.string.snapshot_detail_new_install_title)
+        entity.newInstalled -> SnapshotPackageChangeView(this, R.drawable.ic_yes, R.string.snapshot_detail_new_install_title, entity.activitiesIncomplete)
 
         entity.deleted -> SnapshotPackageChangeView(this, R.drawable.ic_no, R.string.snapshot_detail_deleted_title)
 
         else -> SnapshotEmptyView(this).apply {
+          if (entity.activitiesIncomplete) text.setText(R.string.snapshot_activities_incomplete)
           layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -252,6 +254,7 @@ class SnapshotDetailActivity :
       content.forEach { section ->
         recordDetailComponentCount(section.type, section.items.size)
       }
+      binding.activitiesIncomplete.isVisible = entity.activitiesIncomplete && content.isNotEmpty()
       adapter.isStateViewEnable = content.isEmpty()
       adapter.submitSections(content)
     }.launchIn(lifecycleScope)
@@ -321,6 +324,7 @@ class SnapshotDetailActivity :
   private fun generateReport() {
     val sb = StringBuilder()
     sb.append(buildSnapshotDetailReportHeader(snapshotTitleDisplayData))
+    if (entity.activitiesIncomplete) sb.appendLine(getString(R.string.snapshot_activities_incomplete))
     sb.appendLine()
     sb.append(adapter.reportText())
     val report = sb.toString()

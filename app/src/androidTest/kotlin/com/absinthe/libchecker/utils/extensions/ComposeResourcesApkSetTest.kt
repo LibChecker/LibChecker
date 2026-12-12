@@ -60,6 +60,8 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonWorkflow
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.BuildPackageComparisonSnapshotItemUseCase
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAttributeQuery
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestElement
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.android.tools.smali.dexlib2.Opcodes
@@ -143,8 +145,59 @@ class ComposeResourcesApkSetTest {
     )
     assertEquals(expected, repository.matchesAll(AnalysisSource.Archive(archive), expected.keys))
     assertEquals(0, lookups)
-    assertEquals(true, repository.matches(archive.packageName, StatisticArtifactQuery.RequestedPermissions(listOf("installed.only"))))
+    val row = LCItem(archive.packageName, "app", "1", 0, 0, 0, false, 0, 0, 35, 0)
+    val installedPermission = StatisticArtifactQuery.RequestedPermissions(listOf("installed.only"))
+    assertEquals(true, repository.matchesAll(row, setOf(installedPermission))[installedPermission])
     assertEquals(1, lookups)
+  }
+
+  @Test
+  fun unreadableManifestAttributesRemainUnknownUntilRepairedAtSameRevision() {
+    val context = instrumentation.targetContext
+    val repository = AndroidStatisticEvidenceRepository(context.packageManager, GlobalContext.get().get())
+    val query = StatisticArtifactQuery.ManifestAttribute(
+      StatisticManifestAttributeQuery(StatisticManifestElement.APPLICATION, "android:debuggable", true)
+    )
+    fun answer(file: File): Boolean? {
+      val info = PackageInfo().apply {
+        packageName = this@ComposeResourcesApkSetTest.packageName
+        applicationInfo = ApplicationInfo().apply { sourceDir = file.path }
+      }
+      return repository.matchesAll(AnalysisSource.Archive(info), setOf(query))[query]
+    }
+    assertEquals(false, answer(write("absent.apk", apk(packageName))))
+    assertNull(answer(write("missing-manifest.apk", zip(mapOf("assets/marker" to byteArrayOf(1))))))
+    assertNull(answer(write("malformed.apk", zip(mapOf("AndroidManifest.xml" to byteArrayOf(1, 2, 3))))))
+    val valid = apk(packageName) { ns ->
+      attr(ns, "debuggable", android.R.attr.debuggable, null, Res_value(Res_value.TYPE_INT_BOOLEAN, -1, null, null))
+    }
+    val target = write("repair.apk", ByteArray(valid.size))
+    shell("touch -t 202601020304.05 ${target.path}")
+    val modified = target.lastModified()
+    assertNull(answer(target))
+    write(target.name, valid)
+    shell("touch -t 202601020304.05 ${target.path}")
+    assertEquals(modified, target.lastModified())
+    assertEquals(true, answer(target))
+  }
+
+  @Test
+  fun unreadableArchiveDoesNotTurnMissingEntriesIntoNegativeEvidence() {
+    val repository = GlobalContext.get().get<StatisticEvidenceRepository>()
+    val missing = File(directory, "unavailable.apk")
+    val info = PackageInfo().apply {
+      packageName = "com.example.test"
+      applicationInfo = ApplicationInfo().apply { sourceDir = missing.path }
+      requestedPermissions = arrayOf("com.example.PERMISSION")
+    }
+    val permission = StatisticArtifactQuery.RequestedPermissions(listOf("com.example.PERMISSION"))
+    val queries = setOf(
+      permission,
+      StatisticArtifactQuery.ArchiveEntries(listOf("marker")),
+      StatisticArtifactQuery.ManifestReceiverActions(listOf("action")),
+      StatisticArtifactQuery.NativeLibrary("libmissing.so")
+    )
+    assertEquals(mapOf(permission to true), repository.matchesAll(AnalysisSource.Archive(info), queries))
   }
 
   @Test
@@ -314,14 +367,15 @@ class ComposeResourcesApkSetTest {
     val foreignEntry = StatisticArtifactQuery.ArchiveEntries(kotlin.keys.toList())
     val evidence = GlobalContext.get().get<StatisticEvidenceRepository>()
     assertEquals(
-      mapOf(composeEntry to true, foreignEntry to false),
+      // Valid members prove a hit, but unreadable or foreign members cannot prove absence.
+      mapOf(composeEntry to true),
       evidence.matchesAll(AnalysisSource.Archive(info), setOf(composeEntry, foreignEntry))
     )
     val missingBase = PackageInfo().apply {
       packageName = info.packageName
       applicationInfo = ApplicationInfo().apply { splitSourceDirs = arrayOf(valid.path) }
     }
-    assertEquals(false, evidence.matchesAll(AnalysisSource.Archive(missingBase), setOf(composeEntry))[composeEntry])
+    assertNull(evidence.matchesAll(AnalysisSource.Archive(missingBase), setOf(composeEntry))[composeEntry])
     val update = info.scanFeatures()
     assertTrue(update.needsRetry)
     assertEquals(0, update.flags and Features.KOTLIN_USED)
@@ -361,6 +415,7 @@ class ComposeResourcesApkSetTest {
       val result = useCase(archive, cachedFeatures = cached, isApk = true)
       val types = result.features.map { it.featureType }
       assertFalse(Features.SPLIT_APKS in types)
+      assertFalse(Features.Ext.APPLICATION_INSTALL_SOURCE in types)
       assertFalse(Features.Ext.APPLICATION_ICONS in types)
       assertTrue(result.appIcons.isEmpty())
     }
@@ -415,6 +470,7 @@ class ComposeResourcesApkSetTest {
     val owner = instrumentation.targetContext.packageName
     val file = write("base.apk", apk(owner, extraEntries = mapOf("META-INF/androidx.compose.ui_ui.version" to "1.0.0")))
     val info = packageInfo(file)
+    info.applicationInfo!!.apply { flags = flags or ApplicationInfo.FLAG_INSTALLED }
     val koin = GlobalContext.get()
     val writes = mutableListOf<FeatureUpdate>()
     val repository = object : AppListRepository by koin.get<AppListRepository>() {
@@ -422,8 +478,12 @@ class ComposeResourcesApkSetTest {
         writes.addAll(updates)
       }
     }
-    val useCase = GetAppDetailFeaturesUseCase(repository, koin.get())
-    useCase(info, cachedFeatures = CURRENT_FEATURE_SCAN, isApk = false)
+    val installed = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override fun getInstallSource(packageName: String): Nothing = error("Detail scan queried the installer for $packageName")
+    }
+    val useCase = GetAppDetailFeaturesUseCase(repository, installed)
+    val initial = useCase(info, cachedFeatures = CURRENT_FEATURE_SCAN, isApk = false)
+    assertTrue(initial.features.any { it.featureType == Features.Ext.APPLICATION_INSTALL_SOURCE })
     assertTrue(writes.isEmpty())
     val refreshed = useCase(info, cachedFeatures = 1 shl 29, isApk = false)
     assertTrue(refreshed.features.any { it.featureType == Features.JETPACK_COMPOSE })

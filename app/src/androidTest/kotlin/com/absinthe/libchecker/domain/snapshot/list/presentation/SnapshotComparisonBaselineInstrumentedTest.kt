@@ -34,6 +34,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.comparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotListRenderer
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
@@ -55,6 +56,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -63,6 +65,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toSet
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -163,6 +167,55 @@ class SnapshotComparisonBaselineInstrumentedTest {
       awaitComparison(model)
       assertEquals(1L, model.uiState.value.timestamp)
       assertEquals(1L, model.selectedSnapshotTimestamp)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun blockedCaptureDeliversSpecificAdviceOnceWithoutChangingSelection() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      withTimeout(5000) { model.uiState.first { it.timestamp == 1L && !it.comparing } }
+      val protection = SnapshotHistoryProtection(limitExceeded = true, keepPrevious = true, increaseRetention = false)
+      val blocked = CaptureState.Finished("blocked", null, protection)
+      fixture.capture.value = blocked
+      assertEquals(SnapshotListViewModel.Failure.Capture(blocked), withTimeout(5000) { model.effect.first() })
+      assertEquals(1L, model.selectedSnapshotTimestamp)
+
+      // The same error must not replay after a successful capture while the tab is hidden.
+      val stale = blocked.copy(requestId = "stale")
+      fixture.capture.value = stale
+      withTimeout(5000) { model.uiState.first { it.capture == stale } }
+      val success = CaptureState.Finished("success", 1)
+      fixture.capture.value = success
+      withTimeout(5000) { model.uiState.first { it.capture == success } }
+      val next = async(start = CoroutineStart.UNDISPATCHED) { model.effect.first() }
+      val unrelated = CaptureState.Finished("unrelated", null)
+      fixture.capture.value = unrelated
+      assertEquals(SnapshotListViewModel.Failure.Capture(unrelated), withTimeout(5000) { next.await() })
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun failedRefreshCannotOverwriteCaptureAdviceWhileThePageIsAway() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      awaitComparison(model)
+      val protection = SnapshotHistoryProtection(limitExceeded = false, keepPrevious = false, increaseRetention = true)
+      val blocked = CaptureState.Finished("blocked", null, protection)
+      fixture.failScan = true
+      fixture.capture.value = blocked
+      withTimeout(5000) { model.uiState.first { it.capture == blocked && !it.comparing } }
+      val effects = mutableSetOf<SnapshotListViewModel.Failure>()
+      withTimeoutOrNull(5000) { model.effect.take(2).toSet(effects) }
+      assertEquals(setOf(SnapshotListViewModel.Failure.Capture(blocked), SnapshotListViewModel.Failure.PackageList), effects)
     } finally {
       withContext(Dispatchers.Main) { store.clear() }
     }

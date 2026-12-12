@@ -18,19 +18,26 @@ class CoreAndroidReportsTest(unittest.TestCase):
         self.report = self.root / "variant" / "TEST-emulator.xml"
         self.report.parent.mkdir()
         self.suite = ET.Element("testsuite")
-        for selector in sorted(core.expected_cases(37)):
+        self.populate_report(37)
+
+    def populate_report(self, api):
+        self.suite.clear()
+        for selector in sorted(core.expected_cases(api)):
             name, _, method = selector.partition("#")
             ET.SubElement(self.suite, "testcase", classname=name, name=method or "example")
 
-    def verify(self):
+    def verify(self, api=37):
         with contextlib.redirect_stdout(io.StringIO()):
-            core.verify(self.root, 37)
+            core.verify(self.root, api)
 
     def test_api_29_includes_archive_import_and_excludes_newer_suites(self):
         old = set(core.selectors(29))
         current = set(core.selectors(37))
         self.assertIn("com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest", old)
-        self.assertTrue(old < current)
+        self.assertEqual(
+            old - current,
+            {"com.absinthe.libchecker.domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#legacyLookupExposesOnlyTheInstallerAndDistinguishesMissingTargets"},
+        )
         self.assertEqual(
             {name.rsplit(".", 1)[-1] for name in current - old},
             {
@@ -56,14 +63,31 @@ class CoreAndroidReportsTest(unittest.TestCase):
             self.suite.append(case)
 
     def test_minimum_report_only_satisfies_minimum_device(self):
-        for case in list(self.suite):
-            if case.get("classname") in set(core.selectors(37)) - set(core.selectors(29)):
-                self.suite.remove(case)
+        self.populate_report(29)
         ET.ElementTree(self.suite).write(self.report)
-        with contextlib.redirect_stdout(io.StringIO()):
-            core.verify(self.root, 29)
+        self.verify(29)
         with self.assertRaises(SystemExit):
             self.verify()
+
+    def test_install_source_cases_must_run_on_both_devices(self):
+        cases = {
+            "entryRequiresCurrentUserInstallationButNotAnEnabledApp",
+            "sourceSheetSurvivesRecreationButClosesOnInPlaceReferenceReturn",
+            "installSourceScrollsToDexoptWithFixedHeaderInShortWindows",
+            "installSourceDefaultIconUsesSystemIconPlaceholder",
+        }
+        for api in (29, 37):
+            self.populate_report(api)
+            for method in cases:
+                with self.subTest(api=api, method=method):
+                    case = self.suite.find(f"testcase[@name='{method}']")
+                    self.assertIsNotNone(case)
+                    self.suite.remove(case)
+                    ET.ElementTree(self.suite).write(self.report)
+                    with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as output:
+                        core.verify(self.root, api)
+                    self.assertIn(method, output.getvalue())
+                    self.suite.append(case)
 
     def test_missing_report_or_suite_fails(self):
         with self.assertRaises(SystemExit):

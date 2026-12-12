@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -47,6 +48,26 @@ class AppListSnapshotsTest {
     snapshots.beginWrite()
     snapshots.endWrite(changed = false)
     assertEquals(listOf(listOf(app), listOf(app)), displayed)
+  }
+
+  @Test
+  fun displayDeltaNeverReleasesOldRowsWhileWaitingForTheCommittedRoomRead() {
+    val reads = MutableSharedFlow<List<LCItem>>(extraBufferCapacity = 1)
+    val changes = MutableStateFlow(PackageDisplayChange())
+    val delayed = AppListSnapshots(reads, scope, changes)
+    val emitted = mutableListOf<AppListSnapshots.Snapshot>()
+    delayed.displayItems.onEach { emitted.add(it) }.launchIn(scope)
+    reads.tryEmit(listOf(app))
+    delayed.beginWrite()
+    changes.value = PackageDisplayChange(1, setOf("one"))
+    delayed.endWrite(true, setOf("one"))
+    changes.value = PackageDisplayChange(2, setOf("other"))
+    assertEquals(1, emitted.size)
+    reads.tryEmit(listOf(app.copy(versionCode = 2)))
+    assertEquals(2, emitted.size)
+    assertEquals(2L, emitted.last().items.single().versionCode)
+    assertEquals(2L, emitted.last().display.revision)
+    assertEquals(mapOf("one" to 1L), emitted.last().replacements)
   }
 
   @Test

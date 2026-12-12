@@ -5,7 +5,6 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculatio
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
-import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.domain.statistics.chart.usecase.StatisticConditionEvaluator
@@ -34,27 +33,30 @@ class AnalyzeAppStatisticRulesUseCase(
     }
 
     onProgress(CATALOG_PROGRESS)
-    val artifactQueries = definitions
-      .flatMap { definition -> definition.conditions() }
-      .flatMapTo(LinkedHashSet(), conditionEvaluator::collectArtifactQueries)
-    val artifactMatches = evidenceRepository.matchesAll(
-      source = source,
-      queries = artifactQueries,
-      checkCancellation = coroutineContext::ensureActive,
-      onProgress = { evidenceProgress ->
-        coroutineContext.ensureActive()
-        onProgress(
-          CATALOG_PROGRESS +
-            evidenceProgress * (EVIDENCE_PROGRESS - CATALOG_PROGRESS) / 100
-        )
-      }
-    )
-    coroutineContext.ensureActive()
-
-    val targetApi = source.info.applicationInfo?.targetSdkVersion ?: 0
+    val conditions = definitions.map { it.conditions() }
+    val targetApi = source.info.applicationInfo?.targetSdkVersion
+    val results = conditionEvaluator.evaluateStaged(targetApi, conditions.flatten()) { queries ->
+      coroutineContext.ensureActive()
+      // Each cost is requested at most once. Reserve most of the progress bar for DEX.
+      val stage = conditionEvaluator.cost(queries.first())
+      val start = stageProgress[stage]
+      val end = stageProgress[stage + 1]
+      evidenceRepository.matchesAll(
+        source = source,
+        queries = queries,
+        checkCancellation = coroutineContext::ensureActive,
+        onProgress = { progress ->
+          coroutineContext.ensureActive()
+          onProgress(start + progress * (end - start) / 100)
+        }
+      )
+    }
+    var offset = 0
     val analyses = definitions.mapIndexedNotNull { index, definition ->
       coroutineContext.ensureActive()
-      val analysis = definition.analyze(targetApi, artifactMatches)
+      val next = offset + conditions[index].size
+      val analysis = definition.analyze(results.subList(offset, next))
+      offset = next
       val progress = EVIDENCE_PROGRESS +
         (index + 1) * (100 - EVIDENCE_PROGRESS) / definitions.size
       onProgress(progress)
@@ -74,43 +76,16 @@ class AnalyzeAppStatisticRulesUseCase(
       .filter { definition -> definition.source == StatisticSource.OFFICIAL }
   }
 
-  private fun StatisticDefinition.analyze(
-    targetApi: Int,
-    artifactMatches: Map<StatisticArtifactQuery, Boolean>
-  ): AppStatisticRuleAnalysis? {
-    return when (calculation.kind) {
-      StatisticCalculationKind.PREDICATE -> {
-        val predicate = calculation.predicate ?: return null
-        AppStatisticRuleAnalysis(
-          definition = this,
-          matched = conditionEvaluator.matches(
-            targetApi = targetApi,
-            condition = predicate.toConditionSpec(),
-            artifactMatches = artifactMatches
-          )
-        )
-      }
-
-      StatisticCalculationKind.FACETS -> {
-        val facets = calculation.facets ?: return null
-        val matchedFacetIds = facets.items.mapNotNull { facet ->
-          facet.id.takeIf {
-            conditionEvaluator.matches(
-              targetApi = targetApi,
-              condition = facet.condition,
-              artifactMatches = artifactMatches
-            )
-          }
-        }
-        AppStatisticRuleAnalysis(
-          definition = this,
-          matched = matchedFacetIds.isNotEmpty(),
-          matchedFacetIds = matchedFacetIds
-        )
-      }
-
-      StatisticCalculationKind.NATIVE -> null
-    }
+  private fun StatisticDefinition.analyze(matches: List<Boolean?>): AppStatisticRuleAnalysis? {
+    if (matches.isEmpty()) return null
+    val facets = calculation.facets?.items.orEmpty()
+    val matchedIds = facets.filterIndexed { index, _ -> matches[index] == true }.map { it.id }
+    return AppStatisticRuleAnalysis(
+      definition = this,
+      matched = true in matches,
+      matchedFacetIds = matchedIds,
+      unknown = true !in matches && null in matches
+    )
   }
 
   private fun StatisticDefinition.conditions(): List<StatisticConditionSpec> {
@@ -131,11 +106,13 @@ class AnalyzeAppStatisticRulesUseCase(
   private companion object {
     const val CATALOG_PROGRESS = 5
     const val EVIDENCE_PROGRESS = 90
+    val stageProgress = intArrayOf(CATALOG_PROGRESS, 20, 35, EVIDENCE_PROGRESS)
   }
 }
 
 data class AppStatisticRuleAnalysis(
   val definition: StatisticDefinition,
   val matched: Boolean,
-  val matchedFacetIds: List<String> = emptyList()
+  val matchedFacetIds: List<String> = emptyList(),
+  val unknown: Boolean = false
 )

@@ -5,8 +5,10 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
+import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceArchives
+import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexMethodReference
@@ -41,36 +43,24 @@ class AndroidStatisticEvidenceRepository(
   private val manifestAttributeCache =
     LruCache<ArtifactRevision, Map<String, Any>>(MANIFEST_CACHE_SIZE)
 
-  override fun matches(packageName: String, query: StatisticArtifactQuery): Boolean {
-    return matchesAll(packageName, setOf(query))[query] == true
-  }
-
   override fun matchesAll(
-    packageName: String,
-    queries: Set<StatisticArtifactQuery>
-  ): Map<StatisticArtifactQuery, Boolean> {
-    return matchesAll(packageName, queries) {}
-  }
-
-  override fun matchesAll(
-    packageName: String,
+    item: LCItem,
     queries: Set<StatisticArtifactQuery>,
     checkCancellation: () -> Unit
   ): Map<StatisticArtifactQuery, Boolean> {
     checkCancellation()
     if (queries.isEmpty()) return emptyMap()
+    val packageName = item.packageName
+    fun permissions() = installedPermissionsInfo(packageName)?.takeIf { it.sameInstalledVersion(item) }
     val packageEvidenceOnly = queries.all {
       it is StatisticArtifactQuery.RequestedPermissions || it is StatisticArtifactQuery.ApplicationIconTraits
     }
     if (packageEvidenceOnly && queries.any { it is StatisticArtifactQuery.RequestedPermissions }) {
-      val info = installedPermissionsInfo(packageName) ?: return queries.associateWith { false }
+      val info = permissions() ?: return emptyMap()
       return evaluate(AnalysisSource.Installed(info), queries, {}, checkCancellation) { info }
     }
-    val packageInfo = installedAppRepository.getPackageInfo(packageName)
-      ?: return queries.associateWith { false }
-    return evaluate(AnalysisSource.Installed(packageInfo), queries, {}, checkCancellation) {
-      installedPermissionsInfo(packageName)
-    }
+    val packageInfo = installedAppRepository.getPackageInfo(packageName)?.takeIf { it.sameInstalledVersion(item) } ?: return emptyMap()
+    return evaluate(AnalysisSource.Installed(packageInfo), queries, {}, checkCancellation, ::permissions)
   }
 
   override fun matchesAll(
@@ -99,10 +89,10 @@ class AndroidStatisticEvidenceRepository(
       onProgress(100)
       return emptyMap()
     }
+    val results = LinkedHashMap<StatisticArtifactQuery, Boolean>(queries.size)
     return runCatching {
       checkCancellation()
       onProgress(0)
-      val results = LinkedHashMap<StatisticArtifactQuery, Boolean>(queries.size)
       val permissionQueries = queries.filterIsInstance<StatisticArtifactQuery.RequestedPermissions>()
       if (permissionQueries.isNotEmpty()) {
         val permissions = readPackageEvidence(packageInfo.packageName) {
@@ -113,108 +103,107 @@ class AndroidStatisticEvidenceRepository(
               permissionFlags and PackageInfo.REQUESTED_PERMISSION_IMPLICIT == 0
             }
           }
-        }.orEmpty()
-        permissionQueries.forEach { query -> results[query] = query.names.any(permissions::contains) }
+        }
+        if (permissions != null) permissionQueries.forEach { query -> results[query] = query.names.any(permissions::contains) }
       }
       checkCancellation()
       val iconQueries = queries.filterIsInstance<StatisticArtifactQuery.ApplicationIconTraits>()
       if (iconQueries.isNotEmpty()) {
         val info = packageInfo.applicationInfo
-        val adaptive = info != null && info.icon != 0 && readPackageEvidence(packageInfo.packageName) {
-          val icon = if (source is AnalysisSource.Archive) {
-            packageManager.getResourcesForApplication(info).getDrawable(info.icon, null)
-          } else {
-            packageManager.getDrawable(info.packageName, info.icon, info)
+        val adaptive = when {
+          info == null -> null
+
+          info.icon == 0 -> false
+
+          else -> readPackageEvidence(packageInfo.packageName) {
+            val icon = if (source is AnalysisSource.Archive) {
+              packageManager.getResourcesForApplication(info).getDrawable(info.icon, null)
+            } else {
+              packageManager.getDrawable(info.packageName, info.icon, info)
+            }
+            icon?.let { it is AdaptiveIconDrawable }
           }
-          icon is AdaptiveIconDrawable
-        } == true
-        iconQueries.forEach { query -> results[query] = adaptive && "adaptive" in query.names }
+        }
+        if (adaptive != null) iconQueries.forEach { query -> results[query] = adaptive && "adaptive" in query.names }
       }
       checkCancellation()
 
-      if (results.size == queries.size) {
+      if (permissionQueries.size + iconQueries.size == queries.size) {
         onProgress(100)
         return results
       }
       val version = packageInfo.artifactVersion()
       val nativeQueries = queries.filterIsInstance<StatisticArtifactQuery.NativeLibrary>()
       if (nativeQueries.isNotEmpty()) {
+        var complete = true
         val libraryNames = if (source is AnalysisSource.Archive) {
           val entries = nativeQueries.associate { query ->
             query.name to NativeLibraryAnalyzer.STRING_ABI_MAP.keys.map { abi -> "lib/$abi/${query.name}" }
           }
-          val found = packageInfo.readArchiveEntries(version?.sourcePaths.orEmpty(), entries.values.flatten().toSet(), checkCancellation) {}
+          val found = packageInfo.readArchiveEntries(version?.sourcePaths.orEmpty(), entries.values.flatten().toSet(), checkCancellation) { complete = false }
           entries.filterValues { names -> names.any(found::contains) }.keys
         } else {
-          NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, parseElf = false, checkCancelled = checkCancellation)
+          NativeLibraryAnalyzer.readNativeDirLibs(packageInfo, checkCancellation) { complete = false }
             .mapTo(mutableSetOf()) { it.name }
         }
-        nativeQueries.forEach { query -> results[query] = query.name in libraryNames }
+        nativeQueries.forEach { query ->
+          val found = query.name in libraryNames
+          if (found || complete) results[query] = found
+        }
       }
       checkCancellation()
       onProgress(NATIVE_PROGRESS)
 
       val archiveQueries = queries.filterIsInstance<StatisticArtifactQuery.ArchiveEntries>()
-      if (archiveQueries.isNotEmpty()) {
-        if (version == null) {
-          archiveQueries.forEach { query -> results[query] = false }
-        } else {
-          val requestedNames = archiveQueries.flatMapTo(LinkedHashSet(), StatisticArtifactQuery.ArchiveEntries::names)
-          val matches = LinkedHashMap<String, Boolean>(requestedNames.size)
-          val pendingNames = LinkedHashSet<String>()
-          requestedNames.forEach { name ->
-            val cached = archiveEntryMatchCache[ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name)]
-            if (cached == null) {
-              pendingNames += name
-            } else {
-              matches[name] = cached
-            }
+      if (archiveQueries.isNotEmpty() && version != null) {
+        val requestedNames = archiveQueries.flatMapTo(LinkedHashSet(), StatisticArtifactQuery.ArchiveEntries::names)
+        val matches = LinkedHashMap<String, Boolean>(requestedNames.size)
+        val pendingNames = LinkedHashSet<String>()
+        requestedNames.forEach { name ->
+          val cached = archiveEntryMatchCache[ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name)]
+          if (cached == null) {
+            pendingNames += name
+          } else {
+            matches[name] = cached
           }
-          if (pendingNames.isNotEmpty()) {
-            var complete = true
-            val foundNames = packageInfo.readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
-            val cacheable = complete && version.isCurrent()
-            pendingNames.forEach { name ->
-              val matched = name in foundNames
-              matches[name] = matched
-              if (cacheable) archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name), matched)
-            }
+        }
+        if (pendingNames.isNotEmpty()) {
+          var complete = true
+          val foundNames = packageInfo.readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
+          val cacheable = complete && version.isCurrent()
+          pendingNames.forEach { name ->
+            val matched = name in foundNames
+            if (matched || complete) matches[name] = matched
+            if (cacheable) archiveEntryMatchCache.put(ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name), matched)
           }
-          archiveQueries.forEach { query ->
-            results[query] = query.names.any { name -> matches[name] == true }
-          }
+        }
+        archiveQueries.forEach { query ->
+          val found = query.names.any { name -> matches[name] == true }
+          if (found || query.names.all(matches::containsKey)) results[query] = found
         }
       }
       checkCancellation()
       onProgress(ARCHIVE_ENTRY_PROGRESS)
 
       val manifestQueries = queries.filterIsInstance<StatisticArtifactQuery.ManifestReceiverActions>()
-      if (manifestQueries.isNotEmpty()) {
-        val actions = version?.let {
-          var complete = true
-          manifestActionCache[it] ?: readManifestReceiverActions(it.sourcePaths, checkCancellation) { complete = false }
-            .also { actions -> if (complete && it.isCurrent()) manifestActionCache.put(it, actions) }
-        }.orEmpty()
+      if (manifestQueries.isNotEmpty() && version != null) {
+        var complete = true
+        val actions = manifestActionCache[version] ?: readManifestReceiverActions(version.sourcePaths, checkCancellation) { complete = false }
+          .also { actions -> if (complete && version.isCurrent()) manifestActionCache.put(version, actions) }
         manifestQueries.forEach { query ->
-          results[query] = query.actions.any(actions::contains)
+          val found = query.actions.any(actions::contains)
+          if (found || complete) results[query] = found
         }
       }
 
       val manifestAttributeQueries =
         queries.filterIsInstance<StatisticArtifactQuery.ManifestAttribute>()
-      if (manifestAttributeQueries.isNotEmpty()) {
-        val properties = version?.let {
-          var complete = true
-          manifestAttributeCache[it] ?: readApplicationManifestProperties(it.sourcePaths, checkCancellation) { complete = false }
-            .also { properties -> if (complete && it.isCurrent()) manifestAttributeCache.put(it, properties) }
-        }.orEmpty()
-        val resources = packageInfo.applicationInfo?.let { applicationInfo ->
-          runCatching { packageManager.getResourcesForApplication(applicationInfo) }
-            .onFailure { error ->
-              if (error is CancellationException) throw error
-              Timber.w(error, "Unable to resolve statistic manifest resources for %s", packageInfo.packageName)
-            }
-            .getOrNull()
+      if (manifestAttributeQueries.isNotEmpty() && version != null) {
+        var complete = true
+        val properties = manifestAttributeCache[version] ?: readApplicationManifestProperties(version.sourcePaths, checkCancellation) { complete = false }
+          .also { properties -> if (complete && version.isCurrent()) manifestAttributeCache.put(version, properties) }
+        val resources by lazy(LazyThreadSafetyMode.NONE) {
+          readPackageEvidence(packageInfo.packageName) { packageInfo.applicationInfo?.let(packageManager::getResourcesForApplication) }
         }
         manifestAttributeQueries.forEach { query ->
           val attribute = query.query
@@ -224,64 +213,63 @@ class AndroidStatisticEvidenceRepository(
             null
           }
           val actual = resolveManifestBooleanValue(rawValue) { resourceId ->
-            runCatching { resources?.getBoolean(resourceId) }.getOrNull()
+            readPackageEvidence(packageInfo.packageName) { resources?.getBoolean(resourceId) }
           }
-          results[query] = actual != null && actual == attribute.boolean
+          // A missing attribute on a readable manifest differs from an unresolved resource.
+          if (actual != null || (complete && rawValue == null)) results[query] = actual == attribute.boolean
         }
       }
       checkCancellation()
       onProgress(MANIFEST_PROGRESS)
 
       val dexQueries = queries.filterIsInstance<StatisticArtifactQuery.DexClasses>()
-      if (dexQueries.isNotEmpty()) {
-        if (version == null) {
-          dexQueries.forEach { query -> results[query] = false }
-        } else {
-          val pending = mutableListOf<StatisticArtifactQuery.DexClasses>()
-          dexQueries.forEach { query ->
-            val cached = dexMatchCache[DexMatchCacheKey(version, query.queries)]
-            if (cached == null) {
-              pending += query
-            } else {
-              results[query] = cached
-            }
+      if (dexQueries.isNotEmpty() && version != null) {
+        val pending = mutableListOf<StatisticArtifactQuery.DexClasses>()
+        dexQueries.forEach { query ->
+          val cached = dexMatchCache[DexMatchCacheKey(version, query.queries)]
+          if (cached == null) {
+            pending += query
+          } else {
+            results[query] = cached
           }
-          if (pending.isNotEmpty()) {
-            var complete = true
-            val matches = matchesDexClassGroups(
-              onIncomplete = { complete = false },
-              sourceFiles = version.sourcePaths.map(::File),
-              queryGroups = pending,
-              checkCancellation = checkCancellation,
-              onProgress = { dexProgress ->
-                checkCancellation()
-                onProgress(
-                  MANIFEST_PROGRESS +
-                    dexProgress * (DEX_PROGRESS - MANIFEST_PROGRESS) / 100
-                )
-              }
-            )
-            val cacheable = complete && version.isCurrent()
-            matches.forEach { (query, matched) ->
-              results[query] = matched
-              if (cacheable) dexMatchCache.put(DexMatchCacheKey(version, query.queries), matched)
+        }
+        if (pending.isNotEmpty()) {
+          var complete = true
+          val matches = matchesDexClassGroups(
+            onIncomplete = { complete = false },
+            sourceFiles = version.sourcePaths.map(::File),
+            queryGroups = pending,
+            checkCancellation = checkCancellation,
+            onProgress = { dexProgress ->
+              checkCancellation()
+              onProgress(
+                MANIFEST_PROGRESS +
+                  dexProgress * (DEX_PROGRESS - MANIFEST_PROGRESS) / 100
+              )
             }
+          )
+          val cacheable = complete && version.isCurrent()
+          matches.forEach { (query, matched) ->
+            if (matched || complete) results[query] = matched
+            if (cacheable) dexMatchCache.put(DexMatchCacheKey(version, query.queries), matched)
           }
         }
       }
       checkCancellation()
       onProgress(DEX_PROGRESS)
 
-      queries.associateWith { query -> results[query] == true }.also {
-        checkCancellation()
-        onProgress(100)
+      checkCancellation()
+      if (version != null && !version.isCurrent(requireReadable = false)) {
+        // Never combine evidence from a file replaced mid-read with another stage.
+        return emptyMap()
       }
-    }.getOrElse { error ->
-      if (error is CancellationException) throw error
+      onProgress(100)
+      results
+    }.getOrElseRecoverable { error ->
       Timber.e(error)
       checkCancellation()
       onProgress(100)
-      queries.associateWith { false }
+      results
     }
   }
 
@@ -464,12 +452,12 @@ class AndroidStatisticEvidenceRepository(
     checkCancellation()
     val baseApk = File(sourcePaths.first())
     return runCatching {
-      ApplicationReader.getManifestProperties(baseApk).mapValues { it.value }
-    }.onFailure { error ->
-      if (error is CancellationException) throw error
+      ApplicationReader.getCheckedManifestProperties(baseApk).mapValues { it.value }
+    }.getOrElseRecoverable { error ->
       onIncomplete()
       Timber.w(error, "Unable to scan statistic application manifest attributes from %s", baseApk)
-    }.getOrDefault(emptyMap())
+      emptyMap()
+    }
   }
 
   private fun PackageInfo.readArchiveEntries(
@@ -495,6 +483,7 @@ class AndroidStatisticEvidenceRepository(
   }
 
   private fun PackageInfo.artifactVersion(): ArtifactRevision? {
+    if (applicationInfo?.sourceDir == null) return null
     val sourcePaths = declaredApkPaths()
     if (sourcePaths.isEmpty()) return null
     return ArtifactRevision.capture(lastUpdateTime, sourcePaths.map(::File))

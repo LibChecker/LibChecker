@@ -54,6 +54,7 @@ internal class AppListViewModel(
   val uiState = state.asStateFlow()
   private var generation = 0L
   private var updateJob: Job? = null
+  private var renderedSnapshot: AppListSnapshots.Snapshot? = null
   private var previousRows = AppListRenderState()
   private var pendingPackages: GetAppListPackageStatesUseCase.PackageStateSnapshot? = null
 
@@ -68,6 +69,8 @@ internal class AppListViewModel(
   fun update(snapshot: AppListSnapshots.Snapshot, debounceSearch: Boolean = false) {
     updateJob?.cancel()
     pendingPackages = null
+    val current = state.value as? AppListUiState.Content
+    val rendered = renderedSnapshot
     state.value = AppListUiState.Loading
     val id = ++generation
     val query = searchQuery.value
@@ -75,6 +78,26 @@ internal class AppListViewModel(
     updateJob = viewModelScope.launch {
       if (debounceSearch) delay(250)
       val (next, packages) = withContext(Dispatchers.IO) {
+        // Only the last display delta is retained. A missed change, partially prepared
+        // list or changed filter must use the regular first-frame/deferred path.
+        if (current != null && rendered != null && current.preparedCount == current.items.size &&
+          current.rows.highlightText == query && current.rows.fallbackDisplayOptions == appListSettingsRepository.displayOptions &&
+          snapshot.isDisplayDeltaAfter(rendered)
+        ) {
+          val affected = current.items.filter { it.packageName in snapshot.display.packages }
+          val updates = buildAppListItemViewStatesUseCase(
+            BuildAppListItemViewStatesUseCase.Request(affected, current.rows.fallbackDisplayOptions)
+          )
+          return@withContext AppListUiState.Content(
+            generation = id,
+            revision = snapshot.revision,
+            items = current.items,
+            backingPackageNames = current.backingPackageNames,
+            rows = current.rows.mergeItemViewStates(updates),
+            preparedCount = current.items.size,
+            replacements = snapshot.replacements
+          ) to null
+        }
         when (
           val content = getAppListContentUseCase(
             GetAppListContentUseCase.Request(snapshot.items, query, android.os.Process.is64Bit())
@@ -97,6 +120,7 @@ internal class AppListViewModel(
           }
         }
       }
+      renderedSnapshot = snapshot
       pendingPackages = packages
       previousRows = (next as? AppListUiState.Content)?.rows ?: AppListRenderState()
       state.value = next

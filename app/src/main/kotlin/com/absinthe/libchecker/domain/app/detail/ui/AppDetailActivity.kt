@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Parcelable
 import androidx.activity.OnBackPressedCallback
 import androidx.core.os.BundleCompat
+import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ALL
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
@@ -22,6 +23,8 @@ import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
 import com.absinthe.libchecker.utils.Toasty
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -32,6 +35,9 @@ class AppDetailActivity : BaseAppDetailActivity() {
   private var extraBean: DetailExtraBean? = null
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private var recordVisit = true
+  private var checkOnStart = false
+  internal var installationCheck: Job? = null
+    private set
   private val referenceHistory = ArrayDeque<AppDetailLocation>()
   private var pendingMember: AppDetailLocation? = null
   internal val referenceOriginPackage: String? get() = intent.detailPackageName()
@@ -117,20 +123,27 @@ class AppDetailActivity : BaseAppDetailActivity() {
   override fun onStart() {
     super.onStart()
     registerPackageBroadcast()
+    if (checkOnStart) checkInstallation()
+    checkOnStart = false
   }
 
   override fun onStop() {
-    super.onStop()
+    checkOnStart = true
+    installationCheck?.cancel()
     unregisterReceiver(requestPackageReceiver)
+    super.onStop()
   }
 
   override fun loadParentDetail() {
-    isPackageReady = true
+    // The inherited availability check is only for staged files. Installed
+    // sessions use a revision-aware probe instead of a synchronous PM lookup.
+    isPackageReady = false
     pkgName = referenceOriginPackage
     extraBean = intent.detailExtra()
 
     Timber.d("packageName: $pkgName")
     val packageName = pkgName ?: return
+    if (attaching && viewModel.canReattach(packageName)) checkOnStart = true
     viewModel.loadAppDetailPackage(packageName, attaching)
   }
 
@@ -157,21 +170,35 @@ class AppDetailActivity : BaseAppDetailActivity() {
     return DetailPageState(source, DetailTabNavigation.fromReference(source, type, name))
   }
 
-  private val requestPackageReceiver = object : BroadcastReceiver() {
+  private fun checkInstallation() {
+    if (!viewModel.isInstalledTarget) return
+    installationCheck?.cancel()
+    installationCheck = lifecycleScope.launch {
+      viewModel.refreshInstallation(::prepareInstallationReload)
+    }
+  }
+
+  internal val requestPackageReceiver: BroadcastReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.data?.schemeSpecificPart.orEmpty() == pkgName) {
-        if (intent.action == Intent.ACTION_PACKAGE_REMOVED) {
-          onRequiredPackageUnavailable()
-        } else {
-          viewModel.invalidateSource()
-          recreate()
-        }
+      if (intent.data?.schemeSpecificPart != pkgName) return
+      if (intent.action != Intent.ACTION_PACKAGE_REPLACED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+        // A pending resume probe can also land between REMOVED and REPLACED.
+        installationCheck?.cancel()
+        return
+      }
+      if (isShowingBundleMember) {
+        if (intent.action == Intent.ACTION_PACKAGE_REMOVED) return onRequiredPackageUnavailable()
+        viewModel.invalidateSource()
+        recreate()
+      } else {
+        checkInstallation()
       }
     }
   }
 
   private fun registerPackageBroadcast() {
     val intentFilter = IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
       addAction(Intent.ACTION_PACKAGE_REPLACED)
       addAction(Intent.ACTION_PACKAGE_REMOVED)
       addDataScheme("package")

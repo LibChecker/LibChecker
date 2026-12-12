@@ -136,6 +136,10 @@ class NativeLibScanReuseInstrumentedTest {
           assertEquals("$base split=$split snapshot", expectedSnapshot, NativeLibraryAnalyzer.snapshotNativeInfo(target, null, nativeEntries))
           val expected = BaselineNativeLibReader.getNativeDirLibs(target)
           assertEquals("$base split=$split", expected, NativeLibraryAnalyzer.getNativeDirLibs(target))
+          var incomplete = false
+          val evidence = NativeLibraryAnalyzer.readNativeDirLibs(target, {}) { incomplete = true }
+          assertEquals("$base split=$split evidence", expected, evidence)
+          assertEquals("$base split=$split completeness", base == "corrupt.apk" || base == "missing.apk", incomplete)
           if (base == "descriptor.apk" && !split) {
             val item = NativeLibraryAnalyzer.getSourceLibs(target, parseElf = false, parseElfForAbi = ARMV8)
               .getValue("arm64-v8a").single()
@@ -158,12 +162,20 @@ class NativeLibScanReuseInstrumentedTest {
         packageName = "test.native"
         applicationInfo = ApplicationInfo().apply { sourceDir = "$directory/base.apk" }
       }
+      for (broken in listOf("corrupt.apk", "missing.apk")) {
+        target.applicationInfo!!.splitSourceDirs = arrayOf("$directory/$broken")
+        var incomplete = false
+        val partial = NativeLibraryAnalyzer.readNativeDirLibs(target, {}) { incomplete = true }
+        assertTrue(broken, incomplete)
+        assertEquals(listOf("libfixture.so"), partial.map { it.name })
+      }
+      target.applicationInfo!!.splitSourceDirs = null
       var checks = 0
       runCatching {
-        NativeLibraryAnalyzer.getNativeDirLibs(target, checkCancelled = {
+        NativeLibraryAnalyzer.readNativeDirLibs(target, checkCancelled = {
           checks++
           if (checks == 3) throw CancellationException("stop archive scan")
-        })
+        }) { throw AssertionError("Cancellation is not a partial result") }
         throw AssertionError("Cancellation must propagate")
       }.getOrElse { failure ->
         if (failure !is CancellationException) throw failure

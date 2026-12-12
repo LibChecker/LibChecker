@@ -14,8 +14,13 @@ data class ChartRenderRequestKey(
   val statisticKey: String,
   val useDetailedAbiChart: Boolean,
   val showSystemApps: Boolean,
-  val itemsHash: Int
+  val itemsHash: Int,
+  // Adjacent scan-marker changes can cancel in the 32-bit hash. Reuse the
+  // immutable Room snapshot for structural equality only after a hash match.
+  private val featureRows: List<LCItem>? = null
 ) {
+  override fun toString(): String = "ChartRenderRequestKey($statisticKey, detailed=$useDetailedAbiChart, system=$showSystemApps, itemsHash=$itemsHash)"
+
   fun canContinueLoadingProgress(other: ChartRenderRequestKey): Boolean {
     return statisticKey == other.statisticKey &&
       useDetailedAbiChart == other.useDetailedAbiChart &&
@@ -34,7 +39,8 @@ fun createChartRenderRequest(
       statisticKey = "${statistic.id}@${statistic.revision}",
       useDetailedAbiChart = useDetailedAbiChart,
       showSystemApps = showSystemApps,
-      itemsHash = items.chartRequestHash(statistic.fingerprint)
+      itemsHash = items.chartRequestHash(statistic.fingerprint),
+      featureRows = items.takeIf { statistic.fingerprint == StatisticFingerprint.FEATURES }
     ),
     items = items,
     statistic = statistic

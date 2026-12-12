@@ -60,6 +60,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   fragments, ViewModels, and chart data sources. Model built-in and external
   charts through the same definition catalog; built-ins use drawable icon
   keys, while external rule icons use validated SVG files.
+  Preserve unknown evidence through negation and chart grouping. Feature chart
+  refreshes must compare actual inputs, not just a hash of the feature masks.
 - Dependency injection uses Koin. Put app-wide bindings in `di/AppModule.kt`;
   inject ViewModels through Koin instead of default-constructing repositories,
   use cases, or platform adapters inside ViewModels.
@@ -110,6 +112,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   return locations. Display bundle members in place with one return to their parent.
 - Scope target-specific work to `DetailAnalysisSession`. Reattach on configuration
   changes and keep tab render generations separate from analysis identity.
+  Revalidate the installed revision after a stop. When it changes, close or
+  rebind target-specific dialogs and restore toolbar actions from current state.
   Retain imported archives for readers outside the session. Preserve pending
   document exports across view recreation and prune only inactive owned files.
 - Keep full-width selectable or hoverable list rows edge-to-edge. Put horizontal
@@ -153,6 +157,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Use the selective APK directory reader only for PackageManager-owned sources.
   External archives and unsupported directory layouts use the compatible ZIP reader.
   Keep partial reads retryable and compare complete rows when changing snapshot scans.
+  A failed component read is neither a removal nor an unchanged comparison.
+  Never replace or prune history with incomplete captures. Report the blocking
+  reason and how to append safely without changing the user's retention settings.
 - `database/` owns Room entities, DAO, repository, migrations, schemas, and
   backup helpers.
 - Database backup engines use application context and suspend file operations;

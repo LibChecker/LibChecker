@@ -32,7 +32,7 @@ class SnapshotNoDiffBSView(context: Context) : BottomSheetScaffoldView(context) 
 
   fun render(state: SnapshotNoDiffRenderState) {
     title.render(state.title, copyPrimaryText = false)
-    setMode(state.mode)
+    setMode(state)
   }
 
   fun renderTitleIcon(
@@ -43,17 +43,18 @@ class SnapshotNoDiffBSView(context: Context) : BottomSheetScaffoldView(context) 
     title.setIconClickListener(onClickListener.takeIf { state.opensDetailOnClick })
   }
 
-  private fun setMode(mode: SnapshotNoDiffMode) {
+  private fun setMode(state: SnapshotNoDiffRenderState) {
     stubView?.let {
       if (it.parent != null) {
         (it.parent as ViewGroup).removeView(it)
       }
     }
-    stubView = when (mode) {
+    stubView = when (state.mode) {
       SnapshotNoDiffMode.New -> SnapshotPackageChangeView(
         context,
         R.drawable.ic_yes,
-        R.string.snapshot_detail_new_install_title
+        R.string.snapshot_detail_new_install_title,
+        state.activitiesIncomplete
       )
 
       SnapshotNoDiffMode.Deleted -> SnapshotPackageChangeView(

@@ -66,11 +66,13 @@
     },
     {
       "id": "builtin.app-bundle",
-      "revision": 1,
+      "revision": 2,
       "source": "builtin",
       "title": { "resource": "app_bundle" },
       "icon": { "drawable": "app_bundle", "renderMode": "original" },
-      "calculation": { "kind": "native", "nativeOperator": "app_bundle" }
+      "calculation": { "kind": "native", "nativeOperator": "app_bundle" },
+      "requiresFeatureInitialization": true,
+      "fingerprint": "features"
     },
     {
       "id": "builtin.page-size-16kb",

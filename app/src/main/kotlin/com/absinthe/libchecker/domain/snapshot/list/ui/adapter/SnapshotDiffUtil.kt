@@ -16,6 +16,7 @@ class SnapshotDiffUtil : DiffUtil.ItemCallback<SnapshotDiffItem>() {
       oldItem.versionNameDiff == newItem.versionNameDiff &&
       oldItem.versionCodeDiff == newItem.versionCodeDiff &&
       oldItem.archivedDiff == newItem.archivedDiff &&
+      oldItem.activitiesIncomplete == newItem.activitiesIncomplete &&
       oldItem.targetApiDiff == newItem.targetApiDiff &&
       oldItem.abiDiff == newItem.abiDiff &&
       oldItem.dexInfoDiff == newItem.dexInfoDiff &&

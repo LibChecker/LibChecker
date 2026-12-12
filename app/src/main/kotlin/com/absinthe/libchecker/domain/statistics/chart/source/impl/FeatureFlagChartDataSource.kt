@@ -41,20 +41,25 @@ class FeatureFlagChartDataSource(
     withContext(Dispatchers.Default) {
       classifiedMap.clear()
       val data = buildData(items, kind) ?: return@withContext
-      val groups = listOf(data.matched, data.unmatched)
+      val groups = buildList {
+        add(data.matched)
+        add(data.unmatched)
+        if (data.unknown.isNotEmpty()) add(data.unknown)
+      }
       groups.forEachIndexed { index, group ->
-        classifiedMap[index] = ChartSourceItem(icon, index == 1, group)
+        classifiedMap[index] = ChartSourceItem(icon, index != 0, group)
       }
       chartView.showPieData(
         groups.mapIndexed { index, group ->
           PieEntry(group.size.toFloat(), getLabelByXValue(chartView.context, index))
         },
-        colors
+        if (data.unknown.isEmpty()) colors else colors + "#909090".toColorInt()
       )
     }
   }
 
   override fun getLabelByXValue(context: Context, x: Int): String {
+    if (x == 2 && x in classifiedMap) return context.getString(R.string.unknown)
     return labels.getOrNull(x)?.let(context::getString).orEmpty()
   }
 }

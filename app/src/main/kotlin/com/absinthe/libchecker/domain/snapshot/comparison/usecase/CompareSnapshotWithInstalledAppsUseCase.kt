@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TrackItem
@@ -149,8 +148,7 @@ class CompareSnapshotWithInstalledAppsUseCase(
     val read = snapshotItemFactory.create(packageManager, installed)
     val current = read.item
     val diff = compareSnapshotItems.compareInstalled(previous, read, trackedNames) ?: return null
-    val complete = read.activitiesComplete && current.abi.toInt() != Constants.ERROR && current.hasDexStats() && current.hasResourceStats()
-    val cacheWrite = if (key != null && complete && revision == installed.snapshotArtifactRevision()) {
+    val cacheWrite = if (key != null && read.complete && revision == installed.snapshotArtifactRevision()) {
       JsonUtil.toJson(diff)?.let { json -> SnapshotDiffStoringItem(installed.packageName, installed.lastUpdateTime, current.isArchived, json, key) }
     } else {
       null

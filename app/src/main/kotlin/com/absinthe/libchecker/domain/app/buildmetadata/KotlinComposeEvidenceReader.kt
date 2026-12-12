@@ -12,6 +12,8 @@ import java.util.zip.ZipEntry
 
 internal enum class UsageFailure { READ, BUDGET }
 
+internal enum class UsageTarget { BOTH, KOTLIN, COMPOSE }
+
 internal enum class UsageSource { ARCHIVE, CLASS, RUNTIME }
 
 internal data class KotlinComposeUsage(
@@ -65,9 +67,16 @@ internal object KotlinComposeEvidenceReader {
 
   fun readUsage(zip: IZipFile, checkCancelled: () -> Unit = {}): KotlinComposeUsage = readUsage(zip, KotlinComposeUsage(), checkCancelled)
 
-  fun readUsage(zip: IZipFile, previous: KotlinComposeUsage, checkCancelled: () -> Unit): KotlinComposeUsage {
+  fun readUsage(
+    zip: IZipFile,
+    previous: KotlinComposeUsage,
+    checkCancelled: () -> Unit,
+    target: UsageTarget = UsageTarget.BOTH
+  ): KotlinComposeUsage {
     checkCancelled()
-    if (previous.kotlinDetected && previous.composeDetected) return previous
+    val wantKotlin = target != UsageTarget.COMPOSE
+    val wantCompose = target != UsageTarget.KOTLIN
+    if ((!wantKotlin || previous.kotlinDetected) && (!wantCompose || previous.composeDetected)) return previous
     val failures = previous.failures.toMutableSet()
     fun failed(error: Exception) {
       failures += if (error is StreamingDexClassScanner.ScanLimitExceeded) UsageFailure.BUDGET else UsageFailure.READ
@@ -78,22 +87,23 @@ internal object KotlinComposeEvidenceReader {
       failed(e)
       false
     }
-    var kotlin = previous.kotlin ?: if (kotlinEntries.any(::present)) UsageSource.ARCHIVE else null
-    var compose = previous.compose ?: if (COMPOSE_VERSION_ENTRIES.any(::present)) UsageSource.ARCHIVE else null
+    var kotlin = previous.kotlin ?: if (wantKotlin && kotlinEntries.any(::present)) UsageSource.ARCHIVE else null
+    var compose = previous.compose ?: if (wantCompose && COMPOSE_VERSION_ENTRIES.any(::present)) UsageSource.ARCHIVE else null
+    fun pending() = (wantKotlin && kotlin == null) || (wantCompose && compose == null)
     var knownEntries: List<ZipEntry>? = null
-    if (kotlin == null || compose == null) {
+    if (pending()) {
       val dexEntries = mutableListOf<ZipEntry>()
       runCatching {
         for (entry in zip.getZipEntries()) {
           checkCancelled()
           if (DexArchiveScanner.isDexEntryName(entry.name)) dexEntries.add(entry)
           if (entry.isDirectory) continue
-          if (entry.name.isKotlinModuleMetadataEntry()) kotlin = UsageSource.ARCHIVE
-          val name = entry.name.substringAfterLast('/')
-          if (name.endsWith(".version") && (name.startsWith("androidx.compose.ui") || name.startsWith("androidx.compose.material"))) {
-            compose = UsageSource.ARCHIVE
+          if (wantKotlin && entry.name.isKotlinModuleMetadataEntry()) kotlin = UsageSource.ARCHIVE
+          if (wantCompose && entry.name.endsWith(".version")) {
+            val name = entry.name.substringAfterLast('/')
+            if (name.startsWith("androidx.compose.ui") || name.startsWith("androidx.compose.material")) compose = UsageSource.ARCHIVE
           }
-          if (kotlin != null && compose != null) break
+          if (!pending()) break
         }
         knownEntries = dexEntries
       }.getOrElseRecoverable { e ->
@@ -101,13 +111,13 @@ internal object KotlinComposeEvidenceReader {
       }
     }
     val patterns = buildList {
-      if (compose == null) add(composePattern)
-      if (kotlin == null) addAll(KotlinUsageDetector.KOTLIN_DEX_PATTERNS)
+      if (wantCompose && compose == null) add(composePattern)
+      if (wantKotlin && kotlin == null) addAll(KotlinUsageDetector.KOTLIN_DEX_PATTERNS)
     }
-    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, false, checkCancelled, ::failed, knownEntries)
+    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, target != UsageTarget.BOTH, checkCancelled, ::failed, knownEntries)
     if (composePattern in classes) compose = UsageSource.CLASS
     if (classes.any { it in KotlinUsageDetector.KOTLIN_DEX_PATTERNS }) kotlin = UsageSource.CLASS
-    if (kotlin == null && KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)) kotlin = UsageSource.RUNTIME
+    if (wantKotlin && kotlin == null && KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)) kotlin = UsageSource.RUNTIME
     checkCancelled()
     return KotlinComposeUsage(kotlin, compose, failures)
   }

@@ -50,6 +50,17 @@
 
     </com.google.android.material.appbar.CollapsingToolbarLayout>
 
+    <TextView
+      android:id="@+id/activities_incomplete"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:paddingHorizontal="@dimen/normal_padding"
+      android:paddingVertical="8dp"
+      android:text="@string/snapshot_activities_incomplete"
+      android:textAppearance="?attr/textAppearanceBodyMedium"
+      android:textColor="?attr/colorOnSurfaceVariant"
+      android:visibility="gone" />
+
   </com.google.android.material.appbar.AppBarLayout>
 
   <rikka.widget.borderview.BorderRecyclerView

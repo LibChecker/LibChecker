@@ -6,7 +6,8 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 
 data class SnapshotNoDiffRenderState(
   val title: SnapshotTitleDisplayData,
-  val mode: SnapshotNoDiffMode
+  val mode: SnapshotNoDiffMode,
+  val activitiesIncomplete: Boolean = false
 )
 
 enum class SnapshotNoDiffMode {
@@ -40,7 +41,8 @@ fun SnapshotDiffItem.toSnapshotNoDiffRenderState(
   }
   return SnapshotNoDiffRenderState(
     title = title,
-    mode = mode
+    mode = mode,
+    activitiesIncomplete = activitiesIncomplete
   )
 }
 

@@ -7,17 +7,74 @@ import com.absinthe.libchecker.database.entity.FeatureScanStatus
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.AgpVersionRead
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.probeComposeResources
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
+import com.absinthe.libchecker.domain.app.buildmetadata.UsageTarget
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.extensions.isSplitsApk
 import java.io.File
 
 object PackageFeatureDetector {
+  private const val XPOSED_ENTRY = "META-INF/xposed/module.prop"
+
+  // A single installed-app filter is not a complete, persistable feature scan.
+  // Null means evidence was inaccessible or exceeded the reader's budget.
+  internal fun PackageInfo.probeFeature(
+    flag: Int,
+    openArchive: (File) -> IZipFile = ::ZipFileCompat,
+    checkCancelled: () -> Unit = {}
+  ): Boolean? {
+    checkCancelled()
+    if (isArchivedPackage() || applicationInfo == null) return null
+    return runCatching {
+      when (flag) {
+        Features.PWA -> return@runCatching isPWA()
+        Features.SPLIT_APKS -> return@runCatching isSplitsApk() || evidenceSplits(installed = true).isNotEmpty()
+        Features.XPOSED_MODULE -> if (hasXposedModuleMetadata()) return@runCatching true
+      }
+      val base = applicationInfo?.sourceDir ?: return@runCatching null
+      openArchive(File(base)).use { zip ->
+        when (flag) {
+          Features.AGP -> zip.readAgpVersion(checkCancelled).let { result ->
+            (result.version != null).takeIf { it || result.complete }
+          }
+
+          Features.XPOSED_MODULE -> zip.getEntry(XPOSED_ENTRY) != null
+
+          Features.KOTLIN_USED -> probeUsage(zip, UsageTarget.KOTLIN, openArchive, checkCancelled)
+
+          Features.JETPACK_COMPOSE -> probeUsage(zip, UsageTarget.COMPOSE, openArchive, checkCancelled)
+
+          Features.COMPOSE_MULTIPLATFORM_RESOURCES -> probeComposeResources(zip, checkCancelled)
+
+          else -> error("Unsupported feature flag: $flag")
+        }
+      }
+    }.getOrElseRecoverable { null }.also { checkCancelled() }
+  }
+
+  private fun PackageInfo.probeUsage(
+    base: IZipFile,
+    target: UsageTarget,
+    openArchive: (File) -> IZipFile,
+    checkCancelled: () -> Unit
+  ): Boolean? {
+    var usage = KotlinComposeEvidenceReader.readUsage(base, KotlinComposeUsage(), checkCancelled, target)
+    fun detected() = if (target == UsageTarget.KOTLIN) usage.kotlinDetected else usage.composeDetected
+    if (detected()) return true
+    var incomplete = false
+    visitEvidenceSplits(base, evidenceSplits(installed = true), checkCancelled, { incomplete = true }, { !detected() }, openArchive) { _, split ->
+      usage = KotlinComposeEvidenceReader.readUsage(split, usage, checkCancelled, target)
+    }
+    return detected().takeIf { it || (!incomplete && usage.failures.isEmpty()) }
+  }
+
   /**
    * Check if an app contains Play App Signing
    * @return True if contains Play App Signing
@@ -83,7 +140,7 @@ object PackageFeatureDetector {
     if (agp.version != null) features = features or Features.AGP
     checkCancelled()
     runCatching {
-      if (zipFile.getEntry("META-INF/xposed/module.prop") != null) features = features or Features.XPOSED_MODULE
+      if (zipFile.getEntry(XPOSED_ENTRY) != null) features = features or Features.XPOSED_MODULE
     }.getOrElseRecoverable { e ->
       complete = false
     }

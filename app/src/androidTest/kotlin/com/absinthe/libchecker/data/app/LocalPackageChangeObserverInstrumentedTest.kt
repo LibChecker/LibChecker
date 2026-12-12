@@ -19,6 +19,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -26,6 +28,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @SdkSuppress(minSdkVersion = 33)
@@ -46,6 +49,58 @@ class LocalPackageChangeObserverInstrumentedTest {
     ): Intent? = registerReceiver(target, filter, flags)
 
     override fun unregisterReceiver(receiver: BroadcastReceiver) = Unit
+  }
+
+  @Test
+  fun packageStateBurstsAreTargetedAndNeverMasqueradeAsUpgrades() = runBlocking {
+    var enumerations = 0
+    var lookups = 0
+    val source = LocalAppDataSource(readPackage = { name, _ ->
+      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+      lookups++
+      installed(name).apply { applicationInfo!!.enabled = false }
+    }) {
+      enumerations++
+      listOf(installed("target").apply { applicationInfo!!.enabled = true })
+    }
+    source.getApplicationList()
+    val observer = LocalPackageChangeObserver(context, source)
+    val scope = CoroutineScope(Dispatchers.Main.immediate)
+    val installedEvents = mutableListOf<List<PackageChangeState>>()
+    val uri = Uri.parse("package:target")
+    suspend fun send(component: String, replace: Boolean = false) {
+      withContext(Dispatchers.Main) {
+        if (replace) receiver.onReceive(context, Intent(Intent.ACTION_PACKAGE_REPLACED, uri))
+        val intent = Intent(Intent.ACTION_PACKAGE_CHANGED, uri)
+          .putExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST, arrayOf(component))
+        repeat(20) { receiver.onReceive(context, intent) }
+      }
+      withTimeout(5000) { scope.coroutineContext[Job]!!.children.forEach { it.join() } }
+    }
+    val subscription = observer.packageChanges.onEach { installedEvents.add(it) }.launchIn(this)
+    try {
+      withContext(Dispatchers.Main) { observer.start(scope) }
+      send("target.SomeActivity")
+      assertEquals(0, lookups)
+      send("target")
+      assertEquals(1, lookups)
+      assertEquals(false, source.getApplicationMap().getValue("target").applicationInfo!!.enabled)
+      assertEquals(setOf("target"), source.displayChanges.value.packages)
+      send("target")
+      assertEquals(2, lookups)
+      assertEquals(1L, source.displayChanges.value.revision)
+      assertEquals(1L, source.applicationRevision.value)
+      assertTrue(installedEvents.isEmpty())
+      send("target", replace = true)
+      assertEquals(3, lookups)
+      assertEquals(1L, source.displayChanges.value.revision)
+      assertEquals(listOf(listOf(PackageChangeState.Replaced("target"))), installedEvents)
+      assertEquals(1, enumerations)
+    } finally {
+      withContext(Dispatchers.Main) { observer.stop() }
+      scope.cancel()
+      subscription.cancel()
+    }
   }
 
   @Test

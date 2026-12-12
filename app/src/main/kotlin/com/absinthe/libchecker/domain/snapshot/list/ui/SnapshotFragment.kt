@@ -279,13 +279,28 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
       listRenderer.render(state)
       renderControls(state)
     }.launchIn(scope)
-    viewModel.effect.onEach { failure ->
-      val message = when (failure) {
-        SnapshotListViewModel.Failure.PACKAGE_LIST -> R.string.package_list_load_failed
-        SnapshotListViewModel.Failure.CAPTURE -> R.string.snapshot_history_update_failed
+    scope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        viewModel.effect.collect { failure ->
+          when (failure) {
+            SnapshotListViewModel.Failure.PackageList -> Toasty.showShort(context, R.string.package_list_load_failed)
+
+            is SnapshotListViewModel.Failure.Capture -> {
+              val protection = failure.result.protection
+              if (protection == null) {
+                Toasty.showShort(context, R.string.snapshot_history_update_failed)
+              } else {
+                BaseAlertDialogBuilder(context)
+                  .setTitle(protection.titleRes)
+                  .setMessage(protection.recoveryRes)
+                  .setPositiveButton(android.R.string.ok, null)
+                  .show()
+              }
+            }
+          }
+        }
       }
-      Toasty.showShort(context, message)
-    }.launchIn(scope)
+    }
   }
 
   override fun onAttach(context: Context) {

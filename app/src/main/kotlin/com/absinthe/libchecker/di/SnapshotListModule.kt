@@ -2,6 +2,7 @@ package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotBridgeAuthorization
+import com.absinthe.libchecker.data.snapshot.findInstalledSnapshotPackage
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotBridgeAuthorization
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
@@ -33,6 +34,8 @@ val snapshotListModule = module {
       androidContext().packageManager,
       get(),
       get(),
+      get(),
+      ::findInstalledSnapshotPackage,
       get(),
       get(),
       get(),

@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.database.entity.featureEvidence
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 
@@ -15,6 +16,7 @@ class BuildFeatureFlagChartDataUseCase {
     }
     val matched = mutableListOf<LCItem>()
     val unmatched = mutableListOf<LCItem>()
+    val unknown = mutableListOf<LCItem>()
     val coroutineContext = currentCoroutineContext()
 
     for (item in targets) {
@@ -22,16 +24,17 @@ class BuildFeatureFlagChartDataUseCase {
         return null
       }
 
-      if ((item.features and request.kind.featureFlag) > 0) {
-        matched.add(item)
-      } else {
-        unmatched.add(item)
+      when (item.features.featureEvidence(request.kind.featureFlag)) {
+        true -> matched.add(item)
+        false -> unmatched.add(item)
+        null -> unknown.add(item)
       }
     }
 
     return FeatureFlagChartData(
       matched = matched,
-      unmatched = unmatched
+      unmatched = unmatched,
+      unknown = unknown
     )
   }
 
@@ -50,5 +53,6 @@ class BuildFeatureFlagChartDataUseCase {
 
 data class FeatureFlagChartData(
   val matched: List<LCItem>,
-  val unmatched: List<LCItem>
+  val unmatched: List<LCItem>,
+  val unknown: List<LCItem>
 )
