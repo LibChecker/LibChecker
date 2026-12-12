@@ -158,34 +158,6 @@ class DetailActionLoader(
 
   suspend fun getElfDetail(packageName: String, elfPath: String) = itemResolver.getElfDetail(packageName, elfPath)
 
-  suspend fun getLibraryDetailDialogHeader(
-    libName: String,
-    @LibType type: Int,
-    isValidLib: Boolean
-  ) = itemResolver.getHeader(
-    DetailItemResolver.HeaderRequest(
-      libName = libName,
-      type = type,
-      isValidLib = isValidLib
-    )
-  )
-
-  suspend fun getLibraryDetailDialogData(
-    libName: String,
-    @LibType type: Int,
-    regexName: String?,
-    isValidLib: Boolean,
-    preferredLocale: String
-  ) = itemResolver(
-    DetailItemResolver.Request(
-      libName = libName,
-      type = type,
-      regexName = regexName,
-      isValidLib = isValidLib,
-      preferredLocale = preferredLocale
-    )
-  )
-
   suspend fun getOverlayDetailBottomSheetResult(item: LCItem): OverlayDetailBottomSheetResult {
     return when (val result = appInfoResolver.getOverlayDetail(item)) {
       OverlayDetailResult.NotFound -> OverlayDetailBottomSheetResult.NotFound

@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.ui.dialog
 
-import android.content.DialogInterface
-import androidx.fragment.app.FragmentManager
+import android.os.Bundle
+import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.app.detail.action.DetailItemResolver
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetState
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDisplay
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.LibraryDetailViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.LibraryInsightViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
@@ -22,8 +23,6 @@ import com.absinthe.libchecker.utils.showToast
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -44,7 +43,8 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
   private val isLibraryInsightEnabled by lazy {
     arguments?.getBoolean(EXTRA_ENABLE_LIBRARY_INSIGHT) == true
   }
-  private val viewModel: DetailViewModel by activityViewModel()
+  private val library: LibraryDetailViewModel by viewModel()
+  private val detailViewModel: DetailViewModel by activityViewModel()
   private val insightViewModel: LibraryInsightViewModel by viewModel()
   private var contentJob: Job? = null
   private val dialogTitle by lazy {
@@ -54,9 +54,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
   override fun initRootView(): LibDetailBottomSheetView {
     return LibDetailBottomSheetView(
       context = requireContext(),
-      onLocaleSelected = { locale ->
-        viewModel.selectRuleLanguage(locale)
-      },
+      onLocaleSelected = { locale -> library.selectRuleLanguage(locale) },
       onInsightExpansionAnimationStateChange = ::setExternalHeightAnimationRunning
     )
   }
@@ -64,8 +62,13 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
   override fun init() {
     maxPeekHeightPercentage = 0.8f
     root.bind(LibraryDetailBottomSheetState.Loading(dialogTitle))
-    lifecycleScope.launch {
-      lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+  }
+
+  override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+    super.onViewCreated(view, savedInstanceState)
+    if (!isLibraryInsightEnabled) return
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         insightViewModel.state.collect { state ->
           root.renderLibraryInsight(state, insightViewModel::retry)
         }
@@ -75,6 +78,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
 
   override fun onStart() {
     super.onStart()
+    val detail = if (isLibraryInsightEnabled) detailViewModel else null
     if (!isValidLib) {
       root.bind(
         LibraryDetailBottomSheetState.NotFound(
@@ -82,36 +86,18 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
           header = fallbackHeader
         )
       )
-      loadNativeInsightIfEnabled()
+      loadNativeInsightIfEnabled(detail)
       return
     }
-    if (shouldLoadLibraryInsight(isLibraryInsightEnabled, viewModel.isPackageInfoAvailable())) {
+    if (shouldLoadLibraryInsight(isLibraryInsightEnabled, detail?.isPackageInfoAvailable() == true)) {
       insightViewModel.preload()
     }
     contentJob?.cancel()
-    val analysisId = viewModel.analysisId
-    contentJob = lifecycleScope.launch {
+    val analysisId = detail?.analysisId
+    contentJob = viewLifecycleOwner.lifecycleScope.launch {
       runCatching {
-        coroutineScope {
-          val headerDeferred = async {
-            viewModel.getLibraryDetailDialogHeader(
-              libName = libName,
-              type = type,
-              isValidLib = isValidLib
-            )
-          }
-          val contentDeferred = async {
-            viewModel.getLibraryDetailDialogData(
-              libName = libName,
-              type = type,
-              regexName = regexName,
-              isValidLib = isValidLib,
-              preferredLocale = viewModel.preferredRuleLanguage
-            )
-          }
-          val header = headerDeferred.await()
+        library.load(libName, type, regexName) { header ->
           root.bind(LibraryDetailBottomSheetState.Loading(dialogTitle, header))
-          header to contentDeferred.await()
         }
       }.onSuccess { (header, result) ->
         when (result) {
@@ -123,19 +109,14 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
                 content = result.content
               )
             )
-            if (
-              viewModel.analysisId == analysisId && shouldLoadLibraryInsight(
-                isEnabled = isLibraryInsightEnabled,
-                isPackageInfoAvailable = viewModel.isPackageInfoAvailable()
-              )
-            ) {
-              insightViewModel.load(result.libraryUuid, viewModel, Locale.getDefault().toLanguageTag(), nativeLibrary = false)
+            if (detail != null && detail.analysisId == analysisId && detail.isPackageInfoAvailable()) {
+              insightViewModel.load(result.libraryUuid, detail, Locale.getDefault().toLanguageTag(), nativeLibrary = false)
             }
           }
 
           DetailItemResolver.Result.NotFound -> {
             root.bind(LibraryDetailBottomSheetState.NotFound(dialogTitle, header))
-            if (viewModel.analysisId == analysisId) loadNativeInsightIfEnabled()
+            if (detail != null && detail.analysisId == analysisId) loadNativeInsightIfEnabled(detail)
           }
         }
       }.onFailure {
@@ -155,22 +136,10 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
     }
   }
 
-  private fun loadNativeInsightIfEnabled() {
-    if (type == NATIVE && shouldLoadLibraryInsight(isLibraryInsightEnabled, viewModel.isPackageInfoAvailable())) {
-      insightViewModel.load(libName, viewModel, Locale.getDefault().toLanguageTag(), nativeLibrary = true)
+  private fun loadNativeInsightIfEnabled(detail: DetailViewModel?) {
+    if (type == NATIVE && detail?.isPackageInfoAvailable() == true) {
+      insightViewModel.load(libName, detail, Locale.getDefault().toLanguageTag(), nativeLibrary = true)
     }
-  }
-
-  override fun show(manager: FragmentManager, tag: String?) {
-    if (!isShowing) {
-      isShowing = true
-      super.show(manager, tag)
-    }
-  }
-
-  override fun onDismiss(dialog: DialogInterface) {
-    super.onDismiss(dialog)
-    isShowing = false
   }
 
   companion object {
@@ -194,8 +163,6 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
         EXTRA_ENABLE_LIBRARY_INSIGHT to enableLibraryInsight
       )
     }
-
-    var isShowing = false
   }
 }
 

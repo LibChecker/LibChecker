@@ -64,17 +64,11 @@ class DetailViewModel(
   private val detailPackageLoader: DetailPackageLoader,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase,
-  private val ruleSettings: RuleSettingsRepository
+  ruleSettings: RuleSettingsRepository
 ) : ViewModel(),
   DetailSessionAccess,
   DetailScreenState,
   DetailDialogActions {
-  val preferredRuleLanguage get() = ruleSettings.preferredRuleLanguage
-
-  fun selectRuleLanguage(language: String) {
-    ruleSettings.preferredRuleLanguage = language
-  }
-
   val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
   fun getComponentMenuState(rulePackageName: String) = buildComponentMenuState(
@@ -518,26 +512,6 @@ class DetailViewModel(
       session.rendered = true
     }
   }
-
-  suspend fun getLibraryDetailDialogHeader(
-    libName: String,
-    @LibType type: Int,
-    isValidLib: Boolean
-  ) = detailActionLoader.getLibraryDetailDialogHeader(libName, type, isValidLib)
-
-  suspend fun getLibraryDetailDialogData(
-    libName: String,
-    @LibType type: Int,
-    regexName: String?,
-    isValidLib: Boolean,
-    preferredLocale: String
-  ) = detailActionLoader.getLibraryDetailDialogData(
-    libName,
-    type,
-    regexName,
-    isValidLib,
-    preferredLocale
-  )
 
   suspend fun getOverlayDetailBottomSheetResult(item: LCItem) = detailActionLoader.getOverlayDetailBottomSheetResult(item)
 

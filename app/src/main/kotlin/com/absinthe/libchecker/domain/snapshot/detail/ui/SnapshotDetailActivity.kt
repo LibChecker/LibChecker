@@ -28,7 +28,6 @@ import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.SnapshotOptions
 import com.absinthe.libchecker.databinding.ActivitySnapshotDetailBinding
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotReportExportTarget
@@ -48,6 +47,7 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
+import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
@@ -360,10 +360,5 @@ private fun SnapshotDetailActivity.showSnapshotDetailLibraryDialog(
   displayData: SnapshotDetailItemDisplayData
 ) {
   val item = displayData.item
-  LibDetailDialogFragment.newInstance(
-    item.name,
-    item.itemType,
-    regexName = displayData.ruleChip?.regexName,
-    enableLibraryInsight = false
-  ).show(supportFragmentManager, LibDetailDialogFragment::class.java.name)
+  supportFragmentManager.showLibraryDetail(item.name, item.itemType, displayData.ruleChip?.regexName)
 }

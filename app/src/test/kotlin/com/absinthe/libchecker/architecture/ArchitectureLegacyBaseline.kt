@@ -15,7 +15,5 @@ internal val LEGACY_ARCHITECTURE_VIOLATIONS = setOf(
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.MainActivity -> com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity",
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.MainActivity -> com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment",
   "ARCH-011 com.absinthe.libchecker.domain.settings.ui.SettingsContainerFragment -> com.absinthe.libchecker.domain.about.ui.AboutFragment",
-  "ARCH-011 com.absinthe.libchecker.domain.snapshot.detail.ui.SnapshotDetailActivityKt -> com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment",
-  "ARCH-011 com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment -> com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment",
   "ARCH-011 com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment -> com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment"
 )

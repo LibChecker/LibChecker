@@ -47,6 +47,7 @@ class NativeLibScanReuseInstrumentedTest {
     val repository = object : InstalledAppRepository by installed {
       override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo = PackageInfo().apply {
         this.packageName = packageName
+        longVersionCode = 1
         applicationInfo = ApplicationInfo().apply { nativeLibraryDir = "$directory/${packageName.substringAfterLast('.')}" }
       }
     }
@@ -57,6 +58,8 @@ class NativeLibScanReuseInstrumentedTest {
         libs.forEach { shell("touch $directory/$name/$it") }
       }
       val useCase = GetLibReferenceAppsUseCase(repository, RulesRepository)
+      val stale = items.map { it.copy(versionCode = 2) }
+      assertTrue(useCase(GetLibReferenceAppsUseCase.Request(stale, "libapp.so", NATIVE, true)).items.isEmpty())
       for ((name, expected) in mapOf("libapp.so" to "flutter", "libflutter.so" to "flutter", "libmain.so" to "unity")) {
         val result = useCase(GetLibReferenceAppsUseCase.Request(items, name, NATIVE, true))
         assertEquals(name, listOf("test.reference.$expected"), result.items.map { it.packageName })

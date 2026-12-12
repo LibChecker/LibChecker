@@ -7,13 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
-import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
+import com.absinthe.libchecker.utils.traceSuspendSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -135,7 +135,7 @@ internal class AppListViewModel(
     updateJob = viewModelScope.launch {
       val rows = withContext(Dispatchers.IO) {
         val remaining = content.items.subList(content.preparedCount, content.items.size)
-        val updates = traceAppListSuspendSection(TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES) {
+        val updates = traceSuspendSection(TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES) {
           buildAppListItemViewStatesUseCase(
             BuildAppListItemViewStatesUseCase.Request(remaining, content.rows.fallbackDisplayOptions, packages)
           )

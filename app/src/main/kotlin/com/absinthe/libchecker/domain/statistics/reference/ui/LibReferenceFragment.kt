@@ -18,7 +18,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentLibReferenceBinding
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
@@ -44,6 +43,7 @@ import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.ui.home.StatisticsHost
 import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
+import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.utils.showToast
@@ -329,16 +329,10 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
 
   private fun showLibReferenceDetail(ref: LibReference) {
     val context = (context as? BaseActivity<*>) ?: return
-    lifecycleScope.launch {
+    viewLifecycleOwner.lifecycleScope.launch {
       val request = libReferenceViewModel.buildDetailDialogRequest(ref.libName, ref.type) ?: return@launch
       context.findViewById<View>(androidx.appcompat.R.id.search_src_text)?.clearFocus()
-      LibDetailDialogFragment.newInstance(
-        libName = request.name,
-        type = request.type,
-        regexName = request.regexName,
-        enableLibraryInsight = false
-      )
-        .show(context.supportFragmentManager, LibDetailDialogFragment::class.java.name)
+      context.supportFragmentManager.showLibraryDetail(request.name, request.type, request.regexName)
     }
   }
 

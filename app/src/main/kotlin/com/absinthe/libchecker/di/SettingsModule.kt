@@ -41,7 +41,8 @@ val settingsModule = module {
       cloudRulesRepository = get(),
       ruleSettingsRepository = get(),
       snapshotSettingsRepository = get(),
-      libReferenceSettingsRepository = get()
+      libReferenceSettingsRepository = get(),
+      fileLogs = get()
     )
   }
 

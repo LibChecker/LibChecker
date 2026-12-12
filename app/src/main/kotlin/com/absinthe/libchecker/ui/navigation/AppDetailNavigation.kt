@@ -11,7 +11,9 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.LCItem
@@ -21,6 +23,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
 import com.absinthe.libchecker.domain.app.detail.navigation.putDetailExtra
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LABEL
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LIST
@@ -59,6 +62,19 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
       Toasty.showLong(this, "But why…")
     }
   }
+}
+
+internal fun FragmentManager.showLibraryDetail(
+  libName: String,
+  @LibType type: Int,
+  regexName: String? = null,
+  isValidLib: Boolean = true,
+  enableLibraryInsight: Boolean = false
+) {
+  val tag = LibDetailDialogFragment::class.java.name
+  if (isDestroyed || isStateSaved || findFragmentByTag(tag) != null) return
+  // Register the dialog before a second tap, without sharing a process-wide flag across hosts.
+  LibDetailDialogFragment.newInstance(libName, type, regexName, isValidLib, enableLibraryInsight).showNow(this, tag)
 }
 
 fun Activity.launchLibReferencePage(

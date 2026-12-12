@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtif
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
+import com.absinthe.libchecker.utils.dex.BoundedDexFile
 import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
 import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.dex.openDexArchive
@@ -34,7 +35,6 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import java.io.File
-import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 class AndroidStatisticEvidenceRepository(
@@ -369,7 +369,7 @@ class AndroidStatisticEvidenceRepository(
               val entry = checkNotNull(zip.getEntry(name))
               // dexlib keeps the underlying byte array alive while visiting classes.
               sharedDexReadBudget.withEntry(entry.size, checkCancellation) {
-                val dexFile = checkNotNull(container.getEntry(name)).dexFile
+                val dexFile = BoundedDexFile(checkNotNull(container.getEntry(name)).dexFile)
                 scanEntry(dexFile) { index, count ->
                   reportProgress(fileIndex, entryIndex, entries.size, index, count)
                 }
@@ -408,18 +408,18 @@ class AndroidStatisticEvidenceRepository(
       method.implementation?.instructions?.forEachIndexed { instructionIndex, instruction ->
         if (instructionIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
         val reference = (instruction as? ReferenceInstruction)?.let {
-          runCatching { it.reference }.onFailure { error ->
-            if (error is CancellationException) throw error
+          runCatching { it.reference }.getOrElseRecoverable {
             onIncomplete()
-          }.getOrNull()
+            null
+          }
         } ?: return@forEachIndexed
         when (reference) {
           is StringReference -> {
-            if (reference.string in query.stringConstants) stringMatches = true
+            if (!stringMatches && reference.string in query.stringConstants) stringMatches = true
           }
 
           is MethodReference -> {
-            if (query.methodReferences.any { expected -> reference.matches(expected) }) methodMatches = true
+            if (!methodMatches && query.methodReferences.any { expected -> reference.matches(expected) }) methodMatches = true
           }
         }
         if (stringMatches && methodMatches) return true

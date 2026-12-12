@@ -9,10 +9,10 @@ import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
-import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSuspendSection
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceConfigUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceIconPackagesUseCase
+import com.absinthe.libchecker.utils.traceSuspendSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -117,7 +117,7 @@ class LibReferenceComputationController(
           ) ?: return@withLock
           currentCoroutineContext().ensureActive()
           publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing()) }
-          val refList = traceReferenceSuspendSection(TRACE_REFERENCE_MAP_RESULT) {
+          val refList = traceSuspendSection(TRACE_REFERENCE_MAP_RESULT) {
             val packages = getLibReferenceIconPackagesUseCase.currentPackages()
             items.mapIndexed { position, item ->
               currentCoroutineContext().ensureActive()
@@ -129,7 +129,7 @@ class LibReferenceComputationController(
             }
           }
           currentCoroutineContext().ensureActive()
-          traceReferenceSuspendSection(TRACE_REFERENCE_SUBMIT_RESULT) {
+          traceSuspendSection(TRACE_REFERENCE_SUBMIT_RESULT) {
             publish(request) { _libReference.value = Result(refList, config) }
           }
         } catch (e: PackageListLoadException) {

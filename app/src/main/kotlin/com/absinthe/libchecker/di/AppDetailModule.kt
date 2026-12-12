@@ -28,6 +28,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailFilterContro
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.LibraryDetailViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.LibraryInsightViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.resource.ResolveAppResourceValueUseCase
@@ -131,5 +132,6 @@ val appDetailModule = module {
       ruleSettings = get()
     )
   }
+  viewModel { LibraryDetailViewModel(get(), get()) }
   viewModel { LibraryInsightViewModel(get(), get()) }
 }

@@ -27,11 +27,11 @@ import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_MATCH
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
 import com.absinthe.libchecker.domain.statistics.reference.traceReferenceComputeTypeName
 import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSection
-import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSuspendSection
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.traceSuspendSection
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -54,7 +54,7 @@ class ComputeLibReferenceUseCase(
     config: ReferenceConfig,
     inventory: List<PackageInfo>?,
     onProgress: (Int) -> Unit
-  ): ReferenceIndex? = traceReferenceSuspendSection(TRACE_REFERENCE_BUILD_INDEX) {
+  ): ReferenceIndex? = traceSuspendSection(TRACE_REFERENCE_BUILD_INDEX) {
     currentCoroutineContext().ensureActive()
     val targets = inventory ?: installedAppRepository.getApplicationList()
     currentCoroutineContext().ensureActive()
@@ -62,7 +62,7 @@ class ComputeLibReferenceUseCase(
     val index = ReferenceIndexBuilder()
     val types = getSelectedLibReferenceTypes(config.options)
     if (targets.isEmpty() || types.isEmpty()) {
-      return@traceReferenceSuspendSection index.build()
+      return@traceSuspendSection index.build()
     }
     val basePackageInfoCache = HashMap<String, PackageInfo>()
     val progressTotal = (targets.size * types.size).coerceAtLeast(1)
@@ -143,11 +143,11 @@ class ComputeLibReferenceUseCase(
     }
 
     for (type in types) {
-      val completed = traceReferenceSuspendSection(traceReferenceComputeTypeName(type)) {
+      val completed = traceSuspendSection(traceReferenceComputeTypeName(type)) {
         computeInternal(type, currentCoroutineContext())
       }
       if (!completed) {
-        return@traceReferenceSuspendSection null
+        return@traceSuspendSection null
       }
     }
 
@@ -159,7 +159,7 @@ class ComputeLibReferenceUseCase(
     index: ReferenceIndex,
     config: MatchConfig,
     onProgress: (Int) -> Unit
-  ): List<LibReferenceItem>? = traceReferenceSuspendSection(TRACE_REFERENCE_MATCH_RULES) {
+  ): List<LibReferenceItem>? = traceSuspendSection(TRACE_REFERENCE_MATCH_RULES) {
     currentCoroutineContext().ensureActive()
     val references = index.snapshotReferences()
     val refList = mutableListOf<LibReferenceItem>()
@@ -176,7 +176,7 @@ class ComputeLibReferenceUseCase(
 
     for (entry in references) {
       if (!currentCoroutineContext().isActive) {
-        return@traceReferenceSuspendSection null
+        return@traceSuspendSection null
       }
 
       val libName = entry.name

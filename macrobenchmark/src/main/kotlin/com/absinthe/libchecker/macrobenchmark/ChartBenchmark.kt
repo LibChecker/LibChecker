@@ -33,7 +33,6 @@ class ChartBenchmark {
       TraceSectionMetric(TRACE_16KB_CHECK_SOURCE),
       TraceSectionMetric(TRACE_16KB_CHECK_BASE_SOURCE),
       TraceSectionMetric(TRACE_16KB_CHECK_SPLIT_SOURCE),
-      TraceSectionMetric(TRACE_16KB_PRECHECK_BASE_APK),
       TraceSectionMetric(TRACE_16KB_SCAN_APK),
       TraceSectionMetric(TRACE_16KB_OPEN_ZIP),
       TraceSectionMetric(TRACE_16KB_MATCH_ZIP_ENTRIES),
@@ -130,7 +129,6 @@ class ChartBenchmark {
     private const val TRACE_16KB_CHECK_SOURCE = "LC 16KB checkSource"
     private const val TRACE_16KB_CHECK_BASE_SOURCE = "LC 16KB checkBaseSource"
     private const val TRACE_16KB_CHECK_SPLIT_SOURCE = "LC 16KB checkSplitSource"
-    private const val TRACE_16KB_PRECHECK_BASE_APK = "LC 16KB precheckBaseApk"
     private const val TRACE_16KB_SCAN_APK = "LC 16KB scanApk"
     private const val TRACE_16KB_OPEN_ZIP = "LC 16KB openZip"
     private const val TRACE_16KB_MATCH_ZIP_ENTRIES = "LC 16KB matchZipEntries"

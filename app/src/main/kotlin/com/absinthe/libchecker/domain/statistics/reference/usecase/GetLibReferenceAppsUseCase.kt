@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.reference.usecase
 
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTIVITY
@@ -20,12 +21,14 @@ import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getPermissionsList
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
 
 class GetLibReferenceAppsUseCase(
@@ -45,25 +48,35 @@ class GetLibReferenceAppsUseCase(
   ): Flow<Result> = flow {
     // Native libraries and action manifests need independent file revisions.
     val answers = if (type == NATIVE || type == ACTION) null else mutableMapOf<String, Membership>()
-    items.conflate().collect { rows ->
+    val latest = AtomicReference<List<LCItem>>()
+    items.onEach(latest::set).conflate().collect { rows ->
       answers?.keys?.retainAll(rows.mapTo(hashSetOf()) { it.packageName })
-      emit(resolve(Request(rows, name, type, showSystemApps), answers))
+      val result = resolve(Request(rows, name, type, showSystemApps), answers)
+      // Finish the scan for cache reuse, but don't publish it over a newer installation.
+      val newer = latest.get()
+      if (rows === newer || rows.targets(showSystemApps).sameInstallations(newer.targets(showSystemApps))) {
+        emit(result)
+      }
     }
   }
 
-  private class Membership(val row: LCItem, val matched: Boolean) {
-    fun appliesTo(item: LCItem) = row.installedTime == item.installedTime && row.lastUpdatedTime == item.lastUpdatedTime &&
-      row.versionCode == item.versionCode && row.isArchived == item.isArchived && row.isSystem == item.isSystem
+  private fun List<LCItem>.targets(showSystemApps: Boolean) = if (showSystemApps) this else filterNot { it.isSystem }
+
+  private fun List<LCItem>.sameInstallations(other: List<LCItem>): Boolean {
+    if (size != other.size) return false
+    val byName = other.associateBy { it.packageName }
+    return all { it.sameInstallation(byName[it.packageName]) }
   }
+
+  private fun LCItem.sameInstallation(item: LCItem?) = item != null && installedTime == item.installedTime && lastUpdatedTime == item.lastUpdatedTime &&
+    versionCode == item.versionCode && isArchived == item.isArchived && isSystem == item.isSystem
+
+  private class Membership(val row: LCItem, val matched: Boolean)
 
   suspend operator fun invoke(request: Request): Result = resolve(request, null)
 
   private suspend fun resolve(request: Request, answers: MutableMap<String, Membership>?): Result {
-    val filteredTargets = if (request.showSystemApps) {
-      request.items
-    } else {
-      request.items.filter { !it.isSystem }
-    }
+    val filteredTargets = request.items.targets(request.showSystemApps)
 
     val coroutineContext = currentCoroutineContext()
     val actionTargets = mutableMapOf<String, ActionTarget>()
@@ -71,7 +84,7 @@ class GetLibReferenceAppsUseCase(
       if (request.type == ACTION) {
         filteredTargets.forEach { item ->
           coroutineContext.ensureActive()
-          resolveActionTarget(item.packageName, request.name)?.let {
+          item.resolveActionTarget(request.name, knownMatch = true)?.let {
             actionTargets[item.packageName] = it
           }
         }
@@ -105,7 +118,7 @@ class GetLibReferenceAppsUseCase(
       SERVICE, ACTIVITY, RECEIVER, PROVIDER, PERMISSION, METADATA -> hasPackageReference(name, type, answers)
 
       ACTION -> {
-        val target = resolveActionTarget(packageName, name)
+        val target = resolveActionTarget(name)
         if (target != null) {
           actionTargets[packageName] = target
           true
@@ -118,9 +131,13 @@ class GetLibReferenceAppsUseCase(
     }
   }
 
+  // PackageManager may already have advanced while Room is still displaying the previous version.
+  private fun LCItem.referenceInfo(flags: Int = 0): PackageInfo? = installedAppRepository.getPackageInfo(packageName, flags)
+    ?.takeIf { it.applicationInfo != null && it.sameInstalledVersion(this) }
+
   private fun LCItem.hasNativeReference(name: String, checkCancelled: () -> Unit): Boolean {
     return runCatching {
-      val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@runCatching false
+      val packageInfo = referenceInfo() ?: return@runCatching false
       val nativeLibNames = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled).map { it.name }
       name in nativeLibNames && ruleCatalog.checkNativeLibValidations(
         AnalysisSource.Installed(packageInfo),
@@ -136,7 +153,7 @@ class GetLibReferenceAppsUseCase(
 
   private fun LCItem.hasPackageReference(name: String, @LibType type: Int, answers: MutableMap<String, Membership>?): Boolean {
     val previous = answers?.get(packageName)
-    if (previous != null && previous.appliesTo(this)) return previous.matched
+    if (previous != null && previous.row.sameInstallation(this)) return previous.matched
     answers?.remove(packageName)
     val flags = when (type) {
       PERMISSION -> PackageManager.GET_PERMISSIONS
@@ -144,13 +161,13 @@ class GetLibReferenceAppsUseCase(
       else -> PackageUtils.getComponentPackageInfoFlag(type)
     }
     return runCatching {
-      val info = installedAppRepository.getPackageInfo(packageName, flags) ?: return@runCatching false
+      val info = referenceInfo(flags) ?: return@runCatching false
       val matched = when (type) {
         PERMISSION -> name in info.getPermissionsList()
         METADATA -> info.applicationInfo?.metaData?.containsKey(name) == true
         else -> name in PackageUtils.getComponentStringList(info, type, false)
       }
-      if (answers != null && info.applicationInfo != null && info.sameInstalledVersion(this)) {
+      if (answers != null) {
         answers[packageName] = Membership(this, matched)
       }
       matched
@@ -160,12 +177,15 @@ class GetLibReferenceAppsUseCase(
     }
   }
 
-  private fun resolveActionTarget(packageName: String, actionName: String): ActionTarget? {
-    val packageInfo = installedAppRepository.getPackageInfo(packageName, PackageManager.GET_META_DATA)
-      ?: return null
-
+  private fun LCItem.resolveActionTarget(actionName: String, knownMatch: Boolean = false): ActionTarget? {
     return runCatching {
-      IntentFilterUtils.parseComponentsFromApk(packageInfo.applicationInfo!!.sourceDir)
+      val info = if (knownMatch) {
+        installedAppRepository.getPackageInfo(packageName, PackageManager.GET_META_DATA)
+      } else {
+        referenceInfo(PackageManager.GET_META_DATA)
+      }
+      val sourceDir = info?.applicationInfo?.sourceDir ?: return null
+      IntentFilterUtils.parseComponentsFromApk(sourceDir)
         .firstOrNull { actionName in it.actions }
         ?.let { ActionTarget(it.className, it.type) }
     }.onFailure {

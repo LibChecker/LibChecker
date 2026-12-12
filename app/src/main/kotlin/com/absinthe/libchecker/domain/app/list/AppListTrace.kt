@@ -22,15 +22,3 @@ internal inline fun <T> traceAppListSection(sectionName: String, block: () -> T)
     Trace.endSection()
   }
 }
-
-internal suspend inline fun <T> traceAppListSuspendSection(
-  sectionName: String,
-  crossinline block: suspend () -> T
-): T {
-  Trace.beginSection(sectionName)
-  return try {
-    block()
-  } finally {
-    Trace.endSection()
-  }
-}

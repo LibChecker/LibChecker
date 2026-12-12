@@ -31,17 +31,21 @@
 - CI core instrumentation uses isolated Android 10 (API 29) and Android 17
   (API 37, 16 KB pages) emulators. Set `API=29` or `API=37`, then run
   `./gradlew ":app:coreApi${API}FossDebugAndroidTest" "-Pandroid.testInstrumentationRunnerArguments.class=$(python3 .github/scripts/core_android_tests.py "$API")"`.
+  In PowerShell, set `$API=29` or `$API=37` and run
+  `python3 .github/scripts/core_android_tests.py "$API" --run` instead. It passes
+  the full class list to `gradlew.bat` without exceeding the command line limit.
+  Append Gradle options such as `--dry-run` after `--run`.
   If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
   exists on disk, retry with `--no-daemon` to refresh SDK discovery.
   Keep the selected suites self-contained. Missing suites and skipped cases fail CI.
   Use generated APK fixtures and exported Room schemas for deterministic inputs.
+  Check for missing or skipped tests with `python3 .github/scripts/core_android_tests.py "$API"
+  "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API"`.
   After the managed suite, run `python3 .github/scripts/database_restore.py --managed "$API"`
   with ANDROID_HOME set. It boots a disposable copy for first launch and real
   in-process database restore, including a subsequent cold read.
   API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.
-  After a mismatch, run `python3 .github/scripts/core_android_tests.py 37
-  app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi37`.
-  Inspect the actual PNG and same-size pixel diff under the report's
+  After a mismatch, inspect the actual PNG and same-size pixel diff under the report's
   `screenshots/` directory before updating a baseline. CI archives these files.
 
 For benchmark scripts and device output permissions, see [macrobenchmark guidance](../macrobenchmark/AGENTS.md).

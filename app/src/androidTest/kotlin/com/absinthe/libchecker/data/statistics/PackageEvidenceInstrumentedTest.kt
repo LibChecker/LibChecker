@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data.statistics
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IZipFile
@@ -18,6 +19,7 @@ import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
@@ -25,11 +27,15 @@ import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -46,7 +52,16 @@ class PackageEvidenceInstrumentedTest {
   )
 
   // Use an existing readable APK as the revision; only the archive reader is substituted.
-  private class DexFixture(count: Int) {
+  private class DexFixture(private val files: List<ByteArray>) {
+    constructor(count: Int) : this(Collections.nCopies(count, dex("Lsample/Found;")))
+
+    companion object {
+      fun dex(descriptor: String) = MemoryDataStore().also {
+        val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
+        DexPool.writeTo(it, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
+      }.data
+    }
+
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     val source = AnalysisSource.Archive(
       PackageInfo().apply {
@@ -54,11 +69,7 @@ class PackageEvidenceInstrumentedTest {
         applicationInfo = ApplicationInfo().apply { sourceDir = context.applicationInfo.sourceDir }
       }
     )
-    private val dex = MemoryDataStore().also {
-      val definition = ImmutableClassDef("Lsample/Found;", 1, "Ljava/lang/Object;", null, null, null, null, null)
-      DexPool.writeTo(it, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
-    }.data
-    private val entries = List(count) { index ->
+    private val entries = files.mapIndexed { index, dex ->
       ZipEntry(if (index == 0) "classes.dex" else "classes${index + 1}.dex").apply { size = dex.size.toLong() }
     }
     var oversized = false
@@ -80,6 +91,7 @@ class PackageEvidenceInstrumentedTest {
 
         override fun getInputStream(entry: ZipEntry) = run {
           inputs++
+          val dex = files[entries.indexOf(entry)]
           if (corrupt && entry === entries.first()) ByteArray(dex.size).inputStream() else dex.inputStream()
         }
 
@@ -144,6 +156,33 @@ class PackageEvidenceInstrumentedTest {
     }
   }
 
+  @Test
+  fun invalidDexStringsKeepEarlierAndLaterHitsAndRetryUnknownResults() {
+    val middle = "Lsample/Middle;"
+    val original = DexFixture.dex(middle)
+    val damaged = original.copyOf()
+    val dex = DexBackedDexFile(null, damaged)
+    val index = dex.stringSection.indexOf(middle)
+    val offset = dex.buffer.readSmallUint(dex.stringSection.getOffset(index))
+    // These ASCII descriptors have a one-byte length. Leave the terminator one byte too far away.
+    damaged[offset] = (middle.length - 1).toByte()
+    val fixture = DexFixture(listOf(DexFixture.dex("Lsample/First;"), damaged, DexFixture.dex("Lsample/Last;")))
+    val first = dexQuery("Lsample/First;")
+    val repaired = dexQuery(middle)
+    val last = dexQuery("Lsample/Last;")
+    val missing = dexQuery("Lsample/Missing;")
+    val queries = setOf(first, repaired, last, missing)
+    assertEquals(mapOf(first to true, last to true), fixture.repository.matchesAll(fixture.source, queries))
+    assertEquals(3, fixture.inputs)
+    original.copyInto(damaged)
+    val complete = mapOf(first to true, repaired to true, last to true, missing to false)
+    assertEquals(complete, fixture.repository.matchesAll(fixture.source, queries))
+    assertEquals(6, fixture.inputs)
+    assertEquals(complete, fixture.repository.matchesAll(fixture.source, queries))
+    assertEquals(2, fixture.opens)
+    assertEquals(2, fixture.closes)
+  }
+
   @Test(timeout = 10_000)
   fun cancellationReleasesTheBorrowedArchiveAndSharedDexBudget() {
     val fixture = DexFixture(2)
@@ -155,16 +194,33 @@ class PackageEvidenceInstrumentedTest {
     }
     assertEquals(1, fixture.inputs)
     assertEquals(1, fixture.closes)
-    var checks = 0
-    sharedDexReadBudget.withEntry(MAX_BUFFERED_DEX_BYTES, { if (++checks > 1) throw AssertionError("Leaked permit") }) {
-      // With all bytes reserved, a second scan must stop before opening an entry.
-      assertThrows(CancellationException::class.java) {
-        fixture.repository.matchesAll(fixture.source, setOf(query), checkCancellation = {
-          if (fixture.opens == 2 && ++checks > 8) throw CancellationException()
-        })
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val reader = FutureTask {
+      sharedDexReadBudget.withEntry(1, {}) {
+        entered.countDown()
+        release.await()
       }
-      assertEquals(1, fixture.inputs)
-      assertEquals(2, fixture.closes)
+    }
+    Thread(reader).start()
+    try {
+      assertTrue(entered.await(5, TimeUnit.SECONDS))
+      // Release the competing reader only once we have waited. The test timeout
+      // catches a leaked permit without assuming how many times the budget polls.
+      sharedDexReadBudget.withEntry(MAX_BUFFERED_DEX_BYTES, release::countDown) {
+        // With all bytes reserved, a second scan must stop before opening an entry.
+        val cancelAt = SystemClock.elapsedRealtime() + 100
+        assertThrows(CancellationException::class.java) {
+          fixture.repository.matchesAll(fixture.source, setOf(query), checkCancellation = {
+            if (fixture.opens == 2 && SystemClock.elapsedRealtime() >= cancelAt) throw CancellationException()
+          })
+        }
+        assertEquals(1, fixture.inputs)
+        assertEquals(2, fixture.closes)
+      }
+    } finally {
+      release.countDown()
+      reader.get(5, TimeUnit.SECONDS)
     }
     assertEquals(true, fixture.repository.matchesAll(fixture.source, setOf(query))[query])
     assertEquals(3, fixture.opens)
