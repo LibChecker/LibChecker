@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.export
 
+import com.absinthe.libchecker.utils.processInOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -13,7 +14,7 @@ class OrderedExportTest {
     val started = mutableListOf<Int>()
     val written = mutableListOf<Int>()
     withTimeout(5000) {
-      LcAppsExporter.processInOrder(listOf(1, 2, 3, 4), 2, { _, value ->
+      processInOrder(listOf(1, 2, 3, 4), 2, { _, value ->
         started.add(value)
         if (value == 1) secondReady.await()
         if (value == 2) secondReady.complete(Unit)
@@ -27,12 +28,33 @@ class OrderedExportTest {
   }
 
   @Test
+  fun slowConsumerBoundsSubmittedWorkEvenForLargeInputs() = runBlocking {
+    for (limit in listOf(1, 2, 4, 8)) {
+      var consumed = 0
+      var peak = 0
+      val input = object : AbstractList<Int>() {
+        override val size = 1000
+
+        override fun get(index: Int): Int {
+          peak = maxOf(peak, index + 1 - consumed)
+          return index
+        }
+      }
+      processInOrder(input, limit, { _, value -> value }) { value ->
+        assertEquals(consumed++, value)
+      }
+      assertEquals(1000, consumed)
+      assertEquals(limit, peak)
+    }
+  }
+
+  @Test
   fun writerFailureCancelsPendingWork() = runBlocking {
     val started = CompletableDeferred<Unit>()
     val stopped = CompletableDeferred<Unit>()
     val failure = runCatching {
       withTimeout(5000) {
-        LcAppsExporter.processInOrder(listOf(1, 2), 2, { _, value ->
+        processInOrder(listOf(1, 2), 2, { _, value ->
           if (value == 1) {
             started.await()
           } else {

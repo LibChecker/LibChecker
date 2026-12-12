@@ -44,7 +44,7 @@ class ComputeSnapshotContributionsUseCaseTest {
         SnapshotUpdatedApp("pkg$idx", "App $idx", time)
       }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
     }
-    override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long) = null
+    override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?) = null
     override suspend fun getComparisonKeys(timestamp: Long) = emptyMap<String, SnapshotComparisonKey>()
     override suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int) = emptyList<SnapshotItem>()
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
@@ -67,7 +67,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun recoverSelection(selection: SnapshotSelection) {}
     override suspend fun publish(selection: SnapshotSelection, write: suspend () -> Long?) = error("Unused")
     override suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean = false
-    override suspend fun deleteDuplicateSnapshotItems() {}
+    override suspend fun deleteDuplicateSnapshotItems(timestamps: Set<Long>) {}
     override suspend fun deleteSnapshotDiff(packageName: String) {}
     override suspend fun deleteAllSnapshotDiffItems() {}
   }

@@ -114,7 +114,14 @@ class InstalledSnapshotEquivalenceInstrumentedTest {
     assertEquals(1, retry.pending.size)
     assertFalse(retry.rows.single().activitiesIncomplete)
     assertEquals(retry.rows, compare(1, plan, emptyList(), retry.pending) {}?.rows)
+    val exact = compare.prepare(emptyMap(), emptyList(), onlyPackage = info.packageName)
+    val hit = checkNotNull(compare(1, exact, emptyList(), retry.pending) {})
+    assertEquals(retry.rows, hit.rows)
     assertEquals(2, reads)
+    val miss = checkNotNull(compare(1, exact, emptyList(), emptyList()) {})
+    assertEquals(3, reads)
+    assertEquals(hit.rows, miss.rows)
+    assertTrue(miss.pending.isEmpty())
   }
 
   @Test

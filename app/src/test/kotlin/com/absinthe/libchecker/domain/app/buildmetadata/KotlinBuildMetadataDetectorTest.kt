@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.ServiceInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
 import com.android.tools.smali.dexlib2.AnnotationVisibility
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableAnnotation
@@ -198,7 +199,7 @@ class KotlinBuildMetadataDetectorTest {
       assertEquals(1, failures)
     }
     val previousOpens = opened
-    entry.size = MAX_BUILD_METADATA_DEX_BYTES + 1
+    entry.size = MAX_BUFFERED_DEX_BYTES + 1
     var failures = 0
     KotlinBuildMetadataDetector.detect(apk, zip, onReadFailure = { failures++ })
     assertEquals(1, failures)

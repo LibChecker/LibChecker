@@ -74,6 +74,30 @@ class BuildDetailedKotlinChartDataUseCaseTest {
     assertEquals(listOf(25, 50, 75, 100), progress)
   }
 
+  @Test
+  fun preclassifiedRowsAndUnresolvedVersionsKeepTheirRelativeOrder() = runBlocking {
+    val calls = AtomicInteger()
+    val chart = BuildDetailedKotlinChartDataUseCase(object : KotlinVersionRepository {
+      override suspend fun getVersion(packageName: String): String? {
+        calls.incrementAndGet()
+        return null
+      }
+    })
+    val rows = List(1000) { index ->
+      when (index % 4) {
+        0 -> item("app$index")
+        1 -> item("app$index", kotlin = false)
+        else -> item("app$index").copy(features = -1)
+      }
+    }
+    val progress = mutableListOf<Int>()
+    val groups = chart(rows, true) { progress += it }
+    assertEquals(250, calls.get())
+    assertEquals(rows.filterIndexed { i, _ -> i % 4 != 1 }, groups.single { it.version == null }.items)
+    assertEquals(rows.filterIndexed { i, _ -> i % 4 == 1 }, groups.single { it.version == "" }.items)
+    assertEquals((75..100).toList(), progress)
+  }
+
   private fun item(name: String, kotlin: Boolean = true, system: Boolean = false) = LCItem(
     packageName = name,
     label = name,

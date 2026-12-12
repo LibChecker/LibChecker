@@ -38,6 +38,15 @@ internal const val SNAPSHOT_TIMESTAMP_PAGE_QUERY = """
   FROM timestamp_table t ORDER BY t.timestamp DESC LIMIT :limit OFFSET :offset
 """
 
+// Imported rows receive fresh IDs. Keep the pre-existing row when identity fields match.
+internal const val SNAPSHOT_ARCHIVE_DEDUP_QUERY = """
+  DELETE FROM snapshot_table
+  WHERE timeStamp IN (:timestamps) AND id NOT IN (
+    SELECT MIN(id) FROM snapshot_table WHERE timeStamp IN (:timestamps)
+    GROUP BY timeStamp, packageName, versionCode, isArchived, lastUpdatedTime, packageSize
+  )
+"""
+
 @Dao
 interface LCDao {
   @Transaction
@@ -282,8 +291,8 @@ interface LCDao {
   suspend fun delete(item: SnapshotItem)
 
   @Transaction
-  @Query("DELETE FROM snapshot_table WHERE id NOT IN (SELECT id FROM snapshot_table GROUP BY packageName, timeStamp, versionCode, isArchived, lastUpdatedTime, packageSize)")
-  suspend fun deleteDuplicateSnapshotItems()
+  @Query(SNAPSHOT_ARCHIVE_DEDUP_QUERY)
+  suspend fun deleteDuplicateSnapshotItems(timestamps: List<Long>)
 
   @Transaction
   @Query("DELETE FROM snapshot_table")

@@ -4,15 +4,9 @@ import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.featureEvidence
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
+import com.absinthe.libchecker.utils.processInOrder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class BuildDetailedKotlinChartDataUseCase(
@@ -24,31 +18,33 @@ class BuildDetailedKotlinChartDataUseCase(
     onProgress: suspend (Int) -> Unit
   ): List<KotlinVersionChartGroup> = withContext(Dispatchers.IO) {
     val targets = items.filter { showSystemApps || !it.isSystem }
-    val scanSlots = Semaphore(2)
-    val progressMutex = Mutex()
-    var completed = 0
-    var lastProgress = -1
-    val versions = targets.map { item ->
-      async {
-        scanSlots.withPermit {
-          currentCoroutineContext().ensureActive()
-          val version = when (item.features.featureEvidence(Features.KOTLIN_USED)) {
-            true -> kotlinVersionRepository.getVersion(item.packageName)
-            false -> UNUSED
-            null -> null
-          }
-          progressMutex.withLock {
-            completed++
-            val progress = completed * 100 / targets.size
-            if (progress != lastProgress) {
-              lastProgress = progress
-              onProgress(progress)
-            }
-          }
-          version
-        }
+    val versions = arrayOfNulls<String>(targets.size)
+    val scans = mutableListOf<Int>()
+    targets.forEachIndexed { index, item ->
+      ensureActive()
+      when (item.features.featureEvidence(Features.KOTLIN_USED)) {
+        true -> scans.add(index)
+        false -> versions[index] = UNUSED
+        null -> Unit
       }
-    }.awaitAll()
+    }
+    var completed = targets.size - scans.size
+    var lastProgress = -1
+    suspend fun reportProgress() {
+      val progress = completed * 100 / targets.size
+      if (progress != lastProgress) {
+        lastProgress = progress
+        onProgress(progress)
+      }
+    }
+    if (completed > 0) reportProgress()
+    processInOrder(scans, 2, { _, index ->
+      index to kotlinVersionRepository.getVersion(targets[index].packageName)
+    }) { (index, version) ->
+      versions[index] = version
+      completed++
+      reportProgress()
+    }
     val groups = linkedMapOf<String?, MutableList<LCItem>>()
     targets.forEachIndexed { index, item ->
       groups.getOrPut(versions[index]) { mutableListOf() }.add(item)

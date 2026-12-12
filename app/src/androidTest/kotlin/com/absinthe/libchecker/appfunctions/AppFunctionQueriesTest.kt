@@ -24,6 +24,7 @@ import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
@@ -47,6 +48,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSect
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import java.lang.reflect.Proxy
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.function.Consumer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,7 +80,8 @@ class AppFunctionQueriesTest {
   private var disappearOnRead: Long? = null
   private var keepTimestamp = false
   private var cancelComparison = false
-  private var liveRead: SnapshotRead? = null
+  private var liveRows: Map<String, SnapshotRead>? = null
+  private val scanned = ConcurrentLinkedQueue<String>()
 
   private val packages = listOf(
     packageInfo("test.z", "Other"),
@@ -99,8 +102,7 @@ class AppFunctionQueriesTest {
         "getApplicationRevision" -> revision
 
         "getApplicationMap" -> {
-          val row = checkNotNull(liveRead).item
-          mapOf(row.packageName to packageInfo(row.packageName, row.label))
+          checkNotNull(liveRows).mapValues { (name, read) -> packageInfo(name, read.item.label) }
         }
 
         "getApplicationList" -> {
@@ -173,10 +175,10 @@ class AppFunctionQueriesTest {
         }
       }
 
-      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long): SnapshotComparisonLists? {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists? {
         beforeRead(oldTimestamp)
         beforeRead(newTimestamp)
-        return local.getComparisonCandidates(oldTimestamp, newTimestamp)
+        return local.getComparisonCandidates(oldTimestamp, newTimestamp, onlyPackage)
       }
 
       override suspend fun getComparisonKeys(timestamp: Long) = run {
@@ -191,7 +193,11 @@ class AppFunctionQueriesTest {
       CompareSnapshotWithInstalledAppsUseCase(
         context.packageManager,
         installed,
-        fake<SnapshotItemFactory> { _, _ -> checkNotNull(liveRead) { "Current comparison should stop at the missing baseline" } },
+        fake<SnapshotItemFactory> { _, args ->
+          val name = (args[1] as PackageInfo).packageName
+          scanned.add(name)
+          checkNotNull(liveRows).getValue(name)
+        },
         compareItems,
         ProtoSnapshotArchiveCodec()
       ) { byteArrayOf() }
@@ -456,14 +462,69 @@ class AppFunctionQueriesTest {
   @Test
   fun incompleteActivitiesAreReportedWithoutInventingChanges() = runBlocking {
     val row = snapshot(1L)
-    liveRead = SnapshotRead(row, activitiesComplete = false)
+    liveRows = mapOf(row.packageName to SnapshotRead(row, activitiesComplete = false))
     val uncertain = service.compareSnapshot(1L, packageName = row.packageName).changes.single()
     assertTrue(uncertain.activitiesIncomplete)
     assertEquals(0, uncertain.added + uncertain.removed + uncertain.changed + uncertain.moved)
     assertEquals(0, uncertain.detailCount)
     assertTrue(uncertain.details.isEmpty())
-    liveRead = SnapshotRead(row)
+    liveRows = mapOf(row.packageName to SnapshotRead(row))
     assertEquals(0, service.compareSnapshot(1L, packageName = row.packageName).total)
+  }
+
+  @Test
+  fun exactLiveComparisonScansOneCandidateAndDoesNotPruneUnrelatedCache() = runBlocking {
+    val dao = database.lcDao()
+    val snapshot = snapshot(1L)
+    val target = "added.0100"
+    liveRows = (0 until 1000).associate { index ->
+      val name = "added." + index.toString().padStart(4, '0')
+      name to SnapshotRead(snapshot.copy(packageName = name))
+    }
+    val overview = service.compareSnapshot(1L, offset = 100, limit = 1)
+    assertEquals(1001, overview.total)
+    val fullReads = scanned.size
+    assertEquals(1000, fullReads)
+    scanned.clear()
+    val unrelated = SnapshotDiffStoringItem("unrelated", 1L, false, "{}")
+    dao.insertSnapshotDiffs(listOf(unrelated))
+    val exact = service.compareSnapshot(1L, packageName = target)
+    assertEquals(1, exact.total)
+    assertEquals(overview.changes.single().packageName, exact.changes.single().packageName)
+    assertEquals("added", exact.changes.single().change)
+    assertEquals(listOf(target), scanned.toList())
+    assertEquals(unrelated, dao.getSnapshotDiff(unrelated.packageName))
+    assertEquals("removed", service.compareSnapshot(1L, packageName = snapshot.packageName).changes.single().change)
+    assertEquals(0, service.compareSnapshot(1L, packageName = "absent").total)
+    assertEquals(listOf(target), scanned.toList())
+    InstrumentationRegistry.getInstrumentation().sendStatus(
+      0,
+      Bundle().apply { putString("stream", "Snapshot factory calls: overview=$fullReads exact=${scanned.size}\n") }
+    )
+  }
+
+  @Test
+  fun exactHistoricalComparisonPreservesPairingAndMissingPackageSemantics() = runBlocking {
+    val dao = database.lcDao()
+    for (i in 1..8) {
+      val before = snapshot(1).copy(packageName = "pair.$i")
+      dao.insert(before)
+      dao.insert(before.copy(timeStamp = 2, versionCode = 2, versionName = "2"))
+    }
+    val all = service.compareSnapshot(1L, 2L)
+    assertEquals(8, all.total)
+    val exact = service.compareSnapshot(1L, 2L, "pair.3")
+    assertEquals(1, exact.total)
+    assertEquals(all.changes.single { it.packageName == "pair.3" }.newVersion, exact.changes.single().newVersion)
+    val rows = checkNotNull(LocalSnapshotRepository(dao).getComparisonCandidates(1, 2, "pair.3"))
+    assertEquals("pair.3", rows.left.single().packageName)
+    assertEquals("pair.3", rows.right.single().packageName)
+    for (key in listOf("missing", "test.app")) {
+      assertEquals(0, service.compareSnapshot(1L, 2L, key).total)
+    }
+    val skipped = service.compareSnapshot(1L, 2L, "pair.3", offset = 1)
+    assertEquals(1, skipped.total)
+    assertTrue(skipped.changes.isEmpty())
   }
 
   @Test

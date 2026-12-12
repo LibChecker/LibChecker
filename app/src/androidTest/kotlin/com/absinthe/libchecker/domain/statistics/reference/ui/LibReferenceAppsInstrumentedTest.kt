@@ -1,6 +1,10 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.ProviderInfo
 import androidx.lifecycle.ViewModelStore
 import androidx.room3.Room
 import androidx.test.core.app.ActivityScenario
@@ -12,19 +16,30 @@ import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
+import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
+import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.Query
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.State
+import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
+import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.androidx.viewmodel.ext.android.getViewModel
@@ -34,6 +49,216 @@ import org.koin.core.context.GlobalContext
 class LibReferenceAppsInstrumentedTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
   private val context = instrumentation.targetContext
+
+  @Suppress("DEPRECATION")
+  private fun LCItem.info(matched: Boolean) = PackageInfo().also { info ->
+    info.packageName = packageName
+    info.versionCode = versionCode.toInt()
+    info.firstInstallTime = installedTime
+    info.lastUpdateTime = lastUpdatedTime
+    info.applicationInfo = ApplicationInfo().also { it.packageName = packageName }
+    info.providers = if (matched) arrayOf(ProviderInfo().apply { name = "sample.Provider" }) else emptyArray()
+  }
+
+  private suspend fun ViewModelStore.liveModel(
+    items: MutableStateFlow<List<LCItem>>,
+    packages: InstalledAppRepository,
+    showSystem: MutableStateFlow<Boolean>
+  ): LibReferenceAppsViewModel = withContext(Dispatchers.Main) {
+    val koin = GlobalContext.get()
+    val repo = object : AppListRepository by koin.get<AppListRepository>() {
+      override val items = items
+    }
+    val settings = object : LibReferenceSettingsRepository by koin.get<LibReferenceSettingsRepository>() {
+      override val showSystemAppsValues = showSystem
+      override val showSystemApps get() = showSystem.value
+    }
+    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(packages), packages)
+    LibReferenceAppsViewModel(repo, GetLibReferenceAppsUseCase(packages, koin.get()), builder, settings, koin.get()).also { put("apps", it) }
+  }
+
+  @Test
+  fun liveMembershipSurvivesFeatureBatchesButNotReopeningTheSameReference() = runBlocking {
+    val koin = GlobalContext.get()
+    val items = MutableStateFlow(List(1000) { LCItem("ref.$it", "App", "1", 1, 1, 1, false, 0, -1, 35, 0) })
+    val reads = AtomicInteger()
+    val started = CompletableDeferred<Unit>()
+    val resume = CountDownLatch(1)
+    val packages = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override val applicationRevision = MutableStateFlow(0L)
+
+      override fun getApplicationMap(forceUpdate: Boolean) = items.value.filterIndexed { index, _ -> index % 32 == 0 }
+        .associate { it.packageName to it.info(true) }
+
+      override fun getApexPackageNames() = emptySet<String>()
+
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+        assertEquals(PackageManager.GET_PROVIDERS, flags)
+        if (reads.incrementAndGet() == 1020) {
+          started.complete(Unit)
+          assertTrue(resume.await(10, TimeUnit.SECONDS))
+        }
+        val index = packageName.substringAfter('.').toInt()
+        return items.value[index].info(index % 32 == 0)
+      }
+    }
+    val store = ViewModelStore()
+    try {
+      withTimeout(30_000) {
+        val model = store.liveModel(items, packages, MutableStateFlow(true))
+        val query = Query("sample.Provider", PROVIDER, null, null)
+        val fullReads = AtomicInteger()
+        val uncached = GetLibReferenceAppsUseCase(
+          object : InstalledAppRepository by packages {
+            override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+              fullReads.incrementAndGet()
+              val index = packageName.substringAfter('.').toInt()
+              return items.value[index].info(index % 32 == 0)
+            }
+          },
+          koin.get()
+        )
+        suspend fun fullScan() = uncached(GetLibReferenceAppsUseCase.Request(items.value, query.name, query.type, true)).items
+        val ready = model.uiState.filterIsInstance<State.Ready>()
+        model.open(query)
+        val initial = ready.first().apps.items
+        assertEquals(32, initial.size)
+        assertEquals(fullScan(), initial)
+        assertEquals(1000, reads.get())
+        for (start in items.value.indices step 32) {
+          items.value = items.value.mapIndexed { index, item ->
+            if (index in start until start + 32) item.copy(features = 1) else item
+          }
+          val result = ready.first { it.apps.items[start / 32].features == 1 }
+          assertEquals(fullScan(), result.apps.items)
+          assertEquals(1000, reads.get())
+        }
+        assertEquals(33_000, fullReads.get())
+        instrumentation.sendStatus(
+          0,
+          android.os.Bundle().apply {
+            putString("stream", "Reference lookups: uncached=${fullReads.get()} incremental=${reads.get()}\n")
+          }
+        )
+        val reopened = Query(query.name, query.type, query.label, null)
+        model.open(reopened)
+        started.await()
+        // A feature update arriving in the middle of the new scan must not cancel it.
+        items.value = items.value.map { it.copy(features = 2) }
+        resume.countDown()
+        ready.first { it.query === reopened && it.apps.items.all { item -> item.features == 2 } }
+        assertEquals(2000, reads.get())
+      }
+    } finally {
+      resume.countDown()
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun liveMembershipRetriesFailedReadsAndInvalidatesOnInstallationAndFilterChanges() = runBlocking {
+    val koin = GlobalContext.get()
+    val app = LCItem("ref.app", "App", "1", 1, 1, 1, false, 0, -1, 35, 0)
+    val system = app.copy(packageName = "ref.system", isSystem = true)
+    val items = MutableStateFlow(listOf(app, system))
+    val showSystem = MutableStateFlow(true)
+    val reads = AtomicInteger()
+    val packages = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override val applicationRevision = MutableStateFlow(0L)
+
+      override fun getApplicationMap(forceUpdate: Boolean) = items.value.associate { it.packageName to it.info(true) }
+
+      override fun getApexPackageNames() = emptySet<String>()
+
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo? {
+        val read = reads.incrementAndGet()
+        if (read == 1) return null
+        if (read == 3) throw IllegalStateException("Package manager unavailable")
+        val item = items.value.single { it.packageName == packageName }
+        return item.info(applicationRevision.value == 0L && item.installedTime == 1L)
+      }
+    }
+    withTimeout(10_000) {
+      val store = ViewModelStore()
+      val model = store.liveModel(items, packages, showSystem)
+      val results = model.uiState.filterIsInstance<State.Ready>().produceIn(this)
+      try {
+        model.open(Query("sample.Provider", PROVIDER, null, null))
+        assertEquals(listOf(system), results.receive().apps.items)
+        items.value = listOf(app.copy(features = 1), system)
+        assertEquals(listOf(system), results.receive().apps.items)
+        items.value = listOf(app.copy(features = 2), system)
+        assertEquals(items.value, results.receive().apps.items)
+        assertEquals(4, reads.get())
+        items.value = listOf(app.copy(installedTime = 2), system)
+        assertEquals(listOf(system), results.receive().apps.items)
+        assertEquals(5, reads.get())
+        packages.applicationRevision.value++
+        assertTrue(results.receive().apps.items.isEmpty())
+        assertEquals(7, reads.get())
+        showSystem.value = false
+        assertTrue(results.receive().apps.items.isEmpty())
+        assertEquals(8, reads.get())
+      } finally {
+        results.cancel()
+        withContext(Dispatchers.Main) { store.clear() }
+      }
+    }
+  }
+
+  @Test
+  fun changingInstallationOrSystemFilterWhileBuildingRowsDiscardsOldResults() = runBlocking {
+    for (changeFilter in listOf(false, true)) {
+      val app = LCItem("ref.app", "App", "1", 1, 1, 1, false, 0, -1, 35, 0)
+      val system = app.copy(packageName = "ref.system", isSystem = true)
+      val items = MutableStateFlow(listOf(app, system))
+      val showSystem = MutableStateFlow(true)
+      val building = CompletableDeferred<Unit>()
+      val resume = CountDownLatch(1)
+      val rescanning = CompletableDeferred<Unit>()
+      val finishScan = CountDownLatch(1)
+      val reads = AtomicInteger()
+      val packages = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+        override val applicationRevision = MutableStateFlow(0L)
+
+        override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> {
+          if (building.complete(Unit)) assertTrue(resume.await(10, TimeUnit.SECONDS))
+          return items.value.associate { it.packageName to it.info(true) }
+        }
+
+        override fun getApexPackageNames() = emptySet<String>()
+
+        override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+          if (reads.incrementAndGet() == 3) {
+            rescanning.complete(Unit)
+            assertTrue(finishScan.await(10, TimeUnit.SECONDS))
+          }
+          val item = items.value.single { it.packageName == packageName }
+          return item.info(!item.isSystem || applicationRevision.value == 0L)
+        }
+      }
+      val store = ViewModelStore()
+      try {
+        withTimeout(15_000) {
+          val model = store.liveModel(items, packages, showSystem)
+          model.open(Query("sample.Provider", PROVIDER, null, null))
+          building.await()
+          if (changeFilter) showSystem.value = false else packages.applicationRevision.value++
+          resume.countDown()
+          rescanning.await()
+          withContext(Dispatchers.Main) { assertTrue(model.uiState.value is State.Loading) }
+          finishScan.countDown()
+          val result = model.uiState.filterIsInstance<State.Ready>().first()
+          assertEquals(listOf(app), result.apps.items)
+          assertEquals(setOf(app.packageName), result.rows.itemViewStates.keys)
+        }
+      } finally {
+        resume.countDown()
+        finishScan.countDown()
+        withContext(Dispatchers.Main) { store.clear() }
+      }
+    }
+  }
 
   @Test
   fun replacingLiveQueryWithPackageListReleasesBothSubscriptionsAndKeepsProviderTarget() = runBlocking {

@@ -33,11 +33,13 @@ class CompareSnapshotDiffsUseCase(
     previousTimestamp: Long,
     currentTimestamp: Long? = null,
     shouldClearDiff: Boolean = false,
+    onlyPackage: String? = null,
     onProgress: (Int) -> Unit
   ): List<SnapshotDiffItem>? {
+    require(!shouldClearDiff || onlyPackage == null) { "A single-package query cannot reset the shared cache" }
     if (shouldClearDiff) SnapshotDiffCache.invalidateLive { snapshotRepository.deleteAllSnapshotDiffItems() }
     if (currentTimestamp != null) {
-      return compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp)
+      return compareTrackedSnapshotLists.byTimestamp(previousTimestamp, currentTimestamp, onlyPackage)
     }
 
     var reader: Long? = null
@@ -47,11 +49,12 @@ class CompareSnapshotDiffsUseCase(
         val previous = snapshotRepository.getComparisonKeys(previousTimestamp)
         if (previous.isEmpty() || previousTimestamp == 0L) return@exclusive null
         // Retrying a stale inventory or configuration must not overtake a newer reader.
-        if (reader == null) reader = ++latestReader
+        // Exact queries may reuse the cache, but never supersede a full reader or prune its entries.
+        if (onlyPackage == null && reader == null) reader = ++latestReader
         Inputs(SnapshotDiffCache.liveRevision, previous, snapshotRepository.getTrackItems())
       } ?: return emptyList()
 
-      val plan = compareSnapshotWithInstalledApps.prepare(inputs.previous, inputs.tracked)
+      val plan = compareSnapshotWithInstalledApps.prepare(inputs.previous, inputs.tracked, onlyPackage)
       val details = SnapshotDiffCache.exclusive {
         // A restore can replace even the same timestamp and row IDs during enumeration.
         if (inputs.revision != SnapshotDiffCache.liveRevision) return@exclusive null

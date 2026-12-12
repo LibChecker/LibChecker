@@ -57,6 +57,7 @@ class SnapshotArchiveUseCase(
       if (batch.isNotEmpty()) stage.append(batch)
       // Surface provider close errors before invalidating the local baseline or publishing rows.
       stream.close()
+      require(counts.isNotEmpty()) { "Empty snapshot archive" }
       publish(stage, counts)
       RestoreResult(counts)
     }
@@ -66,7 +67,7 @@ class SnapshotArchiveUseCase(
     baseline.restore {
       repository.publish(selection) {
         stage.publish(RESTORE_BATCH_SIZE, repository::insertSnapshots)
-        repository.deleteDuplicateSnapshotItems()
+        repository.deleteDuplicateSnapshotItems(counts.keys)
         for (timestamp in counts.keys) {
           val existing = repository.getTimeStamp(timestamp)
           repository.insertTimeStamp(TimeStampItem(timestamp, null, existing?.systemProps))
