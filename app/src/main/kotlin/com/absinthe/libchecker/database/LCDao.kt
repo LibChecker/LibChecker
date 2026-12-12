@@ -7,6 +7,8 @@ import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.RawQuery
+import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
 import androidx.room3.Update
 import androidx.room3.Upsert
@@ -71,6 +73,10 @@ interface LCDao {
 
   @Query("SELECT COUNT(*) FROM timestamp_table")
   suspend fun getTimestampCount(): Int
+
+  // Unlike containsSnapshotTimestamp this checks published nodes only, not orphan package rows.
+  @Query("SELECT EXISTS(SELECT 1 FROM timestamp_table WHERE timestamp = :timestamp)")
+  suspend fun hasTimestamp(timestamp: Long): Boolean
 
   @Query(SNAPSHOT_TIMESTAMP_PAGE_QUERY)
   suspend fun getTimestampPage(offset: Int, limit: Int): List<SnapshotTimestampCount>
@@ -283,8 +289,8 @@ interface LCDao {
   @Query("SELECT lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp")
   suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long>
 
-  @Query("SELECT packageName, label, lastUpdatedTime FROM snapshot_table WHERE timeStamp = :timestamp AND lastUpdatedTime BETWEEN :fromInclusive AND :toInclusive")
-  suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp>
+  @RawQuery
+  suspend fun getSnapshotUpdatedApps(query: RoomRawQuery): List<SnapshotUpdatedApp>
 
   @Upsert
   suspend fun insert(item: SnapshotItem)

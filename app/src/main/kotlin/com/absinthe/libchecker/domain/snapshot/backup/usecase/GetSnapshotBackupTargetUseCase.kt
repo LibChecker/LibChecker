@@ -12,7 +12,7 @@ class GetSnapshotBackupTargetUseCase(
 ) {
 
   suspend operator fun invoke(): SnapshotBackupTarget {
-    if (snapshotRepository.getTimeStamps().isEmpty()) {
+    if (snapshotRepository.timestampCount() == 0) {
       return SnapshotBackupTarget.Empty
     }
 

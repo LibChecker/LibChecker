@@ -21,8 +21,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.backup.presentation.SnapshotBackupViewModel
+import com.absinthe.libchecker.domain.snapshot.backup.presentation.SnapshotBackupViewModel.BackupState
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePlan
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.buildSnapshotBackupFileName
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
@@ -42,6 +44,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   private val viewModel: SnapshotBackupViewModel by viewModel()
   private var displayedConfirmation: SnapshotBackupViewModel.RestoreConfirmation? = null
   private var confirmationDialog: AlertDialog? = null
+  private var backupChoice: AlertDialog? = null
   private var loadingDialog: AlertDialog? = null
   private val pickedUris = mutableSetOf<Uri>()
   private val pendingRestoreUris = ArrayDeque<Uri>()
@@ -49,12 +52,12 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
 
   private val backupResultLauncher =
     registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-      uri?.let(viewModel::backup)
+      if (uri == null) viewModel.cancelBackupRequest(BackupState.Picking) else viewModel.backup(uri)
     }
 
   private val databaseBackupResultLauncher =
     registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri ->
-      uri?.let(viewModel::createDatabaseBackup)
+      if (uri == null) viewModel.cancelBackupRequest(BackupState.Picking) else viewModel.createDatabaseBackup(uri)
     }
 
   private val restoreResultLauncher =
@@ -147,13 +150,13 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   }
 
   private fun consumePendingRestoreUri() {
-    if (viewModel.uiState.value.backup != SnapshotBackupViewModel.BackupState.Idle) return
+    if (!viewModel.uiState.value.idle) return
     val uri = takeNextPendingSnapshotRestoreRequest(
       pendingRestoreUris = pendingRestoreUris,
       activeRestoreUri = activeRestoreUri
     ) ?: return
     activeRestoreUri = uri
-    root.post { restoreBackup(uri) }
+    viewModel.restoreBackup(uri, fromPicker = pickedUris.remove(uri))
   }
 
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -167,6 +170,15 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
 
   private fun renderOperation(state: SnapshotBackupViewModel.UiState) {
     if (state.loading) showLoadingDialog() else dismissLoadingDialog()
+    if (state.backup == BackupState.Choosing) {
+      if (backupChoice == null) showBackupChoice()
+    } else {
+      backupChoice?.dismiss()
+      backupChoice = null
+    }
+    if (state.backup is BackupState.CreateArchive) {
+      launchBackupPicker(state.backup, state.backup.fileName)
+    }
     if (displayedConfirmation !== state.confirmation) {
       confirmationDialog?.dismiss()
       confirmationDialog = null
@@ -183,20 +195,37 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
           .show()
       }
     }
-    (state.backup as? SnapshotBackupViewModel.BackupState.Completed)?.let { completed ->
+    (state.backup as? BackupState.Completed)?.let { completed ->
       viewModel.consumeBackupResult(completed)
       showBackupResult(completed.result)
-      consumePendingRestoreUri()
     }
     (state.restore as? SnapshotBackupViewModel.RestoreState.Completed)?.let { completed ->
       activeRestoreUri = null
       viewModel.consumeRestoreResult(completed)
       showRestoreResult(completed.result)
-      consumePendingRestoreUri()
     }
+    if (state.idle) consumePendingRestoreUri()
+  }
+
+  private fun showBackupChoice() {
+    fun cancel() = viewModel.cancelBackupRequest(BackupState.Choosing)
+    backupChoice = BaseAlertDialogBuilder(requireContext())
+      .setTitle(R.string.album_backup)
+      .setMessage(R.string.album_backup_scope_message)
+      .setPositiveButton(R.string.album_backup_scope_database) { _, _ ->
+        launchBackupPicker(BackupState.Choosing, buildSnapshotBackupFileName("sqlite3"), database = true)
+      }
+      .setNeutralButton(R.string.album_backup_scope_archive) { _, _ ->
+        launchBackupPicker(BackupState.Choosing, buildSnapshotBackupFileName("lcss"))
+      }
+      .setNegativeButton(android.R.string.cancel) { _, _ -> cancel() }
+      .setOnCancelListener { cancel() }
+      .show()
   }
 
   override fun onDestroyView() {
+    backupChoice?.dismiss()
+    backupChoice = null
     confirmationDialog?.dismiss()
     confirmationDialog = null
     displayedConfirmation = null
@@ -206,38 +235,26 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   }
 
   private fun requestBackup() {
-    if (viewModel.uiState.value.let { it.backup != SnapshotBackupViewModel.BackupState.Idle || it.restore != SnapshotBackupViewModel.RestoreState.Idle }) return
-    viewLifecycleOwner.lifecycleScope.launch {
-      when (
-        val action = viewModel.onLocalBackupRequested(
-          Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED
-        )
-      ) {
-        is SnapshotBackupViewModel.LocalBackupAction.CreateArchive ->
-          launchArchiveBackup(action.fileName)
-
-        is SnapshotBackupViewModel.LocalBackupAction.CreateDatabase ->
-          databaseBackupResultLauncher.launchDocument(requireContext(), action.fileName)
-
-        SnapshotBackupViewModel.LocalBackupAction.StorageUnavailable ->
-          context?.showToast("External storage is not writable")
-
-        SnapshotBackupViewModel.LocalBackupAction.NoSnapshot ->
-          context?.showToast(R.string.snapshot_no_snapshot)
-      }
+    if (Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
+      viewModel.onLocalBackupRequested()
+    } else {
+      context?.showToast("External storage is not writable")
     }
   }
 
-  private fun launchArchiveBackup(fileName: String) {
-    runCatching {
-      backupResultLauncher.launchDocument(requireContext(), fileName)
-    }.onFailure {
+  private fun launchBackupPicker(expected: BackupState, fileName: String, database: Boolean = false) {
+    if (!viewModel.beginBackupPicker(expected)) return
+    val launcher = if (database) databaseBackupResultLauncher else backupResultLauncher
+    val launched = runCatching { launcher.launchDocument(requireContext(), fileName) }.getOrElse {
       Timber.e(it)
       context?.showToast("Document API not working")
+      false
     }
+    if (!launched) viewModel.cancelBackupRequest(BackupState.Picking)
   }
 
   private fun launchRestorePicker() {
+    if (!viewModel.uiState.value.idle) return
     runCatching {
       restoreResultLauncher.launchDocument(requireContext(), "*/*")
     }.onFailure {
@@ -268,15 +285,6 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
 
       SnapshotBackupViewModel.BackupResult.Failed -> context?.showToast("Backup file error")
     }
-  }
-
-  private fun restoreBackup(uri: Uri) {
-    if (activity == null) return
-    activeRestoreUri = uri
-    viewModel.restoreBackup(
-      uri = uri,
-      fromPicker = pickedUris.remove(uri)
-    )
   }
 
   private fun showRestoreResult(result: SnapshotBackupViewModel.RestoreBackupResult) {

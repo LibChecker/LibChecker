@@ -2,6 +2,7 @@ package com.absinthe.libchecker.data.snapshot
 
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.os.SystemClock
+import androidx.room3.RoomRawQuery
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
@@ -11,6 +12,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
@@ -62,6 +64,10 @@ class LocalSnapshotRepository(
 
   override suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean = dao.containsSnapshotTimestamp(timestamp)
 
+  override suspend fun timestampCount(): Int = dao.getTimestampCount()
+
+  override suspend fun hasTimestamp(timestamp: Long): Boolean = dao.hasTimestamp(timestamp)
+
   override suspend fun getTimeStamps(): List<TimeStampItem> {
     return dao.getTimeStamps()
   }
@@ -78,8 +84,27 @@ class LocalSnapshotRepository(
     return dao.getSnapshotLastUpdatedTimes(timestamp)
   }
 
-  override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp> {
-    return dao.getSnapshotUpdatedApps(timestamp, fromInclusive, toInclusive)
+  override suspend fun getSnapshotUpdatedApps(intervals: List<SnapshotUpdateInterval>): List<SnapshotUpdatedApp> {
+    if (intervals.isEmpty()) return emptyList()
+    // Keep the small interval set on the outside of the indexed timestamp lookup.
+    // An imported oversized label should not hide updates for an entire interval.
+    val sql = """
+      WITH intervals(ts, lowerBound, upperBound) AS (VALUES ${intervals.joinToString { "(?,?,?)" }})
+      SELECT s.packageName, CASE WHEN length(CAST(s.label AS BLOB)) <= 131072 THEN s.label ELSE s.packageName END AS label,
+             s.lastUpdatedTime, s.timeStamp AS timestamp
+      FROM intervals i CROSS JOIN snapshot_table s
+      WHERE s.timeStamp = i.ts AND s.lastUpdatedTime BETWEEN i.lowerBound AND i.upperBound
+      ORDER BY i.ts, s.packageName, s.id
+    """
+    val query = RoomRawQuery(sql) { statement ->
+      var index = 1
+      for (interval in intervals) {
+        statement.bindLong(index++, interval.timestamp)
+        statement.bindLong(index++, interval.fromInclusive)
+        statement.bindLong(index++, interval.toInclusive)
+      }
+    }
+    return dao.getSnapshotUpdatedApps(query)
   }
 
   // An oversized row must fail export instead of silently losing its components.
@@ -100,9 +125,10 @@ class LocalSnapshotRepository(
     if (old.isEmpty()) return null
     val new = getComparisonKeys(newTimestamp)
     if (new.isEmpty()) return null
+    val budget = RecoveryBudget()
     return SnapshotComparisonLists(
-      comparisonDetails(oldTimestamp, old, new, onlyPackage),
-      comparisonDetails(newTimestamp, new, old, onlyPackage)
+      comparisonDetails(oldTimestamp, old, new, onlyPackage, budget),
+      comparisonDetails(newTimestamp, new, old, onlyPackage, budget)
     )
   }
 
@@ -112,20 +138,28 @@ class LocalSnapshotRepository(
     timestamp: Long,
     keys: Map<String, SnapshotComparisonKey>,
     other: Map<String, SnapshotComparisonKey>,
-    onlyPackage: String?
+    onlyPackage: String?,
+    budget: RecoveryBudget
   ): List<SnapshotItem> {
     val candidates = keys.filter { (name, key) ->
       if (onlyPackage != null && name != onlyPackage) return@filter false
       val peer = other[name]
       peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
     }
-    return getComparisonDetails(timestamp, candidates, keys.size)
+    return loadCandidates(timestamp, candidates, keys.size, budget)
   }
 
   override suspend fun getComparisonDetails(
     timestamp: Long,
     candidates: Map<String, SnapshotComparisonKey>,
     packageCount: Int
+  ) = loadCandidates(timestamp, candidates, packageCount, RecoveryBudget())
+
+  private suspend fun loadCandidates(
+    timestamp: Long,
+    candidates: Map<String, SnapshotComparisonKey>,
+    packageCount: Int,
+    budget: RecoveryBudget
   ): List<SnapshotItem> {
     if (candidates.isEmpty()) return emptyList()
     if (candidates.size == packageCount) {
@@ -135,26 +169,33 @@ class LocalSnapshotRepository(
         // Retry only the winning IDs, just as for a sparse change set.
       }
     }
-    return loadRows(candidates.values.map { it.id })
+    return loadRows(candidates.values.map { it.id }, budget)
   }
 
-  private suspend fun loadRows(ids: List<Long>) = ids.chunked(500).flatMap { readBatch(it) }
+  // Only charge fallback text, conservatively as UTF-16. A failed batch must not
+  // penalize ordinary rows, and recursive splits must not reset the allowance.
+  private class RecoveryBudget {
+    var chars = (minOf(Runtime.getRuntime().maxMemory() / 8, 32L * 1024 * 1024) / 2).toInt()
+  }
 
-  private suspend fun readBatch(ids: List<Long>): List<SnapshotItem> {
+  private suspend fun loadRows(ids: List<Long>, budget: RecoveryBudget) = ids.chunked(500).flatMap { readBatch(it, budget) }
+
+  private suspend fun readBatch(ids: List<Long>, budget: RecoveryBudget): List<SnapshotItem> {
     currentCoroutineContext().ensureActive()
     return try {
       dao.getSnapshotsByIds(ids)
     } catch (_: SQLiteBlobTooBigException) {
       // Split only failing batches. IDs arrive in package order, including duplicates.
-      if (ids.size == 1) return listOf(readWideRow(ids.single()))
+      if (ids.size == 1) return listOf(readWideRow(ids.single(), budget))
       val middle = ids.size / 2
-      readBatch(ids.subList(0, middle)) + readBatch(ids.subList(middle, ids.size))
+      readBatch(ids.subList(0, middle), budget) + readBatch(ids.subList(middle, ids.size), budget)
     }
   }
 
-  private suspend fun readWideRow(id: Long): SnapshotItem {
-    var remaining = MAX_ROW_CHARS
+  private suspend fun readWideRow(id: Long, budget: RecoveryBudget): SnapshotItem {
+    var remaining = minOf(MAX_ROW_CHARS, budget.chars)
     suspend fun field(name: String): String? {
+      if (remaining == 0) return null
       return try {
         buildString {
           var start = 1
@@ -167,7 +208,10 @@ class LocalSnapshotRepository(
             // SQLite substr() on TEXT counts code points, not Java UTF-16 units.
             start += CHUNK_SIZE
           } while (part.length >= CHUNK_SIZE && part.codePointCount(0, part.length) == CHUNK_SIZE)
-        }.also { remaining -= it.length }
+        }.also {
+          remaining -= it.length
+          budget.chars -= it.length
+        }
       } catch (e: SQLiteBlobTooBigException) {
         Timber.w(e, "Unable to read snapshot field %s for row %d", name, id)
         null
@@ -198,7 +242,7 @@ class LocalSnapshotRepository(
       dao.getSnapshots(timestamp)
     }.getOrElse { e ->
       if (e !is SQLiteBlobTooBigException) throw e
-      loadRows(dao.getComparisonKeys(timestamp).map { it.id })
+      loadRows(dao.getComparisonKeys(timestamp).map { it.id }, RecoveryBudget())
     }
   }
 
@@ -209,7 +253,8 @@ class LocalSnapshotRepository(
     }.getOrElse { e ->
       if (e !is SQLiteBlobTooBigException) throw e
       // Preserve the first matching row used by capture for duplicate names.
-      packageNames.mapNotNull { getSnapshot(timestamp, it) }
+      val budget = RecoveryBudget()
+      packageNames.mapNotNull { readSnapshot(timestamp, it, budget) }
     }
   }
 
@@ -217,12 +262,25 @@ class LocalSnapshotRepository(
     return dao.getSnapshotSummaries(timestamp).map { it.toSnapshotItem() }
   }
 
-  override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? {
-    return runCatching {
-      dao.getSnapshot(timestamp, packageName)
-    }.getOrElse { e ->
-      if (e !is SQLiteBlobTooBigException) throw e
-      dao.getSnapshotId(timestamp, packageName)?.let { readWideRow(it) }
+  override suspend fun getSnapshot(timestamp: Long, packageName: String) = readSnapshot(timestamp, packageName, RecoveryBudget())
+
+  override suspend fun getSnapshotPair(previous: Long?, current: Long, packageName: String): Pair<SnapshotItem?, SnapshotItem?> {
+    val budget = RecoveryBudget()
+    val before = previous?.let { readSnapshot(it, packageName, budget) }
+    return before to readSnapshot(current, packageName, budget)
+  }
+
+  private suspend fun readSnapshot(timestamp: Long, packageName: String, budget: RecoveryBudget): SnapshotItem? {
+    try {
+      return dao.getSnapshot(timestamp, packageName)
+    } catch (_: SQLiteBlobTooBigException) {
+      // Unlike batch comparisons, a standalone package refresh need not hold
+      // the history lock. A restore can reuse the same ID between chunks.
+      var row: SnapshotItem? = null
+      dao.snapshotTransaction {
+        row = dao.getSnapshotId(timestamp, packageName)?.let { readWideRow(it, budget) }
+      }
+      return row
     }
   }
 

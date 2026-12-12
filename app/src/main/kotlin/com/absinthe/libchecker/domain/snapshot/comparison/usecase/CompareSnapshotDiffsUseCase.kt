@@ -6,11 +6,14 @@ import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.rememberDetailSource
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class CompareSnapshotDiffsUseCase(
@@ -23,6 +26,7 @@ class CompareSnapshotDiffsUseCase(
 
   private data class Inputs(
     val revision: Long,
+    val inputRevision: Long,
     val previous: Map<String, SnapshotComparisonKey>,
     val tracked: List<TrackItem>
   )
@@ -51,7 +55,7 @@ class CompareSnapshotDiffsUseCase(
         // Retrying a stale inventory or configuration must not overtake a newer reader.
         // Exact queries may reuse the cache, but never supersede a full reader or prune its entries.
         if (onlyPackage == null && reader == null) reader = ++latestReader
-        Inputs(SnapshotDiffCache.liveRevision, previous, snapshotRepository.getTrackItems())
+        Inputs(SnapshotDiffCache.liveRevision, SnapshotDiffCache.inputRevisions.value, previous, snapshotRepository.getTrackItems())
       } ?: return emptyList()
 
       val plan = compareSnapshotWithInstalledApps.prepare(inputs.previous, inputs.tracked, onlyPackage)
@@ -79,9 +83,34 @@ class CompareSnapshotDiffsUseCase(
         currentCoroutineContext().ensureActive()
         true
       }
-      if (current) return result.rows
+      if (current) {
+        if (onlyPackage == null) result.rows.rememberDetailSource(previousTimestamp, null, inputs.inputRevision)
+        return result.rows
+      }
     }
   }
+
+  internal suspend fun forDetail(item: SnapshotDiffItem): SnapshotDiffItem {
+    val source = item.detailSource ?: return item
+
+    // Live invalidations also cover unrelated packages. Pin history and tracking,
+    // then verify the selected package itself against the exact result.
+    suspend fun isCurrent() = SnapshotDiffCache.exclusive { source.revision == SnapshotDiffCache.inputRevisions.value }
+    return withContext(Dispatchers.IO) {
+      if (!isCurrent()) return@withContext item
+      val exact = runCatching {
+        invoke(source.previous, source.current, onlyPackage = item.packageName) {}?.singleOrNull()
+      }.getOrElseRecoverable {
+        Timber.w(it, "Failed to recover snapshot details")
+        null
+      }
+      exact?.takeIf { it.sameComparisonTarget(item) && isCurrent() } ?: item
+    }
+  }
+
+  private fun SnapshotDiffItem.sameComparisonTarget(other: SnapshotDiffItem) = packageName == other.packageName && deleted == other.deleted && newInstalled == other.newInstalled &&
+    updateTime == other.updateTime && versionCodeDiff == other.versionCodeDiff &&
+    archivedDiff == other.archivedDiff && packageSizeDiff == other.packageSizeDiff
 
   suspend fun compareLists(
     previousItems: List<SnapshotItem>,

@@ -180,7 +180,7 @@ internal class SnapshotListViewModel(
       Timber.w(e)
       val previous = state.value.timestamp
       val exists = withContext(Dispatchers.IO) {
-        previous != 0L && repository.getTimeStamps().any { it.timestamp == previous }
+        previous != 0L && repository.hasTimestamp(previous)
       }
       if (selectedSnapshotTimestamp != timestamp) return
       if (exists && SnapshotWrites.isCurrent(state.value.dropTarget, previous)) {

@@ -134,7 +134,7 @@ internal fun liveSnapshotCacheKey(
   val digest = HashingSink.sha256(blackholeSink())
   DataOutputStream(digest.buffer().outputStream()).use { output ->
     output.writeInt(BuildConfig.VERSION_CODE)
-    output.writeInt(2) // Diff semantics: unavailable lists are unknown, never additions or removals.
+    output.writeInt(3) // One-sided invalid lists and unavailable current statistics are incomplete.
     output.writeInt(configuration.size)
     output.write(configuration)
     output.writeUTF(Build.FINGERPRINT)

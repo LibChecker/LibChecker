@@ -4,6 +4,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteBlobTooBigException
 import android.os.SystemClock
+import androidx.lifecycle.SavedStateHandle
 import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,13 +21,23 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
+import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.getPackageSize
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,7 +64,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     dao.insertSnapshotDiffs(cache.values.toList())
     val allRows = dao.getSnapshots(1)
     assertEquals(packages, allRows.size)
-    for (changed in listOf(0, 20, packages)) {
+    for (changed in listOf(0, 20, 200, 500, 1000, 1500, packages)) {
       val current = baseline.mapIndexed { index, item ->
         if (index < changed) item.copy(versionCode = 2, services = "[\"new\"]") else item
       }.associateBy { it.packageName }
@@ -374,6 +385,126 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     assertTrue(summary.comparisonIncomplete)
     assertEquals(1L, summary.versionCodeDiff.old)
     assertEquals(0, summary.added + summary.removed)
+  }
+
+  @Test
+  fun wideRowsShareOneComparisonBudgetAndRetryOnlyOnTheOriginalRevision() = withDatabase { dao ->
+    // Force the same CursorWindow boundary on every Room driver. The artificial
+    // service columns alone would consume 1.5x the allowance across both sides.
+    val budgetBytes = minOf(Runtime.getRuntime().maxMemory() / 8, 32L * 1024 * 1024)
+    val width = (budgetBytes / 32).toInt()
+    val before = "[\"" + "a".repeat(width) + "\"]"
+    val after = "[\"" + "b".repeat(width) + "\"]"
+    val names = (0 until 12).map { "wide.$it" }
+    val timestamps = mutableMapOf<Long, Long>()
+    for (time in 1L..2L) {
+      dao.insertSnapshots(names.map { row(it, time, time) } + row("z.normal", time, time).copy(services = "[\"name$time\"]"))
+      dao.getComparisonKeys(time).filter { it.packageName in names }.forEach { timestamps[it.id] = time }
+    }
+    var chunks = 0
+    val window = object : LCDao by dao {
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = throw SQLiteBlobTooBigException()
+
+      override suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem> {
+        if (ids.any { it in timestamps }) throw SQLiteBlobTooBigException()
+        return dao.getSnapshotsByIds(ids)
+      }
+
+      override suspend fun getSnapshotTextChunk(id: Long, field: String, start: Int, count: Int, remaining: Int): String? {
+        chunks++
+        if (field != "services") return dao.getSnapshotTextChunk(id, field, start, count, remaining)
+        val json = if (timestamps.getValue(id) == 1L) before else after
+        if (json.length > remaining) return null
+        return json.substring(start - 1, minOf(start - 1 + count, json.length))
+      }
+    }
+    val repository = LocalSnapshotRepository(window)
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, compareLists), GlobalContext.get().get())
+    val rows = requireNotNull(compare(1, 2) {})
+    val wide = rows.filter { it.packageName in names }
+    assertEquals(names.size, wide.size)
+    val recoveredBytes = wide.sumOf { (it.servicesDiff.old.length + it.servicesDiff.new.orEmpty().length) * 2L }
+    assertTrue("Recovered $recoveredBytes, budget $budgetBytes", recoveredBytes in 1..budgetBytes)
+    InstrumentationRegistry.getInstrumentation().sendStatus(
+      0,
+      android.os.Bundle().apply {
+        val requested = names.size * (before.length + after.length) * 2L
+        putString("stream", "Recovery UTF16 bytes: requested=$requested retained=$recoveredBytes limit=$budgetBytes incomplete=${wide.count { it.comparisonIncomplete }}\n")
+      }
+    )
+    val normal = rows.single { it.packageName == "z.normal" }
+    assertTrue(!normal.comparisonIncomplete && normal.added == 1 && normal.removed == 1)
+    val partial = wide.first { it.comparisonIncomplete }
+    assertEquals(0, partial.added + partial.removed + partial.changed + partial.moved)
+    val resolved = compare.forDetail(partial)
+    assertTrue(!resolved.comparisonIncomplete && resolved.added == 1 && resolved.removed == 1)
+    assertEquals(before, resolved.servicesDiff.old)
+    assertEquals(after, resolved.servicesDiff.new)
+    SnapshotWrites.mutate {
+      SnapshotDiffCache.mutateInputs {
+        val original = requireNotNull(dao.getSnapshot(1, partial.packageName))
+        dao.update(original.copy(label = "replacement"))
+      }
+    }
+    val priorReads = chunks
+    assertSame(partial, compare.forDetail(partial))
+    assertEquals(priorReads, chunks)
+  }
+
+  @Test
+  fun timeNodeWideChunksAndBothSidesCannotStraddleAReplacement() = withDatabase { dao ->
+    val name = "example"
+    val old = "[\"" + "a".repeat(96 * 1024) + "\"]"
+    val replacement = "[\"" + "b".repeat(96 * 1024) + "\"]"
+    dao.insertSnapshots(listOf(row(name, 1).copy(services = old), row(name, 2, 2)))
+    val firstChunk = CompletableDeferred<Unit>()
+    val writerWaiting = CompletableDeferred<Unit>()
+    val window = object : LCDao by dao {
+      override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? = throw SQLiteBlobTooBigException()
+
+      override suspend fun getSnapshotTextChunk(id: Long, field: String, start: Int, count: Int, remaining: Int): String? {
+        val part = dao.getSnapshotTextChunk(id, field, start, count, remaining)
+        if (field == "services" && start == 1 && firstChunk.complete(Unit)) writerWaiting.await()
+        return part
+      }
+    }
+    val repository = LocalSnapshotRepository(window)
+    val koin = GlobalContext.get()
+    val model = TimeNodeViewModel(
+      SavedStateHandle(), repository, koin.get(), koin.get(), koin.get(), koin.get(),
+      koin.get(), CompareSnapshotItemsUseCase(), koin.get(), koin.get()
+    )
+    val app = SnapshotUpdatedAppItem(name, name, 1, 2)
+    withTimeout(15_000) {
+      coroutineScope {
+        val reader = async { model.diffFor(app) }
+        firstChunk.await()
+        val writer = async(start = CoroutineStart.UNDISPATCHED) {
+          SnapshotWrites.mutate {
+            writerWaiting.complete(Unit)
+            SnapshotDiffCache.mutateInputs {
+              dao.snapshotTransaction {
+                for (time in 1L..2L) {
+                  val original = requireNotNull(dao.getSnapshot(time, name))
+                  dao.update(original.copy(label = "replacement", services = replacement))
+                }
+              }
+            }
+          }
+        }
+        writer.await()
+        // A stale result may be rejected; publishing a hybrid is never valid.
+        reader.await()?.let {
+          assertEquals(old, it.servicesDiff.old)
+          assertEquals("[]", it.servicesDiff.new)
+          assertEquals(name, it.labelDiff.new)
+        }
+      }
+    }
+    val fresh = requireNotNull(model.diffFor(app))
+    assertEquals(replacement, fresh.servicesDiff.old)
+    assertEquals(replacement, fresh.servicesDiff.new)
+    assertEquals(0, fresh.added + fresh.removed + fresh.moved + fresh.changed)
   }
 
   @Test

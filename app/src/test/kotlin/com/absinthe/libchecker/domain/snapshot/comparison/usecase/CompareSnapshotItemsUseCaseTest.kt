@@ -58,6 +58,64 @@ class CompareSnapshotItemsUseCaseTest {
   }
 
   @Test
+  fun addedAndDeletedRowsValidateEachNonblankPayloadWithoutCountingComponents() {
+    val valid = snapshotItem().copy(receivers = "[\"example.Receiver\"]")
+    val invalid = listOf(
+      valid.copy(services = "[null]"),
+      valid.copy(activities = "[null]"),
+      valid.copy(receivers = "null"),
+      valid.copy(providers = "{"),
+      valid.copy(permissions = "[{}]"),
+      valid.copy(nativeLibs = "[null]"),
+      valid.copy(metadata = "[null]"),
+      valid.copy(dexInfo = "[null]"),
+      valid.copy(resourceInfo = "[null]")
+    )
+    for (item in invalid + valid) {
+      val added = compare(null, item, emptySet())!!
+      val deleted = compare(item, null, emptySet())!!
+      assertTrue(added.newInstalled && deleted.deleted)
+      for (diff in listOf(added, deleted)) {
+        assertEquals(item !== valid, diff.comparisonIncomplete)
+        assertEquals(item.activities != valid.activities, diff.activitiesIncomplete)
+        assertEquals(0, diff.added + diff.removed + diff.moved + diff.changed)
+      }
+    }
+  }
+
+  @Test
+  fun unavailableCurrentStatsAreUnknownButArchivedLegacyAndEmptyStatsAreNot() {
+    val valid = snapshotItem()
+    val archived = valid.copy(isArchived = true, dexStatsAvailable = false, resourceStatsAvailable = false)
+    for (complete in listOf(valid, archived, snapshotItem(statsVersion = 0))) {
+      assertFalse(compare(null, complete, emptySet())!!.comparisonIncomplete)
+      assertTrue(compare(complete, complete, emptySet())!!.isNothingChanged())
+    }
+    val changed = valid.copy(permissions = "[\"camera\"]")
+    for (item in listOf(valid.copy(dexStatsAvailable = false), valid.copy(resourceStatsAvailable = false))) {
+      assertFalse(compare(valid, item, emptySet())!!.isNothingChanged())
+      assertTrue(compare(item, null, emptySet())!!.otherDetailsIncomplete)
+      assertTrue(compare(null, item, emptySet())!!.otherDetailsIncomplete)
+      val diff = compare(item, changed, emptySet())!!
+      assertTrue(diff.otherDetailsIncomplete)
+      assertEquals(1, diff.added)
+      assertEquals(0, diff.removed + diff.changed + diff.moved)
+    }
+  }
+
+  @Test
+  fun sizeFallbackRequiresReadableResourceLists() {
+    val before = snapshotItem()
+    val after = before.copy(resourcesSize = 12)
+    assertEquals(1, compare(before, after, emptySet())!!.changed)
+    for (invalid in listOf(after.copy(resourceInfo = "[null]"), after.copy(resourceStatsAvailable = false))) {
+      val diff = compare(before, invalid, emptySet())!!
+      assertTrue(diff.comparisonIncomplete)
+      assertEquals(0, diff.changed + diff.removed + diff.added)
+    }
+  }
+
+  @Test
   fun dexOnlyChangeIsReported() {
     val oldItem = snapshotItem(
       dexInfo = listOf(DexEntryInfo("base/classes.dex", 10, 1, 10)).toJson().orEmpty()

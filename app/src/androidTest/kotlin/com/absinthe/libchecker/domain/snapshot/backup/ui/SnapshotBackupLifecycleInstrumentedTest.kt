@@ -198,6 +198,7 @@ class SnapshotBackupLifecycleInstrumentedTest {
               .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
             assertTrue(action.performClick())
           }
+          scenario.chooseBackup(android.R.id.button1, pickerIntents)
           val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
           assertEquals("application/vnd.sqlite3", intent.type)
           assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".sqlite3"))
@@ -213,6 +214,84 @@ class SnapshotBackupLifecycleInstrumentedTest {
       }
     } finally {
       instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  @Test
+  fun recreatedScopeOpensSnapshotsOnlyOnceAndCancelledPickerResumesRestore() {
+    verifyCancelledBackupWithQueuedRestore(android.R.id.button3)
+  }
+
+  @Test
+  fun cancellingRecreatedScopeResumesRestoreWithoutOpeningAPicker() {
+    verifyCancelledBackupWithQueuedRestore(android.R.id.button2)
+  }
+
+  private fun verifyCancelledBackupWithQueuedRestore(button: Int) {
+    val context = instrumentation.targetContext
+    val archive = File.createTempFile("pending-", ".lcss", context.cacheDir)
+    val pickerIntents = LinkedBlockingQueue<Intent>()
+    val monitor = object : Instrumentation.ActivityMonitor() {
+      override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+        if (intent.action != Intent.ACTION_CREATE_DOCUMENT) return null
+        pickerIntents.add(intent)
+        return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+      }
+    }
+    val calls = AtomicInteger()
+    val exporter = object : SnapshotDatabaseBackupExporter {
+      override suspend fun export(destination: Uri): SnapshotDatabaseBackupExportResult {
+        calls.incrementAndGet()
+        error("No database export was requested")
+      }
+    }
+    instrumentation.addMonitor(monitor)
+    try {
+      archive.writeText("archive")
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archive)
+      withExporter(exporter) {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+          lateinit var model: SnapshotBackupViewModel
+          scenario.onActivity { activity ->
+            val fragment = SnapshotBackupBottomSheetDialogFragment.newInstance()
+            fragment.showNow(activity.supportFragmentManager, TAG)
+            model = fragment.getViewModel()
+            val action = (fragment.requireView() as ViewGroup).descendants.filterIsInstance<PreferenceItemView>()
+              .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
+            repeat(2) { assertTrue(action.performClick()) }
+            fragment.restoreFromLaunchUri(uri)
+          }
+          runBlocking {
+            withTimeout(10_000) { model.uiState.first { it.backup == SnapshotBackupViewModel.BackupState.Choosing } }
+          }
+          scenario.recreate()
+          scenario.onActivity { activity ->
+            assertSame(model, activity.backupModel())
+            assertEquals(SnapshotBackupViewModel.RestoreState.Idle, model.uiState.value.restore)
+            assertFalse(model.uiState.value.loading)
+          }
+          scenario.chooseBackup(button, pickerIntents)
+          if (button == android.R.id.button3) {
+            val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
+            assertEquals("*/*", intent.type)
+            assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".lcss"))
+          }
+          val ready = runBlocking {
+            withTimeout(10_000) { model.uiState.first { it.confirmation != null } }
+          }
+          assertEquals(SnapshotBackupViewModel.BackupState.Idle, ready.backup)
+          assertEquals(SnapshotBackupViewModel.RestoreState.Running(uri), ready.restore)
+          ready.confirmation!!.respond(false)
+          runBlocking { withTimeout(10_000) { model.uiState.first { it.idle } } }
+          scenario.recreate()
+          scenario.onActivity { assertTrue(it.backupModel().uiState.value.idle) }
+          assertTrue("Unexpected additional document picker", pickerIntents.isEmpty())
+          assertEquals(0, calls.get())
+        }
+      }
+    } finally {
+      instrumentation.removeMonitor(monitor)
+      archive.delete()
     }
   }
 
@@ -248,6 +327,7 @@ class SnapshotBackupLifecycleInstrumentedTest {
               .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
             assertTrue(action.performClick())
           }
+          scenario.chooseBackup(android.R.id.button1, pickerStarted)
           checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
           val deadline = SystemClock.elapsedRealtime() + 10_000
           while (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.endsWith("documentsui") != true) {
@@ -277,7 +357,8 @@ class SnapshotBackupLifecycleInstrumentedTest {
   fun backupUsesStrictSizeBoundaryOnlyWhenHistoryExists() = runBlocking {
     var present = false
     val snapshots = object : SnapshotRepository by GlobalContext.get().get<SnapshotRepository>() {
-      override suspend fun getTimeStamps() = if (present) listOf(TimeStampItem(1, null, null)) else emptyList()
+      override suspend fun getTimeStamps(): List<TimeStampItem> = error("Should not load timestamps")
+      override suspend fun timestampCount() = if (present) 1 else 0
     }
     var size = 100L * 1024 * 1024
     val target = GetSnapshotBackupTargetUseCase(
@@ -299,12 +380,30 @@ class SnapshotBackupLifecycleInstrumentedTest {
     assertTrue(target() is SnapshotBackupTarget.Archive)
   }
 
+  private fun ActivityScenario<MainActivity>.chooseBackup(button: Int, intents: LinkedBlockingQueue<Intent>) {
+    val deadline = SystemClock.elapsedRealtime() + 10_000
+    while (SystemClock.elapsedRealtime() < deadline) {
+      var chosen = false
+      onActivity {
+        assertTrue("Database picker opened without a scope choice", intents.isEmpty())
+        val root = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { view ->
+          val message = view.findViewById<TextView>(android.R.id.message)?.text ?: ""
+          view.isShown && ".sqlite3" in message && ".lcss" in message
+        }
+        if (root != null) chosen = root.findViewById<Button>(button).performClick()
+      }
+      if (chosen) return
+      SystemClock.sleep(30)
+    }
+    error("No backup scope prompt")
+  }
+
   private fun withExporter(exporter: SnapshotDatabaseBackupExporter, block: () -> Unit) {
     val koin = GlobalContext.get()
     val originalExport = koin.get<CreateSnapshotDatabaseBackupUseCase>()
     val originalTarget = koin.get<GetSnapshotBackupTargetUseCase>()
     val snapshots = object : SnapshotRepository by koin.get<SnapshotRepository>() {
-      override suspend fun getTimeStamps() = listOf(TimeStampItem(1, null, "test"))
+      override suspend fun timestampCount() = 1
     }
     val largeDatabase = object : SnapshotDatabaseFileRepository {
       override suspend fun getDatabaseSizeBytes() = 101L * 1024 * 1024

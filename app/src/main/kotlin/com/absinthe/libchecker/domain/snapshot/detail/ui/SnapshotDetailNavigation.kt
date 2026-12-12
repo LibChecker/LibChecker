@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.Toasty
@@ -26,10 +27,16 @@ internal fun snapshotDetailIntent(context: Context, id: String, icon: Bitmap? = 
     .apply { if (icon != null) putExtra(EXTRA_ICON, icon) }
 }
 
+internal suspend fun Context.saveSnapshotDetail(item: SnapshotDiffItem): String {
+  val koin = (applicationContext as Application).getKoin()
+  val payload = if (item.detailSource != null) koin.get<CompareSnapshotDiffsUseCase>().forDetail(item) else item
+  return koin.get<SnapshotDetailPayloadRepository>().save(payload)
+}
+
 suspend fun Context.launchSnapshotDetail(owner: LifecycleOwner, item: SnapshotDiffItem, icon: Bitmap? = null) {
   runCatching {
     whileSnapshotNavigationResumed(owner.lifecycle) {
-      val id = (applicationContext as Application).getKoin().get<SnapshotDetailPayloadRepository>().save(item)
+      val id = saveSnapshotDetail(item)
       startActivity(snapshotDetailIntent(this, id, icon))
     }
   }.getOrElseRecoverable { e ->

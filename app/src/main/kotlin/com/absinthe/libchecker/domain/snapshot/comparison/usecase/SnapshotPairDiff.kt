@@ -59,4 +59,5 @@ private fun textDiff(old: String, new: String) = SnapshotDiffItem.DiffNode(old, 
 
 internal fun SnapshotItem.hasMissingDetails() = nativeLibs.isBlank() || services.isBlank() || receivers.isBlank() ||
   providers.isBlank() || permissions.isBlank() || metadata.isBlank() ||
+  (!isArchived && statsVersion == SnapshotItem.CURRENT_STATS_VERSION && (!dexStatsAvailable || !resourceStatsAvailable)) ||
   (hasDexStats() && dexInfo.isBlank()) || (hasResourceStats() && resourceInfo.isBlank())

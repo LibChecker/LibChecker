@@ -4,6 +4,7 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.rememberDetailSource
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -27,7 +28,10 @@ class CompareTrackedSnapshotListsUseCase(
 
       val rows = compareSnapshotLists(inputs.oldItems, inputs.newItems, inputs.tracked)
       currentCoroutineContext().ensureActive()
-      if (SnapshotDiffCache.exclusive { inputs.revision == SnapshotDiffCache.inputRevisions.value }) return rows
+      if (SnapshotDiffCache.exclusive { inputs.revision == SnapshotDiffCache.inputRevisions.value }) {
+        if (onlyPackage == null) rows.rememberDetailSource(oldTimestamp, newTimestamp, inputs.revision)
+        return rows
+      }
     }
   }
 

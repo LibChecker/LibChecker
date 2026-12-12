@@ -37,6 +37,13 @@ data class SnapshotDiffItem(
   var activitiesIncomplete: Boolean = false,
   var otherDetailsIncomplete: Boolean = false
 ) : Serializable {
+  // Only the list that produced this row may retry a partial database read.
+  // Process-local revisions are never part of a cache or navigation payload.
+  @Transient
+  internal var detailSource: DetailSource? = null
+
+  internal class DetailSource(val previous: Long, val current: Long?, val revision: Long)
+
   @JsonClass(generateAdapter = true)
   data class DiffNode<T>(val old: T, val new: T? = null) : Serializable {
     private companion object {
@@ -51,5 +58,21 @@ data class SnapshotDiffItem(
 
   private companion object {
     const val serialVersionUID = 1L
+  }
+}
+
+internal fun List<SnapshotDiffItem>.rememberDetailSource(previous: Long, current: Long?, revision: Long) {
+  val source = SnapshotDiffItem.DetailSource(previous, current, revision)
+  for (row in this) {
+    if (!row.comparisonIncomplete || (row.newInstalled && current == null)) continue
+    // A discarded field uses "", not "[]". Malformed nonblank payloads and
+    // explicit unavailability flags won't improve with a fresh read budget.
+    val fields = listOf(
+      row.nativeLibsDiff, row.servicesDiff, row.activitiesDiff, row.receiversDiff,
+      row.providersDiff, row.permissionsDiff, row.metadataDiff, row.dexInfoDiff, row.resourceInfoDiff
+    )
+    if (fields.any { it.new == "" || (it.old.isEmpty() && (it.new != null || row.newInstalled || row.deleted)) }) {
+      row.detailSource = source
+    }
   }
 }

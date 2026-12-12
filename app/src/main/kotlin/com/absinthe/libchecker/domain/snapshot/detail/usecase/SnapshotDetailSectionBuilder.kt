@@ -115,11 +115,12 @@ class SnapshotDetailSectionBuilder(
     }
     val resourceDiffItems = SnapshotJsonLists.resources.readPair(item.resourceInfoDiff)?.let { (old, new) ->
       getResourceDiffList(old, new)
-    }.orEmpty()
-    if (resourceDiffItems.isEmpty()) {
-      getResourcesDiffItem(item.resourcesSizeDiff)?.let(list::add)
-    } else {
+    }
+    if (!resourceDiffItems.isNullOrEmpty()) {
       list.addAll(resourceDiffItems)
+    } else if (resourceDiffItems != null || item.resourceInfoDiff.new == null) {
+      // Size-only legacy payloads have no list pair; an unreadable pair is not size-only.
+      getResourcesDiffItem(item.resourcesSizeDiff)?.let(list::add)
     }
 
     list

@@ -494,6 +494,35 @@ class AppFunctionQueriesTest {
   }
 
   @Test
+  fun oneSidedMalformedDataAndUnavailableStatsSurviveListAndExactReports() = runBlocking {
+    val dao = database.lcDao()
+    dao.insert(snapshot(1).copy(packageName = "removed.app", services = "[null]"))
+    dao.insert(snapshot(2).copy(packageName = "added.app", activities = "[null]"))
+    val name = snapshot(1).packageName
+    dao.update(
+      requireNotNull(dao.getSnapshot(2, name)).copy(
+        versionCode = 2,
+        statsVersion = SnapshotItem.CURRENT_STATS_VERSION,
+        dexStatsAvailable = false,
+        resourceStatsAvailable = true,
+        providers = "[\"example.Provider\"]"
+      )
+    )
+    val summary = service.compareSnapshot(1, 2).changes
+    assertEquals(3, summary.size)
+    assertTrue(summary.all { it.comparisonIncomplete })
+    for (row in summary) {
+      val exact = service.compareSnapshot(1, 2, packageName = row.packageName).changes.single()
+      assertTrue(exact.comparisonIncomplete)
+      assertEquals(row.packageName == "added.app", exact.activitiesIncomplete)
+      assertEquals(if (row.packageName == name) 1 else 0, exact.detailCount)
+      assertEquals(exact.detailCount, row.added + row.removed + row.changed + row.moved)
+      assertEquals(exact.detailCount, exact.details.size)
+      if (row.packageName == name) assertEquals("example.Provider", exact.details.single().name)
+    }
+  }
+
+  @Test
   fun exactLiveComparisonScansOneCandidateAndDoesNotPruneUnrelatedCache() = runBlocking {
     val dao = database.lcDao()
     val snapshot = snapshot(1L)

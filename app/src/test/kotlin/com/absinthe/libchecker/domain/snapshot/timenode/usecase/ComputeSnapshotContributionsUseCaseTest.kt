@@ -7,6 +7,7 @@ import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
@@ -14,6 +15,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
@@ -30,6 +32,9 @@ class ComputeSnapshotContributionsUseCaseTest {
     private val updatesByTimestamp: Map<Long, List<Long>> = emptyMap()
   ) : SnapshotRepository {
     val queriedTimestamps = mutableListOf<Long>()
+    val batches = mutableListOf<Int>()
+    var failedTimestamp: Long? = null
+    var cancel = false
     override fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?> = emptyFlow()
     override fun observeTimeStamps(): Flow<List<TimeStampItem>> = emptyFlow()
     override suspend fun getTimeStamps(): List<TimeStampItem> = emptyList()
@@ -38,11 +43,16 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun getSnapshotLastUpdatedTimes(timestamp: Long): List<Long> {
       return updatesByTimestamp[timestamp].orEmpty()
     }
-    override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long): List<SnapshotUpdatedApp> {
-      queriedTimestamps.add(timestamp)
-      return updatesByTimestamp[timestamp].orEmpty().mapIndexed { idx, time ->
-        SnapshotUpdatedApp("pkg$idx", "App $idx", time)
-      }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
+    override suspend fun getSnapshotUpdatedApps(intervals: List<SnapshotUpdateInterval>): List<SnapshotUpdatedApp> {
+      batches.add(intervals.size)
+      if (cancel) throw CancellationException()
+      check(intervals.none { it.timestamp == failedTimestamp })
+      return intervals.sortedBy { it.timestamp }.flatMap { (timestamp, fromInclusive, toInclusive) ->
+        queriedTimestamps.add(timestamp)
+        updatesByTimestamp[timestamp].orEmpty().mapIndexed { idx, time ->
+          SnapshotUpdatedApp("pkg$idx", "App $idx", time, timestamp)
+        }.filter { it.lastUpdatedTime in fromInclusive..toInclusive }
+      }
     }
     override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?) = null
     override suspend fun getComparisonKeys(timestamp: Long) = emptyMap<String, SnapshotComparisonKey>()
@@ -195,6 +205,28 @@ class ComputeSnapshotContributionsUseCaseTest {
     assertEquals(result.endDate, result.days.keys.maxOrNull())
     assertTrue(result.days.values.all { it.snapshotTimestamp == Long.MIN_VALUE })
     assertEquals(listOf(Long.MAX_VALUE), repository.queriedTimestamps)
+  }
+
+  @Test
+  fun denseIntervalsUseBoundedBatchesAndIsolateFailuresWithoutRetryingCancellation() = runBlocking {
+    val zone = TimeZone.getTimeZone(testZoneId)
+    val start = LocalDate.now(testZoneId).atStartOfDay(testZoneId).toInstant().toEpochMilli()
+    val nodes = List(241) { TimeStampItem(start + it, null, null) }
+    val repository = FakeSnapshotRepository(nodes.associate { it.timestamp to listOf(it.timestamp) })
+    val compute = ComputeSnapshotContributionsUseCase(repository)
+    val healthy = compute(nodes.reversed(), zone)
+    assertEquals(listOf(120, 120, 1), repository.batches)
+    assertEquals(1, healthy.totalUpdates)
+    assertEquals(start + 1, healthy.days.getValue(healthy.endDate).updatedApps.single().currentSnapshotTimestamp)
+    repository.failedTimestamp = start + 1
+    repository.queriedTimestamps.clear()
+    val partial = compute(nodes, zone)
+    assertEquals(240, repository.queriedTimestamps.size)
+    assertEquals(start + 2, partial.days.getValue(partial.endDate).updatedApps.single().currentSnapshotTimestamp)
+    repository.batches.clear()
+    repository.cancel = true
+    assertTrue(runCatching { compute(nodes, zone) }.exceptionOrNull() is CancellationException)
+    assertEquals(listOf(120), repository.batches)
   }
 
   @Test
