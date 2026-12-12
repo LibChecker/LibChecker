@@ -44,6 +44,27 @@ import org.junit.Test
 class LibReferenceComputationControllerTest {
 
   @Test
+  fun missingManifestDoesNotFreezeAnIncompleteReferenceIndex() = runBlocking {
+    var scans = 0
+    val repository = FakeInstalledAppRepository(listOf(app("sample.app"))) { scans++ }
+    val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES or LibReferenceOptions.ACTION }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    repeat(2) {
+      controller.match()
+      val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
+      assertEquals("sample.app", result.rows.single().libName)
+    }
+    assertEquals(2, scans)
+  }
+
+  @Test
   fun rematchingAfterFullPublicationUsesNewPackagesExactlyOnce() = runBlocking {
     val targets = mutableListOf(app("old.sdk.app"))
     var scans = 0

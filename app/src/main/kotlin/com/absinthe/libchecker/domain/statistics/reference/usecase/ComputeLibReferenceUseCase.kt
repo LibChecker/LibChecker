@@ -328,8 +328,7 @@ class ComputeLibReferenceUseCase(
 
         ACTION -> {
           val packageInfo = getPackageInfo(packageName) ?: return
-          val list = IntentFilterUtils.parseComponentsFromApk(packageInfo.applicationInfo!!.sourceDir)
-            .asSequence()
+          val list = IntentFilterUtils.readComponents(packageInfo, checkCancelled, index::markIncomplete)
             .flatMap { it.actions }
           computeReferenceInternal(
             index,
@@ -388,6 +387,11 @@ class ComputeLibReferenceUseCase(
     private data class ReferenceKey(@LibType val type: Int, val name: String)
 
     private val references = HashMap<ReferenceKey, MutableSet<String>>()
+    private var complete = true
+
+    fun markIncomplete() {
+      complete = false
+    }
 
     fun addReference(reference: String, packageName: String, @LibType type: Int) {
       references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
@@ -396,7 +400,8 @@ class ComputeLibReferenceUseCase(
     fun build() = ReferenceIndex(
       references.map { (key, packages) ->
         ReferenceEntry(key.name, if (packages.size == 1) setOf(packages.first()) else packages, key.type)
-      }
+      },
+      complete
     )
   }
 
@@ -410,7 +415,7 @@ class ComputeLibReferenceUseCase(
     var matched: LibReferenceItem? = null
   }
 
-  class ReferenceIndex internal constructor(private var entries: List<ReferenceEntry>) {
+  class ReferenceIndex internal constructor(private var entries: List<ReferenceEntry>, internal val complete: Boolean) {
     internal fun snapshotReferences() = entries
 
     internal fun invalidateRules() {

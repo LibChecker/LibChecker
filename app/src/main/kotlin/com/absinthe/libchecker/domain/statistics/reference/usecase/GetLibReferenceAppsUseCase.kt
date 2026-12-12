@@ -84,7 +84,7 @@ class GetLibReferenceAppsUseCase(
       if (request.type == ACTION) {
         filteredTargets.forEach { item ->
           coroutineContext.ensureActive()
-          item.resolveActionTarget(request.name, knownMatch = true)?.let {
+          item.resolveActionTarget(request.name, coroutineContext::ensureActive, knownMatch = true)?.let {
             actionTargets[item.packageName] = it
           }
         }
@@ -118,7 +118,7 @@ class GetLibReferenceAppsUseCase(
       SERVICE, ACTIVITY, RECEIVER, PROVIDER, PERMISSION, METADATA -> hasPackageReference(name, type, answers)
 
       ACTION -> {
-        val target = resolveActionTarget(name)
+        val target = resolveActionTarget(name, checkCancelled)
         if (target != null) {
           actionTargets[packageName] = target
           true
@@ -177,15 +177,12 @@ class GetLibReferenceAppsUseCase(
     }
   }
 
-  private fun LCItem.resolveActionTarget(actionName: String, knownMatch: Boolean = false): ActionTarget? {
+  private fun LCItem.resolveActionTarget(actionName: String, checkCancelled: () -> Unit, knownMatch: Boolean = false): ActionTarget? {
     return runCatching {
-      val info = if (knownMatch) {
-        installedAppRepository.getPackageInfo(packageName, PackageManager.GET_META_DATA)
-      } else {
-        referenceInfo(PackageManager.GET_META_DATA)
-      }
-      val sourceDir = info?.applicationInfo?.sourceDir ?: return null
-      IntentFilterUtils.parseComponentsFromApk(sourceDir)
+      // Only need installed paths, not metadata or a frozen app's reconstructed archive.
+      val info = installedAppRepository.getPackageInfo(packageName, resolveFrozenArchiveInfo = false) ?: return null
+      if (!knownMatch && !info.sameInstalledVersion(this)) return null
+      IntentFilterUtils.readComponents(info, checkCancelled)
         .firstOrNull { actionName in it.actions }
         ?.let { ActionTarget(it.className, it.type) }
     }.onFailure {

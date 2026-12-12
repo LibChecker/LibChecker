@@ -17,6 +17,11 @@ COMMON = (
     "domain.app.list.ui.AppListReplacementLightInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotRestoreConfirmationInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest",
+    "domain.app.list.presentation.AppListPreparationInstrumentedTest",
+    "domain.app.detail.ui.ArchiveHeaderIdentityInstrumentedTest#twoVersionsOfTheSameAppUseTheirOwnLabelAndIcon",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#oversizedCandidateAndUnchangedSiblingPreserveHealthyDetails",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#partialChunkFailureIsLocalToOneFieldAndExactQueriesSkipOtherPackages",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#readableWideNonCandidateIsNeverLoaded",
     "domain.snapshot.detail.ui.view.SnapshotDetailHorizontalAlignmentInstrumentedTest",
     "view.drawable.G2ComponentRenderingInstrumentedTest#chipsAndSegmentedControlsDrawAtCompactAndExpandedWidths",
     "utils.elf.NativeArchiveRegressionTest",
@@ -119,6 +124,11 @@ def expected_cases(api):
     # These suites already run in full. Require their regression cases in the report
     # without also scheduling individual methods in AndroidJUnitRunner.
     required.update((
+        "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#backupSizeComesFromTheLiveApplicationDatabase",
+        "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#backupUsesStrictSizeBoundaryOnlyWhenHistoryExists",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#compileSdkReadsOnlyWhenShown",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#aThousandRowsPrepareOnlyTheFirstWindowAndCreateEachIconOnce",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#frameworkFilterUsesOneSnapshotAndOnlyQueriesMissingOrDifferentInstalls",
         "com.absinthe.libchecker.domain.snapshot.comparison.usecase.InstalledSnapshotEquivalenceInstrumentedTest#activityFailureAloneStaysVisibleAndNeverShowsNoChanges",
         "com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest#blockedCaptureDeliversSpecificAdviceOnceWithoutChangingSelection",
         "com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest#failedRefreshCannotOverwriteCaptureAdviceWhileThePageIsAway",
@@ -130,7 +140,10 @@ def expected_cases(api):
         "com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceAppsInstrumentedTest#liveScanDiscardsSupersededInstallationsButKeepsFeatureBatches",
         "com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceAppsInstrumentedTest#liveActionTargetsRequireTheMatchingInstallation",
     ))
+    if api >= 31:
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences")
     if api >= 36:
+        required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#unreadableHistoricalFieldsAreExcludedFromCountsAndExactDetails")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#incompleteActivitiesAreReportedWithoutInventingChanges")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#exactLiveComparisonScansOneCandidateAndDoesNotPruneUnrelatedCache")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#exactHistoricalComparisonPreservesPairingAndMissingPackageSemantics")

@@ -42,6 +42,12 @@ class ArchiveHeaderIdentityInstrumentedTest {
         val app = checkNotNull(info.applicationInfo)
         assertEquals(1, app.splitSourceDirs.orEmpty().size)
         assertArrayEquals(app.splitSourceDirs, app.splitPublicSourceDirs)
+        val staged = checkNotNull(File(app.sourceDir).parentFile)
+        val root = checkNotNull(staged.parentFile?.parentFile)
+        val copies = listOf("apks", "xapk").map { File(File(root, it), staged.name) }.filter { it.isDirectory }
+        val bytes = copies.sumOf { it.listFiles().orEmpty().sumOf(File::length) }
+        instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream", "Archive $name: directories=${copies.size} bytes=$bytes\n") })
+        assertEquals("Only the selected parser may stage $name", listOf(staged), copies)
         val pm = instrumentation.targetContext.packageManager
         val resources = pm.getResourcesForApplication(app)
         val featureColor = resources.getIdentifier("from_split", "color", info.packageName)

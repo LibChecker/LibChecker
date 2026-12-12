@@ -16,7 +16,7 @@ class ExportComponentReaderTest {
       listOf(ParsedIntentFilter(actions.toList(), emptyList(), emptyList()))
     )
     val actions = indexActions(
-      listOf(
+      sequenceOf(
         component(ACTIVITY, "z", "a"),
         component(RECEIVER, "broadcast"),
         component(ACTIVITY, "b", "a")

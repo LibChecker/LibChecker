@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.utils
 
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageParser
 import com.absinthe.libchecker.annotation.ACTIVITY
@@ -9,6 +10,7 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -36,35 +38,55 @@ data class ParsedIntentFilter(
   val icon: Int = 0
 )
 
+// Preserve declaration order for first-match rule lookups, including repeated declarations across splits.
+internal fun Sequence<ParsedComponent>.actionsByComponent(): Map<Pair<Int, String>, Set<String>> {
+  val actions = mutableMapOf<Pair<Int, String>, MutableSet<String>>()
+  for (component in this) {
+    val merged = actions.getOrPut(component.type to component.className) { linkedSetOf() }
+    merged.addAll(component.actions)
+  }
+  return actions
+}
+
 object IntentFilterUtils {
 
-  fun parseComponentsFromApk(apkPath: String): List<ParsedComponent> = readComponentsFromApk(apkPath).orEmpty()
+  internal fun readComponents(
+    packageInfo: PackageInfo,
+    checkCancellation: () -> Unit,
+    onIncomplete: () -> Unit = {}
+  ): Sequence<ParsedComponent> {
+    if (packageInfo.applicationInfo?.sourceDir == null) onIncomplete()
+    return readComponents(packageInfo.declaredApkPaths(), checkCancellation, onIncomplete)
+  }
 
   internal fun readComponents(
     paths: List<String>,
     checkCancellation: () -> Unit = {},
     onIncomplete: () -> Unit = {},
-    readApk: (String) -> List<ParsedComponent>? = ::readComponentsFromApk
+    requireProviders: Boolean = true,
+    readFallback: (String) -> List<ParsedComponent>? = ::parseComponentsWithPackageParser,
+    readApk: (String) -> List<ParsedComponent>? = ::parseComponentsFromManifest
   ): Sequence<ParsedComponent> = paths.asSequence().flatMap { path ->
     checkCancellation()
-    val components = runCatching { readApk(path) }.getOrElse { failure ->
+    var usedFallback = false
+    val components = runCatching {
+      try {
+        readApk(path)
+      } catch (failure: Exception) {
+        logParseFailure("manifest", path, failure)
+        checkCancellation()
+        usedFallback = true
+        readFallback(path)
+      }
+    }.getOrElse { failure ->
       // The hidden PackageParser fallback may be unavailable on this system.
       if (failure is CancellationException || (failure !is Exception && failure !is LinkageError)) throw failure
       Timber.w(failure, "Unable to read components from %s", path)
       null
     }
-    if (components == null) onIncomplete()
+    // PackageParser recovers receiver, activity and service filters, but not providers.
+    if (components == null || (usedFallback && requireProviders)) onIncomplete()
     components.orEmpty()
-  }
-
-  // A missing manifest or failed fallback is distinct from a valid manifest without filters.
-  internal fun readComponentsFromApk(apkPath: String): List<ParsedComponent>? {
-    return runCatching {
-      parseComponentsFromManifest(apkPath)
-    }.getOrElse {
-      logParseFailure("manifest", apkPath, it)
-      parseComponentsWithPackageParser(apkPath)
-    }
   }
 
   private fun parseComponentsFromManifest(apkPath: String): List<ParsedComponent>? {

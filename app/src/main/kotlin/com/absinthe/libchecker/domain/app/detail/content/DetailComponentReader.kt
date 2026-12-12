@@ -12,6 +12,7 @@ import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.utils.actionsByComponent
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Dispatchers
@@ -29,15 +30,10 @@ internal class DetailComponentReader(private val installedAppRepository: Install
     previous: AppDetailComponents? = null
   ): AppDetailComponents = coroutineScope {
     val actionsDeferred = async(Dispatchers.IO) {
-      previous?.actionsByClassName?.let { return@async it }
-      val path = packageInfo.applicationInfo?.sourceDir ?: return@async null
+      if (previous?.actionsComplete == true) return@async previous.actionsByComponent to true
       var complete = true
-      IntentFilterUtils.readComponents(listOf(path), currentCoroutineContext()::ensureActive, { complete = false })
-        .filter { it.intentFilters.isNotEmpty() }
-        .associateBy(
-          keySelector = { it.className },
-          valueTransform = { it.actions.toList() }
-        ).takeIf { complete }
+      val actions = IntentFilterUtils.readComponents(packageInfo, currentCoroutineContext()::ensureActive) { complete = false }
+      actions.actionsByComponent() to complete
     }
 
     // Each group performs independent per-component Binder reads. Keep the four narrow queries.
@@ -52,12 +48,14 @@ internal class DetailComponentReader(private val installedAppRepository: Install
     val receivers = read(RECEIVER, previous?.receivers)
     val providers = read(PROVIDER, previous?.providers)
 
+    val (actions, actionsComplete) = actionsDeferred.await()
     AppDetailComponents(
       services = services.await(),
       activities = activities.await(),
       receivers = receivers.await(),
       providers = providers.await(),
-      actionsByClassName = actionsDeferred.await()
+      actionsByComponent = actions,
+      actionsComplete = actionsComplete
     )
   }
 
@@ -111,7 +109,8 @@ data class AppDetailComponents(
   val activities: List<StatefulComponent>?,
   val receivers: List<StatefulComponent>?,
   val providers: List<StatefulComponent>?,
-  val actionsByClassName: Map<String, List<String>>? = emptyMap()
+  val actionsByComponent: Map<Pair<Int, String>, Set<String>> = emptyMap(),
+  val actionsComplete: Boolean = true
 ) {
-  val complete get() = services != null && activities != null && receivers != null && providers != null && actionsByClassName != null
+  val complete get() = services != null && activities != null && receivers != null && providers != null && actionsComplete
 }

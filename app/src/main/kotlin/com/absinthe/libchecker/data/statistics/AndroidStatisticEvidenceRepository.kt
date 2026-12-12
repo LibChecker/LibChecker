@@ -435,7 +435,7 @@ class AndroidStatisticEvidenceRepository(
   }
 
   private fun readManifestReceiverActions(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Set<String> {
-    return IntentFilterUtils.readComponents(sourcePaths, checkCancellation, onIncomplete)
+    return IntentFilterUtils.readComponents(sourcePaths, checkCancellation, onIncomplete, requireProviders = false)
       .filter { it.type == RECEIVER }
       .flatMap { it.actions }
       .toSet()
