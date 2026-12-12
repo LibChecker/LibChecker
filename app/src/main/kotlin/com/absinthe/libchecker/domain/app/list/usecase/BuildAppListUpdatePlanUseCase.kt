@@ -24,7 +24,7 @@ internal class BuildAppListUpdatePlanUseCase {
         next.items.indices.filter { (next.replacements[next.items[it].packageName] ?: 0L) > handledRevision }
       },
       particleRemovalItemIds = removed.map { stableAppListItemIdForKey(currentItems[it].packageName) },
-      changedRows = appliedRows.changedRows(next.items, next.items.indices, next.rows.itemViewStates, existing)
+      changedRows = appliedRows.changedRows(next.items, next.items.indices, next.rows, existing)
     )
   }
 

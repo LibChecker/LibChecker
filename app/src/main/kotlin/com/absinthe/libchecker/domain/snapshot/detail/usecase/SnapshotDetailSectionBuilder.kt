@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.snapshot.SnapshotJsonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitComponentSnapshotDiff
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitKeyedSnapshotDiff
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitNamedSnapshotDiff
@@ -46,7 +47,6 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
-import com.absinthe.libchecker.utils.fromJson
 import com.absinthe.rulesbundle.Rule
 import java.text.NumberFormat
 import java.util.Locale
@@ -96,71 +96,26 @@ class SnapshotDetailSectionBuilder(
   internal suspend fun readChanges(item: SnapshotDiffItem): List<SnapshotDetailItem> = withContext(Dispatchers.IO) {
     val list = mutableListOf<SnapshotDetailItem>()
 
-    list.addAll(
-      getNativeDiffList(
-        item.nativeLibsDiff.old.fromJson<List<LibStringItem>>(
-          List::class.java,
-          LibStringItem::class.java
-        ) ?: emptyList(),
-        item.nativeLibsDiff.new?.fromJson<List<LibStringItem>>(
-          List::class.java,
-          LibStringItem::class.java
-        )
-      )
-    )
+    SnapshotJsonLists.items.readPair(item.nativeLibsDiff)?.let { (old, new) ->
+      list.addAll(getNativeDiffList(old, new))
+    }
     addComponentDiffInfoFromJson(list, item.servicesDiff, SERVICE)
     addComponentDiffInfoFromJson(list, item.activitiesDiff, ACTIVITY)
     addComponentDiffInfoFromJson(list, item.receiversDiff, RECEIVER)
     addComponentDiffInfoFromJson(list, item.providersDiff, PROVIDER)
 
-    list.addAll(
-      getPermissionsDiffList(
-        item.permissionsDiff.old.fromJson<List<String>>(
-          List::class.java,
-          String::class.java
-        ).orEmpty().toSet(),
-        item.permissionsDiff.new?.fromJson<List<String>>(
-          List::class.java,
-          String::class.java
-        )?.toSet()
-      )
-    )
-
-    list.addAll(
-      getMetadataDiffList(
-        item.metadataDiff.old.fromJson<List<LibStringItem>>(
-          List::class.java,
-          LibStringItem::class.java
-        ) ?: emptyList(),
-        item.metadataDiff.new?.fromJson<List<LibStringItem>>(
-          List::class.java,
-          LibStringItem::class.java
-        )
-      )
-    )
-
-    list.addAll(
-      getDexDiffList(
-        item.dexInfoDiff.old.fromJson<List<DexEntryInfo>>(
-          List::class.java,
-          DexEntryInfo::class.java
-        ) ?: emptyList(),
-        item.dexInfoDiff.new?.fromJson<List<DexEntryInfo>>(
-          List::class.java,
-          DexEntryInfo::class.java
-        )
-      )
-    )
-    val resourceDiffItems = getResourceDiffList(
-      item.resourceInfoDiff.old.fromJson<List<ResourceEntryInfo>>(
-        List::class.java,
-        ResourceEntryInfo::class.java
-      ) ?: emptyList(),
-      item.resourceInfoDiff.new?.fromJson<List<ResourceEntryInfo>>(
-        List::class.java,
-        ResourceEntryInfo::class.java
-      )
-    )
+    SnapshotJsonLists.names.readPair(item.permissionsDiff)?.let { (old, new) ->
+      list.addAll(getPermissionsDiffList(old.toSet(), new.toSet()))
+    }
+    SnapshotJsonLists.items.readPair(item.metadataDiff)?.let { (old, new) ->
+      list.addAll(getMetadataDiffList(old, new))
+    }
+    SnapshotJsonLists.dex.readPair(item.dexInfoDiff)?.let { (old, new) ->
+      list.addAll(getDexDiffList(old, new))
+    }
+    val resourceDiffItems = SnapshotJsonLists.resources.readPair(item.resourceInfoDiff)?.let { (old, new) ->
+      getResourceDiffList(old, new)
+    }.orEmpty()
     if (resourceDiffItems.isEmpty()) {
       getResourcesDiffItem(item.resourcesSizeDiff)?.let(list::add)
     } else {
@@ -322,18 +277,14 @@ class SnapshotDetailSectionBuilder(
     diffNode: SnapshotDiffItem.DiffNode<String>,
     @LibType libType: Int
   ) {
-    val old =
-      diffNode.old.fromJson<List<String>>(List::class.java, String::class.java).orEmpty().toSet()
-    val new =
-      diffNode.new?.fromJson<List<String>>(List::class.java, String::class.java)?.toSet()
-    list.addAll(getComponentsDiffList(old, new, libType))
+    val (old, new) = SnapshotJsonLists.names.readPair(diffNode) ?: return
+    list.addAll(getComponentsDiffList(old.toSet(), new.toSet(), libType))
   }
 
   private fun getNativeDiffList(
     oldList: List<LibStringItem>,
-    newList: List<LibStringItem>?
+    newList: List<LibStringItem>
   ): List<SnapshotDetailItem> = buildList {
-    if (newList == null) return@buildList
     visitNamedSnapshotDiff(oldList, newList, { old, new -> old.size != new.size }) { status, old, new ->
       val item = old ?: requireNotNull(new)
       val extra = if (old != null && new != null) {
@@ -351,10 +302,9 @@ class SnapshotDetailSectionBuilder(
 
   private fun getComponentsDiffList(
     oldSet: Set<String>,
-    newSet: Set<String>?,
+    newSet: Set<String>,
     @LibType type: Int
   ): List<SnapshotDetailItem> = buildList {
-    if (newSet == null) return@buildList
     visitComponentSnapshotDiff(oldSet, newSet) { status, old, new ->
       val name = new ?: requireNotNull(old)
       add(
@@ -372,9 +322,8 @@ class SnapshotDetailSectionBuilder(
 
   private fun getPermissionsDiffList(
     oldSet: Set<String>,
-    newSet: Set<String>?
+    newSet: Set<String>
   ): List<SnapshotDetailItem> = buildList {
-    if (newSet == null) return@buildList
     visitSetSnapshotDiff(oldSet, newSet) { status, old, new ->
       val name = new ?: requireNotNull(old)
       add(SnapshotDetailItem(name, name, "", status, PERMISSION))
@@ -383,9 +332,8 @@ class SnapshotDetailSectionBuilder(
 
   private fun getMetadataDiffList(
     oldList: List<LibStringItem>,
-    newList: List<LibStringItem>?
+    newList: List<LibStringItem>
   ): List<SnapshotDetailItem> = buildList {
-    if (newList == null) return@buildList
     visitNamedSnapshotDiff(oldList, newList, { old, new -> old.source != new.source }) { status, old, new ->
       val item = old ?: requireNotNull(new)
       val extra = if (old != null && new != null) {
@@ -399,9 +347,8 @@ class SnapshotDetailSectionBuilder(
 
   private fun getDexDiffList(
     oldList: List<DexEntryInfo>,
-    newList: List<DexEntryInfo>?
+    newList: List<DexEntryInfo>
   ): List<SnapshotDetailItem> = buildList {
-    if (newList == null) return@buildList
     val oldByName = oldList.associateBy { it.name }
     val newByName = newList.associateBy { it.name }
     val hasSplitSource = (oldByName.keys + newByName.keys).any { it.startsWith("split:") }
@@ -445,9 +392,8 @@ class SnapshotDetailSectionBuilder(
 
   private fun getResourceDiffList(
     oldList: List<ResourceEntryInfo>,
-    newList: List<ResourceEntryInfo>?
+    newList: List<ResourceEntryInfo>
   ): List<SnapshotDetailItem> = buildList {
-    if (newList == null) return@buildList
     val oldByName = oldList.associateBy { it.name }
     val newByName = newList.associateBy { it.name }
     val hasSplitSource = (oldByName.keys + newByName.keys).any { it.startsWith("split:") }

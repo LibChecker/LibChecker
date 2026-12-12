@@ -17,17 +17,15 @@ internal suspend fun buildRelatedAppDisplayData(
   packageName: String,
   relatedApp: RelatedAppListItem,
   displayOptions: Int
-): RelatedAppDisplayData {
-  val isApexPackage = withContext(Dispatchers.IO) {
-    packageName in installedAppRepository.getApexPackageNames()
-  }
+): RelatedAppDisplayData = withContext(Dispatchers.IO) {
+  val isApexPackage = packageName in installedAppRepository.getApexPackageNames()
   val item = relatedApp.item
   val packageInfo = relatedApp.packageInfo
   val abi = item.abi.toInt()
   val abiBadgeRes = PackageInfoFormatter.getAbiBadgeResource(abi).takeIf {
     abi != Constants.OVERLAY && abi != Constants.ERROR && it != 0
   }
-  return RelatedAppDisplayData(
+  RelatedAppDisplayData(
     item = item,
     packageInfo = packageInfo,
     packageName = packageName,

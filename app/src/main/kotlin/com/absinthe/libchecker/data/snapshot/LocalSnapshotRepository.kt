@@ -128,20 +128,69 @@ class LocalSnapshotRepository(
     packageCount: Int
   ): List<SnapshotItem> {
     if (candidates.isEmpty()) return emptyList()
-    if (candidates.size == packageCount) return getSnapshots(timestamp)
-    val candidateIds = candidates.values.mapTo(linkedSetOf()) { it.id }
-    return try {
-      // An oversized row anywhere in the timestamp used to switch that side to summaries.
-      // Probe unusually large skipped rows with the real projection and platform cursor.
-      val wide = dao.getWideComparisonRowIds(timestamp, WIDE_ROW_PROBE_BYTES)
-      for (batch in wide.filterNot { it in candidateIds }.chunked(8)) {
-        dao.getSnapshotsByIds(batch)
+    if (candidates.size == packageCount) {
+      try {
+        return dao.getSnapshots(timestamp)
+      } catch (_: SQLiteBlobTooBigException) {
+        // Retry only the winning IDs, just as for a sparse change set.
       }
-      candidateIds.chunked(500).flatMap { dao.getSnapshotsByIds(it) }
-    } catch (e: SQLiteBlobTooBigException) {
-      Timber.w(e, "Snapshot comparison rows are too large, fallback to summaries: $timestamp")
-      getSnapshotSummaries(timestamp).filter { it.packageName in candidates }
     }
+    return loadRows(candidates.values.map { it.id })
+  }
+
+  private suspend fun loadRows(ids: List<Long>) = ids.chunked(500).flatMap { readBatch(it) }
+
+  private suspend fun readBatch(ids: List<Long>): List<SnapshotItem> {
+    currentCoroutineContext().ensureActive()
+    return try {
+      dao.getSnapshotsByIds(ids)
+    } catch (_: SQLiteBlobTooBigException) {
+      // Split only failing batches. IDs arrive in package order, including duplicates.
+      if (ids.size == 1) return listOf(readWideRow(ids.single()))
+      val middle = ids.size / 2
+      readBatch(ids.subList(0, middle)) + readBatch(ids.subList(middle, ids.size))
+    }
+  }
+
+  private suspend fun readWideRow(id: Long): SnapshotItem {
+    var remaining = MAX_ROW_CHARS
+    suspend fun field(name: String): String? {
+      return try {
+        buildString {
+          var start = 1
+          do {
+            currentCoroutineContext().ensureActive()
+            val part = dao.getSnapshotTextChunk(id, name, start, CHUNK_SIZE, remaining) ?: return null
+            // SQLite's early length check counts supplementary code points only once.
+            if (part.length > remaining - length) return null
+            append(part)
+            // SQLite substr() on TEXT counts code points, not Java UTF-16 units.
+            start += CHUNK_SIZE
+          } while (part.length >= CHUNK_SIZE && part.codePointCount(0, part.length) == CHUNK_SIZE)
+        }.also { remaining -= it.length }
+      } catch (e: SQLiteBlobTooBigException) {
+        Timber.w(e, "Unable to read snapshot field %s for row %d", name, id)
+        null
+      }
+    }
+
+    val header = dao.getSnapshotHeader(id)
+    val label = field("label")
+    val versionName = field("versionName")
+    val summary = header.copy(label = label ?: header.packageName, versionName = versionName.orEmpty()).toSnapshotItem()
+    if (label == null || versionName == null) return summary
+    // Discard partial prefixes. The empty string means unknown, never a real empty array.
+    return summary.copy(
+      nativeLibs = field("nativeLibs").orEmpty(),
+      services = field("services").orEmpty(),
+      activities = field("activities").orEmpty(),
+      receivers = field("receivers").orEmpty(),
+      providers = field("providers").orEmpty(),
+      permissions = field("permissions").orEmpty(),
+      metadata = field("metadata").orEmpty(),
+      dexInfo = field("dexInfo").orEmpty(),
+      resourceInfo = field("resourceInfo").orEmpty()
+    )
   }
 
   override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> {
@@ -149,8 +198,7 @@ class LocalSnapshotRepository(
       dao.getSnapshots(timestamp)
     }.getOrElse { e ->
       if (e !is SQLiteBlobTooBigException) throw e
-      Timber.w(e, "Snapshot rows are too large, fallback to summaries: $timestamp")
-      getSnapshotSummaries(timestamp)
+      loadRows(dao.getComparisonKeys(timestamp).map { it.id })
     }
   }
 
@@ -160,7 +208,7 @@ class LocalSnapshotRepository(
       dao.getSnapshots(timestamp, packageNames)
     }.getOrElse { e ->
       if (e !is SQLiteBlobTooBigException) throw e
-      // Preserve the per-row summary fallback for oversized archive rows.
+      // Preserve the first matching row used by capture for duplicate names.
       packageNames.mapNotNull { getSnapshot(timestamp, it) }
     }
   }
@@ -174,8 +222,7 @@ class LocalSnapshotRepository(
       dao.getSnapshot(timestamp, packageName)
     }.getOrElse { e ->
       if (e !is SQLiteBlobTooBigException) throw e
-      Timber.w(e, "Snapshot row is too large, fallback to summary: $timestamp, $packageName")
-      dao.getSnapshotSummary(timestamp, packageName)?.toSnapshotItem()
+      dao.getSnapshotId(timestamp, packageName)?.let { readWideRow(it) }
     }
   }
 
@@ -244,7 +291,8 @@ class LocalSnapshotRepository(
   }
 
   private companion object {
-    const val WIDE_ROW_PROBE_BYTES = 64 * 1024
+    const val MAX_ROW_CHARS = 8 * 1024 * 1024
+    const val CHUNK_SIZE = 64 * 1024
     const val ARCHIVE_PAGE_SIZE = 64
   }
 }

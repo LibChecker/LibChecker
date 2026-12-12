@@ -330,7 +330,8 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       if (newInstalled) "" else versionNameDiff.old,
       if (deleted) "" else versionNameDiff.new ?: versionNameDiff.old,
       added, removed, changed, moved, report?.rows.orEmpty(), report?.total ?: 0,
-      activitiesIncomplete = activitiesIncomplete
+      activitiesIncomplete = activitiesIncomplete,
+      comparisonIncomplete = comparisonIncomplete
     )
   }
 }

@@ -329,6 +329,7 @@
   <string name="toast_copied_to_clipboard">Copied to clipboard</string>
   <string name="snapshot_history_update_failed">Snapshot update failed</string>
   <string name="snapshot_activities_incomplete">Could not read activities. Comparison is incomplete.</string>
+  <string name="snapshot_details_incomplete">Some snapshot details could not be read. Comparison is incomplete.</string>
   <string name="snapshot_stats_limit">Snapshot not saved: analysis limit reached</string>
   <string name="snapshot_stats_unreadable">Snapshot not saved: incomplete app statistics</string>
   <string name="snapshot_retry_keep">History is unchanged. Choose Keep for the previous snapshot and try again.</string>

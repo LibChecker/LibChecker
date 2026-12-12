@@ -12,13 +12,17 @@ import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
+import androidx.room3.useReaderConnection
+import androidx.room3.withReadTransaction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.backup.model.SnapshotBackupTarget
 import com.absinthe.libchecker.domain.snapshot.backup.presentation.SnapshotBackupViewModel
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExportResult
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseBackupExporter
@@ -46,6 +50,26 @@ import org.koin.dsl.module
 
 class SnapshotBackupLifecycleInstrumentedTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+  @Test
+  fun backupSizeComesFromTheLiveApplicationDatabase() = runBlocking {
+    val koin = GlobalContext.get()
+    val db = koin.get<LCDatabase>()
+    val sizes = koin.get<SnapshotDatabaseFileRepository>()
+    db.withReadTransaction {
+      val expected = db.useReaderConnection { connection ->
+        suspend fun read(sql: String) = connection.usePrepared(sql) {
+          check(it.step())
+          it.getLong(0)
+        }
+        read("PRAGMA main.page_count") * read("PRAGMA main.page_size")
+      }
+      val actual = sizes.getDatabaseSizeBytes()
+      instrumentation.sendStatus(0, android.os.Bundle().apply { putString("stream", "Backup bytes: application=$expected selected=$actual\n") })
+      assertTrue(expected > 0L)
+      assertEquals(expected, actual)
+    }
+  }
 
   @Test
   fun queuedRestoreKeepsUnconsumedCompletionUntilThePageResumes() {
@@ -249,6 +273,32 @@ class SnapshotBackupLifecycleInstrumentedTest {
     }
   }
 
+  @Test
+  fun backupUsesStrictSizeBoundaryOnlyWhenHistoryExists() = runBlocking {
+    var present = false
+    val snapshots = object : SnapshotRepository by GlobalContext.get().get<SnapshotRepository>() {
+      override suspend fun getTimeStamps() = if (present) listOf(TimeStampItem(1, null, null)) else emptyList()
+    }
+    var size = 100L * 1024 * 1024
+    val target = GetSnapshotBackupTargetUseCase(
+      object : SnapshotDatabaseFileRepository {
+        override suspend fun getDatabaseSizeBytes(): Long {
+          assertTrue(present)
+          if (size < 0) throw java.io.IOException("unavailable")
+          return size
+        }
+      },
+      snapshots
+    )
+    assertEquals(SnapshotBackupTarget.Empty, target())
+    present = true
+    assertTrue(target() is SnapshotBackupTarget.Archive)
+    size += 4096
+    assertEquals(SnapshotBackupTarget.Database, target())
+    size = -1
+    assertTrue(target() is SnapshotBackupTarget.Archive)
+  }
+
   private fun withExporter(exporter: SnapshotDatabaseBackupExporter, block: () -> Unit) {
     val koin = GlobalContext.get()
     val originalExport = koin.get<CreateSnapshotDatabaseBackupUseCase>()
@@ -257,7 +307,7 @@ class SnapshotBackupLifecycleInstrumentedTest {
       override suspend fun getTimeStamps() = listOf(TimeStampItem(1, null, "test"))
     }
     val largeDatabase = object : SnapshotDatabaseFileRepository {
-      override fun getDatabaseSizeBytes() = 101L * 1024 * 1024
+      override suspend fun getDatabaseSizeBytes() = 101L * 1024 * 1024
     }
     loadKoinModules(
       module {

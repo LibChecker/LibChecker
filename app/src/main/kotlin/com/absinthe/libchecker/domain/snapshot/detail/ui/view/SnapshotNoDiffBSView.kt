@@ -54,13 +54,14 @@ class SnapshotNoDiffBSView(context: Context) : BottomSheetScaffoldView(context) 
         context,
         R.drawable.ic_yes,
         R.string.snapshot_detail_new_install_title,
-        state.activitiesIncomplete
+        state.incompleteMessage
       )
 
       SnapshotNoDiffMode.Deleted -> SnapshotPackageChangeView(
         context,
         R.drawable.ic_no,
-        R.string.snapshot_detail_deleted_title
+        R.string.snapshot_detail_deleted_title,
+        state.incompleteMessage
       )
 
       SnapshotNoDiffMode.NothingChanged -> SnapshotEmptyView(context)

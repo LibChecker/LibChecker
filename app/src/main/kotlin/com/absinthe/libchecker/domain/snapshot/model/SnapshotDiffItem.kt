@@ -34,7 +34,8 @@ data class SnapshotDiffItem(
   var isTrackItem: Boolean = false,
   val archivedDiff: DiffNode<Boolean> = DiffNode(false),
   // A missing new value alone is ambiguous for legacy, added and removed rows.
-  val activitiesIncomplete: Boolean = false
+  var activitiesIncomplete: Boolean = false,
+  var otherDetailsIncomplete: Boolean = false
 ) : Serializable {
   @JsonClass(generateAdapter = true)
   data class DiffNode<T>(val old: T, val new: T? = null) : Serializable {
@@ -43,7 +44,9 @@ data class SnapshotDiffItem(
     }
   }
 
-  fun isNothingChanged() = !activitiesIncomplete && added == 0 && removed == 0 && changed == 0 && moved == 0 &&
+  val comparisonIncomplete: Boolean get() = activitiesIncomplete || otherDetailsIncomplete
+
+  fun isNothingChanged() = !comparisonIncomplete && added == 0 && removed == 0 && changed == 0 && moved == 0 &&
     (archivedDiff.new == null || archivedDiff.new == archivedDiff.old)
 
   private companion object {

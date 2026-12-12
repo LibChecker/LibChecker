@@ -27,7 +27,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val snapshotBackupModule = module {
-  single<SnapshotDatabaseFileRepository> { LocalSnapshotDatabaseFileRepository() }
+  single<SnapshotDatabaseFileRepository> { LocalSnapshotDatabaseFileRepository(get()) }
   single<SnapshotArchiveCodec> { ProtoSnapshotArchiveCodec() }
 
   factory {

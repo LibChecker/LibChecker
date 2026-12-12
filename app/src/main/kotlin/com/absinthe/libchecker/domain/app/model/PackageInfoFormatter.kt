@@ -130,7 +130,8 @@ object PackageInfoFormatter {
     packageInfo: PackageInfo?,
     packageName: String,
     options: Int,
-    isApexPackage: Boolean = false
+    isApexPackage: Boolean = false,
+    readCompileSdk: (PackageInfo) -> Int = PackageInfo::getCompileSdkVersion
   ): CharSequence {
     if (packageInfo == null && packageName != Constants.EXAMPLE_PACKAGE) {
       return ""
@@ -143,9 +144,6 @@ object PackageInfoFormatter {
       (options and AdvancedOptions.SHOW_MIN_API) > 0
     val showCompile =
       (options and AdvancedOptions.SHOW_COMPILE_API) > 0
-    val target = packageInfo?.applicationInfo?.targetSdkVersion ?: Build.VERSION.SDK_INT
-    val min = packageInfo?.applicationInfo?.minSdkVersion ?: Build.VERSION.SDK_INT
-    val compile = packageInfo?.getCompileSdkVersion() ?: Build.VERSION.SDK_INT
 
     return buildSpannedString {
       if (OsUtils.atLeastQ() && isApexPackage) {
@@ -156,6 +154,7 @@ object PackageInfoFormatter {
         scale(0.8f) {
           append("Target: ")
         }
+        val target = packageInfo?.applicationInfo?.targetSdkVersion ?: Build.VERSION.SDK_INT
         append(AndroidVersions.formatSdkInfo(target, showAndroidVersion))
       }
 
@@ -166,6 +165,7 @@ object PackageInfoFormatter {
         scale(0.8f) {
           append(" Min: ")
         }
+        val min = packageInfo?.applicationInfo?.minSdkVersion ?: Build.VERSION.SDK_INT
         append(AndroidVersions.formatSdkInfo(min, showAndroidVersion))
       }
 
@@ -177,6 +177,8 @@ object PackageInfoFormatter {
           append(" Compile: ")
         }
 
+        // Before Android 12 this opens the APK and reads its manifest.
+        val compile = packageInfo?.let(readCompileSdk) ?: Build.VERSION.SDK_INT
         append(AndroidVersions.formatSdkInfo(compile, showAndroidVersion))
       }
     }
