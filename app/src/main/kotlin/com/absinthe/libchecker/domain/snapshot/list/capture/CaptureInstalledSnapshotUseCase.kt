@@ -130,7 +130,7 @@ class CaptureInstalledSnapshotUseCase(
     // appended with availability flags, but must not displace existing history.
     if (summaries.any { !it.isArchived && !it.hasCompleteStats() }) {
       val replacing = currentSnapshotTimestamp > 0L && SnapshotWrites.isCurrent(request.dropPrevious, currentSnapshotTimestamp)
-      val pruning = threshold > 0 && snapshotRepository.getTimeStamps().size >= threshold
+      val pruning = threshold > 0 && snapshotRepository.timestampCount() >= threshold
       if (replacing || pruning) {
         throw SnapshotHistoryProtected(SnapshotHistoryProtection(limitExceeded, replacing, pruning))
       }

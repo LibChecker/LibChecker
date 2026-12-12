@@ -73,6 +73,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -626,6 +627,26 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
+  fun unrelatedLiveInvalidationDoesNotBlockDetailRecoveryButTargetChangesDo() = runBlocking {
+    val fixture = Fixture().apply {
+      includeNewApp = true
+      baselineServices = ""
+    }
+    val partial = requireNotNull(fixture.compare(1) {}).single { !it.newInstalled }
+    assertEquals(true, partial.comparisonIncomplete)
+    fixture.baselineServices = "[\"example.Service\"]"
+    SnapshotDiffCache.invalidateLive { fixture.includeNewApp = false }
+    val recovered = fixture.compare.forDetail(partial)
+    assertEquals(false, recovered.comparisonIncomplete)
+    assertEquals(1, recovered.removed)
+    SnapshotDiffCache.invalidateLive { fixture.liveArchived = true }
+    assertSame(partial, fixture.compare.forDetail(partial))
+    SnapshotDiffCache.mutateInputs { fixture.liveArchived = false }
+    assertSame(partial, fixture.compare.forDetail(partial))
+    assertEquals(3, fixture.detailReads)
+  }
+
+  @Test
   fun replacementDuringInventoryDiscardsOldKeysBeforeLoadingDetails() = runBlocking {
     val fixture = Fixture()
     val started = CompletableDeferred<Unit>()
@@ -756,6 +777,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
     @Volatile var fullScans = 0
     var beforeInventory: (() -> Unit)? = null
     var detailReads = 0
+    var baselineServices = "[]"
+    var liveArchived = false
 
     var restoredVersion: Long? = null
     var cacheWrites = 0
@@ -799,6 +822,12 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
         "getSnapshot" -> previous.copy(timeStamp = args[0] as Long, versionCode = args[0] as Long)
 
+        "getSnapshotPair" -> {
+          val before = (args[0] as Long?)?.let { previous.copy(timeStamp = it, versionCode = it) }
+          val after = args[1] as Long
+          before to previous.copy(timeStamp = after, versionCode = after)
+        }
+
         "getComparisonCandidates" -> {
           val old = args[0] as Long
           val new = args[1] as Long
@@ -820,12 +849,14 @@ class SnapshotComparisonBaselineInstrumentedTest {
 
         "getComparisonDetails" -> {
           detailReads++
-          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long)))
+          listOf(previous.copy(timeStamp = args[0] as Long, versionCode = restoredVersion ?: (args[0] as Long), services = baselineServices))
         }
 
         "getTimeStamp" -> TimeStampItem(args[0] as Long, null, systemProps)
 
         "getTimeStamps" -> timeStamps.value.map { TimeStampItem(it, null, null) }
+
+        "hasTimestamp" -> (args[0] as Long) in timeStamps.value
 
         "recoverSelection" -> Unit
 
@@ -909,7 +940,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
       override fun create(packageManager: PackageManager, packageInfo: PackageInfo): SnapshotRead {
         beforeApkScan?.invoke()
         scanCount.incrementAndGet()
-        return SnapshotRead(current.copy(packageName = packageInfo.packageName, label = liveLabel, dexStatsAvailable = !incomplete))
+        return SnapshotRead(current.copy(packageName = packageInfo.packageName, label = liveLabel, dexStatsAvailable = !incomplete, isArchived = liveArchived))
       }
     }
     val compare = newReader()

@@ -12,6 +12,7 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotTimeNod
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
@@ -146,15 +147,26 @@ internal class TimeNodeViewModel(
   }
 
   suspend fun diffFor(app: SnapshotUpdatedAppItem): SnapshotDiffItem? = withContext(Dispatchers.IO) {
+    val displayed = state.value
+    val history = displayed.listData.items.firstOrNull()?.historyRevision
+    // A popup can outlive the contribution data from which it was opened.
+    if (displayed.contributionData?.days?.values?.none { day -> day.updatedApps.any { it === app } } == true) return@withContext null
     val previous = app.previousSnapshotTimestamp
     val current = app.currentSnapshotTimestamp
-    if (current == null) return@withContext previous?.let { compareInstalled(it, app.packageName) }
-    val before = previous?.let { repository.getSnapshot(it, app.packageName) }
-    val after = repository.getSnapshot(current, app.packageName)
-    if (before == null && after == null) {
-      return@withContext previous?.let { compareInstalled(it, app.packageName) }
+    val (revision, rows, tracked) = SnapshotDiffCache.exclusive {
+      val pair = current?.let { repository.getSnapshotPair(previous, it, app.packageName) }
+      val names = if (pair == null) emptySet() else repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
+      Triple(SnapshotDiffCache.inputRevisions.value, pair, names)
     }
-    compareItems(before, after, repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName })
+    // PackageManager queries and JSON decoding must not hold the lock.
+    val diff = if (rows == null || (rows.first == null && rows.second == null)) {
+      previous?.let { compareInstalled(it, app.packageName) }
+    } else {
+      compareItems(rows.first, rows.second, tracked)
+    }
+    SnapshotDiffCache.exclusive {
+      diff.takeIf { revision == SnapshotDiffCache.inputRevisions.value && (history == null || history == SnapshotWrites.revisions.value) }
+    }
   }
 
   companion object {

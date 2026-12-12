@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -173,6 +174,55 @@ class SnapshotComparisonViewModelInstrumentedTest {
       release.countDown()
       withContext(Dispatchers.Main) { model.selectSnapshot(SnapshotComparisonSide.LEFT, 3) }
     }
+  }
+
+  @Test
+  fun retriedComparisonCanRecoverDetailsFromTheWinningRevisionOnly() = runBlocking {
+    val koin = GlobalContext.get()
+    val computing = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    var replaced = false
+    var exactReads = 0
+    val repository = object : SnapshotRepository by koin.get<SnapshotRepository>() {
+      override suspend fun getTrackItems() = emptyList<TrackItem>()
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists {
+        val previous = when {
+          !replaced -> object : AbstractList<SnapshotItem>() {
+            override val size = 1
+            override fun get(index: Int): SnapshotItem {
+              computing.complete(Unit)
+              check(release.await(10, TimeUnit.SECONDS))
+              return item(oldTimestamp)
+            }
+          }
+
+          onlyPackage == null -> listOf(item(oldTimestamp).copy(label = "Replacement", services = ""))
+
+          else -> {
+            exactReads++
+            listOf(item(oldTimestamp).copy(label = "Replacement", services = "[\"example.Service\"]"))
+          }
+        }
+        return SnapshotComparisonLists(previous, listOf(item(newTimestamp).copy(versionCode = 2)))
+      }
+    }
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
+    val pending = async(Dispatchers.IO) { requireNotNull(compare(1, 2) {}).single() }
+    try {
+      withTimeout(5000) { computing.await() }
+      SnapshotDiffCache.mutateInputs { replaced = true }
+    } finally {
+      release.countDown()
+    }
+    val row = pending.await()
+    assertEquals("Replacement", row.labelDiff.old)
+    assertTrue(row.comparisonIncomplete)
+    val recovered = compare.forDetail(row)
+    assertFalse(recovered.comparisonIncomplete)
+    assertEquals(1, recovered.removed)
+    SnapshotDiffCache.mutateInputs { replaced = false }
+    assertSame(row, compare.forDetail(row))
+    assertEquals(1, exactReads)
   }
 
   @Test

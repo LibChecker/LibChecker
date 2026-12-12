@@ -56,7 +56,9 @@ class CompareSnapshotItemsUseCase {
         archivedDiff = SnapshotDiffItem.DiffNode(targetInfo.isArchived),
         activitiesIncomplete = currentRead?.activitiesComplete == false || targetInfo.activities.isBlank(),
         otherDetailsIncomplete = targetInfo.hasMissingDetails()
-      )
+      ).apply {
+        inspectFields(currentRead?.fields, targetInfo)
+      }
     } else {
       return snapshotPairDiff(
         oldInfo,
@@ -66,26 +68,30 @@ class CompareSnapshotItemsUseCase {
         tracked = newInfo.packageName in trackPackageNames,
         activitiesComplete = currentRead?.activitiesComplete != false
       ).apply {
-        countChanges(currentRead?.fields)
+        inspectFields(currentRead?.fields)
       }
     }
   }
 
-  private fun SnapshotDiffItem.countChanges(fields: SnapshotFields?) {
+  private fun SnapshotDiffItem.inspectFields(fields: SnapshotFields?, single: SnapshotItem? = null) {
     fun <T : Any> compare(
       node: SnapshotDiffItem.DiffNode<String>,
       codec: SnapshotJsonLists.ListCodec<T>,
       scanned: List<T>?,
       visit: (List<T>, List<T>) -> Unit
     ) {
-      // Legacy snapshots without stats and unavailable live activities have no second value.
-      if (node.new == null) return
-      val pair = codec.readPair(node, scanned)
-      if (pair == null) {
-        if (node === activitiesDiff) activitiesIncomplete = true else otherDetailsIncomplete = true
-        return
+      // Added/removed packages have only one payload. Validate it, but never count
+      // its components as differences against an imaginary empty package.
+      if (single != null) {
+        if (node === dexInfoDiff && !single.hasDexStats()) return
+        if (node === resourceInfoDiff && !single.hasResourceStats()) return
+        if (codec.readCurrent(node.old, scanned) != null) return
+      } else {
+        // Legacy statistics and unavailable live activities have no second value.
+        if (node.new == null) return
+        codec.readPair(node, scanned)?.let { (old, new) -> return visit(old, new) }
       }
-      visit(pair.first, pair.second)
+      if (node === activitiesDiff) activitiesIncomplete = true else otherDetailsIncomplete = true
     }
 
     fun components(node: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?) {
@@ -111,7 +117,9 @@ class CompareSnapshotItemsUseCase {
       if (old !== new) visitKeyedSnapshotDiff(old.associateBy(DexEntryInfo::name), new.associateBy(DexEntryInfo::name)) { status, _, _ -> record(status) }
     }
     compare(resourceInfoDiff, SnapshotJsonLists.resources, fields?.stats?.resourceEntries) { old, new ->
+      val before = added + removed + changed
       if (old !== new) visitKeyedSnapshotDiff(old.associateBy(ResourceEntryInfo::name), new.associateBy(ResourceEntryInfo::name)) { status, _, _ -> record(status) }
+      if (before == added + removed + changed && resourcesSizeDiff.new != null && resourcesSizeDiff.new != resourcesSizeDiff.old) changed++
     }
   }
 

@@ -36,9 +36,9 @@ import com.absinthe.libchecker.databinding.FragmentSnapshotBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.ComparisonActivity
-import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.launchSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.shouldShowSnapshotNoDiffPopup
+import com.absinthe.libchecker.domain.snapshot.detail.ui.saveSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.whileSnapshotNavigationResumed
 import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayDataUseCase
@@ -96,7 +96,6 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
 
   private val viewModel: SnapshotListViewModel by activityViewModel()
   private val getRandomAppIcon: GetRandomAppIconUseCase by inject()
-  private val payloadRepository: SnapshotDetailPayloadRepository by inject()
   private val buildSnapshotItemDisplayData: BuildSnapshotItemDisplayDataUseCase by inject()
   private var renderer: SnapshotListRenderer? = null
 
@@ -227,7 +226,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
           viewLifecycleOwner.lifecycleScope.launch {
             runCatching {
               whileSnapshotNavigationResumed(viewLifecycleOwner.lifecycle) {
-                val id = payloadRepository.save(item)
+                val id = context.saveSnapshotDetail(item)
                 SnapshotNoDiffBSDFragment.newInstance(id)
                   .show(context.supportFragmentManager, SnapshotNoDiffBSDFragment::class.java.name)
               }

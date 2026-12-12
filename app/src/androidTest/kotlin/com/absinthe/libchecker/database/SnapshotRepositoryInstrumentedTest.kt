@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.system.Os
 import android.system.OsConstants
 import androidx.room3.Room
+import androidx.room3.RoomRawQuery
 import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,9 +22,11 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
+import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
@@ -551,7 +554,6 @@ class SnapshotRepositoryInstrumentedTest {
     val database = LCDatabase.openDatabase(name)
     try {
       val dao = database.lcDao()
-      val repository = LocalSnapshotRepository(dao)
       val row = summary.toSnapshotItem().copy(id = null)
       val start = LocalDate.now(ZoneOffset.UTC).minusDays(99)
       val nodes = List(100) {
@@ -564,7 +566,8 @@ class SnapshotRepositoryInstrumentedTest {
           dao.insertSnapshots(
             List(500) { app ->
               val updated = if (app < 3) node.timestamp else previous
-              row.copy(packageName = "app.$app", timeStamp = node.timestamp, lastUpdatedTime = updated)
+              val label = if (index == 1 && app == 1) "x".repeat(256 * 1024) else "Example"
+              row.copy(packageName = "app.$app", timeStamp = node.timestamp, lastUpdatedTime = updated, label = label)
             }
           )
         }
@@ -572,29 +575,48 @@ class SnapshotRepositoryInstrumentedTest {
 
       var returned = 0
       var queries = 0
-      val measured = object : SnapshotRepository by repository {
-        override suspend fun getSnapshotUpdatedApps(timestamp: Long, fromInclusive: Long, toInclusive: Long) = repository.getSnapshotUpdatedApps(timestamp, fromInclusive, toInclusive).also {
-          returned += it.size
+      var sql = ""
+      val measured = object : LCDao by dao {
+        override suspend fun getSnapshotUpdatedApps(query: RoomRawQuery): List<SnapshotUpdatedApp> {
           queries++
+          if (query.sql.length > sql.length) sql = query.sql
+          return dao.getSnapshotUpdatedApps(query).also { returned += it.size }
         }
       }
-      val compute = ComputeSnapshotContributionsUseCase(measured)
+      val batched = LocalSnapshotRepository(measured)
+      // Same projections, order and aggregation; isolate query count from other changes.
+      val individual = object : SnapshotRepository by batched {
+        override suspend fun getSnapshotUpdatedApps(intervals: List<SnapshotUpdateInterval>) = intervals.flatMap { batched.getSnapshotUpdatedApps(listOf(it)) }
+      }
       val zone = TimeZone.getTimeZone("UTC")
-      repeat(6) { run ->
+      suspend fun sample(batch: Boolean, run: Int) {
+        val compute = ComputeSnapshotContributionsUseCase(if (batch) batched else individual)
         returned = 0
         queries = 0
         val before = System.nanoTime()
         val data = compute(nodes, zone)
         val millis = (System.nanoTime() - before) / 1e6
-        println("WALL_SAMPLE run=$run rows=$returned queries=$queries ms=$millis")
+        val line = "WALL_SAMPLE run=$run batched=$batch rows=$returned queries=$queries ms=$millis"
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "$line\n") })
         assertEquals(300, data.totalUpdates)
         nodes.forEachIndexed { index, node ->
           val day = data.days.getValue(start.plusDays(index.toLong()))
-          assertEquals(listOf("app.0", "app.1", "app.2"), day.updatedApps.map { it.packageName }.sorted())
+          assertEquals(listOf("app.0", "app.1", "app.2"), day.updatedApps.map { it.packageName })
+          assertEquals(if (index == 1) "app.1" else "Example", day.updatedApps[1].label)
           assertTrue(day.updatedApps.all { it.currentSnapshotTimestamp == node.timestamp && it.previousSnapshotTimestamp == nodes.getOrNull(index - 1)?.timestamp })
         }
-        assertEquals(100, queries)
+        assertEquals(if (batch) 1 else nodes.size, queries)
         assertEquals(300, returned)
+      }
+      for (pair in 0..6) {
+        sample(pair % 2 == 0, pair)
+        sample(pair % 2 != 0, pair)
+      }
+      SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery("EXPLAIN QUERY PLAN $sql", Array(3 * nodes.size) { "1" }).use { cursor ->
+          val plan = buildList { while (cursor.moveToNext()) add(cursor.getString(3)) }
+          assertTrue(plan.toString(), plan.any { "index_snapshot_table_timeStamp_packageName" in it && "timeStamp=?" in it })
+        }
       }
     } finally {
       database.close()
@@ -705,6 +727,11 @@ class SnapshotRepositoryInstrumentedTest {
         }
 
         "getComparisonKeys" -> listOf(SnapshotComparisonKey(1, summary.packageName, 1, 1, false, 123))
+
+        "snapshotTransaction" -> {
+          @Suppress("UNCHECKED_CAST")
+          runBlocking { (args!![0] as suspend () -> Unit)() }
+        }
 
         "getSnapshotId" -> if (args!![1] == summary.packageName) 1L else null
 
