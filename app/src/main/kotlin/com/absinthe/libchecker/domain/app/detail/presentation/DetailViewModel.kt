@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.constant.options.withOption
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabelData
 import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
@@ -245,8 +246,9 @@ class DetailViewModel(
       // Take ownership before the next suspension, even if no Activity is collecting.
       session.ownArchive(result.file)
       if (result is PrepareApkAnalysisPackageUseCase.Result.Available) {
-        val identity = parent?.identity?.takeIf { reusedParent } ?: detailPresentationLoader.loadArchiveIdentity(result.packageInfo)
+        val identity = parent?.identity?.takeIf { reusedParent } ?: detailPresentationLoader.loadArchiveIdentity(result.packageInfo, result.archive.source)
         ensureActive()
+        packageState.source = result.archive.source
         packageState.unresolvedComponentFlags = result.archive.unresolvedFlags
         packageState.archiveIdentity = identity
         ready(next, result.packageInfo)
@@ -287,7 +289,7 @@ class DetailViewModel(
     val file = session.detachArchive() ?: return
     bundleArchiveParent = BundleArchiveParent(
       source = source,
-      prepared = PrepareApkAnalysisPackageUseCase.Result.Available(file, ArchivePackage(info, packageState.unresolvedComponentFlags)),
+      prepared = PrepareApkAnalysisPackageUseCase.Result.Available(file, ArchivePackage(info, packageState.unresolvedComponentFlags, packageState.analysisSource() as AnalysisSource.Archive)),
       identity = packageState.archiveIdentity,
       displayName = packageState.archiveDisplayName
     )
@@ -496,7 +498,7 @@ class DetailViewModel(
     basePackage: PackageInfo,
     analysisPackage: PackageInfo
   ): SnapshotDiffItem {
-    return readPackage(analysisPackage) { detailPackageLoader.buildPackageComparisonSnapshotItem(basePackage, analysisPackage) }
+    return readPackage(analysisPackage) { detailPackageLoader.buildPackageComparisonSnapshotItem(basePackage, packageState.analysisSource() as AnalysisSource.Archive) }
   }
 
   fun reset(restored: DetailFilterState? = null, abi: String? = null, navigation: DetailTabNavigation = DetailTabNavigation()) {
@@ -555,7 +557,7 @@ class DetailViewModel(
   fun initFeatures(packageInfo: PackageInfo) {
     if (packageInfo !== packageInfoStateFlow.value) return
     session.features?.cancel()
-    session.features = detailPresentationLoader.initFeatures(session.scope, featureState, isApk, packageInfo)
+    session.features = detailPresentationLoader.initFeatures(session.scope, featureState, packageState.analysisSource())
   }
 
   internal fun bundledFontsFor(packageInfo: PackageInfo) = if (isApkPreview) flowOf(emptyList()) else featureState.bundledFontsFor(packageInfo)
@@ -572,7 +574,7 @@ class DetailViewModel(
   fun initAbiInfo(packageInfo: PackageInfo, apkAnalyticsMode: Boolean) {
     if (packageInfo !== packageInfoStateFlow.value) return
     session.abi?.cancel()
-    session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, packageInfo, apkAnalyticsMode)
+    session.abi = detailPresentationLoader.initAbiInfo(session.scope, featureState, packageInfo, apkAnalyticsMode, packageState.analysisSource() as? AnalysisSource.Archive)
   }
 
   fun initAbiInfo(apkPreviewInfo: ApkPreviewInfo) {

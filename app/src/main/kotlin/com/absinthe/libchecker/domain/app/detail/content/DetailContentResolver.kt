@@ -45,6 +45,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import ohos.bundle.AbilityInfo
 import ohos.bundle.IBundleManager
@@ -71,7 +73,20 @@ class DetailContentResolver(
     isApk: Boolean,
     isApkPreview: Boolean,
     abi: Int
-  ): AppDetailNativeLibraries = nativeReader.getNativeLibraries(packageInfo, apkPreviewInfo, isApk, isApkPreview, abi)
+  ): AppDetailNativeLibraries {
+    val source = when {
+      isApkPreview -> AnalysisSource.Preview(packageInfo)
+      isApk -> AnalysisSource.Archive(packageInfo)
+      else -> AnalysisSource.Installed(packageInfo)
+    }
+    return nativeReader.getNativeLibraries(source, apkPreviewInfo, abi) {}
+  }
+
+  internal suspend fun getNativeLibraries(
+    source: AnalysisSource,
+    apkPreviewInfo: ApkPreviewInfo?,
+    abi: Int
+  ) = nativeReader.getNativeLibraries(source, apkPreviewInfo, abi, currentCoroutineContext()::ensureActive)
 
   internal suspend fun buildChipList(
     source: AnalysisSource,
@@ -81,14 +96,13 @@ class DetailContentResolver(
     sortBySize: Boolean,
     onIncomplete: () -> Unit = {}
   ): List<LibStringItemChip> = traceSuspendSection(TRACE_DETAIL_NATIVE_CHIP_LIST) {
-    val packageInfo = source.info
-    val isApkPreview = source is AnalysisSource.Preview
     val resolvedItems = nativeReader.resolveNativeLibItemsForTab(
-      packageInfo = packageInfo,
+      source = source,
       apkPreviewInfo = apkPreviewInfo,
-      isApkPreview = isApkPreview,
       tab = tab,
-      items = items
+      items = items,
+      checkCancelled = currentCoroutineContext()::ensureActive,
+      onIncomplete = onIncomplete
     )
     if (resolvedItems.isEmpty()) {
       return@traceSuspendSection emptyList()
@@ -134,7 +148,7 @@ class DetailContentResolver(
     unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags> = emptyMap()
   ): AppDetailComponentChips {
     return matchComponents(
-      componentReader.getComponents(packageInfo, isApk, unresolvedFlags),
+      componentReader.getComponents(if (isApk) AnalysisSource.Archive(packageInfo) else AnalysisSource.Installed(packageInfo), unresolvedFlags),
       packageInfo.packageName
     )
   }
@@ -146,7 +160,7 @@ class DetailContentResolver(
     previous: AppDetailComponents?
   ): AppDetailComponents = when (source) {
     is AnalysisSource.Preview -> componentReader.getComponents(requireNotNull(preview))
-    else -> componentReader.getComponents(source.info, source is AnalysisSource.Archive, unresolvedFlags, previous)
+    else -> componentReader.getComponents(source, unresolvedFlags, previous)
   }
 
   internal suspend fun matchComponents(components: AppDetailComponents, packageName: String): AppDetailComponentChips = coroutineScope {

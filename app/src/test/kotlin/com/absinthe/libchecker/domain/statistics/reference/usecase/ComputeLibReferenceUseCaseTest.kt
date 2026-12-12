@@ -242,6 +242,117 @@ class ComputeLibReferenceUseCaseTest {
     }
   }
 
+  @Test
+  fun deltaMatchesFullIndexAfterAReplacementRetryAndRemoval() = runBlocking {
+    val apps = MutableList(1000) { i ->
+      target("org.app$i").apply { requestedPermissions = arrayOf("permission.$i") }
+    }
+    val lookups = mutableListOf<Pair<String, Int>>()
+    var batches = 0
+    var temporaryFailure = true
+    val repository = FakeInstalledAppRepository(apps, {
+      batches++
+      apps
+    }) { name, flags, _ ->
+      lookups.add(name to flags)
+      if (temporaryFailure && flags == PackageManager.GET_PERMISSIONS) null else apps.single { it.packageName == name }
+    }
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
+    val config = config(ALL_BATCH_OPTIONS)
+    val initial = checkNotNull(useCase.buildIndex(config) {})
+    assertEquals(6, batches)
+    apps[42] = target("org.app42").apply { requestedPermissions = arrayOf("replacement") }
+    repository.applicationRevision.value++
+    val partial = useCase.refreshIndex(initial, config, 1) {}
+    assertEquals(6, lookups.size)
+    assertTrue(lookups.all { it.first == "org.app42" })
+    assertFalse(partial.complete)
+    assertFalse(partial.snapshotReferences().any { it.name == "permission.42" })
+    temporaryFailure = false
+    val repaired = useCase.refreshIndex(partial, config, 1) {}
+    assertEquals(7, lookups.size)
+    assertEquals(PackageManager.GET_PERMISSIONS, lookups.last().second)
+    assertTrue(repaired.complete)
+    assertTrue(repaired === useCase.refreshIndex(repaired, config, 1) {})
+    apps.removeAt(2)
+    repository.applicationRevision.value++
+    val removed = useCase.refreshIndex(repaired, config, 2) {}
+    assertEquals(7, lookups.size)
+    assertEquals(6, batches)
+    val expected = checkNotNull(useCase.buildIndex(config) {})
+    val match = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    val actual = checkNotNull(useCase.matchRules(removed, match) {})
+    assertEquals(999, actual.size)
+    assertEquals(useCase.matchRules(expected, match) {}, actual)
+  }
+
+  @Test
+  fun largeMinorityUpdateUsesBatchesAndRetriesOnlyMissingEntries() = runBlocking {
+    val apps = List(1000) { index ->
+      target("example.$index", system = index < 400).apply { requestedPermissions = arrayOf("camera") }
+    }
+    val batches = mutableListOf<Int>()
+    val individual = mutableListOf<Pair<String, Int>>()
+    var omitPermission = false
+    val useCase = ComputeLibReferenceUseCase(
+      FakeInstalledAppRepository(apps, { flags ->
+        batches += flags
+        if (omitPermission && flags == PackageManager.GET_PERMISSIONS) apps.drop(1) else apps
+      }) { name, flags, _ ->
+        individual += name to flags
+        if (omitPermission) null else apps.single { it.packageName == name }
+      },
+      EmptyRuleCatalog
+    )
+    val config = config(ALL_BATCH_OPTIONS)
+    val visible = checkNotNull(useCase.buildIndex(config) {})
+    val expectedBatches = batches.toList()
+    batches.clear()
+    val hidden = useCase.refreshIndex(visible, config.copy(showSystemApps = false), 0) {}
+    assertEquals(600, hidden.snapshotReferences().single().packageNames.size)
+    assertTrue(batches.isEmpty())
+    omitPermission = true
+    val partial = useCase.refreshIndex(hidden, config, 0) {}
+    assertEquals(expectedBatches, batches)
+    assertEquals(listOf("example.0" to PackageManager.GET_PERMISSIONS), individual)
+    assertFalse(partial.complete)
+    assertEquals(999, partial.snapshotReferences().single().packageNames.size)
+    omitPermission = false
+    val restored = useCase.refreshIndex(partial, config, 0) {}
+    assertEquals(expectedBatches, batches)
+    assertEquals(List(2) { "example.0" to PackageManager.GET_PERMISSIONS }, individual)
+    assertTrue(restored.complete)
+    assertEquals(visible.snapshotReferences().single().packageNames, restored.snapshotReferences().single().packageNames)
+  }
+
+  @Test
+  fun hidingAndRestoringSystemAppsOnlyRequiresTheirOwnMembership() = runBlocking {
+    val apps = List(50) { index ->
+      target("example.$index", system = index == 0).apply { requestedPermissions = arrayOf("camera") }
+    }
+    var batches = 0
+    val individual = mutableListOf<String>()
+    val useCase = ComputeLibReferenceUseCase(
+      FakeInstalledAppRepository(apps, {
+        batches++
+        apps
+      }) { name, _, _ ->
+        individual += name
+        apps.single { it.packageName == name }
+      },
+      EmptyRuleCatalog
+    )
+    val config = config(LibReferenceOptions.PERMISSIONS)
+    val all = checkNotNull(useCase.buildIndex(config) {})
+    val hidden = useCase.refreshIndex(all, config.copy(showSystemApps = false), 0) {}
+    assertEquals(49, hidden.snapshotReferences().single().packageNames.size)
+    assertTrue(individual.isEmpty())
+    val restored = useCase.refreshIndex(hidden, config, 0) {}
+    assertEquals(all.snapshotReferences().single().packageNames, restored.snapshotReferences().single().packageNames)
+    assertEquals(listOf("example.0"), individual)
+    assertEquals(1, batches)
+  }
+
   private fun target(name: String, system: Boolean = false) = PackageInfo().apply {
     packageName = name
     applicationInfo = ApplicationInfo().apply { flags = if (system) ApplicationInfo.FLAG_SYSTEM else 0 }
@@ -270,7 +381,7 @@ private class FakeInstalledAppRepository(
 
   override fun getInstalledPackages(flags: Int): List<PackageInfo> = loadBatch(flags)
 
-  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = emptyMap()
+  override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = targets.associateBy { it.packageName }
 
   override fun getApplicationCount(forceUpdate: Boolean): Int = 0
 

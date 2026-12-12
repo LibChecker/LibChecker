@@ -14,8 +14,12 @@ import android.os.Bundle
 import android.util.TypedValue
 import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
+import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.ResolvedApks
 import com.absinthe.libchecker.utils.apk.APKSParser
 import com.absinthe.libchecker.utils.apk.XAPKParser
+import com.absinthe.libchecker.utils.apk.apkVersionCode
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.FullManifestReader
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import dev.rikka.tools.refine.Refine
@@ -27,7 +31,7 @@ class GetArchivePackageInfoUseCase {
 
   operator fun invoke(file: File): PackageInfo? = read(file)?.packageInfo
 
-  fun read(file: File): ArchivePackage? {
+  fun read(file: File, checkCancelled: () -> Unit = {}): ArchivePackage? {
     val unresolvedFlags = mutableMapOf<ComponentInfo, ArchiveComponentFlags>()
     val packageInfo = getPackageArchiveInfo(file)
       ?: getManifestPackageInfo(file, unresolvedFlags)
@@ -36,7 +40,21 @@ class GetArchivePackageInfoUseCase {
       ?: return null
     // GET_ACTIVITIES was requested. An empty archive must not trigger an installed-package lookup.
     if (packageInfo.activities == null) packageInfo.activities = emptyArray()
-    return ArchivePackage(packageInfo, unresolvedFlags)
+    val archive = ArchivePackage(packageInfo, unresolvedFlags)
+    val app = packageInfo.applicationInfo ?: return archive
+    if (app.splitSourceDirs.isNullOrEmpty()) return archive
+
+    val members = archive.source.resolveApks(checkCancelled)
+    // The original paths remain candidates for retries. Never zip a filtered name
+    // array with a longer, unfiltered list of candidates.
+    members.splitNames?.takeIf { it.size == app.splitSourceDirs?.size }?.let { packageInfo.splitNames = it.copyOf() }
+    val components = archive.source.declarations.read(members, checkCancelled)
+    packageInfo.activities = components.info.activities
+    packageInfo.services = components.info.services
+    packageInfo.providers = components.info.providers
+    packageInfo.receivers = components.info.receivers
+    unresolvedFlags.putAll(components.flags)
+    return archive
   }
 
   private fun getPackageArchiveInfo(file: File): PackageInfo? {
@@ -73,44 +91,23 @@ class GetArchivePackageInfoUseCase {
     // Android's package parser requires a base manifest even when opening just one split.
     if (!isOverlay && identity["split"].isNullOrBlank()) return null
     val appInfo = buildApplicationInfo(file, packageName, properties)
-    val resources = lazy(LazyThreadSafetyMode.NONE) {
-      runCatching {
-        SystemServices.packageManager.getResourcesForApplication(appInfo)
-      }.getOrElse { failure ->
-        if (failure !is PackageManager.NameNotFoundException) throw failure
-        Resources.getSystem()
-      }
-    }
+    val resources = appInfo.archiveResources()
     appInfo.metaData = manifestReader.metadata.toMetadataBundle(resources)
 
     return PackageInfo().apply {
       this.packageName = packageName
       versionName = properties["versionName"] as? String
-      val minor = identity["versionCode"]?.let(java.lang.Long::decode)?.toInt() ?: 0
+      val version = identity.apkVersionCode()
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val major = identity["versionCodeMajor"]?.let(java.lang.Long::decode) ?: 0L
-        longVersionCode = (major shl 32) or (minor.toLong() and 0xffffffffL)
+        longVersionCode = version
       } else {
-        versionCode = minor
+        versionCode = version.toInt()
       }
       sharedUserId = properties["sharedUserId"] as? String
       applicationInfo = appInfo
       requestedPermissions = manifestReader.permissionList.toTypedArray()
       requestedPermissionsFlags = IntArray(manifestReader.permissionList.size)
-      services = manifestReader.declaredServices.toComponentArray(appInfo, resources, unresolvedFlags, ::ServiceInfo)
-      activities = manifestReader.declaredActivities.toComponentArray(appInfo, resources, unresolvedFlags, ::ActivityInfo)
-        .also { activities ->
-          if (activities.any { it.targetActivity != null }) {
-            val byName = activities.associateBy { it.name }
-            for (alias in activities) {
-              val target = byName[alias.targetActivity] ?: continue
-              alias.processName = target.processName
-              if (alias.icon == 0) alias.icon = target.icon
-            }
-          }
-        }
-      receivers = manifestReader.declaredReceivers.toComponentArray(appInfo, resources, unresolvedFlags, ::ActivityInfo)
-      providers = manifestReader.declaredProviders.toComponentArray(appInfo, resources, unresolvedFlags, ::ProviderInfo)
+      mergeComponents(listOf(manifestReader), appInfo, resources, unresolvedFlags)
       if (isOverlay) {
         runCatching {
           Refine.unsafeCast<PackageInfoHidden>(this).overlayTarget = properties["targetPackage"] as? String
@@ -152,7 +149,100 @@ class GetArchivePackageInfoUseCase {
 // ComponentInfo requires primitive booleans even when a standalone split lacks a referenced resource.
 data class ArchiveComponentFlags(val enabled: Boolean?, val exported: Boolean?)
 
-data class ArchivePackage(val packageInfo: PackageInfo, val unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>)
+data class ArchivePackage(
+  val packageInfo: PackageInfo,
+  val unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>,
+  internal val source: AnalysisSource.Archive = AnalysisSource.Archive(packageInfo)
+)
+
+// Capture the base arrays before publishing the initial merge. A repaired or
+// replaced split must be merged from the base, never from the previous result.
+internal class ArchiveDeclarations(base: PackageInfo) {
+  private val app = requireNotNull(base.applicationInfo)
+  private val owner = base.packageName
+  private val baseServices = base.services
+  private val baseActivities = base.activities
+  private val baseReceivers = base.receivers
+  private val baseProviders = base.providers
+  private val basePermissions = base.requestedPermissions
+
+  internal class Result(
+    val info: PackageInfo,
+    val flags: Map<ComponentInfo, ArchiveComponentFlags>,
+    val members: ResolvedApks,
+    val complete: Boolean
+  )
+
+  @Volatile private var cached: Result? = null
+
+  fun read(members: ResolvedApks, checkCancelled: () -> Unit): Result {
+    checkCancelled()
+    cached?.takeIf { it.members.revision == members.revision && members.complete }?.let { return it }
+    var complete = members.selectionKnown
+    val manifests = members.files.drop(1).mapNotNull { split ->
+      checkCancelled()
+      runCatching { FullManifestReader.readChecked(split) }.getOrElseRecoverable {
+        Timber.w(it, "Cannot read split components: %s", split)
+        complete = false
+        null
+      }
+    }
+    checkCancelled()
+    val resources = members.forResources(app).let {
+      if (it.packageName == owner) it else ApplicationInfo(it).apply { packageName = owner }
+    }
+    val flags = mutableMapOf<ComponentInfo, ArchiveComponentFlags>()
+    val info = PackageInfo().apply {
+      packageName = owner
+      applicationInfo = resources
+      requestedPermissions = basePermissions
+      services = baseServices
+      activities = baseActivities
+      receivers = baseReceivers
+      providers = baseProviders
+      mergeComponents(manifests, resources, resources.archiveResources(), flags)
+    }
+    checkCancelled()
+    return Result(info, flags, members, complete && members.revision.isCurrent()).also {
+      if (it.complete && members.complete) cached = it
+    }
+  }
+}
+
+private fun ApplicationInfo.archiveResources() = lazy(LazyThreadSafetyMode.NONE) {
+  runCatching {
+    SystemServices.packageManager.getResourcesForApplication(this)
+  }.getOrElse { failure ->
+    if (failure !is PackageManager.NameNotFoundException) throw failure
+    Resources.getSystem()
+  }
+}
+
+// PackageManager parsed only the base. Keep its resolved values and merge split
+// declarations independently by type; a receiver and activity may share a name.
+private fun PackageInfo.mergeComponents(
+  manifests: List<FullManifestReader>,
+  app: ApplicationInfo,
+  resources: Lazy<Resources>,
+  unresolvedFlags: MutableMap<ComponentInfo, ArchiveComponentFlags>
+) {
+  services = manifests.flatMap { it.declaredServices }.toComponentArray(app, resources, unresolvedFlags, services, ::ServiceInfo)
+  activities = manifests.flatMap { it.declaredActivities }.toComponentArray(app, resources, unresolvedFlags, activities, ::ActivityInfo)
+  receivers = manifests.flatMap { it.declaredReceivers }.toComponentArray(app, resources, unresolvedFlags, receivers, ::ActivityInfo)
+  providers = manifests.flatMap { it.declaredProviders }.toComponentArray(app, resources, unresolvedFlags, providers, ::ProviderInfo)
+  val allActivities = activities.orEmpty()
+  if (allActivities.any { it.targetActivity != null }) {
+    val byName = allActivities.associateBy { it.name }
+    for ((index, alias) in allActivities.withIndex()) {
+      val target = byName[alias.targetActivity] ?: continue
+      val resolved = ActivityInfo(alias)
+      resolved.processName = target.processName
+      if (resolved.icon == 0) resolved.icon = target.icon
+      unresolvedFlags.remove(alias)?.let { unresolvedFlags[resolved] = it }
+      activities!![index] = resolved
+    }
+  }
+}
 
 private fun buildApplicationInfo(
   file: File,
@@ -182,9 +272,12 @@ private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component
   appInfo: ApplicationInfo,
   resources: Lazy<Resources>,
   unresolvedFlags: MutableMap<ComponentInfo, ArchiveComponentFlags>,
+  existing: Array<T>?,
   create: () -> T
 ): Array<T> {
-  return map { component ->
+  val result = existing.orEmpty().toMutableList()
+  val names = result.mapTo(mutableSetOf()) { it.name }
+  filter { names.add(it.name.toPackageClassName(appInfo.packageName)) }.mapTo(result) { component ->
     create().apply {
       applicationInfo = appInfo
       packageName = appInfo.packageName
@@ -206,7 +299,8 @@ private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component
       if (this is ProviderInfo) authority = component.authorities
       if (this is ActivityInfo) targetActivity = component.targetActivity?.toPackageClassName(packageName)
     }
-  }.toTypedArray()
+  }
+  return result.toTypedArray()
 }
 
 private fun Res_value.asBoolean(resources: Lazy<Resources>): Boolean? = when (type) {

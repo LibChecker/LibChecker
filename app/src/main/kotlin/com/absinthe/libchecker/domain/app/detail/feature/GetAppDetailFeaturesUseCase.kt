@@ -31,7 +31,21 @@ class GetAppDetailFeaturesUseCase(
     isApk: Boolean,
     onFeature: suspend (VersionedFeature) -> Unit = {},
     onAppIcons: suspend (List<AppIconItem>) -> Unit = {}
+  ): AppDetailFeatures = invoke(
+    if (isApk) AnalysisSource.Archive(packageInfo) else AnalysisSource.Installed(packageInfo),
+    cachedFeatures,
+    onFeature,
+    onAppIcons
+  )
+
+  internal suspend operator fun invoke(
+    source: AnalysisSource,
+    cachedFeatures: Int? = null,
+    onFeature: suspend (VersionedFeature) -> Unit,
+    onAppIcons: suspend (List<AppIconItem>) -> Unit
   ): AppDetailFeatures {
+    val packageInfo = source.info
+    val isApk = source is AnalysisSource.Archive
     val features = mutableListOf<VersionedFeature>()
     suspend fun emitFeature(feature: VersionedFeature) {
       features.add(feature)
@@ -45,7 +59,6 @@ class GetAppDetailFeaturesUseCase(
     }
 
     val featureContext = currentCoroutineContext()
-    val source = if (isApk) AnalysisSource.Archive(packageInfo) else AnalysisSource.Installed(packageInfo)
     val evidence = readPackageFeatures(
       source,
       installedAppRepository,
@@ -80,7 +93,7 @@ class GetAppDetailFeaturesUseCase(
       emitFeature(VersionedFeature(Features.Ext.APP_FUNCTION, appFunctions = appFunctions))
     }
 
-    val appIcons = if (isApk) getArchiveAppIcons(packageInfo) { featureContext.ensureActive() } else getInstalledAppIcons(packageInfo)
+    val appIcons = if (isApk) getArchiveAppIcons(source) { featureContext.ensureActive() } else getInstalledAppIcons(packageInfo)
     onAppIcons(appIcons)
     if (appIcons.isNotEmpty()) {
       emitFeature(VersionedFeature(Features.Ext.APPLICATION_ICONS))
@@ -103,9 +116,11 @@ class GetAppDetailFeaturesUseCase(
     return if (!cached.isArchived && info.sameInstalledVersion(cached)) cached.features else 0
   }
 
-  private fun getArchiveAppIcons(packageInfo: PackageInfo, checkCancelled: () -> Unit): List<AppIconItem> {
-    val appInfo = packageInfo.applicationInfo ?: return emptyList()
-    val alternateIcons = packageInfo.archiveLauncherIconIds(checkCancelled)
+  private fun getArchiveAppIcons(source: AnalysisSource, checkCancelled: () -> Unit): List<AppIconItem> {
+    val original = source.info.applicationInfo ?: return emptyList()
+    val members = source.resolveApks(checkCancelled)
+    val appInfo = members.forResources(original)
+    val alternateIcons = source.archiveLauncherIconIds(members, checkCancelled)
     if (alternateIcons.isEmpty() && (!OsUtils.atLeastT() || appInfo.icon == 0)) return emptyList()
     val resources = runCatching {
       SystemServices.packageManager.getResourcesForApplication(appInfo)

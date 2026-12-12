@@ -25,11 +25,14 @@ import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatistic
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.sha256
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -55,6 +58,64 @@ class OfficialStatisticBundleStoreTest {
     assertEquals(manifest.bundleSha256, store.currentSha256)
     assertNotNull(cached.single().icon.localPath)
     assertEquals(true, File(checkNotNull(cached.single().icon.localPath)).isFile)
+  }
+
+  @Test
+  fun repeatedReadsValidateOnceAndDetectSameSizeAndTimestampEdits() {
+    val root = temporaryFolder.newFolder("cache")
+    val archive = createBundle(VALID_SVG)
+    val installed = createStore(root).install(manifestFor(archive), archive)
+    val icon = File(checkNotNull(installed.single().icon.localPath))
+    var catalogs = 0
+    var svgs = 0
+    val store = OfficialStatisticBundleStore(
+      root,
+      checkCatalog = {
+        catalogs++
+        ValidateStatisticCatalogUseCase()(it)
+      },
+      checkSvg = {
+        svgs++
+        ValidateStatisticSvgUseCase()(it)
+      }
+    )
+    repeat(20) { assertEquals(installed, store.readCurrent()) }
+    assertEquals(1, catalogs)
+    assertEquals(1, svgs)
+
+    fun File.replaceInPlace(from: String, to: String) {
+      val size = length()
+      val time = lastModified()
+      writeText(readText().replace(from, to))
+      assertEquals(size, length())
+      assertTrue(setLastModified(time))
+    }
+    icon.replaceInPlace("<path", "<evil")
+    assertNull(store.readCurrent())
+    assertEquals(2, svgs)
+    icon.replaceInPlace("<evil", "<path")
+    assertEquals(installed, store.readCurrent())
+    val catalog = File(icon.parentFile?.parentFile, "catalog.json")
+    catalog.replaceInPlace("Target SDK 35+", "Target SDK 36+")
+    assertEquals("Target SDK 36+", store.loadCachedStatistics().single().title.translations["en"])
+  }
+
+  @Test
+  fun onlyPublishedDirectoriesSupplyIconPathsEvenWhenDigestsMatch() {
+    val root = temporaryFolder.newFolder("cache")
+    val store = createStore(root)
+    val archive = createBundle(VALID_SVG)
+    val manifest = manifestFor(archive)
+    val first = store.install(manifest, archive)
+    val second = store.install(manifest, archive)
+    assertTrue(first.single().icon.localPath != second.single().icon.localPath)
+    assertEquals(second, store.readCurrent(manifest.bundleSha256))
+    assertNull(store.readCurrent("0".repeat(64)))
+    assertTrue(File(root, "current.tmp").mkdir())
+    assertThrows(IOException::class.java) { store.install(manifest, archive) }
+    assertSame(second, store.readCurrent())
+    File(root, "current").writeText(manifest.bundleSha256)
+    assertEquals(first, store.readCurrent())
   }
 
   @Test

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
+import com.absinthe.libchecker.domain.app.list.usecase.APP_LIST_PREFETCH_ITEMS
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
@@ -14,6 +15,7 @@ import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
 import com.absinthe.libchecker.utils.traceSuspendSection
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,19 +66,25 @@ internal class AppListViewModel(
   private var updateJob: Job? = null
   private var renderedSnapshot: AppListSnapshots.Snapshot? = null
   private var previousRows = AppListRenderState()
-  private var pendingContent: GetAppListContentUseCase.Result.Content? = null
+  private var pendingRows: BuildAppListItemViewStatesUseCase.Request? = null
+  private val displayed = MutableStateFlow<Long?>(null)
+  val displayedGeneration = displayed.asStateFlow()
+
+  private fun cancelPreparation() {
+    displayed.value = null
+    updateJob?.cancel()
+    pendingRows = null
+  }
 
   fun showInitialization(progress: Int) {
     if (state.value !is AppListUiState.Initializing) {
-      updateJob?.cancel()
-      pendingContent = null
+      cancelPreparation()
     }
     state.value = AppListUiState.Initializing(progress)
   }
 
   fun update(snapshot: AppListSnapshots.Snapshot, debounceSearch: Boolean = false) {
-    updateJob?.cancel()
-    pendingContent = null
+    cancelPreparation()
     val current = state.value as? AppListUiState.Content
     val rendered = renderedSnapshot
     state.value = AppListUiState.Loading
@@ -140,34 +148,68 @@ internal class AppListViewModel(
         }
       }
       renderedSnapshot = snapshot
-      pendingContent = deferred
       previousRows = (next as? AppListUiState.Content)?.rows ?: AppListRenderState()
+      pendingRows = deferred?.let {
+        BuildAppListItemViewStatesUseCase.Request(
+          it.remainingItems,
+          previousRows.fallbackDisplayOptions,
+          it.packageStateSnapshot,
+          previousRows.pendingIcons,
+          sharedRows = ConcurrentHashMap()
+        )
+      }
       state.value = next
     }
   }
 
   // Wait for the first layout before competing with it for CPU. Never retain the package map in UI state.
   fun onRowsDisplayed(content: AppListUiState.Content) {
-    if (state.value !== content) return
-    val deferred = pendingContent ?: return
-    pendingContent = null
+    if (state.value !== content || displayed.value == content.generation) return
+    displayed.value = content.generation
+    val deferred = pendingRows ?: return
     updateJob = viewModelScope.launch {
       val rows = withContext(Dispatchers.IO) {
         val updates = traceSuspendSection(TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES) {
-          buildAppListItemViewStatesUseCase(
-            BuildAppListItemViewStatesUseCase.Request(
-              deferred.remainingItems,
-              content.rows.fallbackDisplayOptions,
-              deferred.packageStateSnapshot,
-              content.rows.pendingIcons
-            )
-          )
+          buildAppListItemViewStatesUseCase(deferred)
         }
         content.rows.mergeItemViewStates(updates)
       }
+      pendingRows = null
       previousRows = rows
-      state.value = content.completed(rows)
+      state.value = content.withRows(rows, content.items.size)
     }
+  }
+
+  // A jump must not queue behind the entire deferred pass. Return the published rows
+  // directly for prefetch because RecyclerView may still be applying the previous state.
+  suspend fun prepareViewport(id: Long, visible: IntRange): AppListRenderState? {
+    fun current() = (state.value as? AppListUiState.Content)?.takeIf { displayed.value == id && it.generation == id }
+    val initial = current() ?: return null
+    val deferred = pendingRows ?: return initial.rows
+    val start = maxOf(0, visible.first - APP_LIST_PREFETCH_ITEMS)
+    val end = minOf(initial.items.lastIndex, visible.last + APP_LIST_PREFETCH_ITEMS)
+    val missing = (start..end).filter { initial.items[it].packageName !in initial.rows.itemViewStates }
+    val (onscreen, adjacent) = missing.partition { it in visible }
+
+    suspend fun prepare(positions: List<Int>, skipBusy: Boolean) {
+      if (positions.isEmpty() || pendingRows !== deferred) return
+      val updates = buildAppListItemViewStatesUseCase(
+        deferred.copy(items = positions.map(initial.items::get), skipBusy = skipBusy)
+      )
+      // Only append to the latest published prefix. The full pass or another
+      // generation may have won while this window was being prepared.
+      val latest = current() ?: return
+      if (pendingRows !== deferred) return
+      val rows = latest.rows.appendViewport(latest.items, positions, updates)
+      if (rows === latest.rows) return
+      val added = rows.itemViewStates.size - latest.rows.itemViewStates.size
+      previousRows = rows
+      state.value = latest.withRows(rows, latest.preparedCount + added)
+    }
+
+    prepare(onscreen, skipBusy = false)
+    prepare(adjacent, skipBusy = true)
+    return current()?.rows
   }
 
   fun onSearchQueryChanged(query: String): HandleAppListSearchCommandUseCase.Result? {

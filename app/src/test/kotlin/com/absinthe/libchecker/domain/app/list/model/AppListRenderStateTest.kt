@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.list.model
 
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.utils.apk.PackageIconKey
 import org.junit.Assert.assertEquals
@@ -9,6 +10,54 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class AppListRenderStateTest {
+
+  @Test
+  fun skippedViewportEmissionsStillNotifyEveryNewPositionWithoutRescanningTheList() {
+    var reads = 0
+    val items = object : AbstractList<LCItem>() {
+      override val size = 1000
+      override fun get(index: Int): LCItem {
+        reads++
+        return LCItem("app$index", "app$index", "1", 1, 1, 1, false, 0, 0, 35, 0)
+      }
+    }
+    val ready = itemViewState("1")
+    val initial = AppListRenderState(itemViewStates = mapOf("app0" to ready))
+    val first = initial.appendViewport(items, listOf(800), mapOf("app800" to ready))
+    val skipped = first.appendViewport(items, listOf(801, 802), mapOf("app801" to ready, "app802" to ready))
+    val latest = skipped.appendViewport(items, listOf(401, 802), mapOf("app401" to ready, "app802" to ready))
+    assertEquals(setOf("app0", "app800"), first.itemViewStates.keys)
+    assertNull(first.itemViewStates["app801"])
+    assertEquals(5, latest.itemViewStates.size)
+    reads = 0
+    assertEquals(listOf(801, 802, 401), latest.changedSince(first, items))
+    assertEquals(listOf(800, 801, 802, 401), latest.changedSince(initial, items))
+    assertEquals(0, reads)
+
+    // The complete pass is based on the initial state. It still owes every
+    // position that the renderer had not yet applied, including skipped windows.
+    val complete = initial.mergeItemViewStates(items.associate { it.packageName to ready })
+    assertEquals((1..999).filter { it != 800 }, complete.changedSince(first, items))
+  }
+
+  @Test
+  fun sortOnlyRebindsNoRowsInEitherPassOfAThousandItems() {
+    val items = List(1000) { LCItem("app$it", "app$it", "1", 1, 1, 1, false, 0, 0, 35, 0) }.reversed()
+    val prepared = items.associate {
+      it.packageName to itemViewState("1").copy(icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey(it.packageName, 40)))
+    }
+    val old = AppListRenderState(itemViewStates = prepared)
+    val sorted = AppListRenderState(
+      itemViewStates = items.take(32).associate { it.packageName to prepared.getValue(it.packageName) },
+      fallbackDisplayOptions = AdvancedOptions.DEFAULT_OPTIONS xor AdvancedOptions.SORT_BY_NAME or AdvancedOptions.SORT_BY_UPDATE_TIME
+    )
+    val retained = sorted.retainPendingRows(old, items.asSequence().drop(32)) { true }
+    val completed = retained.mergeItemViewStates(prepared.mapValues { it.value.copy() })
+
+    assertEquals(0, old.changedRows(items, items.indices, retained).size)
+    assertEquals(0, retained.changedRows(items, items.indices, completed).size)
+    assertEquals(0, AppListRenderState().changedRows(items, 32..999, sorted).size)
+  }
 
   @Test
   fun `insert and reorder leave unchanged rows alone while metadata changes rebind`() {

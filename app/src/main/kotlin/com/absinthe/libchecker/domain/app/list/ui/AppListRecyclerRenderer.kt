@@ -97,7 +97,7 @@ internal class AppListRecyclerRenderer(
       if (previous != null && previous.generation == next.generation) {
         val changed = withContext(Dispatchers.Default) {
           // The first frame may have been prepared around a restored position, not a prefix.
-          previous.rows.changedRows(next.items, next.items.indices, next.rows)
+          next.rows.changedSince(previous.rows, next.items)
         }
         adapter.bind(next.rows)
         changed.forEach { adapter.notifyItemChanged(it) }

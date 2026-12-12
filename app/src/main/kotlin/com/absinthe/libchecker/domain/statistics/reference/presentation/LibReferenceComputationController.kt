@@ -72,8 +72,8 @@ class LibReferenceComputationController(
     val referenceConfig = getLibReferenceConfigUseCase.getReferenceConfig()
     val revision = applicationRevision.value
     if (forceScan || scanConfig != referenceConfig || scanRevision != revision) {
+      if (forceScan || scanConfig?.options != referenceConfig.options) cachedIndex = null
       scanRevision = revision
-      cachedIndex = null
       scanConfig = referenceConfig
     } else if (cachedIndex == null && computationJob?.isActive == true) {
       // The ongoing scan reads the latest matching settings after publishing its index.
@@ -81,21 +81,26 @@ class LibReferenceComputationController(
     }
     computationJob?.cancel()
     val request = ++generation
-    val previous = _libReference.value.takeUnless { cachedIndex == null || rulesDirty }
+    val retained = cachedIndex
+    val previous = _libReference.value.takeIf {
+      retained != null && retained.complete && retained.revision == revision && retained.config == referenceConfig && !rulesDirty
+    }
     updateLoadingState(LibReferenceLoadingState.Preparing)
     _libReference.value = null
     computationJob = scope.launch(Dispatchers.IO) {
       computationMutex.withLock {
         currentCoroutineContext().ensureActive()
         try {
-          val index = synchronized(requestLock) { cachedIndex }
-            ?: computeLibReferenceUseCase.buildIndex(referenceConfig) {
-              publish(request) { updateLoadingState(LibReferenceLoadingState.Scanning(it)) }
-            } ?: return@withLock
+          val progress: (Int) -> Unit = { percent ->
+            publish(request) { updateLoadingState(LibReferenceLoadingState.Scanning(percent)) }
+          }
+          val index = if (retained == null) {
+            computeLibReferenceUseCase.buildIndex(referenceConfig, progress) ?: return@withLock
+          } else {
+            computeLibReferenceUseCase.refreshIndex(retained, referenceConfig, revision, progress)
+          }
           val invalidate = synchronized(requestLock) {
             if (generation != request || scanRevision != applicationRevision.value) return@withLock
-            // Show positive evidence now, but retry missing manifests on the next request.
-            if (!index.complete) scanConfig = null
             if (scanConfig != null) cachedIndex = index
             rulesDirty.also { rulesDirty = false }
           }

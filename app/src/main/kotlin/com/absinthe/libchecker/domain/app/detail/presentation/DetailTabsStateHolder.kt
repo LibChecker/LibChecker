@@ -143,13 +143,16 @@ class DetailTabsStateHolder internal constructor(
         }
       }
       launch {
-        val tabs = content.nativeLibTabs.filterNotNull().first().toList()
-        val abi = features.abiBundleStateFlow.value?.abi
-        val preferred = state.value.selectedAbi?.takeIf { it in tabs }
-          ?: abi?.let { ABI_STRING_MAP[it % MULTI_ARCH] }?.takeIf { it in tabs }
-          ?: tabs.firstOrNull()
-        mutableState.update { it.copy(abis = tabs, selectedAbi = null) }
-        if (preferred != null) selectAbi(preferred)
+        // A repaired split may add libraries without changing the ABI names.
+        content.nativeLibraries.filterNotNull().collect { libraries ->
+          val tabs = libraries.itemsByAbi.keys.toList()
+          val abi = features.abiBundleStateFlow.value?.abi
+          val preferred = state.value.selectedAbi?.takeIf { it in tabs }
+            ?: abi?.let { ABI_STRING_MAP[it % MULTI_ARCH] }?.takeIf { it in tabs }
+            ?: tabs.firstOrNull()
+          mutableState.update { it.copy(abis = tabs, selectedAbi = null) }
+          if (preferred != null) selectAbi(preferred)
+        }
       }
       // Permissions are already loaded for the header. Prepare their first projection before the pager lays out.
       if (PERMISSION in types) {
@@ -289,7 +292,9 @@ class DetailTabsStateHolder internal constructor(
   }
 
   private fun ensureNativeRows() {
-    if (Key.NATIVE_LIBS in loader.failures.value) loader.initSoAnalysisData(scope, features, pkg)
+    if (Key.NATIVE_LIBS in loader.failures.value || content.nativeLibraries.value?.complete == false) {
+      loader.initSoAnalysisData(scope, features, pkg)
+    }
     if (nativeRowsRequested && Key.NATIVE_CHIPS !in loader.failures.value) return
     nativeRowsRequested = true
     val current = state.value

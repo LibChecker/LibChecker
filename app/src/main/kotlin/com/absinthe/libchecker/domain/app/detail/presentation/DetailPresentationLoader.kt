@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabel
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabelData
@@ -28,6 +29,7 @@ import com.absinthe.libchecker.utils.extensions.getVersionString
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,8 +93,11 @@ class DetailPresentationLoader(
     }
   }
 
-  internal suspend fun loadArchiveIdentity(packageInfo: PackageInfo): ArchiveHeaderIdentity = withContext(Dispatchers.IO) {
-    val app = packageInfo.applicationInfo
+  internal suspend fun loadArchiveIdentity(
+    packageInfo: PackageInfo,
+    source: AnalysisSource.Archive = AnalysisSource.Archive(packageInfo)
+  ): ArchiveHeaderIdentity = withContext(Dispatchers.IO) {
+    val app = packageInfo.applicationInfo?.let { source.resolveApks(coroutineContext::ensureActive).forResources(it) }
     // PackageManager.getText/getDrawable cache by package and resource ID across archive versions.
     val resources = app?.let { runCatching { context.packageManager.getResourcesForApplication(it) }.getOrNull() }
     val label = app?.nonLocalizedLabel
@@ -145,16 +150,15 @@ class DetailPresentationLoader(
   fun initFeatures(
     scope: CoroutineScope,
     featureState: DetailFeatureState,
-    isApk: Boolean,
-    packageInfo: PackageInfo
+    source: AnalysisSource
   ) = scope.launch {
+    val packageInfo = source.info
     featureState.setLoading(true)
     var fonts = emptyList<BundledFontEntry>()
     try {
       withContext(Dispatchers.IO) {
         getAppDetailFeaturesUseCase(
-          packageInfo = packageInfo,
-          isApk = isApk,
+          source = source,
           onFeature = { feature ->
             withContext(Dispatchers.Main.immediate) {
               if (feature.bundledFonts.isNotEmpty()) {
@@ -179,9 +183,13 @@ class DetailPresentationLoader(
     scope: CoroutineScope,
     featureState: DetailFeatureState,
     packageInfo: PackageInfo,
-    apkAnalyticsMode: Boolean
+    apkAnalyticsMode: Boolean,
+    archive: AnalysisSource.Archive? = null
   ) = scope.launch {
-    withContext(Dispatchers.IO) { getAppDetailAbi(packageInfo, apkAnalyticsMode) }?.let {
+    withContext(Dispatchers.IO) {
+      val members = if (apkAnalyticsMode) (archive ?: AnalysisSource.Archive(packageInfo)).resolveApks(coroutineContext::ensureActive) else null
+      getAppDetailAbi(packageInfo, members?.splits)
+    }?.let {
       featureState.emitAbiBundle(it)
     }
   }
@@ -215,13 +223,15 @@ class DetailPresentationLoader(
     )
   }
 
-  private fun getAppDetailAbi(packageInfo: PackageInfo, isApk: Boolean): AppDetailAbi? {
+  private fun getAppDetailAbi(packageInfo: PackageInfo, archiveSplits: List<String>?): AppDetailAbi? {
+    val isApk = archiveSplits != null
     val source = runCatching { packageInfo.applicationInfo?.sourceDir }.getOrNull() ?: return null
     val abiSet = NativeLibraryAnalyzer.getAbiSet(
       file = File(source),
       packageInfo = packageInfo,
       isApk = isApk,
-      ignoreArch = true
+      ignoreArch = true,
+      archiveSplits = archiveSplits
     ).toSet()
     return buildAppDetailAbi(NativeLibraryAnalyzer.getAbi(packageInfo, isApk = isApk, abiSet = abiSet), abiSet)
   }

@@ -36,6 +36,7 @@ import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
+import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
@@ -46,6 +47,7 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemNameDisplay.Decoration
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageSizeUseCase
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
@@ -64,8 +66,11 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonWorkflow
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.BuildPackageComparisonSnapshotItemUseCase
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAttributeQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestElement
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
@@ -157,23 +162,179 @@ class ComposeResourcesApkSetTest {
     assertEquals(1, lookups)
   }
 
-  @Test
-  fun declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences() = runBlocking {
-    fun NodeVisitor.declare(ns: String, tag: String, vararg actions: String) {
-      child(null, tag).apply {
-        attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Shared"))
-        child(null, "intent-filter").apply {
-          for (action in actions) {
-            child(null, "action").apply {
-              attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(action))
-              end()
-            }
+  private fun NodeVisitor.declare(ns: String, tag: String, vararg actions: String) {
+    child(null, tag).apply {
+      attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Shared"))
+      attr(ns, "exported", android.R.attr.exported, null, Res_value(Res_value.TYPE_INT_BOOLEAN, -1, null, null))
+      child(null, "intent-filter").apply {
+        for (action in actions) {
+          child(null, "action").apply {
+            attr(ns, "name", android.R.attr.name, action, Res_value.newStringValue(action))
+            end()
           }
-          end()
         }
         end()
       }
+      end()
     }
+  }
+
+  @Test
+  fun archiveEntryMergesSplitComponentsByType() = runBlocking {
+    val base = apk(packageName) { launcherActivity(it, ".Shared") }
+    val feature = apk(packageName, "config.resources", provider = true) {
+      declare(it, "activity", "open-feature")
+      declare(it, "receiver", "broadcast")
+      declare(it, "service", "bind")
+    }
+    val undeclared = apk(packageName, "other") { declare(it, "receiver", "undeclared") }
+    val detail = GlobalContext.get().get<DetailContentResolver>()
+    for (xapk in listOf(false, true)) {
+      val file = writeArchive(xapk, feature, base, undeclared = undeclared)
+      val archive = checkNotNull(GetArchivePackageInfoUseCase().read(file)) { "Failed to open ${file.name}" }
+      val info = archive.packageInfo
+      val name = "$packageName.Shared"
+      assertEquals(listOf(name), info.activities.orEmpty().map { it.name })
+      assertEquals(listOf(name), info.receivers.orEmpty().map { it.name })
+      assertEquals(listOf(name), info.services.orEmpty().map { it.name })
+      assertEquals("$packageName.resources", info.providers.orEmpty().single().authority)
+      val result = detail.readComponents(archive.source, null, archive.unresolvedFlags, null)
+      assertTrue(result.complete)
+      assertEquals(1, result.receivers.orEmpty().size)
+      assertEquals(setOf(Intent.ACTION_MAIN, "open-feature"), result.actionsByComponent[ACTIVITY to name])
+      assertEquals(setOf("broadcast"), result.actionsByComponent[RECEIVER to name])
+      val unknown = StatisticArtifactQuery.ManifestReceiverActions(listOf("undeclared"))
+      assertEquals(false, GlobalContext.get().get<StatisticEvidenceRepository>().matchesAll(archive.source, setOf(unknown))[unknown])
+      val reused = archive.source.resolveApks({}) { throw AssertionError("Repeated identity read: $it") }
+      assertEquals(2, reused.files.size)
+    }
+  }
+
+  @Test
+  fun archiveHeaderUsesOnlyValidatedSplits() = runBlocking {
+    val loader = GlobalContext.get().get<DetailPresentationLoader>()
+    val base = apk(packageName)
+    val libs = mapOf("lib/arm64-v8a/libfeature.so" to "feature")
+    for (owner in listOf(packageName, "foreign.app")) {
+      val info = archive(false, apk(owner, "feature", extraEntries = libs), base)
+      val features = DetailFeatureState()
+      coroutineScope { loader.initAbiInfo(this, features, info, true) }
+      val abi = checkNotNull(features.abiBundleStateFlow.value)
+      assertEquals(owner == packageName, ARMV8 in abi.abiSet)
+      assertEquals(1, info.applicationInfo!!.splitSourceDirs!!.size)
+    }
+  }
+
+  @Test
+  fun archiveComparisonUsesOnlyValidatedSplits() = runBlocking {
+    val compare = GlobalContext.get().get<BuildArchiveSnapshotItemUseCase>()
+    val cache = instrumentation.targetContext.cacheDir
+    val base = apk(packageName)
+    for (xapk in listOf(false, true)) {
+      for (owner in listOf(packageName, "foreign.app")) {
+        val split = flutterSplit(owner)
+        val file = writeArchive(xapk, split, base)
+        val snapshot = checkNotNull(compare(Uri.fromFile(file), cache, 48) { error("Insufficient space") }).snapshotItem
+        assertEquals(owner == packageName, snapshot.dexInfo.contains("classes.dex"))
+        assertEquals(base.size.toLong() + if (owner == packageName) split.size else 0, snapshot.packageSize)
+        if (owner == packageName) assertTrue(snapshot.dexInfo.contains("feature"))
+      }
+    }
+
+    // A rejected member must not shadow an accepted one with the same manifest split name.
+    val feature = flutterSplit(packageName)
+    val manifest = """
+      {
+        "xapk_version": 2, "package_name": "$packageName", "name": "CMP fixture",
+        "version_code": 1, "version_name": "1", "split_configs": ["a", "b"],
+        "split_apks": [
+          {"file": "$packageName.apk", "id": "base"},
+          {"file": "a.apk", "id": "a"},
+          {"file": "b.apk", "id": "b"}
+        ]
+      }
+    """.trimIndent().toByteArray()
+    val file = write(
+      "shadowed.xapk",
+      zip(mapOf("manifest.json" to manifest, "$packageName.apk" to base, "a.apk" to feature, "b.apk" to flutterSplit("foreign.app")))
+    )
+    val snapshot = checkNotNull(compare(Uri.fromFile(file), cache, 48) { error("Insufficient space") }).snapshotItem
+    assertEquals(base.size.toLong() + feature.size, snapshot.packageSize)
+    assertTrue(snapshot.dexInfo.contains("feature"))
+    assertTrue(snapshot.hasDexStats() && snapshot.hasResourceStats())
+
+    val unreadable = writeArchive(true, byteArrayOf(1, 2, 3), base)
+    val incomplete = checkNotNull(compare(Uri.fromFile(unreadable), cache, 48) { error("Insufficient space") }).snapshotItem
+    assertFalse(incomplete.hasDexStats())
+    assertFalse(incomplete.hasResourceStats())
+  }
+
+  @Test
+  fun invalidArchiveMembersContributeNeitherComponentsNorNativeOrDexEvidence() = runBlocking {
+    val descriptor = "Lsample/Rejected;"
+    val dex = MemoryDataStore()
+    val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
+    DexPool.writeTo(dex, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
+    val entries = mapOf("lib/arm64-v8a/librejected.so" to "rejected")
+    val queries = setOf(
+      StatisticArtifactQuery.ManifestReceiverActions(listOf("rejected")),
+      StatisticArtifactQuery.ArchiveEntries(entries.keys.toList()),
+      StatisticArtifactQuery.NativeLibrary("librejected.so"),
+      StatisticArtifactQuery.DexClasses(listOf(StatisticDexClassQuery(name = StatisticStringPattern(StatisticStringOperator.EQUAL, descriptor))))
+    )
+    val koin = GlobalContext.get()
+    val detail = koin.get<DetailContentResolver>()
+    val dexReads = mutableListOf<File>()
+    val statistics = AndroidStatisticEvidenceRepository(instrumentation.targetContext.packageManager, koin.get()) {
+      dexReads += it
+      ZipFileCompat(it)
+    }
+    for (xapk in listOf(false, true)) {
+      for ((owner, version) in listOf("foreign.app" to 1, packageName to 2)) {
+        val split = apk(owner, "config.resources", version, provider = true, extraEntries = entries, dex = dex.data) {
+          declare(it, "receiver", "rejected")
+        }
+        val info = archive(xapk, split, base = apk(packageName))
+        assertTrue(info.receivers.isNullOrEmpty())
+        assertTrue(info.providers.isNullOrEmpty())
+        val source = AnalysisSource.Archive(info)
+        val components = detail.readComponents(source, null, emptyMap(), null)
+        assertFalse(components.complete)
+        assertTrue(components.actionsByComponent.isEmpty())
+        assertTrue(detail.getNativeLibraries(source, null, ARMV8).itemsByAbi.values.flatten().isEmpty())
+        dexReads.clear()
+        assertTrue(statistics.matchesAll(source, queries).isEmpty())
+        assertEquals(listOf(File(info.applicationInfo!!.sourceDir)), dexReads)
+      }
+    }
+  }
+
+  @Test
+  fun splitActionsRejectInvalidAndUnknownMembers() = runBlocking {
+    val info = packageInfo(write("base.apk", apk(packageName)))
+    fun member(name: String, split: String, owner: String = packageName, version: Int = 1) = write(name, apk(owner, split, version) { declare(it, "receiver", name) }).path
+    member("split_ignored.apk", "undeclared")
+    info.applicationInfo!!.splitSourceDirs = arrayOf(
+      member("a.apk", "feature"),
+      member("b.apk", "feature"),
+      member("foreign.apk", "other", "org.other"),
+      member("old.apk", "old", version = 2)
+    )
+    val source = AnalysisSource.Archive(info)
+    val detail = GlobalContext.get().get<DetailContentResolver>().readComponents(source, null, emptyMap(), null)
+    assertEquals(mapOf((RECEIVER to "$packageName.Shared") to setOf("a.apk")), detail.actionsByComponent)
+    assertFalse(detail.complete)
+    val valid = StatisticArtifactQuery.ManifestReceiverActions(listOf("a.apk"))
+    val invalid = StatisticArtifactQuery.ManifestReceiverActions(listOf("b.apk", "old.apk", "foreign.apk", "split_ignored.apk"))
+    val statistics = GlobalContext.get().get<StatisticEvidenceRepository>()
+    assertEquals(mapOf(valid to true), statistics.matchesAll(source, setOf(valid, invalid)))
+    val issues = ExportIssues()
+    assertEquals(listOf("a.apk"), parseIntentActions(info, issues)[RECEIVER to "$packageName.Shared"])
+    assertTrue("manifest" in issues.missing)
+  }
+
+  @Test
+  fun declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences() = runBlocking {
     val base = write("base.apk", apk(packageName) { declare(it, "activity", "z", "b") })
     val split = File(directory, "feature.apk")
     write("split_unrelated.apk", apk(packageName, "other") { declare(it, "receiver", "unrelated") })
@@ -209,6 +370,7 @@ class ComposeResourcesApkSetTest {
     )
     val recovered = detail.readComponents(source, null, emptyMap(), partial)
     assertTrue(recovered.complete)
+    assertEquals(listOf(".Shared"), recovered.receivers.orEmpty().map { it.componentName })
     assertEquals(listOf("z", "b", "a"), recovered.actionsByComponent.getValue(activity).toList())
     assertEquals(listOf("broadcast", "b"), recovered.actionsByComponent.getValue(receiver).toList())
     assertEquals(mapOf(activity to listOf("a", "b", "z"), receiver to listOf("b", "broadcast")), parseIntentActions(info, ExportIssues()))
@@ -522,6 +684,29 @@ class ComposeResourcesApkSetTest {
   }
 
   @Test
+  fun nativeTabsRetryIncompleteSelectedAbiAndKeepBaseLibraries() = runBlocking {
+    fun lib(name: String) = mapOf("lib/arm64-v8a/$name" to "not-elf")
+    val base = write("base.apk", apk(packageName, extraEntries = lib("libbase.so")))
+    val info = checkNotNull(GetArchivePackageInfoUseCase()(base))
+    info.applicationInfo!!.splitSourceDirs = arrayOf(File(directory, "feature.apk").path)
+    val state = DetailPackageState(DetailAnalysisTarget.Archive(base.path)).apply { packageInfo = info }
+    val features = DetailFeatureState().apply { emitAbiBundle(AppDetailAbi(ARMV8, listOf(ARMV8))) }
+    val loader = GlobalContext.get().get<DetailContentLoader>()
+    val content = loader.contentState
+    suspend fun load(): Set<String> {
+      coroutineScope { loader.initSoAnalysisData(this, features, state) }
+      coroutineScope { loader.loadSoAnalysisData(this, state, ARMV8_STRING) }
+      return content.nativeLibItems.value.orEmpty().mapTo(mutableSetOf()) { it.item.name }
+    }
+    assertEquals(setOf("libbase.so"), load())
+    assertNull(content.cachedNativeLibItems(ARMV8_STRING, true))
+    assertNull(content.cachedNativeLibItems(ARMV8_STRING, false))
+    write("feature.apk", apk(packageName, "feature", extraEntries = lib("libfeature.so")))
+    assertEquals(setOf("libbase.so", "libfeature.so"), load())
+    assertNotNull(content.cachedNativeLibItems(ARMV8_STRING, true) ?: content.cachedNativeLibItems(ARMV8_STRING, false))
+  }
+
+  @Test
   fun detailRetriesMissingSplitInSameSession() = runBlocking {
     val owner = instrumentation.targetContext.packageName
     val base = write("base.apk", apk(owner))
@@ -650,6 +835,16 @@ class ComposeResourcesApkSetTest {
     val features = GlobalContext.get().get<GetAppDetailFeaturesUseCase>()(archive, cachedFeatures = -1, isApk = true)
     val drawable = features.appIcons.single { !it.isMonochrome }.drawable
     assertEquals(Color.RED, drawable.toBitmap(24, 24).getPixel(12, 12))
+
+    val wrongVersion = apk(original.packageName, "feature", version = 2, resourceTable = table)
+    val bad = write("stale.apks", zip(mapOf("base.apk" to base, "split_feature.apk" to wrongVersion)))
+    val rejected = checkNotNull(GetArchivePackageInfoUseCase().read(bad))
+    val app = rejected.packageInfo.applicationInfo!!
+    app.icon = icon
+    val header = GlobalContext.get().get<DetailPresentationLoader>().loadArchiveIdentity(rejected.packageInfo, rejected.source)
+    assertNull(header.icon)
+    assertEquals(1, app.splitSourceDirs!!.size)
+    assertEquals(1, app.splitPublicSourceDirs!!.size)
   }
 
   @Test
@@ -1076,7 +1271,8 @@ class ComposeResourcesApkSetTest {
     xapk: Boolean,
     split: ByteArray,
     base: ByteArray,
-    requestedSplitName: String? = null
+    requestedSplitName: String? = null,
+    undeclared: ByteArray? = null
   ): File {
     val splitName = requestedSplitName ?: if (xapk) "config.resources.apk" else "split_config.resources.apk"
     val baseName = if (xapk) "$packageName.apk" else "base.apk"
@@ -1084,6 +1280,7 @@ class ComposeResourcesApkSetTest {
       baseName to base,
       splitName to split
     )
+    if (undeclared != null) entries[if (xapk) "split_undeclared.apk" else "sidecar.apk"] = undeclared
     if (xapk) {
       entries["manifest.json"] = """
         {

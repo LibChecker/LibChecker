@@ -10,11 +10,13 @@ import androidx.lifecycle.LifecycleOwner
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
+import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailTooLargeException
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.koin.android.ext.android.getKoin
 import timber.log.Timber
@@ -30,7 +32,16 @@ internal fun snapshotDetailIntent(context: Context, id: String, icon: Bitmap? = 
 internal suspend fun Context.saveSnapshotDetail(item: SnapshotDiffItem): String {
   val koin = (applicationContext as Application).getKoin()
   val payload = if (item.detailSource != null) koin.get<CompareSnapshotDiffsUseCase>().forDetail(item) else item
-  return koin.get<SnapshotDetailPayloadRepository>().save(payload)
+  val repository = koin.get<SnapshotDetailPayloadRepository>()
+  return try {
+    repository.save(payload)
+  } catch (e: SnapshotDetailTooLargeException) {
+    // Recovered text can fit the UTF-16 read budget but exceed the encoded JSON limit.
+    // Keep the original incomplete flags and known changes, never retry unrelated I/O errors.
+    if (payload === item) throw e
+    currentCoroutineContext().ensureActive()
+    repository.save(item)
+  }
 }
 
 suspend fun Context.launchSnapshotDetail(owner: LifecycleOwner, item: SnapshotDiffItem, icon: Bitmap? = null) {

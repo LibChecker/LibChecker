@@ -64,7 +64,7 @@ object DexStatsCollector {
     return collect(sourceDir, splitSourceDirs, splitNames, nativeEntries, installed)
   }
 
-  private fun collect(
+  internal fun collect(
     sourceDir: String,
     splitSourceDirs: Array<out String>,
     splitNames: Array<out String>? = null,

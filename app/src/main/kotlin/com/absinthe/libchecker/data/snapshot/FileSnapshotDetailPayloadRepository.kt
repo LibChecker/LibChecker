@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.data.snapshot
 
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
+import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailTooLargeException
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
-import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -35,7 +35,7 @@ class FileSnapshotDetailPayloadRepository(
         object : ForwardingSink(file.sink()) {
           private var written = 0L
           override fun write(source: Buffer, byteCount: Long) {
-            if (byteCount > MAX_CACHE_BYTES - written) throw IOException("Snapshot detail payload exceeds cache budget")
+            if (byteCount > MAX_CACHE_BYTES - written) throw SnapshotDetailTooLargeException()
             super.write(source, byteCount)
             written += byteCount
           }

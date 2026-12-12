@@ -21,7 +21,12 @@ import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
 import com.absinthe.libchecker.utils.extensions.PREINSTALLED_TIMESTAMP
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -139,6 +144,138 @@ class AppListPreparationInstrumentedTest {
         report("anchor=100 prepared=${deep.preparedCount} newIcons=${creations.size}")
         assertEquals(listOf(0), deep.rows.changedRows(inventory, 0..0, completed.rows))
         assertEquals(listOf(999), deep.rows.changedRows(inventory, 999..999, completed.rows))
+      }
+    }
+  }
+
+  @Test
+  fun jumpingPastBlockedDeferredRowsPreparesVisibleAndAdjacentRows() = runBlocking {
+    val inventory = List(1000) { row("test.app.${it.toString().padStart(3, '0')}") }
+    val packages = inventory.associate { it.packageName to it.info() }
+    val installed = CountingInstalled(packages)
+    val settings = settings(AdvancedOptions.DEFAULT_OPTIONS)
+    val blocked = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val creations = AtomicInteger()
+    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
+      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+      creations.incrementAndGet()
+      if (name == inventory[36].packageName) {
+        blocked.complete(Unit)
+        release.await(15, TimeUnit.SECONDS)
+      }
+      AppListItemIconDisplay.create(context, name, info)
+    }
+    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    withTimeout(10_000) {
+      withContext(Dispatchers.Main) {
+        val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
+        model.update(AppListSnapshots.Snapshot(inventory, 1))
+        val first = model.uiState.first { it is AppListUiState.Content } as AppListUiState.Content
+        try {
+          model.onRowsDisplayed(first)
+          blocked.await()
+          val prepared = model.prepareViewport(first.generation, 800..809)
+          val jumped = model.uiState.first { it is AppListUiState.Content && it !== first } as AppListUiState.Content
+          assertSame(jumped.rows, prepared)
+          assertEquals(first.generation, jumped.generation)
+          assertEquals(32 + 18, jumped.preparedCount)
+          for (item in inventory.subList(796, 814)) {
+            assertSame(packages[item.packageName], jumped.rows.iconFor(item.packageName)?.packageInfo)
+          }
+          assertNull(jumped.rows.iconFor(inventory[500].packageName))
+        } finally {
+          release.countDown()
+        }
+        model.uiState.first { it is AppListUiState.Content && it.preparedCount == inventory.size }
+        assertEquals(1, installed.mapReads)
+        assertEquals(inventory.size, creations.get())
+      }
+    }
+  }
+
+  @Test
+  fun blockedNeighborDoesNotDuplicateOrDelayVisibleRows() = runBlocking {
+    val inventory = List(100) { row("test.app.${it.toString().padStart(2, '0')}") }
+    val packages = inventory.associate { it.packageName to it.info() }
+    val installed = CountingInstalled(packages)
+    val settings = settings(AdvancedOptions.DEFAULT_OPTIONS)
+    val blocked = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val neighborCreations = AtomicInteger()
+    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
+      if (name == inventory[36].packageName && neighborCreations.incrementAndGet() == 1) {
+        blocked.complete(Unit)
+        release.await(15, TimeUnit.SECONDS)
+      }
+      AppListItemIconDisplay.create(context, name, info)
+    }
+    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    withTimeout(10_000) {
+      withContext(Dispatchers.Main) {
+        val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
+        model.update(AppListSnapshots.Snapshot(inventory, 1))
+        val first = model.uiState.first { it is AppListUiState.Content } as AppListUiState.Content
+        model.onRowsDisplayed(first)
+        blocked.await()
+        val viewport = async { model.prepareViewport(first.generation, 40..44) }
+        try {
+          // The first prefetch neighbor is already in progress. A window must
+          // neither wait for that neighbor nor recreate its icon to make progress.
+          model.uiState.first { state ->
+            state is AppListUiState.Content && (40..44).all { inventory[it].packageName in state.rows.itemViewStates }
+          }
+          assertEquals(1, neighborCreations.get())
+        } finally {
+          release.countDown()
+        }
+        viewport.await()
+        val full = model.uiState.first { it is AppListUiState.Content && it.preparedCount == inventory.size } as AppListUiState.Content
+        assertEquals(packages.keys, full.rows.itemViewStates.keys)
+        assertEquals(1, neighborCreations.get())
+      }
+    }
+  }
+
+  @Test
+  fun aSupersededViewportCannotPublishAnOldInstallation() = runBlocking {
+    val inventory = List(100) { row("test.app.${it.toString().padStart(2, '0')}") }
+    val packages = inventory.associate { it.packageName to it.info() }.toMutableMap()
+    val installed = CountingInstalled(packages)
+    val settings = settings(AdvancedOptions.DEFAULT_OPTIONS)
+    val old = packages.getValue(inventory[80].packageName)
+    val blocked = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
+      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+      if (name == inventory[36].packageName || info === old) {
+        if (info === old) blocked.complete(Unit)
+        release.await(15, TimeUnit.SECONDS)
+      }
+      AppListItemIconDisplay.create(context, name, info)
+    }
+    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    withTimeout(10_000) {
+      withContext(Dispatchers.Main) {
+        val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
+        suspend fun next() = model.uiState.first { it is AppListUiState.Content } as AppListUiState.Content
+        model.update(AppListSnapshots.Snapshot(inventory, 1))
+        val first = next()
+        model.onRowsDisplayed(first)
+        val stale = async { model.prepareViewport(first.generation, 80..89) }
+        try {
+          blocked.await()
+          packages[old.packageName] = inventory[80].info()
+          model.firstVisiblePosition = 80
+          model.update(AppListSnapshots.Snapshot(inventory, 2, replacements = mapOf(old.packageName to 2L)))
+          val replacement = next()
+          release.countDown()
+          assertNull(stale.await())
+          assertSame(replacement, model.uiState.value)
+          assertSame(packages[old.packageName], replacement.rows.iconFor(old.packageName)?.packageInfo)
+        } finally {
+          release.countDown()
+        }
       }
     }
   }

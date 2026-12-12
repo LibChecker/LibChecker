@@ -12,13 +12,11 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getPermissionsList
 import java.util.concurrent.atomic.AtomicReference
@@ -138,13 +136,7 @@ class GetLibReferenceAppsUseCase(
   private fun LCItem.hasNativeReference(name: String, checkCancelled: () -> Unit): Boolean {
     return runCatching {
       val packageInfo = referenceInfo() ?: return@runCatching false
-      val nativeLibNames = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled).map { it.name }
-      name in nativeLibNames && ruleCatalog.checkNativeLibValidations(
-        AnalysisSource.Installed(packageInfo),
-        listOf(name),
-        nativeLibNames,
-        checkCancelled
-      )[name] == true
+      ruleCatalog.nativeReferences(packageInfo, checkCancelled, onlyName = name).isNotEmpty()
     }.onFailure {
       if (it is CancellationException) throw it
       Timber.e(it)

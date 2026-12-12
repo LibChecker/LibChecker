@@ -43,6 +43,7 @@ import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libchecker.view.app.EmptyListView
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -149,7 +150,12 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
           viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            list.prefetchAdjacentAppIcons(appAdapter, executeAppIconPrefetch)
+            appListViewModel.displayedGeneration.collectLatest { generation ->
+              if (generation == null) return@collectLatest
+              list.prefetchAdjacentAppIcons(appAdapter, executeAppIconPrefetch) { visible ->
+                appListViewModel.prepareViewport(generation, visible)
+              }
+            }
           }
         }
         listScreen?.installFastScroll(listRenderer::onUserScrolled)

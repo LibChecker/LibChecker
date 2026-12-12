@@ -11,6 +11,9 @@ import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.FreezeUtils
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 
 class GetAppListPackageStatesUseCase(
   private val installedAppRepository: InstalledAppRepository
@@ -41,11 +44,8 @@ class GetAppListPackageStatesUseCase(
       items.associateBy(
         keySelector = { it.packageName },
         valueTransform = { item ->
-          if (item.packageName == Constants.EXAMPLE_PACKAGE) {
-            InstalledPackageState(packageInfo = null, isFrozen = false)
-          } else {
-            packages.state(item.packageName, installedAppRepository)
-          }
+          coroutineContext.ensureActive()
+          packages.state(item.packageName, installedAppRepository)
         }
       )
     }
@@ -56,7 +56,7 @@ class GetAppListPackageStatesUseCase(
   ) {
     // Filtering precedes both rendering passes. Keep even negative fallback results local
     // to this request so icons, metadata and the filter see the same installation.
-    private val fallbacks = mutableMapOf<String, InstalledPackageState>()
+    private val fallbacks = ConcurrentHashMap<String, InstalledPackageState>()
 
     internal fun frameworkInfo(item: LCItem, installed: InstalledAppRepository): PackageInfo? {
       val info = applicationMap[item.packageName]
@@ -70,8 +70,9 @@ class GetAppListPackageStatesUseCase(
     }
 
     internal fun state(name: String, installed: InstalledAppRepository): InstalledPackageState {
+      if (name == Constants.EXAMPLE_PACKAGE) return InstalledPackageState(packageInfo = null, isFrozen = false)
       fallbacks[name]?.let { return it }
-      val info = applicationMap[name] ?: return installed.getPackageState(name)
+      val info = applicationMap[name] ?: return fallbacks.getOrPut(name) { installed.getPackageState(name) }
       return InstalledPackageState(info, info.applicationInfo?.let(FreezeUtils::isAppFrozen) ?: true)
     }
   }

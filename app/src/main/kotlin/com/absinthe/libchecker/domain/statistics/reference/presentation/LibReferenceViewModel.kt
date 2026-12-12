@@ -187,7 +187,7 @@ class LibReferenceViewModel(
   }
 
   fun onShowSystemAppsChanged(isVisible: Boolean): ReferenceWorkPlan? {
-    return requestComputeReference(
+    return requestMatchRules(
       isVisible = isVisible,
       needShowLoading = true
     )

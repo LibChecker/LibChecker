@@ -22,6 +22,10 @@ COMMON = (
     "database.HistoricalSnapshotComparisonInstrumentedTest#oversizedCandidateAndUnchangedSiblingPreserveHealthyDetails",
     "database.HistoricalSnapshotComparisonInstrumentedTest#partialChunkFailureIsLocalToOneFieldAndExactQueriesSkipOtherPackages",
     "database.HistoricalSnapshotComparisonInstrumentedTest#readableWideNonCandidateIsNeverLoaded",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#wideRowsShareOneComparisonBudgetAndRetryOnlyOnTheOriginalRevision",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#oversizedRecoveredDetailStillOpensTheOriginalPartialRow",
+    "database.HistoricalSnapshotComparisonInstrumentedTest#timeNodeWideChunksAndBothSidesCannotStraddleAReplacement",
+    "utils.apk.AppFunctionReaderInstrumentedTest#declarationsFromReadableMembersSurviveMissingBase",
     "domain.snapshot.detail.ui.view.SnapshotDetailHorizontalAlignmentInstrumentedTest",
     "view.drawable.G2ComponentRenderingInstrumentedTest#chipsAndSegmentedControlsDrawAtCompactAndExpandedWidths",
     "utils.elf.NativeArchiveRegressionTest",
@@ -109,6 +113,8 @@ def selectors(api):
     if api >= 31:
         suites.append("utils.extensions.ComposeResourcesApkSetTest")
         suites.append("domain.statistics.reference.usecase.NativeLibScanReuseInstrumentedTest#referenceAppsKeepCompanionValidatedLibraries")
+        suites.append("domain.statistics.reference.usecase.NativeLibScanReuseInstrumentedTest#frozenReferencesRejectForeignSplitsAndRetryRepairedLibraries")
+        suites.append("domain.statistics.reference.usecase.NativeLibScanReuseInstrumentedTest#missingActionIsRetriedAfterManifestRepairWithoutRescanning")
     if api >= 33:
         suites.append("data.app.LocalPackageChangeObserverInstrumentedTest")
         suites.append("domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation")
@@ -124,6 +130,13 @@ def expected_cases(api):
     # These suites already run in full. Require their regression cases in the report
     # without also scheduling individual methods in AndroidJUnitRunner.
     required.update((
+        "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#recreatedScopeOpensSnapshotsOnlyOnceAndCancelledPickerResumesRestore",
+        "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#cancellingRecreatedScopeResumesRestoreWithoutOpeningAPicker",
+        "com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModelInstrumentedTest#retriedComparisonCanRecoverDetailsFromTheWinningRevisionOnly",
+        "com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotComparisonBaselineInstrumentedTest#unrelatedLiveInvalidationDoesNotBlockDetailRecoveryButTargetChangesDo",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#jumpingPastBlockedDeferredRowsPreparesVisibleAndAdjacentRows",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#aSupersededViewportCannotPublishAnOldInstallation",
+        "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#blockedNeighborDoesNotDuplicateOrDelayVisibleRows",
         "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#backupSizeComesFromTheLiveApplicationDatabase",
         "com.absinthe.libchecker.domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest#backupUsesStrictSizeBoundaryOnlyWhenHistoryExists",
         "com.absinthe.libchecker.domain.app.list.presentation.AppListPreparationInstrumentedTest#compileSdkReadsOnlyWhenShown",
@@ -141,8 +154,15 @@ def expected_cases(api):
         "com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceAppsInstrumentedTest#liveActionTargetsRequireTheMatchingInstallation",
     ))
     if api >= 31:
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#archiveEntryMergesSplitComponentsByType")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#archiveHeaderUsesOnlyValidatedSplits")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#archiveComparisonUsesOnlyValidatedSplits")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#invalidArchiveMembersContributeNeitherComponentsNorNativeOrDexEvidence")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#splitActionsRejectInvalidAndUnknownMembers")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#nativeTabsRetryIncompleteSelectedAbiAndKeepBaseLibraries")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences")
     if api >= 36:
+        required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#oneSidedMalformedDataAndUnavailableStatsSurviveListAndExactReports")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#unreadableHistoricalFieldsAreExcludedFromCountsAndExactDetails")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#incompleteActivitiesAreReportedWithoutInventingChanges")
         required.add("com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest#exactLiveComparisonScansOneCandidateAndDoesNotPruneUnrelatedCache")

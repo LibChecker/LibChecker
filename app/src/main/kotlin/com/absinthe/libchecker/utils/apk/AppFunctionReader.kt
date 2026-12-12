@@ -5,6 +5,8 @@ import android.util.Xml
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
+import com.absinthe.libchecker.utils.extensions.getVersionCode
+import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.InputStream
@@ -17,23 +19,38 @@ import pxb.android.axml.NodeVisitor
 
 /** Reads declarations rather than the privileged, device-specific AppFunction registry. */
 internal object AppFunctionReader {
-  fun read(packageInfo: PackageInfo): List<AppFunctionInfo> {
+  fun read(packageInfo: PackageInfo, checkCancelled: () -> Unit = {}): List<AppFunctionInfo> = read(packageInfo.declaredApkPaths(), checkCancelled, packageInfo)
+
+  fun read(paths: List<String>, checkCancelled: () -> Unit, fallback: PackageInfo? = null): List<AppFunctionInfo> {
     return runCatching {
-      readPaths(packageInfo.declaredApkPaths())
+      readPaths(paths, checkCancelled, fallback)
     }.getOrElse { failure ->
       if (failure !is ScanLimitExceeded) throw failure
       emptyList()
     }
   }
 
-  private fun readPaths(paths: List<String>): List<AppFunctionInfo> {
+  private fun readPaths(paths: List<String>, checkCancelled: () -> Unit, fallback: PackageInfo?): List<AppFunctionInfo> {
     val budget = ReadBudget()
     val declarations = linkedSetOf<String>()
+    val accepted = mutableListOf<String>()
+    val seen = mutableSetOf<String>()
     for (path in paths) {
+      checkCancelled()
       readOptional {
         ZipFileCompat(path).use { zip ->
           val manifest = zip.getEntry("AndroidManifest.xml") ?: return@use
           val bytes = zip.getInputStream(manifest).use { budget.read(it, size = manifest.size) }
+          if (fallback != null) {
+            // Without a readable base we can still recover declarations, but
+            // neither the declaration nor its asset may come from another app.
+            val identity = ManifestReader.getApkIdentity(bytes)
+            if (identity["package"] != fallback.packageName) return@use
+            val version = fallback.getVersionCode()
+            if (version != 0L && version != identity.apkVersionCode()) return@use
+            if (!seen.add(identity["split"].orEmpty())) return@use
+          }
+          accepted += path
           declarations.addAll(readAssetNames(bytes))
           checkLimit(declarations.size <= MAX_ASSETS)
         }
@@ -41,7 +58,8 @@ internal object AppFunctionReader {
     }
     if (declarations.isEmpty()) return emptyList()
     val functions = linkedMapOf<String, AppFunctionInfo>()
-    for (path in paths) {
+    for (path in accepted) {
+      checkCancelled()
       readOptional {
         ZipFileCompat(path).use { zip ->
           for (asset in declarations) {

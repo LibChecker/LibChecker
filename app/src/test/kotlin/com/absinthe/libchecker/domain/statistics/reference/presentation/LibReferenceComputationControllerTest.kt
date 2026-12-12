@@ -44,7 +44,7 @@ import org.junit.Test
 class LibReferenceComputationControllerTest {
 
   @Test
-  fun missingManifestDoesNotFreezeAnIncompleteReferenceIndex() = runBlocking {
+  fun rematchingIncompleteActionsKeepsPackageRowsWithoutNewInventory() = runBlocking {
     var scans = 0
     val repository = FakeInstalledAppRepository(listOf(app("sample.app"))) { scans++ }
     val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES or LibReferenceOptions.ACTION }
@@ -61,7 +61,7 @@ class LibReferenceComputationControllerTest {
       val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
       assertEquals("sample.app", result.rows.single().libName)
     }
-    assertEquals(2, scans)
+    assertEquals(1, scans)
   }
 
   @Test

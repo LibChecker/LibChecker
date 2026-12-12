@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.presentation
 
 import android.content.pm.PackageInfo
 import android.net.Uri
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.GetInstalledAppComparisonPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
@@ -49,8 +50,8 @@ class DetailPackageLoader(
 
   suspend fun buildPackageComparisonSnapshotItem(
     basePackage: PackageInfo,
-    analysisPackage: PackageInfo
+    archive: AnalysisSource.Archive
   ): SnapshotDiffItem {
-    return buildPackageComparisonSnapshotItemUseCase(basePackage, analysisPackage)
+    return buildPackageComparisonSnapshotItemUseCase(basePackage, archive)
   }
 }

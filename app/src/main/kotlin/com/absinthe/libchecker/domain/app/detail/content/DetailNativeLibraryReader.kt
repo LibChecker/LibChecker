@@ -37,26 +37,35 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
   @Volatile private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
 
   fun getNativeLibraries(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     apkPreviewInfo: ApkPreviewInfo?,
-    isApk: Boolean,
-    isApkPreview: Boolean,
-    abi: Int
+    abi: Int,
+    checkCancelled: () -> Unit
   ): AppDetailNativeLibraries = traceDetailSection(TRACE_DETAIL_NATIVE_LIBS) {
+    val packageInfo = source.info
+    val isApkPreview = source is AnalysisSource.Preview
+    val isApk = source is AnalysisSource.Archive
     val specifiedAbi = if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) abi else null
     val parseElf = !isApkPreview
     val selectedAbiTab = ABI_STRING_MAP[abi % MULTI_ARCH]
     val parseElfForAbi = abi.takeIf {
       parseElf && specifiedAbi == null && selectedAbiTab != null
     }
+    var complete = true
     val itemsByAbi = traceDetailSection(TRACE_DETAIL_SOURCE_LIBS) {
       if (!isApkPreview && apkPreviewInfo == null) {
+        val members = source.resolveApks(checkCancelled)
+        complete = members.complete
         NativeLibraryAnalyzer.getSourceLibs(
           packageInfo = packageInfo,
-          specifiedAbi = specifiedAbi,
+          specifiedAbi = specifiedAbi.takeUnless { isApk && it == NO_LIBS && members.splits.isNotEmpty() },
           parseElf = false,
-          parseElfForAbi = parseElfForAbi
-        )
+          parseElfForAbi = parseElfForAbi,
+          includeNativeLibsDir = !isApk,
+          splitPaths = members.splits,
+          onIncomplete = { complete = false },
+          checkCancelled = checkCancelled
+        ).also { if (!members.revision.isCurrent()) complete = false }
       } else {
         apkPreviewInfo?.nativeLibs.orEmpty().map {
           ABI_STRING_MAP[it.key]!! to it.value.map { value ->
@@ -71,7 +80,8 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     val selectedAbiItems = itemsByAbi[selectedAbiTab]
     AppDetailNativeLibraries(
       itemsByAbi = itemsByAbi,
-      selectedAbiSupports16KbPageSize = traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
+      complete = complete,
+      selectedAbiSupports16KbPageSize = complete && traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
         selectedAbiItems?.let {
           !isApkPreview && packageInfo.is16KBAligned(libs = it, isApk = isApk)
         } ?: false
@@ -80,27 +90,29 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
   }
 
   fun resolveNativeLibItemsForTab(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     apkPreviewInfo: ApkPreviewInfo?,
-    isApkPreview: Boolean,
     tab: String,
-    items: List<LibStringItem>
+    items: List<LibStringItem>,
+    checkCancelled: () -> Unit,
+    onIncomplete: () -> Unit
   ): List<LibStringItem> {
-    if (
-      isApkPreview ||
-      apkPreviewInfo != null ||
-      items.none { it.elfInfo.elfType == ET_NOT_SET }
-    ) {
-      return items
-    }
+    if (source is AnalysisSource.Preview || apkPreviewInfo != null) return items
+    val members = source.resolveApks(checkCancelled)
+    if (!members.complete) onIncomplete()
+    if (items.none { it.elfInfo.elfType == ET_NOT_SET }) return items
 
     val abi = STRING_ABI_MAP[tab] ?: return items
     return traceDetailSection(TRACE_DETAIL_PARSE_SELECTED_ABI) {
       NativeLibraryAnalyzer.getSourceLibs(
-        packageInfo = packageInfo,
+        packageInfo = source.info,
         specifiedAbi = abi,
+        includeNativeLibsDir = source is AnalysisSource.Installed,
+        splitPaths = members.splits,
+        onIncomplete = onIncomplete,
+        checkCancelled = checkCancelled,
         parseElf = true
-      )[tab]?.takeIf { it.isNotEmpty() } ?: items
+      ).also { if (!members.revision.isCurrent()) onIncomplete() }[tab]?.takeIf { it.isNotEmpty() } ?: items
     }
   }
 
@@ -208,5 +220,6 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
 
 data class AppDetailNativeLibraries(
   val itemsByAbi: Map<String, List<LibStringItem>>,
-  val selectedAbiSupports16KbPageSize: Boolean
+  val selectedAbiSupports16KbPageSize: Boolean,
+  val complete: Boolean
 )

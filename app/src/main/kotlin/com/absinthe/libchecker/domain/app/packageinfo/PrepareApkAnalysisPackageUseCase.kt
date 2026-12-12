@@ -68,8 +68,8 @@ class PrepareApkAnalysisPackageUseCase(
     }
   }
 
-  private fun readPackage(file: File): Result {
-    val archive = getArchivePackageInfo.read(file)
+  private suspend fun readPackage(file: File): Result {
+    val archive = getArchivePackageInfo.read(file, currentCoroutineContext()::ensureActive)
     return if (archive == null) Result.InvalidPackage(file) else Result.Available(file, archive)
   }
 
