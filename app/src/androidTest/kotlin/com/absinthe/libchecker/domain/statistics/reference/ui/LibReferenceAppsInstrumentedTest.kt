@@ -10,6 +10,8 @@ import androidx.room3.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.annotation.ACTION
+import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.data.app.LocalAppListRepository
@@ -25,6 +27,7 @@ import com.absinthe.libchecker.domain.statistics.reference.presentation.LibRefer
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.State
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
+import com.absinthe.libchecker.utils.extensions.getVersionCode
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,7 +36,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -204,6 +210,126 @@ class LibReferenceAppsInstrumentedTest {
         withContext(Dispatchers.Main) { store.clear() }
       }
     }
+  }
+
+  @Test
+  fun liveMembershipWaitsForRoomToMatchTheInstalledVersion() = runBlocking {
+    val old = LCItem("ref.app", "App", "1", 1, 1, 1, false, 0, -1, 35, 0)
+    val updated = old.copy(versionName = "2", versionCode = 2, lastUpdatedTime = 2)
+    val items = MutableStateFlow(listOf(old))
+    val installed = MutableStateFlow(old.info(false))
+    val reads = AtomicInteger()
+    val packages = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+      override val applicationRevision = MutableStateFlow(0L)
+
+      override fun getApplicationMap(forceUpdate: Boolean) = mapOf(old.packageName to installed.value)
+
+      override fun getApexPackageNames() = emptySet<String>()
+
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+        assertEquals(PackageManager.GET_PROVIDERS, flags)
+        reads.incrementAndGet()
+        return installed.value
+      }
+    }
+    withTimeout(10_000) {
+      val store = ViewModelStore()
+      val model = store.liveModel(items, packages, MutableStateFlow(true))
+      val results = model.uiState.filterIsInstance<State.Ready>().produceIn(this)
+      try {
+        model.open(Query("sample.Provider", PROVIDER, null, null))
+        assertTrue(results.receive().apps.items.isEmpty())
+
+        // The installation revision advances before the new row is committed.
+        installed.value = updated.info(true)
+        packages.applicationRevision.value++
+        val pending = results.receive()
+        assertEquals("v2 provider must not appear on v1", emptyList<LCItem>(), pending.apps.items)
+        assertTrue(pending.rows.itemViewStates.isEmpty())
+        items.value = listOf(old.copy(features = 1))
+        assertTrue(results.receive().apps.items.isEmpty())
+        assertEquals(3, reads.get())
+
+        items.value = listOf(updated)
+        val ready = results.receive()
+        assertEquals(listOf(updated), ready.apps.items)
+        assertEquals(setOf(updated.packageName), ready.rows.itemViewStates.keys)
+        assertEquals(4, reads.get())
+
+        // Conversely, a new row cannot inherit a positive answer from an older installation.
+        val latest = updated.copy(lastUpdatedTime = 3)
+        items.value = listOf(latest)
+        assertTrue(results.receive().apps.items.isEmpty())
+        installed.value = latest.info(true).apply { applicationInfo = null }
+        items.value = listOf(latest.copy(features = 1))
+        assertTrue(results.receive().apps.items.isEmpty())
+        installed.value = latest.info(true)
+        items.value = listOf(latest.copy(features = 2))
+        assertEquals(items.value, results.receive().apps.items)
+        assertEquals(7, reads.get())
+      } finally {
+        results.cancel()
+        withContext(Dispatchers.Main) { store.clear() }
+      }
+    }
+  }
+
+  @Test
+  fun liveScanDiscardsSupersededInstallationsButKeepsFeatureBatches() = runBlocking {
+    val koin = GlobalContext.get()
+    val old = LCItem("ref.app", "App", "1", 1, 1, 1, false, 0, -1, 35, 0)
+    val features = old.copy(features = 1)
+    for (next in listOf(features, old.copy(lastUpdatedTime = 2))) {
+      val reading = CompletableDeferred<Unit>()
+      val emitted = CountDownLatch(1)
+      val items = flow {
+        emit(listOf(old))
+        reading.await()
+        emit(listOf(next))
+        emitted.countDown()
+      }
+      val reads = AtomicInteger()
+      val packages = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+        override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+          if (reads.incrementAndGet() == 1) {
+            reading.complete(Unit)
+            assertTrue(emitted.await(10, TimeUnit.SECONDS))
+            return old.info(true)
+          }
+          return next.info(false)
+        }
+      }
+      val results = withTimeout(15_000) {
+        GetLibReferenceAppsUseCase(packages, koin.get()).observe(items, "sample.Provider", PROVIDER, true)
+          .flowOn(Dispatchers.IO).toList()
+      }
+      if (next == features) {
+        assertEquals(listOf(listOf(old), listOf(features)), results.map { it.items })
+        assertEquals(1, reads.get())
+      } else {
+        assertTrue(results.single().items.isEmpty())
+        assertEquals(2, reads.get())
+      }
+    }
+  }
+
+  @Test
+  fun liveActionTargetsRequireTheMatchingInstallation() = runBlocking {
+    val koin = GlobalContext.get()
+    val info = checkNotNull(koin.get<InstalledAppRepository>().getPackageInfo(context.packageName))
+    val current = LCItem(info.packageName, "App", "1", info.getVersionCode(), info.firstInstallTime, info.lastUpdateTime, false, 0, -1, 35, 0)
+    val stale = current.copy(installedTime = current.installedTime - 1)
+    val getApps = koin.get<GetLibReferenceAppsUseCase>()
+    val request = GetLibReferenceAppsUseCase.Request(listOf(stale), Intent.ACTION_MAIN, ACTION, true)
+    val pending = getApps(request)
+    assertTrue(pending.items.isEmpty())
+    assertTrue(pending.actionTargets.isEmpty())
+    val matched = getApps(request.copy(items = listOf(current)))
+    assertEquals(listOf(current), matched.items)
+    assertEquals(ACTIVITY, matched.actionTargets.getValue(info.packageName).type)
+    val known = getApps(request.copy(knownMatches = true))
+    assertEquals(listOf(stale), known.items)
+    assertEquals(matched.actionTargets, known.actionTargets)
   }
 
   @Test

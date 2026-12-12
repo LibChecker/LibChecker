@@ -17,11 +17,11 @@ import com.absinthe.libchecker.domain.app.detail.navigation.STATIC_LIBRARY_POSIT
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState.Key
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.domain.rules.RuleRevision
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
+import com.absinthe.libchecker.utils.traceSuspendSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -300,7 +300,7 @@ class DetailTabsStateHolder internal constructor(
     if (input.isEmpty()) return emptyList()
     return withContext(Dispatchers.Default) {
       if (type == NATIVE) {
-        traceDetailSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(input, type, filter) }
+        traceSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(input, type, filter) }
       } else {
         filters.filterAndSort(input, type, filter)
       }

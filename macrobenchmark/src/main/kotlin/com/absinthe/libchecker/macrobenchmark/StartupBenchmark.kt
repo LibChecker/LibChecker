@@ -30,7 +30,6 @@ class StartupBenchmark {
       StartupTimingMetric(),
       FrameTimingMetric(),
       TraceSectionMetric(TRACE_APP_LIST_GET_CONTENT),
-      TraceSectionMetric(TRACE_APP_LIST_GET_ITEMS),
       TraceSectionMetric(TRACE_APP_LIST_FILTER_ITEMS),
       TraceSectionMetric(TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES),
       TraceSectionMetric(TRACE_APP_LIST_ITEM_VIEW_STATES),
@@ -71,7 +70,6 @@ class StartupBenchmark {
     private const val TRACE_APP_LIST_FILTER_ITEMS = "LC AppList filterItems"
     private const val TRACE_APP_LIST_GET_APPLICATION_MAP = "LC AppList getApplicationMap"
     private const val TRACE_APP_LIST_GET_CONTENT = "LC AppList getContent"
-    private const val TRACE_APP_LIST_GET_ITEMS = "LC AppList getItems"
     private const val TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES = "LC AppList initialItemViewStates"
     private const val TRACE_APP_LIST_ITEM_VIEW_STATES = "LC AppList itemViewStates"
     private const val TRACE_APP_LIST_PACKAGE_STATES = "LC AppList packageStates"

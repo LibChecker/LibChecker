@@ -13,7 +13,6 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
-import java.util.concurrent.atomic.AtomicInteger
 
 internal const val TRACE_REFERENCE_BUILD_INDEX = "LC Reference buildIndex"
 internal const val TRACE_REFERENCE_LOAD_BATCH = "LC Reference loadBatch"
@@ -48,19 +47,6 @@ internal inline fun <T> traceReferenceSection(sectionName: String, block: () -> 
   }
 }
 
-internal suspend inline fun <T> traceReferenceSuspendSection(
-  sectionName: String,
-  crossinline block: suspend () -> T
-): T {
-  val cookie = nextReferenceTraceCookie.incrementAndGet()
-  beginReferenceAsyncSection(sectionName, cookie)
-  return try {
-    block()
-  } finally {
-    endReferenceAsyncSection(sectionName, cookie)
-  }
-}
-
 internal fun beginReferenceAsyncSection(sectionName: String, cookie: Int) {
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
     Trace.beginAsyncSection(sectionName, cookie)
@@ -72,6 +58,3 @@ internal fun endReferenceAsyncSection(sectionName: String, cookie: Int) {
     Trace.endAsyncSection(sectionName, cookie)
   }
 }
-
-@PublishedApi
-internal val nextReferenceTraceCookie = AtomicInteger()

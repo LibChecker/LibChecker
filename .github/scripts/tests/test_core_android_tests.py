@@ -1,13 +1,36 @@
 import contextlib
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import core_android_tests as core
+
+
+class CoreAndroidLauncherTest(unittest.TestCase):
+    def test_run_keeps_windows_arguments_short_and_preserves_the_filter_on_both_platforms(self):
+        key = "ORG_GRADLE_PROJECT_android.testInstrumentationRunnerArguments.class"
+        previous = os.environ.get(key)
+        for platform in ("nt", "posix"):
+            for api, options in ((29, []), (37, ["--dry-run"])):
+                with self.subTest(api=api, platform=platform), patch("os.name", platform), patch("subprocess.run") as run:
+                    run.return_value.returncode = 17
+                    self.assertEqual(core.main([str(api), "--run", *options]), 17)
+                    command = run.call_args.args[0]
+                    wrapper = "gradlew.bat" if platform == "nt" else "gradlew"
+                    self.assertEqual(command[0], str(core.ROOT / wrapper))
+                    expected = [f":app:coreApi{api}FossDebugAndroidTest"]
+                    if platform == "nt":
+                        self.assertEqual(run.call_args.kwargs["env"][key].split(","), core.selectors(api))
+                    else:
+                        expected.append("-Pandroid.testInstrumentationRunnerArguments.class=" + ",".join(core.selectors(api)))
+                    self.assertEqual(command[1:], [*expected, *options])
+                    self.assertEqual(os.environ.get(key), previous)
 
 
 class CoreAndroidReportsTest(unittest.TestCase):
@@ -42,6 +65,7 @@ class CoreAndroidReportsTest(unittest.TestCase):
             {name.rsplit(".", 1)[-1] for name in current - old},
             {
                 "ComposeResourcesApkSetTest",
+                "NativeLibScanReuseInstrumentedTest#referenceAppsKeepCompanionValidatedLibraries",
                 "LocalPackageChangeObserverInstrumentedTest",
                 "AppFunctionQueriesTest",
                 "CoreScreenshotTest",
@@ -89,13 +113,72 @@ class CoreAndroidReportsTest(unittest.TestCase):
                     self.assertIn(method, output.getvalue())
                     self.suite.append(case)
 
+    def test_required_regressions_run_once_and_cannot_disappear_from_a_passing_suite(self):
+        common = {
+            "replacementDismissesOldAnalysisSheet",
+            "replacementDismissesTheOutgoingTabsElfSheet",
+            "replacementClosesFeatureVersionsAndIconsButNotOtherWindows",
+            "reinstalledPackageKeepsAvailableOnlineAction",
+            "newInstallPopupShowsBothInstallationAndIncompleteActivities",
+            "incompleteActivitiesReplaceTheEmptyMessageAndLeaveKnownServiceChangesVisible",
+            "libraryDetailsRestoreLanguageWithoutCreatingAppOrInsightSessions",
+            "activityFailureAloneStaysVisibleAndNeverShowsNoChanges",
+            "blockedCaptureDeliversSpecificAdviceOnceWithoutChangingSelection",
+            "failedRefreshCannotOverwriteCaptureAdviceWhileThePageIsAway",
+            "budgetBlockedRetentionReportsRecoveryAndKeepsHistory",
+            "archiveDeduplicationKeepsLocalRowsAcrossTimestampBatches",
+            "liveMembershipSurvivesFeatureBatchesButNotReopeningTheSameReference",
+            "liveMembershipRetriesFailedReadsAndInvalidatesOnInstallationAndFilterChanges",
+            "changingInstallationOrSystemFilterWhileBuildingRowsDiscardsOldResults",
+            "liveMembershipWaitsForRoomToMatchTheInstalledVersion",
+            "liveScanDiscardsSupersededInstallationsButKeepsFeatureBatches",
+            "liveActionTargetsRequireTheMatchingInstallation",
+            "scansTwentyDexEntriesWithOneOpenAndStopsAtFirstCompleteMatch",
+            "oversizedAndCorruptEntriesKeepLaterHitsAndRetryUnknownResults",
+            "invalidDexStringsKeepEarlierAndLaterHitsAndRetryUnknownResults",
+            "cancellationReleasesTheBorrowedArchiveAndSharedDexBudget",
+            "stalledWriterKeepsMainThreadDiskFreeAndPreservesUrgentLogs",
+            "rotationKeepsTwoPreviousLogsAndRecreatesEvictedCurrentFile",
+            "unavailableStorageAndStalledWriterNeverReturnAnOldLog",
+            "settingsSharesThePlantedTreeAfterFlushingTheLatestMessage",
+        }
+        current_api_only = {
+            "referenceAppsKeepCompanionValidatedLibraries",
+            "incompleteActivitiesAreReportedWithoutInventingChanges",
+            "exactLiveComparisonScansOneCandidateAndDoesNotPruneUnrelatedCache",
+            "exactHistoricalComparisonPreservesPairingAndMissingPackageSemantics",
+        }
+        for api in (29, 37):
+            self.populate_report(api)
+            selectors = core.selectors(api)
+            if api == 29:
+                for method in current_api_only:
+                    self.assertIsNone(self.suite.find(f"testcase[@name='{method}']"))
+            for method in common | (current_api_only if api == 37 else set()):
+                with self.subTest(api=api, method=method):
+                    case = self.suite.find(f"testcase[@name='{method}']")
+                    self.assertIsNotNone(case)
+                    name = case.get("classname")
+                    self.assertEqual(selectors.count(name) + selectors.count(f"{name}#{method}"), 1)
+                    case.set("name", "otherPassingTest")
+                    ET.ElementTree(self.suite).write(self.report)
+                    with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as output:
+                        core.verify(self.root, api)
+                    self.assertIn(f"{name}#{method}", output.getvalue())
+                    case.set("name", method)
+
     def test_missing_report_or_suite_fails(self):
         with self.assertRaises(SystemExit):
             self.verify()
-        self.suite.remove(self.suite[0])
+        name = "com.absinthe.libchecker.appfunctions.AppFunctionQueriesTest"
+        cases = self.suite.findall(f"testcase[@classname='{name}']")
+        self.assertTrue(cases)
+        for case in cases:
+            self.suite.remove(case)
         ET.ElementTree(self.suite).write(self.report)
-        with self.assertRaises(SystemExit):
-            self.verify()
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as output:
+            core.verify(self.root, 37)
+        self.assertIn(f"- Missing suite or case: {name}", output.getvalue().splitlines())
 
     def test_screenshot_failure_exports_diagnostics_and_still_fails(self):
         failure = ET.SubElement(self.suite[0], "failure")

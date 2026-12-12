@@ -25,7 +25,6 @@ import com.absinthe.libchecker.domain.app.detail.model.NativeLibraryItemDisplayD
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_CHIP_LIST
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_RULE_MATCH
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSuspendSection
 import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
@@ -40,6 +39,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
 import com.absinthe.libchecker.utils.extensions.getStatefulPermissionsList
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
 import com.absinthe.libchecker.utils.harmony.ApplicationDelegate
+import com.absinthe.libchecker.utils.traceSuspendSection
 import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +80,7 @@ class DetailContentResolver(
     items: List<LibStringItem>,
     sortBySize: Boolean,
     onIncomplete: () -> Unit = {}
-  ): List<LibStringItemChip> = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_CHIP_LIST) {
+  ): List<LibStringItemChip> = traceSuspendSection(TRACE_DETAIL_NATIVE_CHIP_LIST) {
     val packageInfo = source.info
     val isApkPreview = source is AnalysisSource.Preview
     val resolvedItems = nativeReader.resolveNativeLibItemsForTab(
@@ -91,12 +91,12 @@ class DetailContentResolver(
       items = items
     )
     if (resolvedItems.isEmpty()) {
-      return@traceDetailSuspendSection emptyList()
+      return@traceSuspendSection emptyList()
     }
 
     val metadata = nativeReader.getNativeMetadata(source, apkPreviewInfo, onIncomplete)
     val nativeLibNames = resolvedItems.map { it.name }
-    val rulesByNativeLibName = traceDetailSuspendSection(TRACE_DETAIL_NATIVE_RULE_MATCH) {
+    val rulesByNativeLibName = traceSuspendSection(TRACE_DETAIL_NATIVE_RULE_MATCH) {
       ruleCatalog.getNativeRules(nativeLibNames, source, onIncomplete)
     }
     val chipList = resolvedItems.map {

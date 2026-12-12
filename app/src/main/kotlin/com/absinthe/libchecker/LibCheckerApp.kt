@@ -75,12 +75,13 @@ class LibCheckerApp : Application() {
       val developerSettings = GlobalDeveloperSettingsRepository()
       Timber.plant(ReleaseTree { developerSettings.debugMode })
     }
-    Timber.plant(FileLoggingTree(this))
+    val fileLogs = FileLoggingTree(appScope) { File(cacheDir, "logs") }
+    Timber.plant(fileLogs)
     startKoin {
       androidLogger()
       androidContext(this@LibCheckerApp)
       modules(
-        appModule,
+        appModule(fileLogs),
         appDetailModule,
         appListModule,
         rulesModule,

@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.utils.dex.readBoundedString
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.squareup.moshi.Moshi
@@ -36,31 +37,17 @@ internal object R8BuildMetadataDetector {
       while (low < high) {
         checkCancelled()
         val middle = low + (high - low) / 2
-        if (readString(dex, middle, prefixOnly = true)!! < R8_MARKER_PREFIX) low = middle + 1 else high = middle
+        if (dex.readBoundedString(middle, R8_MARKER_PREFIX.length, prefixOnly = true)!! < R8_MARKER_PREFIX) low = middle + 1 else high = middle
       }
       while (low < strings.size) {
         checkCancelled()
-        if (readString(dex, low, prefixOnly = true) != R8_MARKER_PREFIX) break
-        readString(dex, low++, prefixOnly = false)?.let(::parseMarker)?.let(results::add)
+        if (dex.readBoundedString(low, R8_MARKER_PREFIX.length, prefixOnly = true) != R8_MARKER_PREFIX) break
+        dex.readBoundedString(low++, MAX_MARKER_LENGTH)?.let(::parseMarker)?.let(results::add)
       }
     }.getOrElseRecoverable { e ->
       onReadFailure()
     }
     return results.toList()
-  }
-
-  private fun readString(dex: DexBackedDexFile, index: Int, prefixOnly: Boolean): String? {
-    val offset = dex.buffer.readSmallUint(dex.stringSection.getOffset(index))
-    val buffer = dex.dataBuffer
-    val reader = buffer.readerAt(offset)
-    val length = reader.readSmallUleb128()
-    // dexlib allocates a thread-local char array from this untrusted length before decoding.
-    val remaining = buffer.buf.size.toLong() - buffer.baseOffset - reader.offset
-    require(length.toLong() < remaining) { "DEX string length exceeds available data" }
-    if (!prefixOnly && length > MAX_MARKER_LENGTH) return null
-    val value = reader.readString(if (prefixOnly) minOf(length, R8_MARKER_PREFIX.length) else length)
-    if (!prefixOnly) require(reader.readUbyte() == 0) { "Unterminated DEX string" }
-    return value
   }
 
   internal fun parseMarker(string: String): String? {

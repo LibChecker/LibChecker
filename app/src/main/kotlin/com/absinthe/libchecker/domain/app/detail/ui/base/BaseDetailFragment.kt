@@ -27,12 +27,12 @@ import com.absinthe.libchecker.domain.app.detail.resource.ResolveAppResourceValu
 import com.absinthe.libchecker.domain.app.detail.resource.ResolveAppResourceValueUseCase.AppResourceValue
 import com.absinthe.libchecker.domain.app.detail.ui.BaseAppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
-import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.PermissionDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.SignatureDetailBSDFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XmlBSDFragment
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseFragment
+import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
@@ -170,14 +170,13 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       }
 
       is DetailItemDialogRequest.Library -> {
-        LibDetailDialogFragment.newInstance(
+        childFragmentManager.showLibraryDetail(
           libName = request.name,
           type = request.type,
           regexName = request.regexName,
           isValidLib = request.isValidLib,
           enableLibraryInsight = true
         )
-          .show(childFragmentManager, LibDetailDialogFragment::class.java.name)
       }
     }
   }

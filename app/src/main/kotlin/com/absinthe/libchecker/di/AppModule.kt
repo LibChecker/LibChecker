@@ -11,11 +11,13 @@ import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisitsRepository
 import com.absinthe.libchecker.utils.SPUtils
+import com.absinthe.libchecker.utils.timber.FileLoggingTree
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
-val appModule = module {
+fun appModule(fileLogs: FileLoggingTree) = module {
+  single { fileLogs }
   single { FileSizeFormatter(androidContext(), get()) }
   factory<BundledFontPreviewSession> { BundledFontPreviewLoader(androidContext().cacheDir) }
   single { InstallMarkerStore(androidContext()) }

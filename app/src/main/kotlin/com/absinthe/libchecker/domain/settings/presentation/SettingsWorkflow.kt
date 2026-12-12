@@ -26,7 +26,7 @@ import com.absinthe.libchecker.domain.settings.model.LocalePreferenceSummary
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
-import java.io.File
+import com.absinthe.libchecker.utils.timber.FileLoggingTree
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,7 +44,8 @@ class SettingsWorkflow(
   private val cloudRulesRepository: CloudRulesRepository,
   private val ruleSettingsRepository: RuleSettingsRepository,
   private val snapshotSettingsRepository: SnapshotSettingsRepository,
-  private val libReferenceSettingsRepository: LibReferenceSettingsRepository
+  private val libReferenceSettingsRepository: LibReferenceSettingsRepository,
+  private val fileLogs: FileLoggingTree
 ) {
 
   val appearance get() = appearanceSettingsRepository.appearance
@@ -235,17 +236,7 @@ class SettingsWorkflow(
 
   suspend fun buildLogShareIntent(): Result<Intent?> = withContext(Dispatchers.IO) {
     runCatching {
-      val logDir = File(context.cacheDir, LOG_DIR_NAME)
-      if (!logDir.exists() || !logDir.isDirectory) {
-        return@runCatching null
-      }
-
-      val latestLogFile = logDir.listFiles()
-        ?.filter { it.isFile && it.name.endsWith(LOG_FILE_SUFFIX) }
-        ?.maxByOrNull { it.lastModified() }
-        ?: return@runCatching null
-
-      Timber.d("Latest log file: ${latestLogFile.absolutePath}")
+      val latestLogFile = fileLogs.fileForSharing() ?: return@runCatching null
       val uri = FileProvider.getUriForFile(
         context,
         "$applicationId.fileprovider",
@@ -256,7 +247,7 @@ class SettingsWorkflow(
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-    }
+    }.onFailure { if (it is CancellationException) throw it }
   }
 
   fun buildInstalledAppsExportFileName(timestampMillis: Long = System.currentTimeMillis()): String {
@@ -276,8 +267,6 @@ class SettingsWorkflow(
   private companion object {
     const val FOLLOW_SYSTEM_LOCALE = "SYSTEM"
     const val EXPORT_APPS_TIMESTAMP_PATTERN = "yyyyMMdd-HHmmss"
-    const val LOG_DIR_NAME = "logs"
-    const val LOG_FILE_SUFFIX = ".log"
     const val MIMETYPE_TEXT = "text/plain"
     const val MIN_REFERENCE_THRESHOLD = 1
     const val MAX_REFERENCE_THRESHOLD = 50

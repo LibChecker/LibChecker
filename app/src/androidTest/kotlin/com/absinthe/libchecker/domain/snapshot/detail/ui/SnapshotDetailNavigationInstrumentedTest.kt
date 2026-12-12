@@ -7,19 +7,30 @@ import android.os.Parcel
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.appfunctions.EvidenceRecord
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.LibraryInsightViewModel
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
+import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
@@ -29,7 +40,9 @@ import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSect
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotNoDiffBSDFragment
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.rulesbundle.Rule
+import com.google.android.material.tabs.TabLayout
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -46,6 +59,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +67,72 @@ import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotDetailNavigationInstrumentedTest {
+  @Test fun libraryDetailsRestoreLanguageWithoutCreatingAppOrInsightSessions() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val koin = GlobalContext.get()
+    val payloads = koin.get<SnapshotDetailPayloadRepository>()
+    val details = koin.get<LibraryDetailRepository>()
+    val settings = koin.get<RuleSettingsRepository>()
+    val languages = object : RuleSettingsRepository by settings {
+      override var preferredRuleLanguage = "en"
+    }
+
+    // A provider consults its factory only for a missing model. Never create a real model to inspect the store.
+    class MissingModel : RuntimeException()
+    val missing = viewModelFactory {
+      initializer<DetailViewModel> { throw MissingModel() }
+      initializer<LibraryInsightViewModel> { throw MissingModel() }
+    }
+    suspend fun <T : FragmentActivity> verify(scenario: ActivityScenario<T>) {
+      languages.preferredRuleLanguage = "en"
+      scenario.onActivity { host ->
+        repeat(2) { host.supportFragmentManager.showLibraryDetail("libsample.so", NATIVE, "fixture") }
+      }
+      for (index in 0..1) {
+        if (index == 1) scenario.recreate()
+        withTimeout(10_000) {
+          var ready = false
+          while (!ready) {
+            scenario.onActivity { host ->
+              val dialog = host.supportFragmentManager.fragments.filterIsInstance<LibDetailDialogFragment>().single()
+              val views = (dialog.requireView() as ViewGroup).descendants
+              val label = if (index == 0) "Fixture English" else "Fixture French"
+              if (views.filterIsInstance<TextView>().none { it.isShown && it.text.toString() == label }) return@onActivity
+              assertThrows(MissingModel::class.java) { ViewModelProvider(host, missing)[DetailViewModel::class.java] }
+              assertThrows(MissingModel::class.java) { ViewModelProvider(dialog, missing)[LibraryInsightViewModel::class.java] }
+              val tabs = views.filterIsInstance<TabLayout>().single()
+              assertEquals(index, tabs.selectedTabPosition)
+              if (index == 0) checkNotNull(tabs.getTabAt(1)).select()
+              assertEquals("fr", languages.preferredRuleLanguage)
+              ready = true
+            }
+            if (!ready) delay(20)
+          }
+        }
+      }
+    }
+    try {
+      koin.declare<SnapshotDetailPayloadRepository>(object : SnapshotDetailPayloadRepository by payloads {
+        override suspend fun load(id: String) = snapshotDiffItem().copy(packageName = context.packageName)
+      })
+      koin.declare<RuleSettingsRepository>(languages)
+      koin.declare<LibraryDetailRepository>(object : LibraryDetailRepository by details {
+        override suspend fun requestLibraryDetail(categoryDir: String, libPath: String): LibDetailBean {
+          assertEquals("native-libs/regex", categoryDir)
+          assertEquals("fixture", libPath)
+          fun entry(code: String, label: String) = LibDetailBean.Data(code, LibDetailBean.DataBean(label, "Team", emptyList(), "Description", ""))
+          return LibDetailBean(listOf(entry("en", "Fixture English"), entry("fr", "Fixture French")), "fixture")
+        }
+      })
+      ActivityScenario.launch(MainActivity::class.java).use { verify(it) }
+      ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, "fixture")).use { verify(it) }
+    } finally {
+      koin.declare(details)
+      koin.declare(settings)
+      koin.declare(payloads)
+    }
+  }
+
   @Test fun newInstallPopupShowsBothInstallationAndIncompleteActivities() = runBlocking {
     val koin = GlobalContext.get()
     val original = koin.get<SnapshotDetailPayloadRepository>()

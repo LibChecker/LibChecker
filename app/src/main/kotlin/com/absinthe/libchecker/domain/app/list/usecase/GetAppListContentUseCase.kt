@@ -7,8 +7,8 @@ import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_CONTENT
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
-import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.utils.traceSuspendSection
 
 class GetAppListContentUseCase(
   private val context: Context,
@@ -18,14 +18,14 @@ class GetAppListContentUseCase(
 ) {
 
   suspend operator fun invoke(request: Request): Result {
-    return traceAppListSuspendSection(TRACE_APP_LIST_GET_CONTENT) {
+    return traceSuspendSection(TRACE_APP_LIST_GET_CONTENT) {
       val dbItems = request.items
       if (isOnlySelfApp(dbItems)) {
-        return@traceAppListSuspendSection Result.OnlySelf
+        return@traceSuspendSection Result.OnlySelf
       }
       val displayOptions = appListSettingsRepository.displayOptions
 
-      val filteredItems = traceAppListSuspendSection(TRACE_APP_LIST_FILTER_ITEMS) {
+      val filteredItems = traceSuspendSection(TRACE_APP_LIST_FILTER_ITEMS) {
         filterAppListItemsUseCase(
           FilterAppListItemsUseCase.Request(
             items = dbItems,
@@ -43,7 +43,7 @@ class GetAppListContentUseCase(
           if (icon != null) put(name, icon)
         }
       }
-      val itemViewStates = traceAppListSuspendSection(TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES) {
+      val itemViewStates = traceSuspendSection(TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES) {
         buildAppListItemViewStatesUseCase(
           BuildAppListItemViewStatesUseCase.Request(
             items = filteredItems.take(request.initialItemViewStateCount),

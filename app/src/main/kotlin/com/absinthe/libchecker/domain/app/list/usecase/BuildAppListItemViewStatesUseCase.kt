@@ -7,8 +7,8 @@ import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_PACKAGE_STATES
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.traceAppListSection
-import com.absinthe.libchecker.domain.app.list.traceAppListSuspendSection
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.traceSuspendSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,8 +23,8 @@ class BuildAppListItemViewStatesUseCase(
   }
 
   suspend operator fun invoke(request: Request): Map<String, AppListItemViewState> = withContext(Dispatchers.IO) {
-    traceAppListSuspendSection(TRACE_APP_LIST_ITEM_VIEW_STATES) {
-      val packageStates = traceAppListSuspendSection(TRACE_APP_LIST_PACKAGE_STATES) {
+    traceSuspendSection(TRACE_APP_LIST_ITEM_VIEW_STATES) {
+      val packageStates = traceSuspendSection(TRACE_APP_LIST_PACKAGE_STATES) {
         getAppListPackageStatesUseCase(request.items, request.packageStateSnapshot)
       }
       val apexPackageNames = installedAppRepository.getApexPackageNames()
