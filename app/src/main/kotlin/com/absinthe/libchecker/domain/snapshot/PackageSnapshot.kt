@@ -41,11 +41,12 @@ internal fun PackageInfo.readSnapshotFields(
   components: PackageInfo = this,
   activityNames: List<String> = PackageUtils.getComponentStringList(this, ACTIVITY, false),
   abi: Int? = null,
+  archiveSplits: List<String>? = null,
   collectStats: (PackageInfo, MutableMap<String, List<ZipEntry>>) -> DexStatsCollector.DexStats = DexStatsCollector::collect
 ): SnapshotFields {
   val entries = mutableMapOf<String, List<ZipEntry>>()
   val stats = collectStats(this, entries)
-  val (resolvedAbi, libraries) = NativeLibraryAnalyzer.snapshotNativeInfo(this, abi, entries)
+  val (resolvedAbi, libraries) = NativeLibraryAnalyzer.snapshotNativeInfo(this, abi, entries, archiveSplits)
   return SnapshotFields(
     abi = resolvedAbi,
     libraries = libraries,
@@ -59,7 +60,12 @@ internal fun PackageInfo.readSnapshotFields(
   )
 }
 
-internal fun PackageInfo.toPackageSnapshot(timestamp: Long, label: String, fields: SnapshotFields = readSnapshotFields()): SnapshotItem {
+internal fun PackageInfo.toPackageSnapshot(
+  timestamp: Long,
+  label: String,
+  fields: SnapshotFields = readSnapshotFields(),
+  packageSize: Long = getPackageSize(true)
+): SnapshotItem {
   val app = applicationInfo
   return SnapshotItem(
     id = null,
@@ -83,7 +89,7 @@ internal fun PackageInfo.toPackageSnapshot(timestamp: Long, label: String, field
     providers = SnapshotJsonLists.writeNames(fields.providers),
     permissions = SnapshotJsonLists.writeNames(fields.permissions),
     metadata = SnapshotJsonLists.items.write(fields.metadata),
-    packageSize = getPackageSize(true),
+    packageSize = packageSize,
     dexInfo = SnapshotJsonLists.dex.write(fields.stats.entries),
     resourceInfo = SnapshotJsonLists.resources.write(fields.stats.resourceEntries),
     resourcesSize = fields.stats.resourcesSize,

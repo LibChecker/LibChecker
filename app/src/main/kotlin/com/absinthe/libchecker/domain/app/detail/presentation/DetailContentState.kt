@@ -8,6 +8,7 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponentChips
+import com.absinthe.libchecker.domain.app.detail.content.AppDetailNativeLibraries
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
@@ -15,7 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class DetailContentState {
-  private var nativeLibItemsByTab: Map<String, List<LibStringItem>> = emptyMap()
+  internal val nativeLibraries = MutableStateFlow<AppDetailNativeLibraries?>(null)
   private val nativeChipItemsByTab = mutableMapOf<NativeChipCacheKey, List<LibStringItemChip>>()
 
   val nativeLibTabs: MutableStateFlow<Collection<String>?> = MutableStateFlow(null)
@@ -46,15 +47,20 @@ class DetailContentState {
   }
 
   suspend fun emitNativeLibTabs(itemsByTab: Map<String, List<LibStringItem>>) {
-    nativeLibItemsByTab = itemsByTab
-    nativeLibTabs.emit(itemsByTab.keys)
-    if (itemsByTab.isEmpty()) {
+    emitNativeLibraries(AppDetailNativeLibraries(itemsByTab, selectedAbiSupports16KbPageSize = false, complete = true))
+  }
+
+  internal suspend fun emitNativeLibraries(result: AppDetailNativeLibraries) {
+    invalidateNativeRules()
+    nativeLibraries.emit(result)
+    nativeLibTabs.emit(result.itemsByAbi.keys)
+    if (result.itemsByAbi.isEmpty()) {
       nativeLibItems.emit(emptyList())
     }
   }
 
   fun nativeLibItemsFor(tab: String): List<LibStringItem>? {
-    return nativeLibItemsByTab[tab]
+    return nativeLibraries.value?.itemsByAbi?.get(tab)
   }
 
   fun cachedNativeLibItems(tab: String, sortBySize: Boolean): List<LibStringItemChip>? {

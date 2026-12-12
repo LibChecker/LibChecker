@@ -10,6 +10,7 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import java.io.File
@@ -55,8 +56,26 @@ object IntentFilterUtils {
     checkCancellation: () -> Unit,
     onIncomplete: () -> Unit = {}
   ): Sequence<ParsedComponent> {
-    if (packageInfo.applicationInfo?.sourceDir == null) onIncomplete()
-    return readComponents(packageInfo.declaredApkPaths(), checkCancellation, onIncomplete)
+    return readComponents(AnalysisSource.Installed(packageInfo), checkCancellation, onIncomplete)
+  }
+
+  internal fun readComponents(
+    source: AnalysisSource,
+    checkCancellation: () -> Unit,
+    onIncomplete: () -> Unit = {}
+  ): Sequence<ParsedComponent> = sequence {
+    if (source is AnalysisSource.Preview || source.info.applicationInfo?.sourceDir == null) {
+      onIncomplete()
+      return@sequence
+    }
+    if (source.trustedInstallation()) {
+      yieldAll(readComponents(source.info.declaredApkPaths(), checkCancellation, onIncomplete))
+      return@sequence
+    }
+    val members = source.resolveApks(checkCancellation)
+    if (!members.complete) onIncomplete()
+    yieldAll(readComponents(members.files.map(File::getPath), checkCancellation, onIncomplete))
+    if (members.complete && !members.revision.isCurrent()) onIncomplete()
   }
 
   internal fun readComponents(

@@ -16,10 +16,14 @@ import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRead
+import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotWithInstalledAppsUseCase
+import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
+import com.absinthe.libchecker.domain.snapshot.detail.ui.saveSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
@@ -449,6 +453,40 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     val priorReads = chunks
     assertSame(partial, compare.forDetail(partial))
     assertEquals(priorReads, chunks)
+  }
+
+  @Test
+  fun oversizedRecoveredDetailStillOpensTheOriginalPartialRow() = withDatabase { dao ->
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val koin = GlobalContext.get()
+    val original = koin.get<CompareSnapshotDiffsUseCase>()
+    val store = koin.get<SnapshotDetailPayloadRepository>()
+    val base = LocalSnapshotRepository(dao)
+    // Both sides together fit the UTF-16 recovery budget, but not the UTF-8 navigation cache.
+    val services = "[\"" + "汉".repeat(6 * 1024 * 1024) + "\"]"
+    var exactReads = 0
+    val repository = object : SnapshotRepository by base {
+      override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists {
+        val payload = if (onlyPackage == null) "" else services.also { exactReads++ }
+        return SnapshotComparisonLists(
+          listOf(row("wide", oldTimestamp).copy(services = payload)),
+          listOf(row("wide", newTimestamp, 2).copy(services = payload, permissions = "[\"camera\"]"))
+        )
+      }
+    }
+    val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, compareLists), koin.get())
+    try {
+      koin.declare(compare)
+      val partial = requireNotNull(compare(1, 2) {}).single()
+      assertTrue(partial.comparisonIncomplete)
+      assertEquals(1, partial.added)
+      val id = context.saveSnapshotDetail(partial)
+      assertEquals(1, exactReads)
+      assertEquals(partial, store.load(id))
+      assertTrue(id.isNotBlank())
+    } finally {
+      koin.declare(original)
+    }
   }
 
   @Test

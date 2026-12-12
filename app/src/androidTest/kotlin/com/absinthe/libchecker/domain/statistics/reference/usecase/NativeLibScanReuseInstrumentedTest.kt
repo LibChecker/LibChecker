@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.reference.usecase
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -9,14 +10,19 @@ import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants.ARMV8
+import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
+import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
+import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import java.io.ByteArrayOutputStream
@@ -24,15 +30,140 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import pxb.android.Res_value
+import pxb.android.axml.AxmlWriter
 
 @RunWith(AndroidJUnit4::class)
 class NativeLibScanReuseInstrumentedTest {
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun frozenReferencesRejectForeignSplitsAndRetryRepairedLibraries() = runBlocking {
+    val fixture = ReferenceFixture()
+    try {
+      fixture.writeApk("base.apk", "libbase.so")
+      fixture.writeApk("split_feature.apk", "libsplit.so", owner = "foreign.app")
+      val useCase = ComputeLibReferenceUseCase(fixture, RulesRepository)
+      val config = ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.NATIVE_LIBS)
+      val apps = GetLibReferenceAppsUseCase(fixture, RulesRepository)
+      val item = LCItem(fixture.info.packageName, "Test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 24, 0)
+      val request = GetLibReferenceAppsUseCase.Request(listOf(item), "libsplit.so", NATIVE, true)
+      val partial = checkNotNull(useCase.buildIndex(config) {})
+      assertEquals(listOf("libbase.so"), partial.snapshotReferences().map { it.name })
+      assertFalse(partial.complete)
+      assertTrue(apps(request).items.isEmpty())
+      fixture.writeApk("split_feature.apk", "libsplit.so")
+      val repaired = useCase.refreshIndex(partial, config, 0) {}
+      assertTrue(repaired.complete)
+      assertEquals(setOf("libbase.so", "libsplit.so"), repaired.snapshotReferences().map { it.name }.toSet())
+      assertEquals(listOf(item), apps(request).items)
+    } finally {
+      fixture.close()
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun missingActionIsRetriedAfterManifestRepairWithoutRescanning() = runBlocking {
+    val fixture = ReferenceFixture()
+    try {
+      val settings = object : LibReferenceSettingsRepository by GlobalContext.get().get<LibReferenceSettingsRepository>() {
+        override val threshold = 1
+        override val showSystemApps = true
+        override var options = LibReferenceOptions.ACTION or LibReferenceOptions.PACKAGES
+      }
+      val controller = LibReferenceComputationController(
+        this,
+        ComputeLibReferenceUseCase(fixture, RulesRepository),
+        GetLibReferenceIconPackagesUseCase(fixture),
+        GetLibReferenceConfigUseCase(settings),
+        PermissionLabelResolver { null },
+        {}
+      )
+      suspend fun matches() = withTimeout(10_000) {
+        controller.match()
+        controller.libReference.filterNotNull().first().rows
+      }
+      assertEquals(fixture.info.packageName, matches().single().libName)
+      fixture.writeApk("base.apk", "libbase.so")
+      val action = matches().single { it.type == ACTION }
+      assertEquals("test.RECOVERED", action.libName)
+      assertEquals(setOf(fixture.info.packageName), action.referredList)
+      assertEquals(1, fixture.scans)
+    } finally {
+      fixture.close()
+    }
+  }
+
+  private inner class ReferenceFixture : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+    private val directory = "/data/local/tmp/lc-frozen-reference-${SystemClock.uptimeMillis()}"
+    val info = PackageInfo().apply {
+      packageName = "test.reference"
+      longVersionCode = 1
+      applicationInfo = ApplicationInfo().apply {
+        sourceDir = "$directory/base.apk"
+        enabled = false
+      }
+    }
+    var scans = 0
+    override val applicationRevision = MutableStateFlow(0L)
+
+    init {
+      shell("mkdir $directory")
+    }
+
+    override fun getApplicationList(forceUpdate: Boolean) = listOf(info).also { scans++ }
+    override fun getApplicationMap(forceUpdate: Boolean) = mapOf(info.packageName to info)
+    override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean) = info.takeIf { it.packageName == packageName }
+
+    fun writeApk(file: String, library: String, owner: String = info.packageName) {
+      val ns = "http://schemas.android.com/apk/res/android"
+      val writer = AxmlWriter()
+      writer.ns("android", ns, 1)
+      val manifest = writer.child(null, "manifest")
+      manifest.attr(null, "package", -1, owner, Res_value.newStringValue(owner))
+      manifest.attr(ns, "versionCode", android.R.attr.versionCode, null, Res_value(Res_value.TYPE_INT_DEC, 1, null, null))
+      if (file != "base.apk") manifest.attr(null, "split", -1, "feature", Res_value.newStringValue("feature"))
+      val app = manifest.child(null, "application")
+      val receiver = app.child(null, "receiver")
+      receiver.attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Receiver"))
+      val filter = receiver.child(null, "intent-filter")
+      val action = filter.child(null, "action")
+      action.attr(ns, "name", android.R.attr.name, "test.RECOVERED", Res_value.newStringValue("test.RECOVERED"))
+      action.end()
+      filter.end()
+      receiver.end()
+      app.end()
+      manifest.end()
+      writer.end()
+      val bytes = ByteArrayOutputStream()
+      ZipOutputStream(bytes).use { zip ->
+        zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+        zip.write(writer.toByteArray())
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry("lib/${Build.SUPPORTED_ABIS.first()}/$library"))
+        zip.write("fixture".toByteArray())
+        zip.closeEntry()
+      }
+      val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+      shell("printf '%s' '$encoded' | base64 -d > $directory/$file")
+    }
+
+    fun close() {
+      shell("rm -f $directory/base.apk $directory/split_feature.apk; rmdir $directory")
+    }
+  }
+
   @Test
   @SdkSuppress(minSdkVersion = 31)
   fun referenceAppsKeepCompanionValidatedLibraries() = runBlocking {

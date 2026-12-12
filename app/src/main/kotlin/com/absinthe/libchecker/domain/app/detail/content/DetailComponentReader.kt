@@ -7,6 +7,7 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -20,33 +21,49 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 internal class DetailComponentReader(private val installedAppRepository: InstalledAppRepository) {
   suspend fun getComponents(
-    packageInfo: PackageInfo,
-    isApk: Boolean,
+    source: AnalysisSource,
     unresolvedFlags: Map<ComponentInfo, ArchiveComponentFlags>,
     previous: AppDetailComponents? = null
   ): AppDetailComponents = coroutineScope {
+    val isApk = source is AnalysisSource.Archive
+    val archive = if (source is AnalysisSource.Archive && !source.info.applicationInfo?.splitSourceDirs.isNullOrEmpty()) {
+      withContext(Dispatchers.IO) {
+        val check = coroutineContext::ensureActive
+        source.declarations.read(source.resolveApks(check), check)
+      }
+    } else {
+      null
+    }
+    val packageInfo = archive?.info ?: source.info
+    val reusable = previous.takeIf { archive == null }
     val actionsDeferred = async(Dispatchers.IO) {
-      if (previous?.actionsComplete == true) return@async previous.actionsByComponent to true
-      var complete = true
-      val actions = IntentFilterUtils.readComponents(packageInfo, currentCoroutineContext()::ensureActive) { complete = false }
-      actions.actionsByComponent() to complete
+      if (reusable?.actionsComplete == true) return@async reusable.actionsByComponent to true
+      var complete = archive == null || (archive.complete && archive.members.complete)
+      val check = currentCoroutineContext()::ensureActive
+      val actions = if (archive == null) {
+        IntentFilterUtils.readComponents(source, check) { complete = false }
+      } else {
+        IntentFilterUtils.readComponents(archive.members.files.map { it.path }, check, { complete = false })
+      }
+      actions.actionsByComponent() to (complete && archive?.members?.revision?.isCurrent() != false)
     }
 
     // Each group performs independent per-component Binder reads. Keep the four narrow queries.
     fun read(type: Int, cached: List<StatefulComponent>?) = async(Dispatchers.IO) {
-      cached ?: runCatching { packageInfo.getComponents(isApk, type, unresolvedFlags) }.getOrElseRecoverable {
+      cached ?: runCatching { packageInfo.getComponents(isApk, type, archive?.flags ?: unresolvedFlags) }.getOrElseRecoverable {
         Timber.w(it)
         null
       }
     }
-    val services = read(SERVICE, previous?.services)
-    val activities = read(ACTIVITY, previous?.activities)
-    val receivers = read(RECEIVER, previous?.receivers)
-    val providers = read(PROVIDER, previous?.providers)
+    val services = read(SERVICE, reusable?.services)
+    val activities = read(ACTIVITY, reusable?.activities)
+    val receivers = read(RECEIVER, reusable?.receivers)
+    val providers = read(PROVIDER, reusable?.providers)
 
     val (actions, actionsComplete) = actionsDeferred.await()
     AppDetailComponents(

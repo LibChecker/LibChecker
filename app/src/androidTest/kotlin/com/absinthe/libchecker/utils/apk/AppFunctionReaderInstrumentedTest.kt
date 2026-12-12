@@ -101,6 +101,13 @@ class AppFunctionReaderInstrumentedTest {
     val koin = GlobalContext.get()
     val facts = readPackageFeatures(AnalysisSource.Archive(info), koin.get(), koin.get())
     assertTrue(facts.appFunctions.any { it.name == "findApps" })
+
+    info.packageName = "another.app"
+    assertTrue(readPackageFeatures(AnalysisSource.Archive(info), koin.get(), koin.get()).appFunctions.isEmpty())
+    info.packageName = context.packageName
+    @Suppress("DEPRECATION")
+    info.versionCode = Int.MAX_VALUE
+    assertTrue(readPackageFeatures(AnalysisSource.Archive(info), koin.get(), koin.get()).appFunctions.isEmpty())
   }
 
   @Test

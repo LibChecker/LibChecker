@@ -87,11 +87,16 @@ object NativeLibraryAnalyzer {
   }
 
   // Positive matches survive a partial scan; only a complete scan can prove absence.
-  internal fun readNativeDirLibs(packageInfo: PackageInfo, checkCancelled: () -> Unit, onIncomplete: () -> Unit): List<LibStringItem> {
+  internal fun readNativeDirLibs(
+    packageInfo: PackageInfo,
+    checkCancelled: () -> Unit,
+    splitPaths: List<String>? = null,
+    onIncomplete: () -> Unit
+  ): List<LibStringItem> {
     checkCancelled()
     val extracted = extractedNativeLibs(packageInfo, false, onIncomplete, checkCancelled)
     if (extracted.isNotEmpty()) return extracted
-    return getDefaultAbiNativeLibs(packageInfo, checkCancelled, onIncomplete).distinctBy { it.name }
+    return getDefaultAbiNativeLibs(packageInfo, splitPaths, checkCancelled, onIncomplete).distinctBy { it.name }
   }
 
   private fun extractedNativeLibs(
@@ -126,24 +131,33 @@ object NativeLibraryAnalyzer {
   internal fun snapshotNativeInfo(
     info: PackageInfo,
     knownAbi: Int?,
-    entries: Map<String, List<ZipEntry>>
+    entries: Map<String, List<ZipEntry>>,
+    archiveSplits: List<String>? = null
   ): Pair<Int, List<LibStringItem>> {
     val base = info.applicationInfo?.sourceDir
     val baseEntries = base?.let(entries::get)
-    if (baseEntries == null) {
+    val isApk = archiveSplits != null
+    if (baseEntries == null && !isApk) {
       val abi = knownAbi ?: getAbi(info)
       return abi to getNativeDirLibs(info, abi)
     }
+    if (base == null) return ERROR to emptyList()
     val abi = knownAbi ?: getAbi(
       info,
-      abiSet = scanAbiSet(File(base), info, isApk = false, ignoreArch = true, indexedBase = baseEntries)
+      isApk = isApk,
+      abiSet = scanAbiSet(File(base), info, isApk, ignoreArch = true, indexedBase = baseEntries, archiveSplits = archiveSplits, indexedSplits = entries)
     )
-    val extracted = extractedNativeLibs(info, parseElf = false) {}
-    if (extracted.isNotEmpty()) return abi to extracted
+    if (!isApk) {
+      val extracted = extractedNativeLibs(info, parseElf = false) {}
+      if (extracted.isNotEmpty()) return abi to extracted
+    }
     if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) return abi to emptyList()
-    val splitPaths = getSplitsSourceDir(info).orEmpty()
-    if (splitPaths.any { it !in entries }) return abi to getNativeDirLibs(info, abi)
+    val splitPaths = archiveSplits ?: getSplitsSourceDir(info).orEmpty().asList()
     val abiName = ABI_STRING_MAP[abi % MULTI_ARCH] ?: return abi to emptyList()
+    if (baseEntries == null || splitPaths.any { it !in entries }) {
+      if (!isApk) return abi to getNativeDirLibs(info, abi)
+      return abi to getSourceLibs(info, abi, includeNativeLibsDir = false, parseElf = false, splitPaths = splitPaths)[abiName].orEmpty()
+    }
     val prefix = "lib/$abiName/"
     val libs = (sequenceOf(baseEntries) + splitPaths.asSequence().map(entries::getValue))
       .flatten()
@@ -156,7 +170,12 @@ object NativeLibraryAnalyzer {
 
   // ABI discovery already visits every base APK entry. Keep only the matching
   // library records so the default, non-ELF path does not enumerate that ZIP twice.
-  private fun getDefaultAbiNativeLibs(packageInfo: PackageInfo, checkCancelled: () -> Unit, onIncomplete: () -> Unit): List<LibStringItem> {
+  private fun getDefaultAbiNativeLibs(
+    packageInfo: PackageInfo,
+    splitPaths: List<String>?,
+    checkCancelled: () -> Unit,
+    onIncomplete: () -> Unit
+  ): List<LibStringItem> {
     if (packageInfo.isArchivedPackage()) return emptyList()
     val sourceDir = packageInfo.applicationInfo?.sourceDir ?: run {
       onIncomplete()
@@ -196,10 +215,10 @@ object NativeLibraryAnalyzer {
     // existing reader/fallback behavior instead of returning partial records.
     if (ERROR in abiSet) {
       baseLibs.clear()
-      return getSourceLibs(packageInfo, abi, includeNativeLibsDir = false, parseElf = false, checkCancelled = checkCancelled)[abiName].orEmpty()
+      return getSourceLibs(packageInfo, abi, includeNativeLibsDir = false, parseElf = false, splitPaths = splitPaths, checkCancelled = checkCancelled)[abiName].orEmpty()
     }
     return baseLibs[abiName].orEmpty() +
-      getSplitLibs(packageInfo, abi, parseElf = false, checkCancelled = checkCancelled, onIncomplete = onIncomplete)[abiName].orEmpty()
+      getSplitLibs(packageInfo, abi, parseElf = false, splitPaths = splitPaths, checkCancelled = checkCancelled, onIncomplete = onIncomplete)[abiName].orEmpty()
   }
 
   internal fun parseNativeDirElfInfo(file: File, parseElf: Boolean, checkCancelled: () -> Unit = {}): ElfInfo {
@@ -242,13 +261,15 @@ object NativeLibraryAnalyzer {
     includeNativeLibsDir: Boolean = true,
     parseElf: Boolean,
     parseElfForAbi: Int? = null,
+    splitPaths: List<String>? = null,
+    onIncomplete: () -> Unit = {},
     checkCancelled: () -> Unit = {}
   ): Map<String, List<LibStringItem>> {
     if (specifiedAbi == ERROR || specifiedAbi == NO_LIBS || specifiedAbi == OVERLAY) return emptyMap()
     val sourceDir = packageInfo.applicationInfo?.sourceDir ?: return emptyMap()
     val file = File(sourceDir)
-    val map = getApkFileLibs(file, specifiedAbi, parseElf, parseElfForAbi, checkCancelled).toMutableMap()
-    for ((abi, libs) in getSplitLibs(packageInfo, specifiedAbi, parseElf, parseElfForAbi, checkCancelled)) {
+    val map = getApkFileLibs(file, specifiedAbi, parseElf, parseElfForAbi, checkCancelled, onIncomplete).toMutableMap()
+    for ((abi, libs) in getSplitLibs(packageInfo, specifiedAbi, parseElf, parseElfForAbi, splitPaths, checkCancelled, onIncomplete)) {
       map.getOrPut(abi) { mutableListOf() }.addAll(libs)
     }
     if (map.isEmpty() && includeNativeLibsDir) {
@@ -257,7 +278,12 @@ object NativeLibraryAnalyzer {
       val shouldParseNativeDir = parseElf || parseElfForAbi?.let {
         it % MULTI_ARCH == abi % MULTI_ARCH
       } == true
-      val libs = getNativeDirLibs(packageInfo, specifiedAbi, shouldParseNativeDir, checkCancelled).toMutableList()
+      val libs = if (splitPaths != null) {
+        // The selected APK set was exhausted. Do not rediscover rejected splits via a fallback.
+        extractedNativeLibs(packageInfo, shouldParseNativeDir, onIncomplete, checkCancelled)
+      } else {
+        getNativeDirLibs(packageInfo, specifiedAbi, shouldParseNativeDir, checkCancelled)
+      }.toMutableList()
       map += mapOf(ABI_STRING_MAP[abi % MULTI_ARCH]!! to libs)
     }
     return map
@@ -273,10 +299,11 @@ object NativeLibraryAnalyzer {
     specifiedAbi: Int? = null,
     parseElf: Boolean,
     parseElfForAbi: Int? = null,
+    splitPaths: List<String>?,
     checkCancelled: () -> Unit = {},
     onIncomplete: () -> Unit = {}
   ): Map<String, MutableList<LibStringItem>> {
-    val splitList = getSplitsSourceDir(packageInfo)
+    val splitList = splitPaths ?: getSplitsSourceDir(packageInfo)?.asList()
     if (splitList.isNullOrEmpty()) {
       return emptyMap()
     }
@@ -404,6 +431,7 @@ object NativeLibraryAnalyzer {
       when (e) {
         is OutOfMemoryError -> {
           logApkFileLibsFailure(file, parseElf = true, e)
+          onIncomplete()
           return emptyMap()
         }
 
@@ -413,7 +441,8 @@ object NativeLibraryAnalyzer {
 
         is Exception -> {
           logApkFileLibsFailure(file, parseElf = true, e)
-          return getApkFileLibsWithoutParsingElf(file, specifiedAbi, checkCancelled)
+          onIncomplete()
+          return getApkFileLibsWithoutParsingElf(file, specifiedAbi, checkCancelled, onIncomplete)
         }
 
         else -> throw e
@@ -597,9 +626,10 @@ object NativeLibraryAnalyzer {
     file: File,
     packageInfo: PackageInfo,
     isApk: Boolean = false,
-    ignoreArch: Boolean = false
+    ignoreArch: Boolean = false,
+    archiveSplits: List<String>? = null
   ): Set<Int> {
-    return scanAbiSet(file, packageInfo, isApk, ignoreArch)
+    return scanAbiSet(file, packageInfo, isApk, ignoreArch, archiveSplits = archiveSplits)
   }
 
   private fun scanAbiSet(
@@ -609,6 +639,8 @@ object NativeLibraryAnalyzer {
     ignoreArch: Boolean,
     checkCancelled: () -> Unit = {},
     indexedBase: List<ZipEntry>? = null,
+    archiveSplits: List<String>? = null,
+    indexedSplits: Map<String, List<ZipEntry>> = emptyMap(),
     onNativeEntry: ((ZipEntry, String) -> Unit)? = null
   ): Set<Int> {
     checkCancelled()
@@ -646,9 +678,10 @@ object NativeLibraryAnalyzer {
       if (indexedBase == null) scanArchive(file) else scanEntries(indexedBase.asSequence())
       if (isApk) {
         // Feature and XAPK splits can contain native code under arbitrary file names.
-        for (path in packageInfo.applicationInfo?.splitSourceDirs.orEmpty()) {
+        for (path in archiveSplits ?: packageInfo.applicationInfo?.splitSourceDirs.orEmpty().asList()) {
           runCatching {
-            scanArchive(File(path))
+            val indexed = indexedSplits[path]
+            if (indexed == null) scanArchive(File(path)) else scanEntries(indexed.asSequence())
           }.getOrElse { e ->
             if (e !is Exception) throw e
             if (e is CancellationException) throw e

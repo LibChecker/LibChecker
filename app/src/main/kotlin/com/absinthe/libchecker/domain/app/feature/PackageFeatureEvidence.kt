@@ -8,6 +8,7 @@ import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.ResolvedApks
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.confirmComposeResources
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposePayload
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
@@ -16,9 +17,7 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
 import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
 import com.absinthe.libchecker.domain.app.buildmetadata.R8BuildMetadataDetector
-import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
-import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getNonArchiveFeatures
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
@@ -62,21 +61,28 @@ internal suspend fun readPackageFeatures(
   if (source is AnalysisSource.Preview) return PackageFeatureEvidence(0)
   val installed = source is AnalysisSource.Installed
   val previous = if (installed && cachedFeatures != -1) cachedFeatures else 0
+  val members = source.resolveApks(context::ensureActive)
   val archive = runCatching {
     info.applicationInfo?.sourceDir?.let { ZipFileCompat(File(it)) }
   }.getOrElseRecoverable { null }
   val evidence = archive?.use { base ->
-    readArchiveEvidence(info, base, installedAppRepository, previous, includeR8, !installed, context::ensureActive)
+    readArchiveEvidence(info, members, base, installedAppRepository, previous, includeR8, !installed, context::ensureActive)
   } ?: PackageFeatureEvidence(info.getNonArchiveFeatures() or previous)
   context.ensureActive()
-  if (installed && evidence.update != null) appListRepository.updateFeatures(listOf(evidence.update))
+  if (installed && evidence.update != null && members.revision.isCurrent(requireReadable = false)) appListRepository.updateFeatures(listOf(evidence.update))
   // Independent declarations may still be readable in a split if the base is unavailable.
   context.ensureActive()
-  return evidence.copy(appFunctions = AppFunctionReader.read(info)).also { context.ensureActive() }
+  val functions = if (archive == null) {
+    AppFunctionReader.read(info, context::ensureActive)
+  } else {
+    AppFunctionReader.read(members.files.map(File::getPath), context::ensureActive)
+  }
+  return evidence.copy(appFunctions = functions).also { context.ensureActive() }
 }
 
 private fun readArchiveEvidence(
   packageInfo: PackageInfo,
+  members: ResolvedApks,
   base: ZipFileCompat,
   installedAppRepository: InstalledAppRepository,
   previous: Int,
@@ -85,7 +91,7 @@ private fun readArchiveEvidence(
   checkCancelled: () -> Unit
 ): PackageFeatureEvidence {
   val apk = File(requireNotNull(packageInfo.applicationInfo?.sourceDir))
-  val splits = packageInfo.evidenceSplits(installed = !isApk)
+  val splits = members.files.drop(1).sorted()
   val scan = previous and CURRENT_FEATURE_SCAN == 0
   val versions = PackageBuildVersions(
     loadHints = {
@@ -106,7 +112,7 @@ private fun readArchiveEvidence(
   val r8 = linkedSetOf<String>()
   val fonts = readOptional { BundledFontScanner(packageInfo.packageName, apk.path, base, checkCancelled) }
   var usage = KotlinComposeUsage()
-  var failed = false
+  var failed = !members.complete
   var hasPayload = false
   // A later split may supply usage for a version in an earlier member.
   val inspectSet = scan && splits.isNotEmpty()
@@ -127,9 +133,14 @@ private fun readArchiveEvidence(
     }
   }
   read(apk, base)
-  packageInfo.visitEvidenceSplits(base, splits, checkCancelled, { failed = true }) { file, split ->
-    read(file, split)
-    readOptional { fonts?.scanSplit(file.path, split) }
+  for (file in splits) {
+    checkCancelled()
+    runCatching {
+      ZipFileCompat(file).use { split ->
+        read(file, split)
+        readOptional { fonts?.scanSplit(file.path, split) }
+      }
+    }.getOrElseRecoverable { failed = true }
   }
   checkCancelled()
   val agp = base.readAgpVersion(checkCancelled)

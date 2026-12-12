@@ -31,12 +31,18 @@ import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.traceSuspendSection
+import java.lang.ref.WeakReference
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import timber.log.Timber
+
+// Even when fewer than half the packages change, avoid hundreds of individual
+// Binder calls per type. Keep small deltas within one 32-package work unit.
+private const val MAX_INDIVIDUAL_LOOKUPS_PER_TYPE = 32
 
 class ComputeLibReferenceUseCase(
   private val installedAppRepository: InstalledAppRepository,
@@ -59,7 +65,7 @@ class ComputeLibReferenceUseCase(
     val targets = inventory ?: installedAppRepository.getApplicationList()
     currentCoroutineContext().ensureActive()
     val packageInfoByName = targets.associateByTo(HashMap(targets.size)) { it.packageName }
-    val index = ReferenceIndexBuilder()
+    val index = ReferenceIndexBuilder(targets, config, applicationRevision.value)
     val types = getSelectedLibReferenceTypes(config.options)
     if (targets.isEmpty() || types.isEmpty()) {
       return@traceSuspendSection index.build()
@@ -79,28 +85,12 @@ class ComputeLibReferenceUseCase(
           ?.also { basePackageInfoCache[packageName] = it }
     }
 
-    fun getPackageInfoFlags(@LibType type: Int): Int? {
-      return when (type) {
-        SERVICE -> PackageManager.GET_SERVICES
-        ACTIVITY -> PackageManager.GET_ACTIVITIES
-        RECEIVER -> PackageManager.GET_RECEIVERS
-        PROVIDER -> PackageManager.GET_PROVIDERS
-        PERMISSION -> PackageManager.GET_PERMISSIONS
-        METADATA -> PackageManager.GET_META_DATA
-        else -> null
-      }
-    }
-
     onProgress(0)
 
     fun createPackageInfoResolver(@LibType type: Int, checkCancelled: () -> Unit): (String) -> PackageInfo? {
       checkCancelled()
       val flags = getPackageInfoFlags(type) ?: return ::getBasePackageInfo
-      val batchByPackageName = traceReferenceSection(TRACE_REFERENCE_LOAD_BATCH) {
-        val packages = installedAppRepository.getInstalledPackages(flags)
-        checkCancelled()
-        packages.associateByTo(HashMap(packages.size)) { it.packageName }
-      }
+      val batchByPackageName = loadBatch(flags, checkCancelled)
       val fallbackCache = HashMap<String, PackageInfo?>()
       return { packageName ->
         batchByPackageName[packageName] ?: if (fallbackCache.containsKey(packageName)) {
@@ -134,7 +124,7 @@ class ComputeLibReferenceUseCase(
           continue
         }
 
-        computeComponentReference(index, target.packageName, type, getPackageInfo, coroutineContext::ensureActive)
+        scanOne(index, target, type, getPackageInfo, coroutineContext::ensureActive)
         coroutineContext.ensureActive()
         progressCount++
         updateProgress()
@@ -152,6 +142,100 @@ class ComputeLibReferenceUseCase(
     }
 
     index.build()
+  }
+
+  private fun loadBatch(flags: Int, checkCancelled: () -> Unit) = traceReferenceSection(TRACE_REFERENCE_LOAD_BATCH) {
+    val packages = installedAppRepository.getInstalledPackages(flags)
+    checkCancelled()
+    packages.associateByTo(HashMap(packages.size)) { it.packageName }
+  }
+
+  private fun getPackageInfoFlags(@LibType type: Int): Int? = when (type) {
+    SERVICE -> PackageManager.GET_SERVICES
+    ACTIVITY -> PackageManager.GET_ACTIVITIES
+    RECEIVER -> PackageManager.GET_RECEIVERS
+    PROVIDER -> PackageManager.GET_PROVIDERS
+    PERMISSION -> PackageManager.GET_PERMISSIONS
+    METADATA -> PackageManager.GET_META_DATA
+    else -> null
+  }
+
+  private fun scanOne(
+    index: ReferenceIndexBuilder,
+    target: PackageInfo,
+    @LibType type: Int,
+    resolve: (String) -> PackageInfo?,
+    checkCancelled: () -> Unit
+  ) {
+    if ((type == ACTION || type == NATIVE) && target.isArchivedPackage() && target.applicationInfo?.sourceDir == null) return
+    val name = target.packageName
+    computeComponentReference(index, name, type, { pkg ->
+      resolve(pkg).also { if (it == null) index.retry(name, type) }
+    }, checkCancelled)
+  }
+
+  // The installed inventory publishes a new PackageInfo for each replacement. An
+  // identical version code or timestamp is not permission to reuse that package.
+  internal suspend fun refreshIndex(
+    existing: ReferenceIndex,
+    config: ReferenceConfig,
+    revision: Long,
+    onProgress: (Int) -> Unit
+  ): ReferenceIndex {
+    if (existing.revision == revision && existing.config == config && existing.complete) return existing
+    val packages = if (existing.revision != revision) {
+      installedAppRepository.getApplicationList().associateBy { it.packageName }
+    } else {
+      installedAppRepository.getApplicationMap()
+    }
+    val targets = packages.values.filter { pkg ->
+      pkg.applicationInfo?.let { config.showSystemApps || (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 } == true
+    }
+    val types = getSelectedLibReferenceTypes(config.options)
+    val index = ReferenceIndexBuilder(targets, config, revision)
+    val changed = targets.filter { existing.sources[it.packageName]?.get() !== it }.mapTo(hashSetOf()) { it.packageName }
+    val context = currentCoroutineContext()
+    if (config.options != existing.config.options || (changed.isNotEmpty() && changed.size == targets.size)) {
+      // A new inventory can replace every PackageInfo. Reuse the batched loaders in that case.
+      val rebuilt = buildIndex(config, packages.values.toList(), onProgress)
+      context.ensureActive()
+      return checkNotNull(rebuilt)
+    }
+    val work = types.associateWith { type ->
+      val retry = existing.failures[type].orEmpty()
+      targets.filter { it.packageName in changed || it.packageName in retry }
+    }
+    val current = index.sources
+    for (entry in existing.snapshotReferences()) {
+      context.ensureActive()
+      val retry = existing.failures[entry.type].orEmpty()
+      for (name in entry.packageNames) {
+        if (name in current && name !in changed && name !in retry) index.addReference(entry.name, name, entry.type)
+      }
+    }
+    val total = work.values.sumOf { it.size }
+    var done = 0
+    if (total > 0) onProgress(0)
+    for ((type, pending) in work) {
+      if (pending.isEmpty()) continue
+      context.ensureActive()
+      val flags = getPackageInfoFlags(type)
+      val largeDelta = pending.size > MAX_INDIVIDUAL_LOOKUPS_PER_TYPE || pending.size * 2 >= packages.size
+      val batch = if (flags != null && pending.size > 1 && largeDelta) {
+        loadBatch(flags, context::ensureActive)
+      } else {
+        emptyMap()
+      }
+      for (target in pending) {
+        context.ensureActive()
+        scanOne(index, target, type, { name ->
+          if (flags == null) target else batch[name] ?: installedAppRepository.getPackageInfo(name, flags)
+        }, context::ensureActive)
+        onProgress(toProgressPercent(++done, total, allowComplete = true))
+      }
+    }
+    context.ensureActive()
+    return index.build(existing)
   }
 
   @SuppressLint("WrongConstant")
@@ -238,24 +322,8 @@ class ComputeLibReferenceUseCase(
       when (type) {
         NATIVE -> {
           val packageInfo = getPackageInfo(packageName) ?: return
-          val list = NativeLibraryAnalyzer.getNativeDirLibs(packageInfo, checkCancelled = checkCancelled)
-          val nativeLibNames = list.map { it.name }
-          val validationResults = ruleCatalog.checkNativeLibValidations(
-            source = AnalysisSource.Installed(packageInfo),
-            checkCancelled = checkCancelled,
-            nativeLibs = nativeLibNames,
-            otherNativeLibNames = nativeLibNames
-          )
-          val mapped =
-            list.asSequence()
-              .filter { validationResults[it.name] == true }
-              .map { it.name }
-          computeReferenceInternal(
-            index,
-            packageName,
-            NATIVE,
-            mapped
-          )
+          val names = ruleCatalog.nativeReferences(packageInfo, checkCancelled) { index.retry(packageName, type) }
+          for (name in names) index.addReference(name, packageName, NATIVE)
         }
 
         SERVICE -> {
@@ -328,7 +396,7 @@ class ComputeLibReferenceUseCase(
 
         ACTION -> {
           val packageInfo = getPackageInfo(packageName) ?: return
-          val list = IntentFilterUtils.readComponents(packageInfo, checkCancelled, index::markIncomplete)
+          val list = IntentFilterUtils.readComponents(packageInfo, checkCancelled) { index.retry(packageName, type) }
             .flatMap { it.actions }
           computeReferenceInternal(
             index,
@@ -341,6 +409,7 @@ class ComputeLibReferenceUseCase(
         else -> {}
       }
     }.getOrElseRecoverable { e ->
+      index.retry(packageName, type)
       Timber.e(e)
     }
   }
@@ -383,26 +452,37 @@ class ComputeLibReferenceUseCase(
     val onlyNotMarked: Boolean
   )
 
-  internal class ReferenceIndexBuilder {
+  internal class ReferenceIndexBuilder(
+    targets: List<PackageInfo> = emptyList(),
+    private val config: ReferenceConfig = ReferenceConfig(true, 0),
+    private val revision: Long = 0
+  ) {
     private data class ReferenceKey(@LibType val type: Int, val name: String)
 
     private val references = HashMap<ReferenceKey, MutableSet<String>>()
-    private var complete = true
+    private val failures = mutableMapOf<Int, MutableSet<String>>()
 
-    fun markIncomplete() {
-      complete = false
+    // Weak identity tokens never retain full platform batches beyond a scan.
+    val sources = targets.asSequence().filter { info ->
+      info.applicationInfo?.let { config.showSystemApps || (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 } == true
+    }.associate { it.packageName to WeakReference(it) }
+
+    fun retry(name: String, type: Int) {
+      failures.getOrPut(type) { hashSetOf() }.add(name)
     }
 
     fun addReference(reference: String, packageName: String, @LibType type: Int) {
       references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
     }
 
-    fun build() = ReferenceIndex(
-      references.map { (key, packages) ->
-        ReferenceEntry(key.name, if (packages.size == 1) setOf(packages.first()) else packages, key.type)
-      },
-      complete
-    )
+    fun build(previous: ReferenceIndex? = null): ReferenceIndex {
+      val reusable = previous?.snapshotReferences()?.associateBy { ReferenceKey(it.type, it.name) }
+      val entries = references.map { (key, packages) ->
+        reusable?.get(key)?.takeIf { it.packageNames == packages }
+          ?: ReferenceEntry(key.name, if (packages.size == 1) setOf(packages.first()) else packages, key.type)
+      }
+      return ReferenceIndex(entries, sources, failures, config, revision)
+    }
   }
 
   // Each index belongs to one serialized computation session. A matched item also
@@ -415,7 +495,15 @@ class ComputeLibReferenceUseCase(
     var matched: LibReferenceItem? = null
   }
 
-  class ReferenceIndex internal constructor(private var entries: List<ReferenceEntry>, internal val complete: Boolean) {
+  class ReferenceIndex internal constructor(
+    private var entries: List<ReferenceEntry>,
+    internal val sources: Map<String, WeakReference<PackageInfo>>,
+    internal val failures: Map<Int, Set<String>>,
+    internal val config: ReferenceConfig,
+    internal val revision: Long
+  ) {
+    internal val complete get() = failures.isEmpty()
+
     internal fun snapshotReferences() = entries
 
     internal fun invalidateRules() {
@@ -426,4 +514,32 @@ class ComputeLibReferenceUseCase(
       entries = emptyList()
     }
   }
+}
+
+// Reference counts and per-library drill-down must see the same installation,
+// including companion libraries, even when a frozen package needs split recovery.
+internal fun RuleCatalog.nativeReferences(
+  info: PackageInfo,
+  checkCancelled: () -> Unit,
+  onlyName: String? = null,
+  onIncomplete: () -> Unit = {}
+): List<String> {
+  val source = AnalysisSource.Installed(info)
+  val members = if (source.trustedInstallation()) null else source.resolveApks(checkCancelled)
+  if (members?.complete == false) onIncomplete()
+  val names = NativeLibraryAnalyzer.readNativeDirLibs(info, checkCancelled, members?.splits, onIncomplete).map { it.name }
+  if (onlyName != null && onlyName !in names) return emptyList()
+  val candidates = if (onlyName == null) names else listOf(onlyName)
+  val valid = checkNativeLibValidations(
+    source = source,
+    nativeLibs = candidates,
+    otherNativeLibNames = names,
+    onIncomplete = onIncomplete,
+    checkCancelled = checkCancelled
+  )
+  if (members != null && members.files.isNotEmpty() && !members.revision.isCurrent(requireReadable = false)) {
+    onIncomplete()
+    return emptyList()
+  }
+  return candidates.filter { valid[it] == true }
 }

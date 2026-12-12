@@ -21,10 +21,15 @@ class DetailPackageState internal constructor(
 
   fun hasPackageInfo() = ::packageInfo.isInitialized
 
-  fun analysisSource(): AnalysisSource = when {
-    isApkPreview -> AnalysisSource.Preview(packageInfo)
-    isApk -> AnalysisSource.Archive(packageInfo)
-    else -> AnalysisSource.Installed(packageInfo)
+  internal var source: AnalysisSource? = null
+
+  fun analysisSource(): AnalysisSource {
+    source?.takeIf { it.info === packageInfo }?.let { return it }
+    return when {
+      isApkPreview -> AnalysisSource.Preview(packageInfo)
+      isApk -> AnalysisSource.Archive(packageInfo)
+      else -> AnalysisSource.Installed(packageInfo)
+    }.also { source = it }
   }
 
   fun packageName(): String = apkPreviewInfo?.packageName ?: packageInfo.packageName

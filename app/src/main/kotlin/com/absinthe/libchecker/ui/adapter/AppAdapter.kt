@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.view.ViewGroup
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListItemDisplay
-import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.stableAppListItemIdForKey
@@ -86,8 +85,6 @@ class AppAdapter(
       notifyItemRangeChanged(0, data.size)
     }
   }
-
-  internal fun iconAt(position: Int): AppListItemIconDisplay? = data.getOrNull(position)?.let { renderState.iconFor(it.packageName) }
 
   fun notifyHighlightTextChanged() {
     if (data.isNotEmpty()) {

@@ -3,6 +3,8 @@ package com.absinthe.libchecker.data.statistics
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class DefaultStatisticCatalogRepository(
   private val builtIn: BuiltInStatisticCatalogDataSource,
@@ -10,10 +12,19 @@ class DefaultStatisticCatalogRepository(
   private val selectionStore: StatisticSelectionStore
 ) : StatisticCatalogRepository {
 
+  private val builtInMutex = Mutex()
+  private var builtIns: List<StatisticDefinition>? = null
+
+  private suspend fun builtInStatistics(): List<StatisticDefinition> = builtInMutex.withLock {
+    builtIns ?: builtIn.getStatistics().also { builtIns = it }
+  }
+
   override suspend fun getSelectedStatistics(): List<StatisticDefinition> {
-    val available = getAvailableStatistics()
-    val definitionsById = available.associateBy(StatisticDefinition::id)
-    return getSelectedStatisticIds(available).mapNotNull(definitionsById::get)
+    val local = builtInStatistics()
+    val ids = getSelectedStatisticIds(local)
+    // The validated official catalog can only supply IDs in its own namespace.
+    val available = if (ids.any { it.startsWith("official.") }) merge(local, official.getCachedStatistics()) else local
+    return ids.mapNotNull(available.associateBy(StatisticDefinition::id)::get)
   }
 
   override fun getSelectedStatisticIds(availableStatistics: List<StatisticDefinition>): List<String> = selectionStore.getSelectedStatisticIds()
@@ -22,12 +33,12 @@ class DefaultStatisticCatalogRepository(
     }
 
   override suspend fun getAvailableStatistics(): List<StatisticDefinition> {
-    return merge(builtIn.getStatistics(), official.getCachedStatistics())
+    return merge(builtInStatistics(), official.getCachedStatistics())
   }
 
   override suspend fun refreshAvailableStatistics(): List<StatisticDefinition>? {
     val officialStatistics = official.refreshStatistics() ?: return null
-    return merge(builtIn.getStatistics(), officialStatistics)
+    return merge(builtInStatistics(), officialStatistics)
   }
 
   override fun setSelectedStatisticIds(ids: List<String>) {

@@ -4,7 +4,7 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
-import com.absinthe.libchecker.utils.apk.isMatchingApkSet
+import com.absinthe.libchecker.utils.apk.ApkSetIdentity
 import com.absinthe.libchecker.utils.apk.readApkIdentity
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
@@ -66,14 +66,14 @@ internal fun PackageInfo.visitEvidenceSplits(
     onReadFailure()
     return
   }
-  val seen = mutableSetOf<String>()
+  val members = ApkSetIdentity(packageName, identity)
   for (apk in splits) {
     if (!hasMore()) break
     checkCancelled()
     runCatching {
       openArchive(apk).use { zip ->
         val split = zip.readApkIdentity()
-        if (listOf(identity, split).isMatchingApkSet(packageName) && seen.add(split.getValue("split"))) {
+        if (members.accept(split)) {
           visit(apk, zip)
         } else {
           onReadFailure()

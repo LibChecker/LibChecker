@@ -17,17 +17,25 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.util.UUID
 import java.util.zip.ZipEntry
+import okio.ByteString.Companion.toByteString
 import okio.HashingSink
 import okio.blackholeSink
 import okio.buffer
 import okio.source
 import org.apache.commons.io.IOUtils
 
-class OfficialStatisticBundleStore(
+class OfficialStatisticBundleStore internal constructor(
   private val rootDirectory: File,
-  private val validateCatalog: ValidateStatisticCatalogUseCase,
-  private val validateSvg: ValidateStatisticSvgUseCase
+  private val checkCatalog: (StatisticBundle) -> List<String>,
+  private val checkSvg: (ByteArray) -> List<String>
 ) {
+  constructor(
+    rootDirectory: File,
+    validateCatalog: ValidateStatisticCatalogUseCase,
+    validateSvg: ValidateStatisticSvgUseCase
+  ) : this(rootDirectory, validateCatalog::invoke, validateSvg::invoke)
+
+  private var verified: VerifiedBundle? = null
 
   val downloadFile: File
     get() = File(rootDirectory, DOWNLOAD_FILE)
@@ -45,8 +53,17 @@ class OfficialStatisticBundleStore(
   fun readCurrent(expectedSha256: String? = null): List<StatisticDefinition>? {
     val name = activeDirectoryName ?: return null
     if (expectedSha256 != null && name.substringBefore('-') != expectedSha256) return null
-    return runCatching { loadInstalledBundle(File(bundlesDirectory, name)) }
-      .getOrElseRecoverable { null }
+    verified = runCatching {
+      val directory = File(bundlesDirectory, name)
+      // The same archive digest may be repaired into a new directory. Neither the
+      // pointer nor length and mtime alone prove that the installed bytes are intact.
+      verified?.takeIf { cached ->
+        cached.directory == directory && cached.files.all { (file, revision) ->
+          file.isFile && file.length() == revision.size && file.sha256() == revision.sha256
+        }
+      } ?: loadInstalledBundle(directory)
+    }.getOrElseRecoverable { null }
+    return verified?.definitions
   }
 
   @Synchronized
@@ -82,9 +99,10 @@ class OfficialStatisticBundleStore(
         }
         iconFile.writeBytes(bytes)
       }
-      val definitions = loadInstalledBundle(target)
+      val installed = loadInstalledBundle(target)
       publishCurrent(target.name)
-      return definitions
+      verified = installed
+      return installed.definitions
     } catch (failure: Throwable) {
       target.deleteRecursively()
       throw failure
@@ -128,7 +146,7 @@ class OfficialStatisticBundleStore(
         val bytes = archive.getInputStream(entry).use {
           it.readLimited(ValidateStatisticSvgUseCase.MAX_SVG_BYTES)
         }
-        val errors = validateSvg(bytes)
+        val errors = checkSvg(bytes)
         check(errors.isEmpty()) { "Invalid chart SVG $path: ${errors.joinToString()}" }
         totalBytes += bytes.size
         check(totalBytes <= MAX_UNCOMPRESSED_BYTES) {
@@ -140,21 +158,30 @@ class OfficialStatisticBundleStore(
     }
   }
 
-  private fun loadInstalledBundle(directory: File): List<StatisticDefinition> {
+  private fun loadInstalledBundle(directory: File): VerifiedBundle {
     check(directory.isDirectory) { "Chart bundle directory is missing" }
     val catalogFile = File(directory, CATALOG_FILE)
     check(catalogFile.length() in 1L..MAX_CATALOG_BYTES.toLong()) {
       "Cached chart catalog is invalid"
     }
-    val bundle = parseAndValidateCatalog(catalogFile.readBytes())
-    return bundle.definitions.map { definition ->
+    val files = mutableMapOf<File, FileRevision>()
+    fun File.readVersioned(limit: Int): ByteArray {
+      val bytes = inputStream().use { it.readLimited(limit) }
+      files[this] = FileRevision(bytes.size.toLong(), bytes.toByteString().sha256().hex())
+      return bytes
+    }
+    val bundle = parseAndValidateCatalog(catalogFile.readVersioned(MAX_CATALOG_BYTES))
+    val definitions = bundle.definitions.map { definition ->
       val asset = checkNotNull(definition.icon.asset)
       val iconFile = File(directory, asset)
-      check(iconFile.isFile) { "Cached chart icon is missing: $asset" }
-      val iconBytes = iconFile.inputStream().use { it.readLimited(ValidateStatisticSvgUseCase.MAX_SVG_BYTES) }
-      check(validateSvg(iconBytes).isEmpty()) { "Cached chart icon is invalid: $asset" }
+      if (iconFile !in files) {
+        check(iconFile.isFile) { "Cached chart icon is missing: $asset" }
+        val iconBytes = iconFile.readVersioned(ValidateStatisticSvgUseCase.MAX_SVG_BYTES)
+        check(checkSvg(iconBytes).isEmpty()) { "Cached chart icon is invalid: $asset" }
+      }
       definition.copy(icon = definition.icon.copy(localPath = iconFile.absolutePath))
     }
+    return VerifiedBundle(directory, files, definitions)
   }
 
   private fun parseAndValidateCatalog(bytes: ByteArray): StatisticBundle {
@@ -167,7 +194,7 @@ class OfficialStatisticBundleStore(
     check(bundle.definitions.all { it.source == StatisticSource.OFFICIAL }) {
       "Chart bundle contains a non-official rule"
     }
-    val errors = validateCatalog(bundle)
+    val errors = checkCatalog(bundle)
     check(errors.isEmpty()) { "Invalid chart catalog: ${errors.joinToString()}" }
     return bundle
   }
@@ -215,6 +242,14 @@ class OfficialStatisticBundleStore(
   private data class ParsedBundle(
     val catalog: ByteArray,
     val icons: Map<String, ByteArray>
+  )
+
+  private class FileRevision(val size: Long, val sha256: String)
+
+  private class VerifiedBundle(
+    val directory: File,
+    val files: Map<File, FileRevision>,
+    val definitions: List<StatisticDefinition>
   )
 
   companion object {

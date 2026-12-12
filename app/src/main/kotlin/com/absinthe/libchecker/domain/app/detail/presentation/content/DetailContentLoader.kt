@@ -45,29 +45,28 @@ class DetailContentLoader(
     featureState: DetailFeatureState,
     packageState: DetailPackageState
   ) {
-    val packageInfo = packageState.packageInfo
+    val source = packageState.analysisSource()
     val apkPreviewInfo = packageState.apkPreviewInfo
-    val isApkPreview = packageState.isApkPreview
-    val isApk = packageState.isApk
     loadJobsState.launchIfNeeded(
       key = DetailLoadJobsState.Key.NATIVE_LIBS,
       scope = scope,
-      hasData = contentState.nativeLibTabs.value != null || contentState.nativeLibItems.value != null,
+      hasData = contentState.nativeLibraries.value?.complete == true,
       load = {
         val abiBundle = featureState.abiBundleStateFlow.value
           ?: featureState.abiBundleStateFlow.filterNotNull().first()
         traceDetailSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
           contentResolver.getNativeLibraries(
-            packageInfo = packageInfo,
+            source = source,
             apkPreviewInfo = apkPreviewInfo,
-            isApk = isApk,
-            isApkPreview = isApkPreview,
             abi = abiBundle.abi
           )
         }
       }
     ) { nativeLibraries ->
-      contentState.emitNativeLibTabs(nativeLibraries.itemsByAbi)
+      if (nativeLibraries != contentState.nativeLibraries.value) {
+        loadJobsState.cancel(DetailLoadJobsState.Key.NATIVE_CHIPS)
+        contentState.emitNativeLibraries(nativeLibraries)
+      }
       if (nativeLibraries.selectedAbiSupports16KbPageSize) {
         featureState.emitFeature(VersionedFeature(Features.Ext.ELF_PAGE_SIZE_16KB))
       }
@@ -86,7 +85,8 @@ class DetailContentLoader(
     loadJobsState.cancel(key)
     val cached = contentState.cachedNativeLibItems(tab, sortBySizeMode)
     contentState.nativeLibItems.value = cached
-    val originals = contentState.nativeLibItemsFor(tab) ?: return
+    val libraries = contentState.nativeLibraries.value ?: return
+    val originals = libraries.itemsByAbi[tab] ?: return
     var resolved = cached
     loadJobsState.matchRules(
       key = key,
@@ -95,7 +95,7 @@ class DetailContentLoader(
       match = {
         // Reuse resolved ELF data, not the old rule. Validation still needs all
         // names for this ABI and the exact installed/archive/preview source.
-        var complete = true
+        var complete = libraries.complete
         val items = contentResolver.buildChipList(
           source = source,
           apkPreviewInfo = apkPreviewInfo,

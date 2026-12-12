@@ -6,9 +6,9 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
-import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceArchives
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
@@ -25,7 +25,6 @@ import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.dex.openDexArchive
 import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
-import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import com.android.tools.smali.dexlib2.Opcodes
@@ -113,6 +112,7 @@ class AndroidStatisticEvidenceRepository(
         if (permissions != null) permissionQueries.forEach { query -> results[query] = query.names.any(permissions::contains) }
       }
       checkCancellation()
+      val resolved by lazy(LazyThreadSafetyMode.NONE) { source.resolveApks(checkCancellation) }
       val iconQueries = queries.filterIsInstance<StatisticArtifactQuery.ApplicationIconTraits>()
       if (iconQueries.isNotEmpty()) {
         val info = packageInfo.applicationInfo
@@ -123,7 +123,7 @@ class AndroidStatisticEvidenceRepository(
 
           else -> readPackageEvidence(packageInfo.packageName) {
             val icon = if (source is AnalysisSource.Archive) {
-              packageManager.getResourcesForApplication(info).getDrawable(info.icon, null)
+              packageManager.getResourcesForApplication(resolved.forResources(info)).getDrawable(info.icon, null)
             } else {
               packageManager.getDrawable(info.packageName, info.icon, info)
             }
@@ -138,18 +138,19 @@ class AndroidStatisticEvidenceRepository(
         onProgress(100)
         return results
       }
-      val version = packageInfo.artifactVersion()
+      val members = resolved
+      val version = members.revision.takeIf { members.files.isNotEmpty() }
       val nativeQueries = queries.filterIsInstance<StatisticArtifactQuery.NativeLibrary>()
       if (nativeQueries.isNotEmpty()) {
-        var complete = true
+        var complete = members.complete
         val libraryNames = if (source is AnalysisSource.Archive) {
           val entries = nativeQueries.associate { query ->
             query.name to NativeLibraryAnalyzer.STRING_ABI_MAP.keys.map { abi -> "lib/$abi/${query.name}" }
           }
-          val found = packageInfo.readArchiveEntries(version?.sourcePaths.orEmpty(), entries.values.flatten().toSet(), checkCancellation) { complete = false }
+          val found = readArchiveEntries(members.files, entries.values.flatten().toSet(), checkCancellation) { complete = false }
           entries.filterValues { names -> names.any(found::contains) }.keys
         } else {
-          NativeLibraryAnalyzer.readNativeDirLibs(packageInfo, checkCancellation) { complete = false }
+          NativeLibraryAnalyzer.readNativeDirLibs(packageInfo, checkCancellation, members.splits) { complete = false }
             .mapTo(mutableSetOf()) { it.name }
         }
         nativeQueries.forEach { query ->
@@ -166,7 +167,7 @@ class AndroidStatisticEvidenceRepository(
         val matches = LinkedHashMap<String, Boolean>(requestedNames.size)
         val pendingNames = LinkedHashSet<String>()
         requestedNames.forEach { name ->
-          val cached = archiveEntryMatchCache[ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name)]
+          val cached = if (members.complete) archiveEntryMatchCache[ArchiveEntryMatchCacheKey(packageInfo.packageName, version, name)] else null
           if (cached == null) {
             pendingNames += name
           } else {
@@ -174,8 +175,8 @@ class AndroidStatisticEvidenceRepository(
           }
         }
         if (pendingNames.isNotEmpty()) {
-          var complete = true
-          val foundNames = packageInfo.readArchiveEntries(version.sourcePaths, pendingNames, checkCancellation) { complete = false }
+          var complete = members.complete
+          val foundNames = readArchiveEntries(members.files, pendingNames, checkCancellation) { complete = false }
           val cacheable = complete && version.isCurrent()
           pendingNames.forEach { name ->
             val matched = name in foundNames
@@ -193,8 +194,8 @@ class AndroidStatisticEvidenceRepository(
 
       val manifestQueries = queries.filterIsInstance<StatisticArtifactQuery.ManifestReceiverActions>()
       if (manifestQueries.isNotEmpty() && version != null) {
-        var complete = true
-        val actions = manifestActionCache[version] ?: readManifestReceiverActions(version.sourcePaths, checkCancellation) { complete = false }
+        var complete = members.complete
+        val actions = manifestActionCache[version]?.takeIf { complete } ?: readManifestReceiverActions(members.files.map(File::getPath), checkCancellation) { complete = false }
           .also { actions -> if (complete && version.isCurrent()) manifestActionCache.put(version, actions) }
         manifestQueries.forEach { query ->
           val found = query.actions.any(actions::contains)
@@ -209,7 +210,11 @@ class AndroidStatisticEvidenceRepository(
         val properties = manifestAttributeCache[version] ?: readApplicationManifestProperties(version.sourcePaths, checkCancellation) { complete = false }
           .also { properties -> if (complete && version.isCurrent()) manifestAttributeCache.put(version, properties) }
         val resources by lazy(LazyThreadSafetyMode.NONE) {
-          readPackageEvidence(packageInfo.packageName) { packageInfo.applicationInfo?.let(packageManager::getResourcesForApplication) }
+          readPackageEvidence(packageInfo.packageName) {
+            packageInfo.applicationInfo?.let { app ->
+              packageManager.getResourcesForApplication(if (source is AnalysisSource.Archive) members.forResources(app) else app)
+            }
+          }
         }
         manifestAttributeQueries.forEach { query ->
           val attribute = query.query
@@ -232,7 +237,7 @@ class AndroidStatisticEvidenceRepository(
       if (dexQueries.isNotEmpty() && version != null) {
         val pending = mutableListOf<StatisticArtifactQuery.DexClasses>()
         dexQueries.forEach { query ->
-          val cached = dexMatchCache[DexMatchCacheKey(version, query.queries)]
+          val cached = if (members.complete) dexMatchCache[DexMatchCacheKey(version, query.queries)] else null
           if (cached == null) {
             pending += query
           } else {
@@ -240,10 +245,10 @@ class AndroidStatisticEvidenceRepository(
           }
         }
         if (pending.isNotEmpty()) {
-          var complete = true
+          var complete = members.complete
           val matches = matchesDexClassGroups(
             onIncomplete = { complete = false },
-            sourceFiles = version.sourcePaths.map(::File),
+            sourceFiles = members.files,
             queryGroups = pending,
             checkCancellation = checkCancellation,
             onProgress = { dexProgress ->
@@ -453,33 +458,32 @@ class AndroidStatisticEvidenceRepository(
     }
   }
 
-  private fun PackageInfo.readArchiveEntries(
-    sourcePaths: List<String>,
+  private fun readArchiveEntries(
+    files: List<File>,
     requestedNames: Set<String>,
     checkCancellation: () -> Unit,
     onIncomplete: () -> Unit
   ): Set<String> {
     val foundNames = mutableSetOf<String>()
     val pendingNames = requestedNames.toMutableSet()
-    visitEvidenceArchives(sourcePaths.map(::File), checkCancellation, onIncomplete, pendingNames::isNotEmpty) { archive ->
-      val iterator = pendingNames.iterator()
-      while (iterator.hasNext()) {
-        checkCancellation()
-        val name = iterator.next()
-        if (archive.getEntry(name) != null) {
-          foundNames += name
-          iterator.remove()
+    for (file in files) {
+      if (pendingNames.isEmpty()) break
+      checkCancellation()
+      runCatching {
+        ZipFileCompat(file).use { archive ->
+          val iterator = pendingNames.iterator()
+          while (iterator.hasNext()) {
+            checkCancellation()
+            val name = iterator.next()
+            if (archive.getEntry(name) != null) {
+              foundNames += name
+              iterator.remove()
+            }
+          }
         }
-      }
+      }.getOrElseRecoverable { onIncomplete() }
     }
     return foundNames
-  }
-
-  private fun PackageInfo.artifactVersion(): ArtifactRevision? {
-    if (applicationInfo?.sourceDir == null) return null
-    val sourcePaths = declaredApkPaths()
-    if (sourcePaths.isEmpty()) return null
-    return ArtifactRevision.capture(lastUpdateTime, sourcePaths.map(::File))
   }
 
   private data class DexMatchCacheKey(

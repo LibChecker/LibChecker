@@ -9,8 +9,12 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOper
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleResource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DefaultStatisticCatalogRepositoryTest {
@@ -66,6 +70,61 @@ class DefaultStatisticCatalogRepositoryTest {
     )
 
     assertEquals(listOf("builtin.kotlin", "builtin.abi"), store.ids)
+  }
+
+  @Test
+  fun repeatedSelectionsLoadBuiltInsOnceAndSkipUnselectedOfficialRules() = runBlocking {
+    var assets = 0
+    var bundles = 0
+    val repo = DefaultStatisticCatalogRepository(
+      object : BuiltInStatisticCatalogDataSource {
+        override suspend fun getStatistics(): List<StatisticDefinition> {
+          assets++
+          return listOf(builtInDefinition("builtin.abi", StatisticTitleResource.ABI))
+        }
+      },
+      object : RemoteStatisticCatalogDataSource {
+        override suspend fun getCachedStatistics(): List<StatisticDefinition> {
+          bundles++
+          return listOf(officialDefinition())
+        }
+
+        override suspend fun refreshStatistics() = null
+      },
+      FakeSelectionStore()
+    )
+    repeat(20) { assertEquals("builtin.abi", repo.getSelectedStatistics().single().id) }
+    repo.setSelectedStatisticIds(listOf("builtin.missing"))
+    assertTrue(repo.getSelectedStatistics().isEmpty())
+    assertEquals(1, assets)
+    assertEquals(0, bundles)
+    repo.setSelectedStatisticIds(listOf(officialDefinition().id))
+    assertEquals(officialDefinition().id, repo.getSelectedStatistics().single().id)
+    assertEquals(1, bundles)
+  }
+
+  @Test
+  fun concurrentReadersRetryFailedAssetLoadAndShareTheSuccessfulCatalog() = runBlocking {
+    var reads = 0
+    val repo = DefaultStatisticCatalogRepository(
+      object : BuiltInStatisticCatalogDataSource {
+        override suspend fun getStatistics(): List<StatisticDefinition> {
+          if (++reads == 1) error("Failed validation")
+          yield()
+          return listOf(builtInDefinition("builtin.abi", StatisticTitleResource.ABI))
+        }
+      },
+      object : RemoteStatisticCatalogDataSource {
+        override suspend fun getCachedStatistics() = emptyList<StatisticDefinition>()
+        override suspend fun refreshStatistics() = emptyList<StatisticDefinition>()
+      },
+      FakeSelectionStore()
+    )
+    assertTrue(runCatching { repo.getSelectedStatistics() }.exceptionOrNull() is IllegalStateException)
+    val readers = List(20) { async { repo.getAvailableStatistics().single() } }
+    assertTrue(readers.awaitAll().all { it.id == "builtin.abi" })
+    assertEquals("builtin.abi", repo.refreshAvailableStatistics()?.single()?.id)
+    assertEquals(2, reads)
   }
 
   private fun createRepository(

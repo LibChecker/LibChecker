@@ -65,6 +65,16 @@ public class FullManifestReader {
     return names;
   }
 
+  private FullManifestReader() {
+    this.demands = null;
+  }
+
+  public static FullManifestReader readChecked(File apk) throws IOException {
+    FullManifestReader reader = new FullManifestReader();
+    XmlInputKt.visitCheckedManifest(apk, reader.new ManifestTagVisitor(null));
+    return reader;
+  }
+
   public FullManifestReader(File apk, String[] demands) {
     this.demands = demands;
     ManifestReader.acceptManifest(apk, () -> new ManifestTagVisitor(null));

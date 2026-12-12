@@ -18,6 +18,6 @@ internal sealed interface AppListUiState {
     val preparedCount: Int,
     val replacements: Map<String, Long> = emptyMap()
   ) : AppListUiState {
-    fun completed(rows: AppListRenderState) = Content(generation, revision, items, backingPackageNames, rows, items.size, replacements)
+    fun withRows(rows: AppListRenderState, preparedCount: Int) = Content(generation, revision, items, backingPackageNames, rows, preparedCount, replacements)
   }
 }
