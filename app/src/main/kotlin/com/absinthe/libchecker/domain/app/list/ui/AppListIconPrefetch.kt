@@ -6,12 +6,11 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.list.usecase.APP_LIST_PREFETCH_ITEMS
 import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
-
-private const val PREFETCH_ITEMS = 4
 
 internal suspend fun RecyclerView.prefetchAdjacentAppIcons(
   adapter: AppAdapter,
@@ -50,9 +49,9 @@ internal suspend fun RecyclerView.prefetchAdjacentAppIcons(
       val direction = if (dy == 0 && previousFirst >= 0) first.compareTo(previousFirst) else dy
       previousFirst = first
       if (direction > 0) {
-        positions.value = last + 1..minOf(last + PREFETCH_ITEMS, adapter.data.lastIndex)
+        positions.value = last + 1..minOf(last + APP_LIST_PREFETCH_ITEMS, adapter.data.lastIndex)
       } else if (direction < 0) {
-        positions.value = first - 1 downTo maxOf(first - PREFETCH_ITEMS, 0)
+        positions.value = first - 1 downTo maxOf(first - APP_LIST_PREFETCH_ITEMS, 0)
       }
     }
   }

@@ -220,18 +220,29 @@ interface LCDao {
   @Query("SELECT * FROM snapshot_table WHERE id IN (:ids) ORDER BY packageName, id")
   suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem>
 
-  // Measure bytes inside SQLite, without moving component payloads into the cursor.
+  // Even the regular summary includes potentially oversized DEX and resource JSON.
   @Query(
     """
-    SELECT id FROM snapshot_table WHERE timeStamp = :timestamp AND
-      length(CAST(packageName AS BLOB)) + length(CAST(label AS BLOB)) + length(CAST(versionName AS BLOB)) +
-      length(CAST(nativeLibs AS BLOB)) + length(CAST(services AS BLOB)) + length(CAST(activities AS BLOB)) +
-      length(CAST(receivers AS BLOB)) + length(CAST(providers AS BLOB)) + length(CAST(permissions AS BLOB)) +
-      length(CAST(metadata AS BLOB)) + length(CAST(dexInfo AS BLOB)) + length(CAST(resourceInfo AS BLOB))
-      >= :limit
+    SELECT id, packageName, timeStamp, '' AS label, '' AS versionName, versionCode, isArchived, installedTime,
+      lastUpdatedTime, isSystem, abi, targetApi, packageSize, compileSdk, minSdk,
+      '' AS dexInfo, '' AS resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable
+    FROM snapshot_table WHERE id = :id
     """
   )
-  suspend fun getWideComparisonRowIds(timestamp: Long, limit: Int): List<Long>
+  suspend fun getSnapshotHeader(id: Long): SnapshotSummaryItem
+
+  @Query(
+    """
+    SELECT CASE WHEN :start > 1 OR length(payload) <= :remaining THEN substr(payload, :start, :count) END
+    FROM (SELECT CASE :field
+      WHEN 'label' THEN label WHEN 'versionName' THEN versionName
+      WHEN 'nativeLibs' THEN nativeLibs WHEN 'services' THEN services WHEN 'activities' THEN activities
+      WHEN 'receivers' THEN receivers WHEN 'providers' THEN providers WHEN 'permissions' THEN permissions
+      WHEN 'metadata' THEN metadata WHEN 'dexInfo' THEN dexInfo WHEN 'resourceInfo' THEN resourceInfo
+    END AS payload FROM snapshot_table WHERE id = :id)
+    """
+  )
+  suspend fun getSnapshotTextChunk(id: Long, field: String, start: Int, count: Int, remaining: Int): String?
 
   @Query("SELECT *, id AS archiveId FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id LIMIT :limit")
   suspend fun firstArchivePage(timestamp: Long, limit: Int): List<ArchiveRow>
@@ -254,8 +265,8 @@ interface LCDao {
   @Query("SELECT * FROM snapshot_table WHERE timeStamp = :timestamp AND packageName IN (:packageNames) ORDER BY packageName ASC, id ASC")
   suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem>
 
-  @Query("SELECT id, packageName, timeStamp, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime, isSystem, abi, targetApi, packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable from snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY packageName ASC")
-  suspend fun getSnapshotSummary(timestamp: Long, packageName: String): SnapshotSummaryItem?
+  @Query("SELECT id FROM snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY id LIMIT 1")
+  suspend fun getSnapshotId(timestamp: Long, packageName: String): Long?
 
   @Query(
     """

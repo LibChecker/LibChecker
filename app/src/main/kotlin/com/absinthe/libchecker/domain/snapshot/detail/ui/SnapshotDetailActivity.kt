@@ -42,6 +42,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotPackageChangeView
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitleDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.CreateSnapshotReportShareUriUseCase
+import com.absinthe.libchecker.domain.snapshot.display.incompleteMessage
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
@@ -191,14 +192,16 @@ class SnapshotDetailActivity :
       binding.collapsedToolbarTitle.bindTitle(snapshotTitleDisplayData.appName)
     }
 
+    val warning = entity.incompleteMessage
+    warning?.let { binding.activitiesIncomplete.setText(it) }
     adapter.stateView =
       when {
-        entity.newInstalled -> SnapshotPackageChangeView(this, R.drawable.ic_yes, R.string.snapshot_detail_new_install_title, entity.activitiesIncomplete)
+        entity.newInstalled -> SnapshotPackageChangeView(this, R.drawable.ic_yes, R.string.snapshot_detail_new_install_title, warning)
 
-        entity.deleted -> SnapshotPackageChangeView(this, R.drawable.ic_no, R.string.snapshot_detail_deleted_title)
+        entity.deleted -> SnapshotPackageChangeView(this, R.drawable.ic_no, R.string.snapshot_detail_deleted_title, warning)
 
         else -> SnapshotEmptyView(this).apply {
-          if (entity.activitiesIncomplete) text.setText(R.string.snapshot_activities_incomplete)
+          warning?.let { text.setText(it) }
           layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -254,7 +257,7 @@ class SnapshotDetailActivity :
       content.forEach { section ->
         recordDetailComponentCount(section.type, section.items.size)
       }
-      binding.activitiesIncomplete.isVisible = entity.activitiesIncomplete && content.isNotEmpty()
+      binding.activitiesIncomplete.isVisible = warning != null && content.isNotEmpty()
       adapter.isStateViewEnable = content.isEmpty()
       adapter.submitSections(content)
     }.launchIn(lifecycleScope)
@@ -324,7 +327,7 @@ class SnapshotDetailActivity :
   private fun generateReport() {
     val sb = StringBuilder()
     sb.append(buildSnapshotDetailReportHeader(snapshotTitleDisplayData))
-    if (entity.activitiesIncomplete) sb.appendLine(getString(R.string.snapshot_activities_incomplete))
+    entity.incompleteMessage?.let { sb.appendLine(getString(it)) }
     sb.appendLine()
     sb.append(adapter.reportText())
     val report = sb.toString()

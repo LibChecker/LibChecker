@@ -19,7 +19,24 @@ class AppListRenderStateTest {
     val items = listOf("new", "b", "a").map { LCItem(it, it, "1", 1, 1, 1, false, 0, 0, 35, 0) }
     val updated = mapOf("new" to rebuilt, "b" to rebuilt, "a" to rebuilt.copy(isPackageMissing = true))
 
-    assertEquals(listOf(2), previous.changedRows(items, items.indices, updated, setOf("a", "b")))
+    assertEquals(listOf(2), previous.changedRows(items, items.indices, AppListRenderState(itemViewStates = updated), setOf("a", "b")))
+  }
+
+  @Test
+  fun `jumped rows rebind when old metadata or pending icons disappear then complete`() {
+    val items = listOf("ready", "adjacent", "far").map { LCItem(it, it, "1", 1, 1, 1, false, 0, 0, 35, 0) }
+    val old = AppListRenderState(
+      itemViewStates = mapOf("ready" to itemViewState("1")),
+      pendingIcons = mapOf("adjacent" to AppListItemIconDisplay(PackageInfo(), PackageIconKey("old", 40)))
+    )
+    val pending = AppListRenderState()
+    assertEquals(listOf(0, 1), old.changedRows(items, items.indices, pending))
+    val changedOptions = pending.copy(fallbackDisplayOptions = 0)
+    val retained = changedOptions.retainPendingRows(old, items.asSequence()) { true }
+    assertNull(retained.itemViewStates["ready"])
+    assertSame(old.iconFor("adjacent"), retained.iconFor("adjacent"))
+    val completed = pending.mergeItemViewStates(items.associate { it.packageName to itemViewState("2") })
+    assertEquals(listOf(0, 1, 2), pending.changedRows(items, items.indices, completed))
   }
 
   @Test
@@ -27,11 +44,25 @@ class AppListRenderStateTest {
     val prepared = itemViewState("1")
     val previous = AppListRenderState(itemViewStates = mapOf("keep" to prepared, "removed" to prepared))
     val initial = AppListRenderState(itemViewStates = mapOf("first" to prepared))
-    val retained = initial.retainPendingRows(previous, sequenceOf("keep", "new"))
+    val pending = sequenceOf("keep", "new").map { LCItem(it, it, "1", 1, 1, 1, false, 0, 0, 35, 0) }
+    val retained = initial.retainPendingRows(previous, pending) { true }
 
     assertEquals(setOf("first", "keep"), retained.itemViewStates.keys)
     assertSame(prepared, retained.itemViewStates["keep"])
     assertEquals("2", retained.mergeItemViewStates(mapOf("keep" to itemViewState("2"))).itemViewStates["keep"]?.versionInfo)
+  }
+
+  @Test
+  fun `a verified icon survives option and metadata changes but obsolete text does not`() {
+    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("app:1", 40))
+    val old = AppListRenderState(itemViewStates = mapOf("app" to itemViewState("1").copy(icon = icon)))
+    val item = LCItem("app", "app", "1", 1, 1, 1, false, 0, 0, 35, 0)
+    val options = AppListRenderState(fallbackDisplayOptions = 0).retainPendingRows(old, sequenceOf(item)) { true }
+    val changed = AppListRenderState().retainPendingRows(old, sequenceOf(item.copy(abi = 1, variant = 2, versionName = "2"))) { it == item }
+    for (state in listOf(options, changed)) {
+      assertNull(state.itemViewStates["app"])
+      assertSame(icon, state.iconFor("app"))
+    }
   }
 
   @Test

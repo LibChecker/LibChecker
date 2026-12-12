@@ -39,6 +39,7 @@ data class AppListItemViewState(
       context: Context,
       item: LCItem,
       packageState: InstalledPackageState,
+      icon: AppListItemIconDisplay?,
       options: Int,
       isApexPackage: Boolean = false
     ): AppListItemViewState {
@@ -58,7 +59,7 @@ data class AppListItemViewState(
         .append(buildVersionsInfo)
 
       return AppListItemViewState(
-        icon = AppListItemIconDisplay.create(context, item.packageName, packageState.packageInfo),
+        icon = icon,
         isPackageMissing = packageState.packageInfo == null && item.packageName != Constants.EXAMPLE_PACKAGE,
         versionInfo = "${item.versionName} (${item.versionCode})",
         abiInfo = abiInfo.toString(),
@@ -90,6 +91,7 @@ data class AppListItemViewState(
           packageInfo = null,
           isFrozen = false
         ),
+        icon = null,
         options = options
       ).copy(
         isPackageMissing = false,

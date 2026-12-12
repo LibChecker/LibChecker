@@ -4,6 +4,7 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.extensions.isPreinstalled
 import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 
 class FilterAppListItemsUseCase(
@@ -17,7 +18,7 @@ class FilterAppListItemsUseCase(
       filterSequence = filterSequence.filter { !it.isSystem }
     }
     if ((request.options and AdvancedOptions.SHOW_SYSTEM_FRAMEWORK_APPS) == 0) {
-      filterSequence = filterSequence.filter(::shouldShowSystemFrameworkApp)
+      filterSequence = filterSequence.filter { shouldShowSystemFrameworkApp(it, request.packageStateSnapshot) }
     }
     if ((request.options and AdvancedOptions.SHOW_OVERLAYS) == 0) {
       filterSequence = filterSequence.filter { it.abi.toInt() != Constants.OVERLAY }
@@ -70,10 +71,13 @@ class FilterAppListItemsUseCase(
     }
   }
 
-  private fun shouldShowSystemFrameworkApp(item: LCItem): Boolean {
+  private fun shouldShowSystemFrameworkApp(
+    item: LCItem,
+    packages: GetAppListPackageStatesUseCase.PackageStateSnapshot
+  ): Boolean {
     val isSystemFrameworkPackage = item.packageName.startsWith("com.android.") ||
       item.packageName == "android"
-    return !isSystemFrameworkPackage || !installedAppRepository.isPackagePreinstalled(item.packageName)
+    return !isSystemFrameworkPackage || packages.frameworkInfo(item, installedAppRepository)?.isPreinstalled() != true
   }
 
   private fun isAbi64Bit(abi: Int, isCurrentProcess64Bit: Boolean): Boolean {
@@ -87,7 +91,8 @@ class FilterAppListItemsUseCase(
     val items: List<LCItem>,
     val options: Int,
     val keyword: String,
-    val isCurrentProcess64Bit: Boolean
+    val isCurrentProcess64Bit: Boolean,
+    val packageStateSnapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot
   )
 
   private companion object {

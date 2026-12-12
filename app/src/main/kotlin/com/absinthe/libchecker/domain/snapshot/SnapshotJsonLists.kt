@@ -1,10 +1,13 @@
 package com.absinthe.libchecker.domain.snapshot
 
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
+import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.Types
+import java.io.IOException
 
 internal object SnapshotJsonLists {
   val names = ListCodec(String::class.java)
@@ -36,11 +39,25 @@ internal object SnapshotJsonLists {
   class ListCodec<T : Any>(type: Class<T>) {
     private val adapter = JsonUtil.moshi.adapter<List<T>>(Types.newParameterizedType(List::class.java, type))
 
-    fun read(json: String?): List<T>? = try {
-      if (json == "[]") emptyList() else json?.let(adapter::fromJson)
-    } catch (e: Exception) {
-      e.printStackTrace()
-      null
+    fun read(json: String?): List<T>? {
+      if (json.isNullOrBlank()) return null
+      if (json == "[]") return emptyList()
+      return try {
+        val values = adapter.fromJson(json) ?: return null
+        val nullable: List<T?> = values
+        values.takeUnless { null in nullable }
+      } catch (_: IOException) {
+        null
+      } catch (_: JsonDataException) {
+        null
+      }
+    }
+
+    // Counts and detail/report rows must agree: both arrays must be readable.
+    fun readPair(node: SnapshotDiffItem.DiffNode<String>, scanned: List<T>? = null): Pair<List<T>, List<T>>? {
+      val current = readCurrent(node.new, scanned) ?: return null
+      val previous = if (node.old == node.new) current else read(node.old) ?: return null
+      return previous to current
     }
 
     // A malformed UTF-16 surrogate can become '?' when Okio writes UTF-8. Read the

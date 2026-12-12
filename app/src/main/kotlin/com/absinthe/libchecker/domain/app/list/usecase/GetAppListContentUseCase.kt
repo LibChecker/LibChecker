@@ -5,10 +5,13 @@ import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_FILTER_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_CONTENT
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES
-import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.utils.traceSuspendSection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal const val APP_LIST_PREFETCH_ITEMS = 4
 
 class GetAppListContentUseCase(
   private val context: Context,
@@ -17,13 +20,14 @@ class GetAppListContentUseCase(
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase
 ) {
 
-  suspend operator fun invoke(request: Request): Result {
-    return traceSuspendSection(TRACE_APP_LIST_GET_CONTENT) {
+  suspend operator fun invoke(request: Request): Result = withContext(Dispatchers.IO) {
+    traceSuspendSection(TRACE_APP_LIST_GET_CONTENT) {
       val dbItems = request.items
       if (isOnlySelfApp(dbItems)) {
         return@traceSuspendSection Result.OnlySelf
       }
       val displayOptions = appListSettingsRepository.displayOptions
+      val packageStateSnapshot = buildAppListItemViewStatesUseCase.createPackageStateSnapshot()
 
       val filteredItems = traceSuspendSection(TRACE_APP_LIST_FILTER_ITEMS) {
         filterAppListItemsUseCase(
@@ -31,22 +35,27 @@ class GetAppListContentUseCase(
             items = dbItems,
             options = displayOptions,
             keyword = request.keyword,
-            isCurrentProcess64Bit = request.isCurrentProcess64Bit
+            isCurrentProcess64Bit = request.isCurrentProcess64Bit,
+            packageStateSnapshot = packageStateSnapshot
           )
         )
       }
-      val packageStateSnapshot = buildAppListItemViewStatesUseCase.createPackageStateSnapshot()
-      val pendingIcons = buildMap {
-        for (index in request.initialItemViewStateCount until filteredItems.size) {
-          val name = filteredItems[index].packageName
-          val icon = AppListItemIconDisplay.create(context, name, packageStateSnapshot.applicationMap[name])
-          if (icon != null) put(name, icon)
-        }
+      val initialCount = minOf(request.initialItemViewStateCount, filteredItems.size)
+      val start = request.firstVisiblePosition.coerceIn(0, filteredItems.size - initialCount)
+      val end = start + initialCount
+      val adjacent = if (end == filteredItems.size) {
+        filteredItems.subList(maxOf(0, start - APP_LIST_PREFETCH_ITEMS), start)
+      } else {
+        filteredItems.subList(end, minOf(end + APP_LIST_PREFETCH_ITEMS, filteredItems.size))
       }
+      val pendingIcons = buildAppListItemViewStatesUseCase.prepareIcons(
+        adjacent,
+        packageStateSnapshot
+      )
       val itemViewStates = traceSuspendSection(TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES) {
         buildAppListItemViewStatesUseCase(
           BuildAppListItemViewStatesUseCase.Request(
-            items = filteredItems.take(request.initialItemViewStateCount),
+            items = filteredItems.subList(start, end),
             options = displayOptions,
             packageStateSnapshot = packageStateSnapshot
           )
@@ -56,6 +65,11 @@ class GetAppListContentUseCase(
       Result.Content(
         backingPackageNames = dbItems.mapTo(mutableSetOf()) { it.packageName },
         items = filteredItems,
+        remainingItems = if (start == 0) {
+          filteredItems.subList(end, filteredItems.size)
+        } else {
+          filteredItems.filterIndexed { index, _ -> index !in start until end }
+        },
         renderState = AppListRenderState(
           pendingIcons = pendingIcons,
           itemViewStates = itemViewStates,
@@ -75,7 +89,8 @@ class GetAppListContentUseCase(
     val items: List<LCItem>,
     val keyword: String,
     val isCurrentProcess64Bit: Boolean,
-    val initialItemViewStateCount: Int = INITIAL_ITEM_VIEW_STATE_COUNT
+    val initialItemViewStateCount: Int = INITIAL_ITEM_VIEW_STATE_COUNT,
+    val firstVisiblePosition: Int = 0
   )
 
   sealed interface Result {
@@ -84,6 +99,7 @@ class GetAppListContentUseCase(
     data class Content(
       val backingPackageNames: Set<String>,
       val items: List<LCItem>,
+      val remainingItems: List<LCItem>,
       val renderState: AppListRenderState,
       val packageStateSnapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot
     ) : Result

@@ -49,9 +49,14 @@ internal fun snapshotPairDiff(
     },
     isTrackItem = tracked,
     archivedDiff = SnapshotDiffItem.DiffNode(oldInfo.isArchived, newInfo.isArchived),
-    activitiesIncomplete = !activitiesComplete
+    activitiesIncomplete = !activitiesComplete || oldInfo.activities.isBlank() || newInfo.activities.isBlank(),
+    otherDetailsIncomplete = oldInfo.hasMissingDetails() || newInfo.hasMissingDetails()
   )
 }
 
 // An unchanged payload only needs one retained String even though both sides are serialized.
 private fun textDiff(old: String, new: String) = SnapshotDiffItem.DiffNode(old, if (old == new) old else new)
+
+internal fun SnapshotItem.hasMissingDetails() = nativeLibs.isBlank() || services.isBlank() || receivers.isBlank() ||
+  providers.isBlank() || permissions.isBlank() || metadata.isBlank() ||
+  (hasDexStats() && dexInfo.isBlank()) || (hasResourceStats() && resourceInfo.isBlank())

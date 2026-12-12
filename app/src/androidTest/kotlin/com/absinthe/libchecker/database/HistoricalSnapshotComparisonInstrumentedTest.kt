@@ -73,7 +73,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
 
   // Isolate Room input materialization from the synthetic inventory and APK reads.
   // Both paths know the same candidate names. Include the key projection, filtering
-  // and wide-row probes in the optimized time, but not assertions or logging.
+  // in the optimized time, but not assertions or logging.
   private suspend fun measureLiveRoomReads(
     database: LCDatabase,
     allRows: List<SnapshotItem>,
@@ -159,7 +159,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     applicationInfo = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo
   }.getPackageSize(true)
 
-  private suspend fun compareLive(dao: LCDao, current: Map<String, SnapshotItem>): List<SnapshotDiffItem> {
+  private suspend fun compareLive(dao: LCDao, current: Map<String, SnapshotItem>, onlyPackage: String? = null): List<SnapshotDiffItem> {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val inventory = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
       override fun getApplicationMap(forceUpdate: Boolean) = current.mapValues { (name, item) ->
@@ -178,7 +178,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     val repository = LocalSnapshotRepository(dao)
     val live = CompareSnapshotWithInstalledAppsUseCase(context.packageManager, inventory, factory, CompareSnapshotItemsUseCase(), ProtoSnapshotArchiveCodec()) { byteArrayOf() }
     val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, compareLists), live)
-    return requireNotNull(compare(1) {})
+    return requireNotNull(compare(1, onlyPackage = onlyPackage) {})
   }
 
   @Test
@@ -255,7 +255,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
   }
 
   @Test
-  fun oversizedCandidateAndUnchangedSiblingPreserveWholeSideFallback() = withDatabase { dao ->
+  fun oversizedCandidateAndUnchangedSiblingPreserveHealthyDetails() = withDatabase { dao ->
     val hugeServices = "[\"" + "s".repeat(4 * 1024 * 1024) + "\"]"
     for (wideChanged in listOf(false, true)) {
       val oldTime = if (wideChanged) 3L else 1L
@@ -287,19 +287,97 @@ class HistoricalSnapshotComparisonInstrumentedTest {
         }
         val repository = LocalSnapshotRepository(windowDao)
         val compare = CompareTrackedSnapshotListsUseCase(repository, compareLists)
-        val expected = compare(repository.getSnapshots(oldTime), repository.getSnapshots(newTime))
         val actual = requireNotNull(compare.byTimestamp(oldTime, newTime))
-        assertEquals(expected, actual)
-        if (forceWindowFailure) {
-          val sibling = actual.single { it.packageName == "small" }
-          assertEquals(SnapshotDiffItem.DiffNode("", "[\"new\"]"), sibling.servicesDiff)
+        val sibling = actual.single { it.packageName == "small" }
+        assertEquals(SnapshotDiffItem.DiffNode("[\"old\"]", "[\"new\"]"), sibling.servicesDiff)
+        assertEquals(1, sibling.removed)
+        assertEquals(1, sibling.added)
+        assertEquals(listOf(sibling), compare.byTimestamp(oldTime, newTime, "small"))
+        val reverse = requireNotNull(compare.byTimestamp(newTime, oldTime))
+        assertEquals(SnapshotDiffItem.DiffNode("[\"new\"]", "[\"old\"]"), reverse.single { it.packageName == "small" }.servicesDiff)
+        if (wideChanged) {
+          assertEquals(1, actual.single { it.packageName == "large" }.removed)
+          assertEquals(1, reverse.single { it.packageName == "large" }.added)
         }
       }
     }
   }
 
   @Test
-  fun readableWideNonCandidateOnlyAddsItsOwnProbe() = withDatabase { dao ->
+  fun partialChunkFailureIsLocalToOneFieldAndExactQueriesSkipOtherPackages() = withDatabase { dao ->
+    val size = installedSize()
+    val payload = "[\"" + "📦数据".repeat(32_768) + "\"]"
+    val wide = row("wide", 1).copy(packageSize = size, services = payload, permissions = "[\"camera\"]")
+    val healthy = row("healthy", 1).copy(packageSize = size, services = "[\"old\"]")
+    val stable = row("stable", 1).copy(packageSize = size, services = payload)
+    val current = listOf(
+      row("healthy", 2, 2).copy(packageSize = size),
+      row("wide", 2, 2).copy(packageSize = size, services = "[\"new\"]"),
+      stable.copy(timeStamp = 2)
+    ).associateBy { it.packageName }
+    dao.insertSnapshots(listOf(healthy, stable, wide) + current.values)
+    val ids = dao.getComparisonKeys(1).associate { it.packageName to it.id }
+    val wideId = ids.getValue("wide")
+    var failChunk = true
+    var failHeader = false
+    val selected = mutableSetOf<Long>()
+    var chunks = 0
+    val window = object : LCDao by dao {
+      override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = error("Unexpected full read")
+
+      override suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem> {
+        selected.addAll(ids)
+        if (wideId in ids) throw SQLiteBlobTooBigException()
+        return dao.getSnapshotsByIds(ids)
+      }
+
+      override suspend fun getSnapshotTextChunk(id: Long, field: String, start: Int, count: Int, remaining: Int): String? {
+        assertEquals(wideId, id)
+        chunks++
+        if (failHeader && field == "label") throw SQLiteBlobTooBigException()
+        if (failChunk && field == "services" && start > 1) throw SQLiteBlobTooBigException()
+        return dao.getSnapshotTextChunk(id, field, start, count, remaining)
+      }
+    }
+    val repository = LocalSnapshotRepository(window)
+    val compare = CompareTrackedSnapshotListsUseCase(repository, compareLists)
+    val historical = requireNotNull(compare.byTimestamp(1, 2))
+    assertEquals(listOf("healthy", "wide"), historical.map { it.packageName })
+    assertEquals(historical, compareLive(window, current))
+    assertTrue(ids.getValue("stable") !in selected)
+    val normal = historical.first()
+    assertTrue(!normal.comparisonIncomplete && normal.removed == 1)
+    val partial = historical.last()
+    assertTrue(partial.comparisonIncomplete && !partial.activitiesIncomplete)
+    assertEquals(0, partial.added)
+    assertEquals(1, partial.removed)
+    val reverse = requireNotNull(compare.byTimestamp(2, 1, "wide")).single()
+    assertTrue(reverse.comparisonIncomplete)
+    assertEquals(1, reverse.added)
+    assertEquals(0, reverse.removed)
+
+    selected.clear()
+    chunks = 0
+    assertEquals(listOf(normal), compareLive(window, current, "healthy"))
+    assertEquals(setOf(ids.getValue("healthy")), selected)
+    assertEquals(0, chunks)
+    failChunk = false
+    val recovered = compareLive(window, current, "wide").single()
+    assertTrue(chunks > 1)
+    assertEquals(payload, recovered.servicesDiff.old)
+    assertTrue(!recovered.comparisonIncomplete)
+    assertEquals(1, recovered.added)
+    assertEquals(2, recovered.removed)
+    assertNull(dao.getSnapshotTextChunk(wideId, "services", 1, 32, remaining = 1_024))
+    failHeader = true
+    val summary = compareLive(window, current, "wide").single()
+    assertTrue(summary.comparisonIncomplete)
+    assertEquals(1L, summary.versionCodeDiff.old)
+    assertEquals(0, summary.added + summary.removed)
+  }
+
+  @Test
+  fun readableWideNonCandidateIsNeverLoaded() = withDatabase { dao ->
     val mediumServices = "[\"" + "s".repeat(96 * 1024) + "\"]"
     for (time in 1L..2L) {
       dao.insertSnapshots(
@@ -317,8 +395,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     val expected = compare(repository.getSnapshots(1), repository.getSnapshots(2))
     counted.fullRows = 0
     assertEquals(expected, compare.byTimestamp(1, 2))
-    // Each side reads its one candidate and probes the readable wide row.
-    assertEquals(4, counted.fullRows)
+    assertEquals(2, counted.fullRows)
   }
 
   private class CountingDao(private val dao: LCDao) : LCDao by dao {

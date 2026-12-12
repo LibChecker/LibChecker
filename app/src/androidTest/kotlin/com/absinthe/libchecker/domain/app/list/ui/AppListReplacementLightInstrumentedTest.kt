@@ -60,7 +60,10 @@ class AppListReplacementLightInstrumentedTest {
           { name ->
             if (name == "mixed.install") installColor.await()
             null
-          }, { true }, { list.height },
+          }, { true }, {
+            check(list.isAttachedToWindow) { "Cannot map a detached list into host coordinates" }
+            list.height
+          },
           { color, bottom ->
             activity.showAppListLight(color, bottom)
             lights.add(bottom)
@@ -115,7 +118,13 @@ class AppListReplacementLightInstrumentedTest {
       assertEquals("Bottom upgrade feedback", true, lights.poll(5, TimeUnit.SECONDS))
       installColor.complete(Unit)
       assertEquals("Top install feedback", false, lights.poll(5, TimeUnit.SECONDS))
-      scenario.onActivity { renderer.dispose() }
+      scenario.onActivity {
+        val before = renderer.firstVisiblePosition()
+        assertTrue(checkNotNull(before) > 0)
+        (list.parent as ViewGroup).removeView(list)
+        assertEquals(before, renderer.firstVisiblePosition())
+        renderer.dispose()
+      }
     }
   }
 }

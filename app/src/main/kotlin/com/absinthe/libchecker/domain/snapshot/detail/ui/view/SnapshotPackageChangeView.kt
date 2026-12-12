@@ -16,7 +16,7 @@ class SnapshotPackageChangeView(
   context: Context,
   @DrawableRes illustration: Int,
   @StringRes message: Int,
-  activitiesIncomplete: Boolean = false
+  @StringRes incompleteMessage: Int? = null
 ) : AViewGroup(context) {
 
   private val image = ImageView(context).apply {
@@ -35,10 +35,10 @@ class SnapshotPackageChangeView(
         it.topMargin = 16.dp
       }
       text = context.getString(message)
-      if (activitiesIncomplete) {
+      if (incompleteMessage != null) {
         textAlignment = TEXT_ALIGNMENT_CENTER
         append("\n")
-        append(context.getString(R.string.snapshot_activities_incomplete))
+        append(context.getString(incompleteMessage))
       }
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceTitleLarge))
       addView(this)

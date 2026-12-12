@@ -16,30 +16,44 @@ data class AppListRenderState(
   internal fun changedRows(
     items: List<LCItem>,
     positions: IntRange,
-    updated: Map<String, AppListItemViewState>,
+    updated: AppListRenderState,
     existingPackages: Set<String>? = null
   ): List<Int> {
     return positions.filter { position ->
       val name = items[position].packageName
       // DiffUtil binds inserted rows with their initial state and owns their animation.
       if (existingPackages != null && name !in existingPackages) return@filter false
-      val next = updated[name] ?: return@filter false
+      val next = updated.itemViewStates[name]
       val previous = itemViewStates[name]
+      if (next == null) {
+        // A restored or jumped-to row can be visible outside the prepared window.
+        return@filter previous != null || pendingIcons[name]?.key != updated.pendingIcons[name]?.key ||
+          fallbackDisplayOptions != updated.fallbackDisplayOptions
+      }
       previous !== next && previous?.hasSameDisplay(next) != true
     }
   }
 
-  // Keep already rendered metadata visible until the deferred rows are ready.
+  // A display option or Room metadata change does not invalidate a verified icon.
   internal fun retainPendingRows(
     previous: AppListRenderState,
-    pendingPackages: Sequence<String>
+    sameInstallations: Sequence<LCItem>,
+    sameItem: (LCItem) -> Boolean
   ): AppListRenderState {
-    if (previous.itemViewStates.isEmpty()) return this
+    if (previous.itemViewStates.isEmpty() && previous.pendingIcons.isEmpty()) return this
+    val sameOptions = previous.fallbackDisplayOptions == fallbackDisplayOptions
     val rows = itemViewStates.toMutableMap()
-    for (name in pendingPackages) {
-      previous.itemViewStates[name]?.let { rows[name] = it }
+    val icons = pendingIcons.toMutableMap()
+    for (item in sameInstallations) {
+      val name = item.packageName
+      val row = previous.itemViewStates[name]
+      if (row != null && sameOptions && sameItem(item)) {
+        rows[name] = row
+      } else if (name !in icons) {
+        previous.iconFor(name)?.let { icons[name] = it }
+      }
     }
-    return copy(itemViewStates = rows)
+    return copy(itemViewStates = rows, pendingIcons = icons)
   }
 
   fun mergeItemViewStates(

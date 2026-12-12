@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
 import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotFields
 import com.absinthe.libchecker.domain.snapshot.SnapshotJsonLists
 import com.absinthe.libchecker.domain.snapshot.SnapshotRead
@@ -55,7 +54,8 @@ class CompareSnapshotItemsUseCase {
         deleted = !newInstalled,
         isTrackItem = targetInfo.packageName in trackPackageNames,
         archivedDiff = SnapshotDiffItem.DiffNode(targetInfo.isArchived),
-        activitiesIncomplete = currentRead?.activitiesComplete == false
+        activitiesIncomplete = currentRead?.activitiesComplete == false || targetInfo.activities.isBlank(),
+        otherDetailsIncomplete = targetInfo.hasMissingDetails()
       )
     } else {
       return snapshotPairDiff(
@@ -66,111 +66,61 @@ class CompareSnapshotItemsUseCase {
         tracked = newInfo.packageName in trackPackageNames,
         activitiesComplete = currentRead?.activitiesComplete != false
       ).apply {
-        val diffIndicator = compareDiffIndicator(this, currentRead?.fields)
-        added = diffIndicator.added
-        removed = diffIndicator.removed
-        changed = diffIndicator.changed
-        moved = diffIndicator.moved
+        countChanges(currentRead?.fields)
       }
     }
   }
 
-  private fun compareDiffIndicator(item: SnapshotDiffItem, fields: SnapshotFields?): DiffIndicator {
-    val native = compareNamedItems(item.nativeLibsDiff, fields?.libraries) { old, new -> old.size != new.size }
-    val services = compareComponentsDiff(item.servicesDiff, fields?.services)
-    val activities = compareComponentsDiff(item.activitiesDiff, fields?.activities)
-    val receivers = compareComponentsDiff(item.receiversDiff, fields?.receivers)
-    val providers = compareComponentsDiff(item.providersDiff, fields?.providers)
-    val permissions = comparePermissionsDiff(item.permissionsDiff, fields?.permissions)
-    val metadata = compareNamedItems(item.metadataDiff, fields?.metadata) { old, new -> old.source != new.source }
-    val dex = compareDexDiff(item.dexInfoDiff, fields?.stats?.entries)
-    val resources = compareResourceDiff(item.resourceInfoDiff, fields?.stats?.resourceEntries)
-
-    return DiffIndicator().apply {
-      added =
-        native.added + services.added + activities.added + receivers.added + providers.added + permissions.added + metadata.added + dex.added + resources.added
-      removed =
-        native.removed + services.removed + activities.removed + receivers.removed + providers.removed + permissions.removed + metadata.removed + dex.removed + resources.removed
-      changed =
-        native.changed + metadata.changed + dex.changed + resources.changed
-      moved =
-        services.moved + activities.moved + receivers.moved + providers.moved
-    }
-  }
-
-  private fun compareDexDiff(
-    diffNode: SnapshotDiffItem.DiffNode<String>,
-    scanned: List<DexEntryInfo>?
-  ): DiffIndicator {
-    val newJson = diffNode.new ?: return DiffIndicator()
-    if (diffNode.old == newJson) return DiffIndicator()
-    val oldByName = SnapshotJsonLists.dex.read(diffNode.old).orEmpty().associateBy(DexEntryInfo::name)
-    val newByName = SnapshotJsonLists.dex.readCurrent(newJson, scanned).orEmpty().associateBy(DexEntryInfo::name)
-    return DiffIndicator().apply {
-      visitKeyedSnapshotDiff(oldByName, newByName) { status, _, _ -> record(status) }
-    }
-  }
-
-  private fun compareResourceDiff(
-    diffNode: SnapshotDiffItem.DiffNode<String>,
-    scanned: List<ResourceEntryInfo>?
-  ): DiffIndicator {
-    val newJson = diffNode.new ?: return DiffIndicator()
-    if (diffNode.old == newJson) return DiffIndicator()
-    val oldByName = SnapshotJsonLists.resources.read(diffNode.old).orEmpty().associateBy(ResourceEntryInfo::name)
-    val newByName = SnapshotJsonLists.resources.readCurrent(newJson, scanned).orEmpty().associateBy(ResourceEntryInfo::name)
-    return DiffIndicator().apply {
-      visitKeyedSnapshotDiff(oldByName, newByName) { status, _, _ -> record(status) }
-    }
-  }
-
-  private fun compareComponentsDiff(diffNode: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?): DiffIndicator {
-    // A live query failure is unknown, not evidence that every old component disappeared.
-    if (diffNode.new == null) return DiffIndicator()
-
-    if (diffNode.old == diffNode.new) return DiffIndicator()
-    val oldSet = SnapshotJsonLists.names.read(diffNode.old).orEmpty().toSet()
-    val newSet = SnapshotJsonLists.names.readCurrent(diffNode.new, scanned).orEmpty().toSet()
-
-    return DiffIndicator().apply {
-      visitComponentSnapshotDiff(oldSet, newSet) { status, _, _ -> record(status) }
-    }
-  }
-
-  private fun comparePermissionsDiff(node: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?): DiffIndicator {
-    val newList = SnapshotJsonLists.names.readCurrent(node.new, scanned) ?: return DiffIndicator(removed = Int.MAX_VALUE)
-    if (node.old == node.new) return DiffIndicator()
-    val old = SnapshotJsonLists.names.read(node.old).orEmpty().toSet()
-    return DiffIndicator().apply {
-      visitSetSnapshotDiff(old, newList.toSet()) { status, _, _ -> record(status) }
-    }
-  }
-
-  private fun compareNamedItems(
-    node: SnapshotDiffItem.DiffNode<String>,
-    scanned: List<LibStringItem>?,
-    changed: (LibStringItem, LibStringItem) -> Boolean
-  ): DiffIndicator {
-    val current = SnapshotJsonLists.items.readCurrent(node.new, scanned) ?: return DiffIndicator(removed = Int.MAX_VALUE)
-    val previous = if (node.old == node.new) current else SnapshotJsonLists.items.read(node.old).orEmpty()
-    return DiffIndicator().apply {
-      visitNamedSnapshotDiff(previous, current, changed) { status, _, _ -> record(status) }
-    }
-  }
-
-  private data class DiffIndicator(
-    var added: Int = 0,
-    var removed: Int = 0,
-    var changed: Int = 0,
-    var moved: Int = 0
-  ) {
-    fun record(status: Int) {
-      when (status) {
-        ADDED -> added++
-        REMOVED -> removed++
-        CHANGED -> changed++
-        MOVED -> moved++
+  private fun SnapshotDiffItem.countChanges(fields: SnapshotFields?) {
+    fun <T : Any> compare(
+      node: SnapshotDiffItem.DiffNode<String>,
+      codec: SnapshotJsonLists.ListCodec<T>,
+      scanned: List<T>?,
+      visit: (List<T>, List<T>) -> Unit
+    ) {
+      // Legacy snapshots without stats and unavailable live activities have no second value.
+      if (node.new == null) return
+      val pair = codec.readPair(node, scanned)
+      if (pair == null) {
+        if (node === activitiesDiff) activitiesIncomplete = true else otherDetailsIncomplete = true
+        return
       }
+      visit(pair.first, pair.second)
+    }
+
+    fun components(node: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?) {
+      compare(node, SnapshotJsonLists.names, scanned) { old, new ->
+        if (old !== new) visitComponentSnapshotDiff(old.toSet(), new.toSet()) { status, _, _ -> record(status) }
+      }
+    }
+
+    compare(nativeLibsDiff, SnapshotJsonLists.items, fields?.libraries) { old, new ->
+      visitNamedSnapshotDiff(old, new, { a, b -> a.size != b.size }) { status, _, _ -> record(status) }
+    }
+    components(servicesDiff, fields?.services)
+    components(activitiesDiff, fields?.activities)
+    components(receiversDiff, fields?.receivers)
+    components(providersDiff, fields?.providers)
+    compare(permissionsDiff, SnapshotJsonLists.names, fields?.permissions) { old, new ->
+      if (old !== new) visitSetSnapshotDiff(old.toSet(), new.toSet()) { status, _, _ -> record(status) }
+    }
+    compare(metadataDiff, SnapshotJsonLists.items, fields?.metadata) { old, new ->
+      visitNamedSnapshotDiff(old, new, { a, b -> a.source != b.source }) { status, _, _ -> record(status) }
+    }
+    compare(dexInfoDiff, SnapshotJsonLists.dex, fields?.stats?.entries) { old, new ->
+      if (old !== new) visitKeyedSnapshotDiff(old.associateBy(DexEntryInfo::name), new.associateBy(DexEntryInfo::name)) { status, _, _ -> record(status) }
+    }
+    compare(resourceInfoDiff, SnapshotJsonLists.resources, fields?.stats?.resourceEntries) { old, new ->
+      if (old !== new) visitKeyedSnapshotDiff(old.associateBy(ResourceEntryInfo::name), new.associateBy(ResourceEntryInfo::name)) { status, _, _ -> record(status) }
+    }
+  }
+
+  private fun SnapshotDiffItem.record(status: Int) {
+    when (status) {
+      ADDED -> added++
+      REMOVED -> removed++
+      CHANGED -> changed++
+      MOVED -> moved++
     }
   }
 }

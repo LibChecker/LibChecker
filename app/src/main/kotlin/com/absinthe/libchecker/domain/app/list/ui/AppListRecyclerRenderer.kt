@@ -96,7 +96,8 @@ internal class AppListRecyclerRenderer(
       val previous = applied
       if (previous != null && previous.generation == next.generation) {
         val changed = withContext(Dispatchers.Default) {
-          previous.rows.changedRows(next.items, previous.preparedCount until next.preparedCount, next.rows.itemViewStates)
+          // The first frame may have been prepared around a restored position, not a prefix.
+          previous.rows.changedRows(next.items, next.items.indices, next.rows)
         }
         adapter.bind(next.rows)
         changed.forEach { adapter.notifyItemChanged(it) }
@@ -176,8 +177,11 @@ internal class AppListRecyclerRenderer(
     return appListLight(added, list.canScrollVertically(-1), removed, visibleRange())
   }
 
-  private fun visibleRange(): IntRange {
-    val bottom = visibleBottom()
+  // onPause can run after the pager has detached this list. A preparation hint
+  // needs only local bounds, not the host's IME/toolbar coordinate transform.
+  fun firstVisiblePosition(): Int? = visibleRange(list.height).firstOrNull()
+
+  private fun visibleRange(bottom: Int = visibleBottom()): IntRange {
     val visible = list.children
       .filter { it.bottom > list.paddingTop && it.top < bottom }
       .map { list.getChildAdapterPosition(it) }

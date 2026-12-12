@@ -465,11 +465,32 @@ class AppFunctionQueriesTest {
     liveRows = mapOf(row.packageName to SnapshotRead(row, activitiesComplete = false))
     val uncertain = service.compareSnapshot(1L, packageName = row.packageName).changes.single()
     assertTrue(uncertain.activitiesIncomplete)
+    assertTrue(uncertain.comparisonIncomplete)
     assertEquals(0, uncertain.added + uncertain.removed + uncertain.changed + uncertain.moved)
     assertEquals(0, uncertain.detailCount)
     assertTrue(uncertain.details.isEmpty())
     liveRows = mapOf(row.packageName to SnapshotRead(row))
     assertEquals(0, service.compareSnapshot(1L, packageName = row.packageName).total)
+  }
+
+  @Test
+  fun unreadableHistoricalFieldsAreExcludedFromCountsAndExactDetails() = runBlocking {
+    val dao = database.lcDao()
+    val name = snapshot(1).packageName
+    dao.update(requireNotNull(dao.getSnapshot(1, name)).copy(permissions = "", nativeLibs = "null"))
+    dao.update(requireNotNull(dao.getSnapshot(2, name)).copy(versionCode = 2, permissions = "[\"camera\"]", services = "[\"known.Service\"]"))
+    val forward = service.compareSnapshot(1, 2, packageName = name).changes.single()
+    dao.insert(TimeStampItem(3, null, null))
+    dao.insert(snapshot(3).copy(permissions = "", nativeLibs = "null"))
+    val backward = service.compareSnapshot(2, 3, packageName = name).changes.single()
+    assertEquals(1, forward.added)
+    assertEquals(1, backward.removed)
+    for (entry in listOf(forward, backward)) {
+      assertTrue(entry.comparisonIncomplete && !entry.activitiesIncomplete)
+      assertEquals(1, entry.added + entry.removed + entry.changed + entry.moved)
+      assertEquals(1, entry.detailCount)
+      assertEquals("known.Service", entry.details.single().name)
+    }
   }
 
   @Test

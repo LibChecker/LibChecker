@@ -51,10 +51,11 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
       highlightDiffColor = request.highlightDiffColor,
       emphasizeDiffs = request.emphasizeDiffs
     )
-    val versionInfo = if (item.activitiesIncomplete) {
+    val warning = item.incompleteMessage
+    val versionInfo = if (warning != null) {
       buildSpannedString {
         if (version.isNotBlank()) appendLine(version)
-        append(context.getString(R.string.snapshot_activities_incomplete))
+        append(context.getString(warning))
       }
     } else {
       version
@@ -294,6 +295,14 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
     val highlightText: String
   )
 }
+
+@get:StringRes
+internal val SnapshotDiffItem.incompleteMessage: Int?
+  get() = when {
+    otherDetailsIncomplete -> R.string.snapshot_details_incomplete
+    activitiesIncomplete -> R.string.snapshot_activities_incomplete
+    else -> null
+  }
 
 private val SnapshotDiffItem.packageStateLabel: SnapshotItemPackageStateLabel?
   get() = when {

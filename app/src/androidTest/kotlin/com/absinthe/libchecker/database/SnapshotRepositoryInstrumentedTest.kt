@@ -25,6 +25,7 @@ import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
@@ -698,14 +699,24 @@ class SnapshotRepositoryInstrumentedTest {
     var reads = 0
     val dao = Proxy.newProxyInstance(LCDao::class.java.classLoader, arrayOf(LCDao::class.java)) { _, method, args ->
       when (method.name) {
-        "getSnapshots", "getSnapshot", "firstArchivePage" -> {
+        "getSnapshots", "getSnapshot", "getSnapshotsByIds", "firstArchivePage" -> {
           reads++
           throw SQLiteBlobTooBigException()
         }
 
-        "getSnapshotSummaries" -> listOf(summary)
+        "getComparisonKeys" -> listOf(SnapshotComparisonKey(1, summary.packageName, 1, 1, false, 123))
 
-        "getSnapshotSummary" -> if (args!![1] == summary.packageName) summary else null
+        "getSnapshotId" -> if (args!![1] == summary.packageName) 1L else null
+
+        "getSnapshotHeader" -> summary.copy(dexInfo = "", resourceInfo = "")
+
+        "getSnapshotTextChunk" -> when (args!![1]) {
+          "label" -> summary.label
+          "versionName" -> summary.versionName
+          "dexInfo" -> summary.dexInfo
+          "resourceInfo" -> summary.resourceInfo
+          else -> throw SQLiteBlobTooBigException()
+        }
 
         else -> error("Unexpected DAO call: ${method.name}")
       }

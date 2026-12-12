@@ -178,13 +178,19 @@ class SnapshotDetailNavigationInstrumentedTest {
       changed = 0
     )
     val mixed = partial.copy(servicesDiff = SnapshotDiffItem.DiffNode("[]", """["sdk.KnownService"]"""), added = 1)
-    val warning = context.getString(R.string.snapshot_activities_incomplete)
+    val unavailable = mixed.copy(
+      activitiesIncomplete = false,
+      otherDetailsIncomplete = true,
+      permissionsDiff = SnapshotDiffItem.DiffNode("", """["unknown.permission"]""")
+    )
+    val cases = mapOf("partial" to partial, "mixed" to mixed, "unavailable" to unavailable)
     val unchanged = context.getString(R.string.snapshot_empty_list_title)
     try {
       koin.declare<SnapshotDetailPayloadRepository>(object : SnapshotDetailPayloadRepository by original {
-        override suspend fun load(id: String) = if (id == "partial") partial else mixed
+        override suspend fun load(id: String) = cases.getValue(id)
       })
-      for (id in listOf("partial", "mixed")) {
+      for (id in cases.keys) {
+        val warning = context.getString(if (id == "unavailable") R.string.snapshot_details_incomplete else R.string.snapshot_activities_incomplete)
         ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, id)).use { scenario ->
           withTimeout(10_000) {
             var ready = false
@@ -194,7 +200,8 @@ class SnapshotDetailNavigationInstrumentedTest {
                 if (warning in labels) {
                   assertFalse(unchanged in labels)
                   assertFalse(labels.any { "old.Activity" in it })
-                  ready = if (id == "mixed") labels.any { "KnownService" in it } else true
+                  assertFalse(labels.any { "unknown.permission" in it })
+                  ready = id == "partial" || labels.any { "KnownService" in it }
                 }
               }
               if (!ready) delay(20)

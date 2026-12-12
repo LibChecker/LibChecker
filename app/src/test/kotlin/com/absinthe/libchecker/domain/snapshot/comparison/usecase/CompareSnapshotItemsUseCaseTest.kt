@@ -17,6 +17,47 @@ class CompareSnapshotItemsUseCaseTest {
   private val compare = CompareSnapshotItemsUseCase()
 
   @Test
+  fun missingOrInvalidFieldsOnEitherSideAreNotChangesButEmptyArraysAre() {
+    val known = snapshotItem().copy(permissions = "[\"camera\"]", services = "[\"example.Service\"]")
+    val unknown = known.copy(permissions = "", services = "not-json", metadata = "", nativeLibs = "")
+    for (diff in listOf(compare(known, unknown, emptySet())!!, compare(unknown, known, emptySet())!!)) {
+      assertEquals(0, diff.removed)
+      assertEquals(0, diff.added)
+      assertTrue(diff.comparisonIncomplete)
+      assertFalse(diff.isNothingChanged())
+    }
+    assertEquals(2, compare(known, snapshotItem(), emptySet())!!.removed)
+    assertEquals(2, compare(snapshotItem(), known, emptySet())!!.added)
+  }
+
+  @Test
+  fun malformedFieldsNeverMaskKnownChangesOrTurnAnUnknownPairIntoNoChanges() {
+    val incomplete = snapshotItem().copy(
+      activities = "[null]",
+      services = "null",
+      nativeLibs = "[{}",
+      dexInfo = "{",
+      resourceInfo = ""
+    )
+    val known = snapshotItem().copy(
+      activities = "[\"example.Activity\"]",
+      services = "[\"example.Service\"]",
+      receivers = "[\"example.Receiver\"]",
+      nativeLibs = listOf(LibStringItem("lib.so", 1)).toJson().orEmpty(),
+      dexInfo = listOf(DexEntryInfo("classes.dex", 10, 1, 10)).toJson().orEmpty(),
+      resourceInfo = listOf(ResourceEntryInfo("resources.arsc", 10, 1)).toJson().orEmpty()
+    )
+    val partial = compare(incomplete, known, emptySet())!!
+    assertTrue(partial.activitiesIncomplete && partial.otherDetailsIncomplete)
+    assertEquals(1, partial.added)
+    assertEquals(0, partial.removed)
+    val invalid = snapshotItem().copy(services = "[null]")
+    assertFalse(compare(invalid, invalid, emptySet())!!.isNothingChanged())
+    assertTrue(compare(null, incomplete, emptySet())!!.comparisonIncomplete)
+    assertTrue(compare(incomplete, null, emptySet())!!.comparisonIncomplete)
+  }
+
+  @Test
   fun dexOnlyChangeIsReported() {
     val oldItem = snapshotItem(
       dexInfo = listOf(DexEntryInfo("base/classes.dex", 10, 1, 10)).toJson().orEmpty()

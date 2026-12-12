@@ -306,6 +306,7 @@
   <string name="toast_copied_to_clipboard">已复制到剪贴板</string>
   <string name="snapshot_history_update_failed">快照更新失败</string>
   <string name="snapshot_activities_incomplete">无法读取 Activity，对比结果不完整。</string>
+  <string name="snapshot_details_incomplete">部分快照详情无法读取，对比结果不完整。</string>
   <string name="snapshot_stats_limit">超出分析上限，未保存快照</string>
   <string name="snapshot_stats_unreadable">部分应用统计读取不完整，未保存快照</string>
   <string name="snapshot_retry_keep">历史快照未改动。请选择保留上一张快照后重试。</string>

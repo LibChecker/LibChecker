@@ -9,7 +9,7 @@ import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
-import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
+import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
@@ -44,6 +44,14 @@ internal class AppListViewModel(
   }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 0)
 
   val searchQuery = savedState.getStateFlow("query", "")
+
+  // A preparation hint only. RecyclerView still owns scroll restoration.
+  var firstVisiblePosition: Int
+    get() = savedState["firstVisiblePosition"] ?: 0
+    set(value) {
+      savedState["firstVisiblePosition"] = value
+    }
+
   var permissionCheckPending: Boolean
     get() = savedState["permissionPending"] ?: false
     set(value) {
@@ -56,28 +64,29 @@ internal class AppListViewModel(
   private var updateJob: Job? = null
   private var renderedSnapshot: AppListSnapshots.Snapshot? = null
   private var previousRows = AppListRenderState()
-  private var pendingPackages: GetAppListPackageStatesUseCase.PackageStateSnapshot? = null
+  private var pendingContent: GetAppListContentUseCase.Result.Content? = null
 
   fun showInitialization(progress: Int) {
     if (state.value !is AppListUiState.Initializing) {
       updateJob?.cancel()
-      pendingPackages = null
+      pendingContent = null
     }
     state.value = AppListUiState.Initializing(progress)
   }
 
   fun update(snapshot: AppListSnapshots.Snapshot, debounceSearch: Boolean = false) {
     updateJob?.cancel()
-    pendingPackages = null
+    pendingContent = null
     val current = state.value as? AppListUiState.Content
     val rendered = renderedSnapshot
     state.value = AppListUiState.Loading
     val id = ++generation
     val query = searchQuery.value
+    val position = firstVisiblePosition
     val previous = previousRows
     updateJob = viewModelScope.launch {
       if (debounceSearch) delay(250)
-      val (next, packages) = withContext(Dispatchers.IO) {
+      val (next, deferred) = withContext(Dispatchers.IO) {
         // Only the last display delta is retained. A missed change, partially prepared
         // list or changed filter must use the regular first-frame/deferred path.
         if (current != null && rendered != null && current.preparedCount == current.items.size &&
@@ -100,28 +109,38 @@ internal class AppListViewModel(
         }
         when (
           val content = getAppListContentUseCase(
-            GetAppListContentUseCase.Request(snapshot.items, query, android.os.Process.is64Bit())
+            GetAppListContentUseCase.Request(snapshot.items, query, android.os.Process.is64Bit(), firstVisiblePosition = position)
           )
         ) {
           GetAppListContentUseCase.Result.OnlySelf -> AppListUiState.PermissionRequired to null
 
           is GetAppListContentUseCase.Result.Content -> {
             val count = content.renderState.itemViewStates.size
-            val pending = content.items.asSequence().drop(count).map { it.packageName }
+            // Reuse visible metadata only for the same package in this snapshot. Replaced
+            // packages can have identical Room fields, and must lose their old icon too.
+            val pending = content.remainingItems.asSequence().filter { item ->
+              val name = item.packageName
+              val old = previous.iconFor(name)?.packageInfo ?: return@filter false
+              name !in snapshot.replacements && old.sameInstalledVersion(item) && content.packageStateSnapshot.packageInfo(name) === old
+            }
+            val sameItems = rendered?.items === snapshot.items
+            val oldItems = if (sameItems) null else rendered?.items?.associateBy { it.packageName }
             AppListUiState.Content(
               generation = id,
               revision = snapshot.revision,
               items = content.items,
               backingPackageNames = content.backingPackageNames,
-              rows = content.renderState.retainPendingRows(previous, pending),
+              rows = content.renderState.retainPendingRows(previous, pending) { item ->
+                sameItems || oldItems?.get(item.packageName) == item
+              },
               preparedCount = count,
               replacements = snapshot.replacements
-            ) to content.packageStateSnapshot.takeIf { count < content.items.size }
+            ) to content.takeIf { it.remainingItems.isNotEmpty() }
           }
         }
       }
       renderedSnapshot = snapshot
-      pendingPackages = packages
+      pendingContent = deferred
       previousRows = (next as? AppListUiState.Content)?.rows ?: AppListRenderState()
       state.value = next
     }
@@ -130,14 +149,18 @@ internal class AppListViewModel(
   // Wait for the first layout before competing with it for CPU. Never retain the package map in UI state.
   fun onRowsDisplayed(content: AppListUiState.Content) {
     if (state.value !== content) return
-    val packages = pendingPackages ?: return
-    pendingPackages = null
+    val deferred = pendingContent ?: return
+    pendingContent = null
     updateJob = viewModelScope.launch {
       val rows = withContext(Dispatchers.IO) {
-        val remaining = content.items.subList(content.preparedCount, content.items.size)
         val updates = traceSuspendSection(TRACE_APP_LIST_REMAINING_ITEM_VIEW_STATES) {
           buildAppListItemViewStatesUseCase(
-            BuildAppListItemViewStatesUseCase.Request(remaining, content.rows.fallbackDisplayOptions, packages)
+            BuildAppListItemViewStatesUseCase.Request(
+              deferred.remainingItems,
+              content.rows.fallbackDisplayOptions,
+              deferred.packageStateSnapshot,
+              content.rows.pendingIcons
+            )
           )
         }
         content.rows.mergeItemViewStates(updates)

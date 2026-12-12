@@ -209,6 +209,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
   }
 
   override fun onPause() {
+    renderer?.firstVisiblePosition()?.let { appListViewModel.firstVisiblePosition = it }
     renderer?.hideLight()
     super.onPause()
     (activity?.supportFragmentManager?.findFragmentByTag(advancedMenuTag) as? AdvancedMenuBSDFragment)?.dismiss()
@@ -365,7 +366,11 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
     renderer?.invalidate(returnTop = shouldReturnTopAfterUpdate)
     if (appSync.initializing) return
     val latest = appSync.latestSnapshot ?: return
-    if (latest.items.isNotEmpty()) appListViewModel.update(latest, debounceSearch = highlightRefresh)
+    if (latest.items.isNotEmpty()) {
+      val position = if (shouldReturnTopAfterUpdate) 0 else renderer?.firstVisiblePosition()
+      if (position != null) appListViewModel.firstVisiblePosition = position
+      appListViewModel.update(latest, debounceSearch = highlightRefresh)
+    }
   }
 
   private fun flip(page: Int) = viewLifecycleOwnerLiveData.value?.lifecycleScope?.launch(Dispatchers.Main) {

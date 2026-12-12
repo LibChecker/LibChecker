@@ -147,13 +147,13 @@ class CompareSnapshotWithInstalledAppsUseCase(
       null
     }
     if (key != null && stored?.inputKey == key) {
-      stored.diffContent.fromJson<SnapshotDiffItem>()?.takeIf { it.packageName == installed.packageName }?.let { return PackageResult(it) }
+      stored.diffContent.fromJson<SnapshotDiffItem>()?.takeIf { it.packageName == installed.packageName && !it.comparisonIncomplete }?.let { return PackageResult(it) }
     }
 
     val read = snapshotItemFactory.create(packageManager, installed)
     val current = read.item
     val diff = compareSnapshotItems.compareInstalled(previous, read, plan.tracked) ?: return null
-    val cacheWrite = if (plan.populateCache && key != null && read.complete && revision == installed.snapshotArtifactRevision()) {
+    val cacheWrite = if (plan.populateCache && key != null && read.complete && !diff.comparisonIncomplete && revision == installed.snapshotArtifactRevision()) {
       JsonUtil.toJson(diff)?.let { json -> SnapshotDiffStoringItem(installed.packageName, installed.lastUpdateTime, current.isArchived, json, key) }
     } else {
       null

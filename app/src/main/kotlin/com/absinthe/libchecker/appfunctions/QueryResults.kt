@@ -116,7 +116,9 @@ data class AppChange(
   /** Total details before the 100-item response limit. */
   val detailCount: Int,
   /** True when activities were unavailable and are excluded from counts and details. */
-  val activitiesIncomplete: Boolean = false
+  val activitiesIncomplete: Boolean = false,
+  /** True if any comparison data is unavailable. Counts and details exclude unreadable lists. */
+  val comparisonIncomplete: Boolean = false
 )
 
 /** A page of snapshot differences. */
