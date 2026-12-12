@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.chart.repository
 
-import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAttributeQuery
 
@@ -24,26 +24,13 @@ interface StatisticEvidenceRepository {
     return matchesAll(packageName, queries).also { checkCancellation() }
   }
 
+  /** A detail source already includes declared permissions. Never resolve an archive by package name. */
   fun matchesAll(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     queries: Set<StatisticArtifactQuery>,
-    onProgress: (Int) -> Unit,
-    checkCancellation: () -> Unit
-  ): Map<StatisticArtifactQuery, Boolean> {
-    checkCancellation()
-    return matchesAll(packageInfo, queries, onProgress).also { checkCancellation() }
-  }
-
-  fun matchesAll(
-    packageInfo: PackageInfo,
-    queries: Set<StatisticArtifactQuery>,
-    onProgress: (Int) -> Unit = {}
-  ): Map<StatisticArtifactQuery, Boolean> {
-    onProgress(0)
-    return matchesAll(packageInfo.packageName, queries).also {
-      onProgress(100)
-    }
-  }
+    onProgress: (Int) -> Unit = {},
+    checkCancellation: () -> Unit = {}
+  ): Map<StatisticArtifactQuery, Boolean>
 }
 
 sealed interface StatisticArtifactQuery {

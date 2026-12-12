@@ -5,7 +5,13 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.InstrumentationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
+import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
+import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.utils.JsonUtil
 import com.android.tools.smali.dexlib2.Opcodes
@@ -74,6 +80,53 @@ class ExportBuildFeaturesTest {
       ),
       fields(features)
     )
+  }
+
+  @Test
+  fun blankAgpEntriesFallThroughAndRefreshOlderFeatureMasks() = runBlocking {
+    val apk = archive(
+      "META-INF/com/android/build/gradle/app-metadata.properties" to "androidGradlePluginVersion= ".toByteArray(),
+      "META-INF/androidx.databinding_viewbinding.version" to byteArrayOf(),
+      "META-INF/androidx.databinding_library.version" to "8.7.0".toByteArray()
+    )
+    val issues = ExportIssues()
+    val info = packageInfo(apk)
+    val export = readExportBuildFeatures(info, issues) { null }
+    val scan = info.scanFeatures()
+    assertEquals("8.7.0", export.agpVersion)
+    assertFalse("AGP version" in issues.missing)
+    assertTrue(scan.complete)
+    assertTrue(scan.storedFlags and Features.AGP != 0)
+    assertTrue(scan.storedFlags and CURRENT_FEATURE_SCAN != 0)
+    assertEquals(0, scan.storedFlags and ((1 shl 29) or (1 shl 30)))
+  }
+
+  @Test
+  fun unreadableAgpMetadataKeepsLowerPriorityEvidenceAndRemainsRetryable() = runBlocking {
+    val apk = archive(
+      "META-INF/com/android/build/gradle/app-metadata.properties" to "androidGradlePluginVersion=\\uZZZZ".toByteArray(),
+      "META-INF/MANIFEST.MF" to "Created-By: Android Gradle 4.2.2\n".toByteArray()
+    )
+    val issues = ExportIssues()
+    val info = packageInfo(apk)
+    val export = readExportBuildFeatures(info, issues) { null }
+    val scan = info.scanFeatures()
+    assertEquals("4.2.2", export.agpVersion)
+    assertTrue("AGP version" in issues.missing)
+    assertTrue(scan.needsRetry)
+    assertEquals(0, scan.storedFlags and CURRENT_FEATURE_SCAN)
+    assertTrue(scan.flags and Features.AGP != 0)
+
+    ZipFileCompat(apk).use { zip ->
+      val agp = zip.readAgpVersion()
+      val borrowed = object : IZipFile by zip {
+        override fun getEntry(name: String): ZipEntry? {
+          if (name.endsWith("app-metadata.properties") || name.endsWith("MANIFEST.MF")) throw AssertionError("AGP metadata read twice")
+          return zip.getEntry(name)
+        }
+      }
+      assertEquals(scan, info.collectFeatures(borrowed, KotlinComposeUsage(), false, {}, agp))
+    }
   }
 
   @Test
@@ -148,6 +201,7 @@ class ExportBuildFeaturesTest {
     val flags = packageInfo(apk).scanFeatures().flags
     assertEquals(export.kotlinDetected, flags and Features.KOTLIN_USED != 0)
     assertEquals(export.composeDetected, flags and Features.JETPACK_COMPOSE != 0)
+    assertEquals(export.agpVersion != null, flags and Features.AGP != 0)
   }
 
   private fun fields(features: BuildFeaturesExport) = JsonUtil.moshi.adapter(BuildFeaturesExport::class.java).toJsonValue(features) as Map<*, *>

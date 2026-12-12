@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.presentation
 
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.header.ArchiveHeaderIdentity
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
@@ -19,6 +20,12 @@ class DetailPackageState internal constructor(
     internal set
 
   fun hasPackageInfo() = ::packageInfo.isInitialized
+
+  fun analysisSource(): AnalysisSource = when {
+    isApkPreview -> AnalysisSource.Preview(packageInfo)
+    isApk -> AnalysisSource.Archive(packageInfo)
+    else -> AnalysisSource.Installed(packageInfo)
+  }
 
   fun packageName(): String = apkPreviewInfo?.packageName ?: packageInfo.packageName
 }

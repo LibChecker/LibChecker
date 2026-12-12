@@ -44,13 +44,15 @@ internal suspend fun readExportBuildFeatures(
       if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
       if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
       val kotlin = versions.kotlin
+      val agp = zip.readAgpVersion(checkCancelled)
+      if (!agp.complete) issues.missing.add("AGP version")
       BuildFeaturesExport(
         kotlinDetected = usage.kotlinDetected,
         kotlinVersion = kotlin.kotlinVersion.takeIf { usage.kotlinDetected },
         gradleVersion = kotlin.gradleVersion,
         composeDetected = usage.composeDetected,
         composeVersion = versions.compose,
-        agpVersion = issues.read("AGP version") { zip.readAgpVersion() },
+        agpVersion = agp.version,
         appMetadataVersion = null
       )
     }

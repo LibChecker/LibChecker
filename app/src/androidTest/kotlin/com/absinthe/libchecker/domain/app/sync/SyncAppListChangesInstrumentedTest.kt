@@ -10,7 +10,10 @@ import androidx.room3.useWriterConnection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
+import com.absinthe.libchecker.data.app.LocalAppDataSource
 import com.absinthe.libchecker.data.app.LocalAppListRepository
+import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
+import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.FeatureScanStatus
 import com.absinthe.libchecker.database.entity.FeatureUpdate
@@ -20,6 +23,7 @@ import com.absinthe.libchecker.domain.app.list.usecase.InitializeAppListUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.InitializePendingAppFeaturesUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Request
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Result
 import com.absinthe.libchecker.utils.PackageUtils
@@ -161,6 +165,36 @@ class SyncAppListChangesInstrumentedTest {
   }
 
   @Test
+  fun coldRefreshChecksRoomNamesBeforeDeletingRowsButAcceptsConfirmedVisibilityChanges() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val host = checkNotNull(info.applicationInfo)
+    val other = ApplicationInfo(host).apply { packageName = "other.1" }
+    var visible = listOf(host, other)
+    val source = LocalAppDataSource(hostPackage = context.packageName, readInstalledApplications = { visible }) { listOf(info) }
+    val installed = LocalInstalledAppRepository(source, LocalPackageChangeObserver(context, source))
+    val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
+    try {
+      val rows = LocalAppListRepository(database.lcDao())
+      val factory = AndroidAppListItemFactory(context)
+      val original = factory.create(info, true)
+      val previous = listOf(original) + (1..40).map { original.copy(packageName = "other.$it") }
+      rows.replaceItems(previous)
+      val sync = SyncAppListChangesUseCase(installed, rows, factory)
+      assertThrows(PackageListLoadException::class.java) {
+        runBlocking { sync(Request.RefreshAll) }
+      }
+      assertEquals(previous.toSet(), rows.getItems().toSet())
+
+      visible = listOf(host)
+      assertEquals(Result.Changed(), sync(Request.RefreshAll))
+      assertEquals(listOf(original), rows.getItems())
+    } finally {
+      database.close()
+    }
+  }
+
+  @Test
   fun cancelledReloadKeepsThePreviousListAndCompletedReloadPublishesAllValidRows() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
@@ -237,7 +271,7 @@ class SyncAppListChangesInstrumentedTest {
     val type = InstalledAppRepository::class.java
     return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
       when (method.name) {
-        "getApplicationMap" -> installed
+        "getApplicationMap", "refreshApplicationMap" -> installed
         "getApplicationList" -> installed.values.toList()
         "getPackageInfo" -> installed[args[0] as String]
         else -> error(method.name)

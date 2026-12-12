@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.statistics
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticComparisonOperator
@@ -65,12 +66,13 @@ class AnalyzeAppStatisticRulesUseCaseTest {
       }
 
       override fun matchesAll(
-        packageInfo: PackageInfo,
+        source: AnalysisSource,
         queries: Set<StatisticArtifactQuery>,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        checkCancellation: () -> Unit
       ): Map<StatisticArtifactQuery, Boolean> {
         evidenceBatchCount++
-        analyzedPackageName = packageInfo.packageName
+        analyzedPackageName = source.info.packageName
         onProgress(50)
         onProgress(100)
         return queries.associateWith { query ->
@@ -84,7 +86,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
   fun `analyzes selected official rules in chart order with one evidence batch`() = runBlocking {
     val progress = mutableListOf<Int>()
 
-    val result = useCase(packageInfo(), progress::add)
+    val result = useCase(AnalysisSource.Archive(packageInfo()), progress::add)
 
     assertEquals(listOf("official.flutter", "official.itgsa"), result.map { it.definition.id })
     assertTrue(result[0].matched)
@@ -104,7 +106,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     evidenceBatchCount = 0
     val progress = mutableListOf<Int>()
 
-    val result = useCase(packageInfo(), progress::add)
+    val result = useCase(AnalysisSource.Archive(packageInfo()), progress::add)
 
     assertTrue(result.isEmpty())
     assertEquals(0, evidenceBatchCount)
@@ -127,7 +129,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
       )
     )
 
-    val result = useCase(packageInfo())
+    val result = useCase(AnalysisSource.Archive(packageInfo()))
 
     assertFalse(result.single().matched)
   }
@@ -149,7 +151,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
       facetsDefinition()
     )
 
-    val result = useCase(packageInfo())
+    val result = useCase(AnalysisSource.Archive(packageInfo()))
 
     assertEquals(
       listOf(
@@ -169,6 +171,12 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     selectedStatistics = listOf(predicateDefinition("builtin.local", StatisticSource.BUILTIN))
 
     assertFalse(useCase.hasSelectedRules())
+  }
+
+  @Test
+  fun `metadata previews cannot match negative conditions or query installed evidence`() = runBlocking {
+    assertTrue(useCase(AnalysisSource.Preview(packageInfo())).isEmpty())
+    assertEquals(0, evidenceBatchCount)
   }
 
   private fun packageInfo() = PackageInfo().apply {

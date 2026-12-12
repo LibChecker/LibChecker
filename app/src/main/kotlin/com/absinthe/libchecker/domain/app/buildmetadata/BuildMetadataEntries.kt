@@ -1,11 +1,10 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
-import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import java.io.InputStreamReader
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.util.Properties
-import java.util.concurrent.CancellationException
 
 internal val COMPOSE_VERSION_ENTRIES = arrayOf(
   "META-INF/androidx.compose.runtime_runtime.version",
@@ -15,15 +14,13 @@ internal val COMPOSE_VERSION_ENTRIES = arrayOf(
   "META-INF/androidx.compose.animation_animation.version"
 )
 
-internal val DATA_BINDING_VERSION_ENTRIES = arrayOf(
+private val DATA_BINDING_VERSION_ENTRIES = arrayOf(
   "META-INF/androidx.databinding_viewbinding.version",
   "META-INF/androidx.databinding_databindingKtx.version",
   "META-INF/androidx.databinding_library.version"
 )
 
 internal data class ComponentVersion(val value: String, val entryName: String)
-
-internal fun IZipFile.readFirstPresentLine(entries: Array<String>): String? = readComponentVersion(entries)?.value
 
 internal fun IZipFile.readComponentVersion(
   entries: Array<String>,
@@ -55,24 +52,45 @@ internal fun IZipFile.readComponentVersion(
   return null
 }
 
-internal fun ZipFileCompat.readAgpVersion(): String? {
-  getEntry("META-INF/com/android/build/gradle/app-metadata.properties")?.let { entry ->
-    runCatching {
-      val properties = Properties()
-      getInputStream(entry).use { properties.load(it) }
-      properties.getProperty("androidGradlePluginVersion")?.takeIf { it.isNotBlank() }
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
+private const val AGP_CREATED_BY = "Created-By: Android Gradle "
+
+// A fallback can prove AGP usage even when a higher-priority entry could not be read.
+internal data class AgpVersionRead(val version: String?, val complete: Boolean)
+
+internal fun IZipFile.readAgpVersion(checkCancelled: () -> Unit = {}): AgpVersionRead {
+  var complete = true
+  fun read(name: String, decode: (InputStream) -> String?): String? {
+    checkCancelled()
+    return runCatching {
+      val entry = getEntry(name) ?: return null
+      if (entry.isDirectory) return null
+      getInputStream(entry).cancellable(checkCancelled).use(decode)?.takeIf { it.isNotBlank() }
+    }.getOrElseRecoverable {
+      complete = false
+      null
+    }
   }
 
-  getEntry("META-INF/MANIFEST.MF")?.let { entry ->
-    runCatching {
-      InputStreamReader(getInputStream(entry), Charsets.UTF_8).buffered().useLines { lines ->
-        lines.firstOrNull { it.startsWith("Created-By: Android Gradle ") }
-          ?.removePrefix("Created-By: Android Gradle ")
-          ?.takeIf { it.isNotBlank() }
-      }
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.let { return it }
+  val version = read("META-INF/com/android/build/gradle/app-metadata.properties") { input ->
+    Properties().apply { load(input) }.getProperty("androidGradlePluginVersion")
+  } ?: read("META-INF/MANIFEST.MF") { input ->
+    input.bufferedReader().lineSequence().firstNotNullOfOrNull { line ->
+      checkCancelled()
+      if (line.startsWith(AGP_CREATED_BY)) line.removePrefix(AGP_CREATED_BY).takeIf { it.isNotBlank() } else null
+    }
+  } ?: readComponentVersion(DATA_BINDING_VERSION_ENTRIES, checkCancelled) { complete = false }?.value
+  checkCancelled()
+  return AgpVersionRead(version, complete)
+}
+
+private fun InputStream.cancellable(checkCancelled: () -> Unit): InputStream = object : FilterInputStream(this) {
+  override fun read(): Int {
+    checkCancelled()
+    return super.read()
   }
 
-  return readFirstPresentLine(DATA_BINDING_VERSION_ENTRIES)
+  override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+    checkCancelled()
+    return `in`.read(buffer, offset, minOf(length, DEFAULT_BUFFER_SIZE))
+  }
 }

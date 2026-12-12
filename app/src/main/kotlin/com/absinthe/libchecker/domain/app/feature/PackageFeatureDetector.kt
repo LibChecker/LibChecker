@@ -6,62 +6,18 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.database.entity.FeatureScanStatus
 import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
-import com.absinthe.libchecker.domain.app.buildmetadata.DATA_BINDING_VERSION_ENTRIES
+import com.absinthe.libchecker.domain.app.buildmetadata.AgpVersionRead
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
+import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isSplitsApk
 import java.io.File
-import java.io.FilterInputStream
-import java.io.InputStream
-import java.util.Properties
-import okio.buffer
-import okio.source
 
 object PackageFeatureDetector {
-  private fun InputStream.cancellable(checkCancelled: () -> Unit): InputStream = object : FilterInputStream(this) {
-    override fun read(): Int {
-      checkCancelled()
-      return super.read()
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-      checkCancelled()
-      return `in`.read(buffer, offset, minOf(length, DEFAULT_BUFFER_SIZE))
-    }
-  }
-
-  private const val AGP_KEYWORD = "androidGradlePluginVersion"
-
-  private const val AGP_KEYWORD2 = "Created-By: Android Gradle "
-
-  private fun readAGPVersion(zipFile: IZipFile, checkCancelled: () -> Unit): String? {
-    zipFile.getEntry("META-INF/com/android/build/gradle/app-metadata.properties")?.let { ze ->
-      Properties().apply { zipFile.getInputStream(ze).cancellable(checkCancelled).use { load(it) } }
-        .getProperty(AGP_KEYWORD)?.let { return it }
-    }
-    zipFile.getEntry("META-INF/MANIFEST.MF")?.let { ze ->
-      zipFile.getInputStream(ze).cancellable(checkCancelled).source().buffer().use {
-        while (true) {
-          checkCancelled()
-          val line = it.readUtf8Line() ?: break
-          if (line.startsWith(AGP_KEYWORD2)) return line.removePrefix(AGP_KEYWORD2)
-        }
-      }
-    }
-    DATA_BINDING_VERSION_ENTRIES.forEach { name ->
-      zipFile.getEntry(name)?.let { ze ->
-        zipFile.getInputStream(ze).cancellable(checkCancelled).source().buffer().use { source ->
-          return source.readUtf8Line().takeIf { !it.isNullOrBlank() }
-        }
-      }
-    }
-    return null
-  }
-
   /**
    * Check if an app contains Play App Signing
    * @return True if contains Play App Signing
@@ -118,17 +74,14 @@ object PackageFeatureDetector {
     zipFile: IZipFile,
     usage: KotlinComposeUsage,
     splitReadFailed: Boolean,
-    checkCancelled: () -> Unit
+    checkCancelled: () -> Unit,
+    agp: AgpVersionRead = zipFile.readAgpVersion(checkCancelled)
   ): FeatureUpdate {
     var features = getNonArchiveFeatures()
-    var complete = !splitReadFailed && UsageFailure.READ !in usage.failures
+    var complete = !splitReadFailed && UsageFailure.READ !in usage.failures && agp.complete
     if (usage.kotlinDetected) features = features or Features.KOTLIN_USED
+    if (agp.version != null) features = features or Features.AGP
     checkCancelled()
-    runCatching {
-      if (!readAGPVersion(zipFile, checkCancelled).isNullOrBlank()) features = features or Features.AGP
-    }.getOrElseRecoverable { e ->
-      complete = false
-    }
     runCatching {
       if (zipFile.getEntry("META-INF/xposed/module.prop") != null) features = features or Features.XPOSED_MODULE
     }.getOrElseRecoverable { e ->

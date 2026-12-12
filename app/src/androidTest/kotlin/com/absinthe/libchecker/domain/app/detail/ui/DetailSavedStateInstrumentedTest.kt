@@ -30,7 +30,7 @@ class DetailSavedStateInstrumentedTest {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val launch = Intent(context, AppDetailActivity::class.java)
       .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-      .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(42, 1))
+      .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(1))
     ActivityScenario.launch<AppDetailActivity>(launch).use { scenario ->
       scenario.onActivity { host ->
         assertEquals(context.packageName, host.referenceOriginPackage)
@@ -43,7 +43,7 @@ class DetailSavedStateInstrumentedTest {
     val parcel = Parcel.obtain()
     return try {
       Intent().putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)
-        .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(42, 1))
+        .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(1))
         .writeToParcel(parcel, 0)
       parcel.setDataPosition(0)
       Intent.CREATOR.createFromParcel(parcel).apply {
@@ -89,7 +89,7 @@ class DetailSavedStateInstrumentedTest {
     val launch = Intent(context, AppDetailActivity::class.java).putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
     ActivityScenario.launch<AppDetailActivity>(launch).use { scenario ->
       scenario.onActivity { host ->
-        val extra = DetailExtraBean(42, 3)
+        val extra = DetailExtraBean(3)
         val historyIntent = AppDetailLocation(host.packageName, extra).toIntent(host)
         val parcel = Parcel.obtain()
         try {
@@ -98,6 +98,8 @@ class DetailSavedStateInstrumentedTest {
           val restored = Intent.CREATOR.createFromParcel(parcel)
           restored.setExtrasClassLoader(object : ClassLoader(null) {})
           assertTrue(!restored.hasExtra("EXTRA_DETAIL_BEAN"))
+          assertTrue(!restored.hasExtra("detail_features"))
+          restored.putExtra("detail_features", Int.MAX_VALUE)
           assertEquals(extra, restored.detailExtra())
         } finally {
           parcel.recycle()

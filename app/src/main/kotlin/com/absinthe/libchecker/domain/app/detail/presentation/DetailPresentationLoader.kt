@@ -31,7 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import timber.log.Timber
 
 class DetailPresentationLoader(
   private val context: Context,
@@ -147,18 +146,14 @@ class DetailPresentationLoader(
     scope: CoroutineScope,
     featureState: DetailFeatureState,
     isApk: Boolean,
-    packageInfo: PackageInfo,
-    features: Int
+    packageInfo: PackageInfo
   ) = scope.launch {
     featureState.setLoading(true)
     var fonts = emptyList<BundledFontEntry>()
     try {
-      Timber.d("initFeatures: features = $features")
-
       withContext(Dispatchers.IO) {
         getAppDetailFeaturesUseCase(
           packageInfo = packageInfo,
-          cachedFeatures = features,
           isApk = isApk,
           onFeature = { feature ->
             withContext(Dispatchers.Main.immediate) {

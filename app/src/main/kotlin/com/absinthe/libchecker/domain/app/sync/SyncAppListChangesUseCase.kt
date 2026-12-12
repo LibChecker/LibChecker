@@ -63,16 +63,7 @@ class SyncAppListChangesUseCase(
 
   private suspend fun refreshAll(currentItems: List<LCItem>): Result {
     val dbItemMap = currentItems.associateBy { it.packageName }
-    var applications = installedAppRepository.getApplicationMap(true)
-
-    /*
-     * The application list returned with a probability only contains system applications.
-     * When the difference is greater than a certain threshold, we re-request the list.
-     */
-    if (hasLargeApplicationDiff(applications, dbItemMap)) {
-      Timber.w("Request change canceled because of large diff, re-request appMap")
-      applications = installedAppRepository.getApplicationMap(true)
-    }
+    val applications = installedAppRepository.refreshApplicationMap(dbItemMap.keys)
 
     val toInsert = mutableListOf<LCItem>()
     for (packageInfo in applications.values) {
@@ -117,14 +108,6 @@ class SyncAppListChangesUseCase(
     return Result.Changed(replacements)
   }
 
-  private fun hasLargeApplicationDiff(
-    applications: Map<String, PackageInfo>,
-    dbItemMap: Map<String, LCItem>
-  ): Boolean {
-    return applications.keys.count { it !in dbItemMap } > LARGE_DIFF_THRESHOLD ||
-      dbItemMap.keys.count { it !in applications } > LARGE_DIFF_THRESHOLD
-  }
-
   private fun isItemOutdated(packageInfo: PackageInfo, dbItem: LCItem): Boolean {
     return dbItem.versionCode != packageInfo.getVersionCode() ||
       dbItem.isArchived != packageInfo.isArchivedPackage() ||
@@ -149,9 +132,5 @@ class SyncAppListChangesUseCase(
     data class Changed(val replacements: Set<String> = emptySet()) : Result
     data object NoChanges : Result
     data object Canceled : Result
-  }
-
-  private companion object {
-    const val LARGE_DIFF_THRESHOLD = 30
   }
 }

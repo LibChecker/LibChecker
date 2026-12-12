@@ -13,6 +13,8 @@ interface AppDataSource {
 
   fun getApplicationMap(forceUpdate: Boolean = false): Map<String, PackageInfo>
 
+  fun refreshApplicationMap(knownPackages: Set<String>): Map<String, PackageInfo>
+
   fun getApplicationCount(forceUpdate: Boolean = false): Int
 
   fun getRandomApplicationInfo(forceUpdate: Boolean = false): ApplicationInfo?

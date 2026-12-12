@@ -20,6 +20,9 @@ interface InstalledAppRepository {
 
   fun getApplicationMap(forceUpdate: Boolean = false): Map<String, PackageInfo>
 
+  // Existing rows are a completeness hint for a cold refresh, not proof of installation.
+  fun refreshApplicationMap(knownPackages: Set<String>): Map<String, PackageInfo> = getApplicationMap(forceUpdate = true)
+
   fun getApplicationCount(forceUpdate: Boolean = false): Int
 
   fun getRandomApplicationInfo(forceUpdate: Boolean = false): ApplicationInfo?

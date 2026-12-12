@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.statistics
 
-import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
@@ -20,12 +20,13 @@ class AnalyzeAppStatisticRulesUseCase(
   private val conditionEvaluator = StatisticConditionEvaluator()
 
   suspend operator fun invoke(
-    packageInfo: PackageInfo,
+    source: AnalysisSource,
     onProgress: (Int) -> Unit = {}
   ): List<AppStatisticRuleAnalysis> {
     val coroutineContext = currentCoroutineContext()
     onProgress(0)
-    val definitions = getSelectedOfficialDefinitions()
+    // A metadata-only preview has no package payload. Do not interpret missing evidence as a negative match.
+    val definitions = if (source is AnalysisSource.Preview) emptyList() else getSelectedOfficialDefinitions()
     coroutineContext.ensureActive()
     if (definitions.isEmpty()) {
       onProgress(100)
@@ -37,7 +38,7 @@ class AnalyzeAppStatisticRulesUseCase(
       .flatMap { definition -> definition.conditions() }
       .flatMapTo(LinkedHashSet(), conditionEvaluator::collectArtifactQueries)
     val artifactMatches = evidenceRepository.matchesAll(
-      packageInfo = packageInfo,
+      source = source,
       queries = artifactQueries,
       checkCancellation = coroutineContext::ensureActive,
       onProgress = { evidenceProgress ->
@@ -50,7 +51,7 @@ class AnalyzeAppStatisticRulesUseCase(
     )
     coroutineContext.ensureActive()
 
-    val targetApi = packageInfo.applicationInfo?.targetSdkVersion ?: 0
+    val targetApi = source.info.applicationInfo?.targetSdkVersion ?: 0
     val analyses = definitions.mapIndexedNotNull { index, definition ->
       coroutineContext.ensureActive()
       val analysis = definition.analyze(targetApi, artifactMatches)

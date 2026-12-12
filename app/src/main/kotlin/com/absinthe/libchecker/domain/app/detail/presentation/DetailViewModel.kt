@@ -365,12 +365,12 @@ class DetailViewModel(
     if (!isPackageInfoAvailable()) return
     session.statistics?.cancel()
     _appStatisticAnalysisState.value = AppStatisticAnalysisState.Loading(0)
-    val currentPackageInfo = packageInfo
+    val source = packageState.analysisSource()
     session.statistics = session.scope.launch {
       val request = this
       val result = runCatching {
         val analyses = withContext(Dispatchers.IO) {
-          analyzeAppStatisticRules(currentPackageInfo) { progress ->
+          analyzeAppStatisticRules(source) { progress ->
             request.launch {
               if (_appStatisticAnalysisState.value is AppStatisticAnalysisState.Loading) {
                 _appStatisticAnalysisState.value = AppStatisticAnalysisState.Loading(progress.coerceIn(0, 100))
@@ -561,10 +561,10 @@ class DetailViewModel(
     )
   }
 
-  fun initFeatures(packageInfo: PackageInfo, features: Int) {
+  fun initFeatures(packageInfo: PackageInfo) {
     if (packageInfo !== packageInfoStateFlow.value) return
     session.features?.cancel()
-    session.features = detailPresentationLoader.initFeatures(session.scope, featureState, isApk, packageInfo, features)
+    session.features = detailPresentationLoader.initFeatures(session.scope, featureState, isApk, packageInfo)
   }
 
   internal fun bundledFontsFor(packageInfo: PackageInfo) = if (isApkPreview) flowOf(emptyList()) else featureState.bundledFontsFor(packageInfo)

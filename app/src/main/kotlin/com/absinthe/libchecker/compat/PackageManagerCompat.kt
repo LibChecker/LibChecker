@@ -59,13 +59,16 @@ object PackageManagerCompat {
       if (e !is Exception) throw e
       if (e is CancellationException) throw e
       Timber.w(e, "Batch package lookup failed; reading packages individually")
-      val applications = if (OsUtils.atLeastT()) {
-        SystemServices.packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(flags))
-      } else {
-        SystemServices.packageManager.getInstalledApplications(flags.toInt())
-      }
       // Abort on any failed lookup: a partial list can delete valid app records.
-      applications.map { app -> getPackageInfo(app.packageName, flags) }
+      getInstalledApplications(flags).map { app -> getPackageInfo(app.packageName, flags) }
+    }
+  }
+
+  fun getInstalledApplications(flags: Long): List<ApplicationInfo> {
+    return if (OsUtils.atLeastT()) {
+      SystemServices.packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(flags))
+    } else {
+      SystemServices.packageManager.getInstalledApplications(flags.toInt())
     }
   }
 
