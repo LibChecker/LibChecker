@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageInfo
 import androidx.room3.Room
+import androidx.test.core.os.Parcelables
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
@@ -93,7 +94,8 @@ class ShootServiceFailureInstrumentedTest {
     val koin = GlobalContext.get()
     val original = koin.get<InstalledAppRepository>()
     val originalCapture = koin.get<CaptureInstalledSnapshotUseCase>()
-    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    // PackageManager may reuse both PackageInfo and its nested ApplicationInfo across tests.
+    val info = Parcelables.forceParcel(context.packageManager.getPackageInfo(context.packageName, 0), PackageInfo.CREATOR)
     // More than 64 sources exceeds the statistics budget before any member is opened.
     info.applicationInfo!!.splitSourceDirs = Array(64) { "/data/local/tmp/lc-limit-$it.apk" }
     val apps = object : InstalledAppRepository by original {
