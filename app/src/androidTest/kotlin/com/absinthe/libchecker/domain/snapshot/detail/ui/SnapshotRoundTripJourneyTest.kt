@@ -1,11 +1,13 @@
 package com.absinthe.libchecker.domain.snapshot.detail.ui
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.view.descendants
 import androidx.room3.Room
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.os.Parcelables
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
@@ -74,8 +76,9 @@ class SnapshotRoundTripJourneyTest {
       ) { FileSnapshotCaptureStage(File(temporary.root, "stage")) }
       // Scan the installed APK while controlling only the update metadata.
       val name = context.packageName
+      val installedInfo = context.packageManager.getPackageInfo(name, 0)
       for (time in listOf(10L, 20L)) {
-        val info = context.packageManager.getPackageInfo(name, 0)
+        val info = Parcelables.forceParcel(installedInfo, PackageInfo.CREATOR)
         info.versionName = "fixture-$time"
         info.lastUpdateTime = time
         capture(CaptureInstalledSnapshotUseCase.Request(listOf(info), null, emptyMap(), time)) {}
@@ -106,7 +109,7 @@ class SnapshotRoundTripJourneyTest {
       val delete = DeleteSnapshotTimeStampUseCase(repository, selected)
       assertTrue(runCatching { delete(staleDrop) }.isFailure)
       assertEquals(listOf(20L, 10L), dao.getTimeStamps().map { it.timestamp })
-      val installed = listOf(context.packageManager.getPackageInfo(name, 0))
+      val installed = listOf(installedInfo)
       capture(CaptureInstalledSnapshotUseCase.Request(installed, staleDrop, emptyMap(), 30)) {}
       assertEquals(listOf(30L, 20L, 10L), dao.getTimeStamps().map { it.timestamp })
       capture(CaptureInstalledSnapshotUseCase.Request(installed, SnapshotWrites.target(30), emptyMap(), 40)) {}

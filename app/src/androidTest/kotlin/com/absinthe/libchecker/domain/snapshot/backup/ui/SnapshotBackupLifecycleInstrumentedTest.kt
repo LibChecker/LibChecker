@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
 import android.widget.TextView
 import androidx.core.content.FileProvider
@@ -327,17 +328,24 @@ class SnapshotBackupLifecycleInstrumentedTest {
               .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
             assertTrue(action.performClick())
           }
-          scenario.chooseBackup(android.R.id.button1, pickerStarted)
-          checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
-          val deadline = SystemClock.elapsedRealtime() + 10_000
-          while (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.endsWith("documentsui") != true) {
-            check(SystemClock.elapsedRealtime() < deadline) { "System document picker did not open" }
-            SystemClock.sleep(50)
-          }
+          // Listen before launching: the active accessibility root can lag behind the picker window.
+          val automation = instrumentation.uiAutomation
+          @Suppress("DEPRECATION")
+          automation.executeAndWaitForEvent(
+            {
+              scenario.chooseBackup(android.R.id.button1, pickerStarted)
+              checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
+            },
+            { event ->
+              event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                event.packageName?.toString()?.endsWith("documentsui") == true
+            },
+            20_000
+          ).recycle()
           // Request recreation while the result is outstanding, without bringing the caller forward.
           scenario.onActivity { it.recreate() }
           instrumentation.waitForIdleSync()
-          assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+          assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
           scenario.moveToState(Lifecycle.State.RESUMED)
           scenario.onActivity { activity ->
             assertTrue(originalActivity != System.identityHashCode(activity))
