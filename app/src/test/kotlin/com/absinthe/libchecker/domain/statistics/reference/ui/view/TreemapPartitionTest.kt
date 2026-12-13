@@ -6,6 +6,75 @@ import org.junit.Test
 
 class TreemapPartitionTest {
   @Test
+  fun oversizedOtherLeavesNinetyPercentForLibrariesInTheirOriginalRatio() {
+    val entries = listOf(
+      TreemapLayout.Entry("other", 900.0, sortLast = true),
+      TreemapLayout.Entry("small", 30.0),
+      TreemapLayout.Entry("large", 60.0)
+    )
+    for ((width, height) in listOf(400.0 to 800.0, 800.0 to 400.0)) {
+      val partition = TreemapPartition(entries, width, height)
+      val tiles = partition.layout(width, height, null, null, 1f)
+      assertEquals(listOf("large", "small", "other"), tiles.map { it.id })
+      assertEquals(0.10, tiles.last().area / (width * height), 1e-8)
+      assertEquals(0.60, tiles.first().area / (width * height), 1e-8)
+      assertEquals(0.30, tiles[1].area / (width * height), 1e-8)
+      for (tile in tiles.take(2)) {
+        val ratio = (tile.right - tile.left) / (tile.bottom - tile.top)
+        assertTrue("Library tiles should remain compact", ratio in 0.5..2.0)
+      }
+    }
+  }
+
+  @Test
+  fun smallOtherKeepsItsShareUntilZoomWouldMakeItTooLarge() {
+    val entries = listOf(
+      TreemapLayout.Entry("large", 80.0),
+      TreemapLayout.Entry("small", 15.0),
+      TreemapLayout.Entry("other", 5.0, sortLast = true)
+    )
+    val partition = TreemapPartition(entries, 100.0, 100.0)
+    val region = setOf("small", "other")
+    val zoomIn = partition.prepareTransition(null, region)
+    val zoomOut = partition.prepareTransition(region, null)
+    assertEquals(500.0, zoomIn.tiles(100.0, 100.0, 0f).last().area, 1e-6)
+    assertEquals(1000.0, zoomIn.tiles(100.0, 100.0, 1f).last().area, 1e-6)
+    for (step in 0..10) {
+      val progress = step / 10f
+      val tiles = zoomIn.tiles(100.0, 100.0, progress)
+      val other = tiles.single { it.id == "other" }
+      assertTrue(other.area <= 1000.0 + 1e-6)
+      assertEquals(10000.0, tiles.sumOf { it.area }, 1e-6)
+      assertEquals(other.area, zoomOut.tiles(100.0, 100.0, 1f - progress).last().area, 0.001)
+    }
+    assertEquals(10000.0, partition.layout(100.0, 100.0, null, setOf("other"), 1f).single().area, 1e-6)
+    assertEquals(10000.0, partition.layout(100.0, 100.0, null, setOf("large"), 1f).single().area, 1e-6)
+  }
+
+  private val TreemapLayout.Tile.area: Double
+    get() = (right - left) * (bottom - top)
+
+  @Test
+  fun zoomingToOtherAloneTracksProgressRegardlessOfTheAggregatedCount() {
+    val otherOnly = setOf("other")
+    for (count in listOf(30.0, 300.0, 3000.0)) {
+      val entries = listOf(TreemapLayout.Entry("lib", 30.0), TreemapLayout.Entry("other", count, sortLast = true))
+      val partition = TreemapPartition(entries, 600.0, 900.0)
+      val zoomIn = partition.prepareTransition(null, otherOnly)
+      val zoomOut = partition.prepareTransition(otherOnly, null)
+      for (step in 0..100) {
+        val progress = step / 100f
+        for ((transition, fraction) in listOf(zoomIn to progress, zoomOut to (1f - progress))) {
+          val tiles = transition.tiles(600.0, 900.0, fraction)
+          val share = tiles.single { it.id == "other" }.area / 540000
+          assertEquals("count=$count, step=$step", 0.10 + 0.90 * progress, share, 1e-6)
+          assertEquals(540000.0, tiles.sumOf { it.area }, 1e-6)
+        }
+      }
+    }
+  }
+
+  @Test
   fun preparedTransitionsKeepWeightedAreasWhenReusedAndInterleaved() {
     val entries = (1..30).map { TreemapLayout.Entry("$it", it.toDouble()) }
     val partition = TreemapPartition(entries, 400.0, 800.0)

@@ -4,11 +4,13 @@ import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
@@ -29,6 +31,48 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TreemapPreviewClipInstrumentedTest {
+  @Test
+  fun denseReflowDoesNotAllocateALayerForEveryThinTile() {
+    ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = LibReferenceTreemapView(activity)
+        activity.setContentView(view)
+        val density = activity.resources.displayMetrics.density
+        val width = (360 * density).toInt()
+        val height = width / 2
+        val apps = (1..6).map { "pkg$it" }.toSet()
+        view.layout(0, 0, width, height * 2)
+        view.submitReferences((1..320).map { LibReference("lib$it", null, apps, NATIVE) })
+        view.layout(0, 0, width, height)
+        view.reflowForViewport()
+        val field = LibReferenceTreemapView::class.java.getDeclaredField("filterAnimator").apply { isAccessible = true }
+        val animator = field.get(view) as ValueAnimator
+        animator.pause()
+        animator.currentPlayTime = 30L
+        // Count requests on the hardware path, not wall time on the test device.
+        var layers = 0
+        var thinTiles = 0
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        view.draw(object : Canvas(bitmap) {
+          override fun isHardwareAccelerated() = true
+
+          override fun saveLayerAlpha(bounds: RectF?, alpha: Int): Int {
+            layers++
+            return save()
+          }
+
+          override fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) {
+            if (rect.width() <= rx * 2 || rect.height() <= ry * 2) thinTiles++
+          }
+        })
+        bitmap.recycle()
+        animator.end()
+        assertTrue("Expected a dense frame, got $thinTiles thin tiles", thinTiles > 160)
+        assertTrue("Expected edge isolation but not a layer per tile: $layers", layers in 1 until thinTiles / 2)
+      }
+    }
+  }
+
   @Test
   fun hardwarePreviewMatchesGlobalOutlineClip() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -57,8 +101,6 @@ class TreemapPreviewClipInstrumentedTest {
         it.setContentView(container)
       }
       instrumentation.waitForIdleSync()
-      // PixelCopy includes the window's launch transition even while the main thread is idle.
-      SystemClock.sleep(2000)
       for ((width, height, padding) in listOf(Triple(600, 900, 12), Triple(180, 320, 0), Triple(800, 480, 20))) {
         scenario.onActivity {
           view.layoutParams = FrameLayout.LayoutParams(width, height)
@@ -75,6 +117,43 @@ class TreemapPreviewClipInstrumentedTest {
         }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val pixels = List(2) { IntArray(width * height) }
+        fun compareFrame(phase: String) {
+          for (index in 0..1) {
+            val rect = Rect()
+            val committed = CountDownLatch(1)
+            scenario.onActivity {
+              globalClip = index == 1
+              if (Build.VERSION.SDK_INT >= 29) {
+                container.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
+              } else {
+                container.postOnAnimation { container.postOnAnimation { committed.countDown() } }
+              }
+              container.invalidate()
+              view.invalidate()
+              val location = IntArray(2)
+              view.getLocationInWindow(location)
+              rect.set(location[0], location[1], location[0] + width, location[1] + height)
+            }
+            assertTrue("Frame not committed: $phase", committed.await(5, TimeUnit.SECONDS))
+            val copied = CountDownLatch(1)
+            var status = -1
+            PixelCopy.request(activity.window, rect, bitmap, {
+              status = it
+              copied.countDown()
+            }, Handler(Looper.getMainLooper()))
+            assertTrue(copied.await(5, TimeUnit.SECONDS))
+            assertEquals(PixelCopy.SUCCESS, status)
+            bitmap.getPixels(pixels[index], 0, width, 0, 0, width, height)
+          }
+          assertTrue("Empty capture: $phase", pixels[0].any { it != Color.WHITE })
+          var maxError = 0
+          for (index in pixels[0].indices) {
+            for (shift in 0..24 step 8) {
+              maxError = maxOf(maxError, abs((pixels[0][index] ushr shift and 255) - (pixels[1][index] ushr shift and 255)))
+            }
+          }
+          assertTrue("$width x $height $phase max channel error=$maxError", maxError <= 2)
+        }
         try {
           for (zoom in listOf(1.5f, 0.6f)) {
             scenario.onActivity {
@@ -93,40 +172,41 @@ class TreemapPreviewClipInstrumentedTest {
                 assertEquals(0, accessibility.keyboardFocusedVirtualViewId)
                 view.accessibilityNodeProvider!!.performAction(0, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
               }
-              for (index in 0..1) {
-                val rect = Rect()
-                scenario.onActivity {
-                  globalClip = index == 1
-                  container.invalidate()
-                  view.invalidate()
-                  val location = IntArray(2)
-                  view.getLocationInWindow(location)
-                  rect.set(location[0], location[1], location[0] + width, location[1] + height)
-                }
-                instrumentation.waitForIdleSync()
-                SystemClock.sleep(80)
-                val copied = CountDownLatch(1)
-                var status = -1
-                PixelCopy.request(activity.window, rect, bitmap, {
-                  status = it
-                  copied.countDown()
-                }, Handler(Looper.getMainLooper()))
-                assertTrue(copied.await(5, TimeUnit.SECONDS))
-                assertEquals(PixelCopy.SUCCESS, status)
-                bitmap.getPixels(pixels[index], 0, width, 0, 0, width, height)
-              }
-              var maxError = 0
-              for (index in pixels[0].indices) {
-                for (shift in 0..24 step 8) {
-                  maxError = maxOf(maxError, abs((pixels[0][index] ushr shift and 255) - (pixels[1][index] ushr shift and 255)))
-                }
-              }
-              assertTrue("$width x $height zoom=$zoom progress=$progress max channel error=$maxError", maxError <= 2)
+              compareFrame("zoom=$zoom progress=$progress")
             }
             scenario.onActivity {
               settle.invoke(view, false, true)
               (field("zoomAnimator").get(view) as ValueAnimator).end()
             }
+          }
+
+          // Exercise the height-only path, followed by the final reflow and a filter
+          // with both retained (opaque) and disappearing (translucent) tiles.
+          val references = (1..284).map { index ->
+            LibReference("Library $index", null, (1..(index % 80 + 1)).map { "pkg$it" }.toSet(), NATIVE)
+          }
+          scenario.onActivity { view.submitReferences(references) }
+          compareFrame("full")
+          scenario.onActivity {
+            view.layout(0, 0, width, height / 2)
+            (field("contentFadeAnimator").get(view) as? ValueAnimator)?.end()
+          }
+          compareFrame("short")
+          val animator = field("filterAnimator")
+          for (phase in listOf("reflow", "filter")) {
+            scenario.onActivity {
+              if (phase == "reflow") {
+                view.reflowForViewport()
+              } else {
+                view.submitReferences(references.take(references.size / 2), animate = true)
+              }
+              (animator.get(view) as ValueAnimator).pause()
+            }
+            for (time in listOf(30L, 90L, 165L, 230L)) {
+              scenario.onActivity { (animator.get(view) as ValueAnimator).currentPlayTime = time }
+              compareFrame("$phase at $time ms")
+            }
+            scenario.onActivity { (animator.get(view) as ValueAnimator).end() }
           }
         } finally {
           bitmap.recycle()

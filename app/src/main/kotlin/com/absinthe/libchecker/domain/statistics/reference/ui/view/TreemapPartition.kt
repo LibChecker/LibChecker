@@ -2,10 +2,22 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.view
 
 import kotlin.math.abs
 
+private const val MAX_OTHER_SHARE = 0.10
+
 /** Keeps split directions and membership fixed while weights change during a gesture. */
 internal class TreemapPartition(entries: List<TreemapLayout.Entry>, width: Double, height: Double) {
   private class Node(val index: Int, val id: String?, val weight: Double, val vertical: Boolean, val first: Node? = null, val second: Node? = null)
   private var nodeCount = 0
+
+  // The reference view marks its single aggregate as the trailing entry.
+  private val other = entries.firstOrNull { it.sortLast && it.weight.isFinite() && it.weight > 0 }
+
+  private fun otherWeight(libraryWeight: Double): Double {
+    val count = other?.weight ?: return 0.0
+    if (libraryWeight == 0.0) return count
+    // The cap is a fraction of the final area, including Other itself.
+    return minOf(count, libraryWeight * MAX_OTHER_SHARE / (1.0 - MAX_OTHER_SHARE))
+  }
 
   private fun build(tiles: List<TreemapLayout.Tile>, weights: Map<String, Double>): Node {
     if (tiles.size == 1) return Node(nodeCount++, tiles[0].id, weights.getValue(tiles[0].id), false)
@@ -29,7 +41,16 @@ internal class TreemapPartition(entries: List<TreemapLayout.Entry>, width: Doubl
     error("Squarified layout must have a full row cut")
   }
 
-  private val root = TreemapLayout.layout(entries, width, height)
+  private fun displayEntries(entries: List<TreemapLayout.Entry>): List<TreemapLayout.Entry> {
+    val aggregate = other ?: return entries
+    val total = entries.sumOf { if (!it.sortLast && it.weight.isFinite() && it.weight > 0) it.weight else 0.0 }
+    val weight = otherWeight(total)
+    if (weight == aggregate.weight) return entries
+    return entries.map { if (it === aggregate) it.copy(weight = weight) else it }
+  }
+
+  // Choose compact row cuts using the same proportions as the initial frame.
+  private val root = TreemapLayout.layout(displayEntries(entries), width, height)
     .takeIf { it.isNotEmpty() }
     ?.let { build(it, entries.associateBy(keySelector = { it.id }, valueTransform = { it.weight })) }
 
@@ -54,10 +75,25 @@ internal class TreemapPartition(entries: List<TreemapLayout.Entry>, width: Doubl
     private val toWeights = DoubleArray(nodeCount)
 
     init {
+      var fromLibraries = 0.0
+      var toLibraries = 0.0
       fun weigh(node: Node) {
         if (node.id != null) {
-          fromWeights[node.index] = if (from == null || node.id in from) node.weight else 0.0
-          toWeights[node.index] = if (to == null || node.id in to) node.weight else 0.0
+          val inFrom = from == null || node.id in from
+          val inTo = to == null || node.id in to
+          if (node.id == other?.id) {
+            // Other is visited last. When it fills one endpoint, match the opposite total
+            // so its area follows gesture progress rather than the raw aggregate count.
+            val start = if (inFrom) otherWeight(fromLibraries) else 0.0
+            val end = if (inTo) otherWeight(toLibraries) else 0.0
+            fromWeights[node.index] = if (inFrom && fromLibraries == 0.0 && toLibraries > 0.0) toLibraries + end else start
+            toWeights[node.index] = if (inTo && toLibraries == 0.0 && fromLibraries > 0.0) fromLibraries + start else end
+          } else {
+            fromWeights[node.index] = if (inFrom) node.weight else 0.0
+            toWeights[node.index] = if (inTo) node.weight else 0.0
+            fromLibraries += fromWeights[node.index]
+            toLibraries += toWeights[node.index]
+          }
         } else {
           val first = checkNotNull(node.first)
           val second = checkNotNull(node.second)
