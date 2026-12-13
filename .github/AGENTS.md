@@ -37,7 +37,9 @@
   Append Gradle options such as `--dry-run` after `--run`.
   If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
   exists on disk, retry with `--no-daemon` to refresh SDK discovery.
-  Keep the selected suites self-contained. Missing suites and skipped cases fail CI.
+  Run each API's full selector list in CI order in one instrumentation run.
+  Require a successful Gradle run and verify its own fresh JUnit reports;
+  missing or skipped cases fail CI. Never count reports from a prior run.
   Use generated APK fixtures and exported Room schemas for deterministic inputs.
   Check for missing or skipped tests with `python3 .github/scripts/core_android_tests.py "$API"
   "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API"`.
@@ -47,5 +49,10 @@
   API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.
   After a mismatch, inspect the actual PNG and same-size pixel diff under the report's
   `screenshots/` directory before updating a baseline. CI archives these files.
+
+- When investigating CI failures, inspect the failing run's JUnit and logcat
+  artifacts. If a test passes alone, reproduce with preceding tests in the
+  same process. Verify the fix with the full affected suite, not a passing
+  retry of just the failed cases.
 
 For benchmark scripts and device output permissions, see [macrobenchmark guidance](../macrobenchmark/AGENTS.md).
