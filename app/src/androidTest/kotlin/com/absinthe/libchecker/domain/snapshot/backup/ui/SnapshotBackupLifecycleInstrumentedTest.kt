@@ -1,13 +1,16 @@
 package com.absinthe.libchecker.domain.snapshot.backup.ui
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
+import android.app.UiAutomation
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Button
 import android.widget.TextView
 import androidx.core.content.FileProvider
@@ -328,36 +331,89 @@ class SnapshotBackupLifecycleInstrumentedTest {
               .single { it.findViewById<TextView>(android.R.id.title).text == activity.getString(R.string.album_backup_summary) }
             assertTrue(action.performClick())
           }
-          // Listen before launching: the active accessibility root can lag behind the picker window.
+          // The first DocumentsUI event can come from its starting window.
           val automation = instrumentation.uiAutomation
           @Suppress("DEPRECATION")
           automation.executeAndWaitForEvent(
-            {
-              scenario.chooseBackup(android.R.id.button1, pickerStarted)
-              checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
-            },
+            { scenario.chooseBackup(android.R.id.button1, pickerStarted) },
             { event ->
               event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 event.packageName?.toString()?.endsWith("documentsui") == true
             },
             20_000
           ).recycle()
+          val intent = checkNotNull(pickerStarted.poll(10, TimeUnit.SECONDS))
+          val title = checkNotNull(intent.getStringExtra(Intent.EXTRA_TITLE))
+
           // Request recreation while the result is outstanding, without bringing the caller forward.
           scenario.onActivity { it.recreate() }
           instrumentation.waitForIdleSync()
+          automation.awaitBackupPicker(title)
+          assertEquals(SnapshotBackupViewModel.BackupState.Picking, model.uiState.value.backup)
           assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-          scenario.moveToState(Lifecycle.State.RESUMED)
+
+          // Let the real cancellation resume the caller instead of forcing it to the foreground.
+          awaitPickerState("Backup cancellation did not resume the caller") {
+            scenario.state == Lifecycle.State.RESUMED && model.uiState.value.backup == SnapshotBackupViewModel.BackupState.Idle
+          }
           scenario.onActivity { activity ->
             assertTrue(originalActivity != System.identityHashCode(activity))
             assertSame(model, activity.backupModel())
             assertEquals(SnapshotBackupViewModel.BackupState.Idle, model.uiState.value.backup)
             assertFalse(model.uiState.value.loading)
           }
+          assertTrue("Recreation launched another picker", pickerStarted.isEmpty())
           assertEquals(0, calls.get())
         }
       }
     } finally {
       instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  private fun UiAutomation.awaitBackupPicker(title: String) {
+    val info = serviceInfo
+    val originalFlags = info.flags
+    try {
+      info.flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+      serviceInfo = info
+      // Match the requested file, not the splash screen or a localized button label.
+      val name = title.substringBeforeLast('.')
+      awaitPickerState("DocumentsUI did not focus the backup file picker") {
+        hasFocusedBackupPicker(name)
+      }
+    } finally {
+      info.flags = originalFlags
+      serviceInfo = info
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun UiAutomation.hasFocusedBackupPicker(name: String): Boolean {
+    val candidates = windows
+    val root = try {
+      candidates.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root
+    } finally {
+      candidates.forEach { it.recycle() }
+    } ?: return false
+    val matches = try {
+      if (root.packageName?.toString()?.endsWith("documentsui") != true) return false
+      root.findAccessibilityNodeInfosByText(name)
+    } finally {
+      root.recycle()
+    }
+    return try {
+      matches.any { it.isVisibleToUser && it.isEnabled && it.isEditable }
+    } finally {
+      matches.forEach { it.recycle() }
+    }
+  }
+
+  private fun awaitPickerState(message: String, ready: () -> Boolean) {
+    val deadline = SystemClock.elapsedRealtime() + 20_000
+    while (!ready()) {
+      check(SystemClock.elapsedRealtime() < deadline) { message }
+      SystemClock.sleep(50)
     }
   }
 
