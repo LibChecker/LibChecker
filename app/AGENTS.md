@@ -23,6 +23,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 
 - Put JVM tests under `app/src/test` and device tests under
   `app/src/androidTest`.
+- Instrumentation tests must not depend on execution order. Copy shared
+  framework and repository objects, including mutable nested fields, before
+  changing them for a fixture. Restore global overrides in `finally`.
+- For asynchronous UI tests, wait for the expected state or register for the
+  event before triggering it. Do not rely on fixed sleeps.
 - Run HomeImeNavigationInstrumentedTest with a full-height docked keyboard.
   A mirror IME can stay below the existing list padding throughout the animation.
   Restore the original input method after testing.

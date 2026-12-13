@@ -42,17 +42,29 @@ before invoking the wrapper instead of using the POSIX inline assignment.
 - Apply Kotlin/Gradle formatting: `./gradlew spotlessApply`
 - Local market release and minify commands must exclude `:app:uploadCrashlyticsMappingFileMarketRelease`.
 
-For docs-only changes, use `git diff --check`; no Gradle build is needed. For source
-changes, run the narrowest command that covers the touched files plus
-`spotlessCheck` when practical; use `spotlessApply` only to fix formatting.
+For docs-only changes, use `git diff --check`; no Gradle build is needed.
+During development, run focused checks for the changed behavior. Use
+`spotlessApply` only to fix formatting.
 For resource, manifest, packaging, R8, flavor,
 or release behavior changes, run the matching assemble/minify task.
 For adapters, view-state mapping, menus, navigation, visible strings, or
 performance-sensitive changes, include a focused AndroMeld smoke on an affected
 complex real-app flow when a device is available.
 Use meaningful regression checks for changed behavior; avoid tests that merely
-repeat the implementation. Once relevant checks pass, broaden or repeat them
-only for new changes, failures, or unresolved concerns.
+repeat the implementation.
+
+Before handing off code for commit or push, validate the combined change, even
+when the user will commit it. Reuse results only if the relevant inputs have
+not changed. Do not repeat the full checks for each intermediate edit.
+
+- For Android source or test changes, run `spotlessCheck`,
+  `:app:checkArchitectureBoundaries` and the full FossDebug JVM suite.
+- For Android runtime, resource, instrumentation or managed test setup changes,
+  follow the [managed CI checks](.github/AGENTS.md#managed-android-tests) on
+  both API 29 and 37. Focused tests and physical devices supplement, not
+  replace, the complete suites.
+- Report results by suite and API. If a required check is blocked or not run,
+  say which and why. Do not describe partial results as a CI pass.
 
 ## Build and device safeguards
 
