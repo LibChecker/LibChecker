@@ -41,6 +41,7 @@ import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenc
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.drawable.setG2Shape
 import com.google.android.material.R as MaterialR
+import kotlin.math.sqrt
 
 class LibReferenceTreemapView @JvmOverloads constructor(
   context: Context,
@@ -382,12 +383,24 @@ class LibReferenceTreemapView @JvmOverloads constructor(
           filterCells.forEach { cell ->
             val from = cell.from.bounds
             val to = cell.to.bounds
-            cell.rendered.bounds.set(
+            val bounds = cell.rendered.bounds
+            bounds.set(
               from.left + (to.left - from.left) * progress,
               from.top + (to.top - from.top) * progress,
               from.right + (to.right - from.right) * progress,
               from.bottom + (to.bottom - from.bottom) * progress
             )
+            if (cell.rendered.reference == null) {
+              // A wide strip turning into a tall one can exceed both endpoint areas.
+              // Keep Other anchored to the trailing corner while it changes shape.
+              val limit = from.width() * from.height() * (1f - progress) + to.width() * to.height() * progress
+              val area = bounds.width() * bounds.height()
+              if (area > limit) {
+                val scale = sqrt(limit / area)
+                bounds.left = bounds.right - bounds.width() * scale
+                bounds.top = bounds.bottom - bounds.height() * scale
+              }
+            }
             updateContentScale(cell.rendered)
             cell.alpha = cell.fromAlpha + (cell.toAlpha - cell.fromAlpha) * progress
           }
@@ -589,12 +602,11 @@ class LibReferenceTreemapView @JvmOverloads constructor(
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     canvas.save()
-    val clipPreviewCells = canvas.isHardwareAccelerated && filterCells.isEmpty() && previewCells != null
-    if (!clipPreviewCells) canvas.clipPath(outerPath)
+    if (!canvas.isHardwareAccelerated) canvas.clipPath(outerPath)
     if (filterCells.isNotEmpty()) {
       val progress = filterAnimator?.animatedValue as? Float ?: 1f
+      val textProgress = ((progress - 0.4f) / 0.6f).coerceIn(0f, 1f)
       filterCells.forEach { cell ->
-        val textProgress = ((progress - 0.4f) / 0.6f).coerceIn(0f, 1f)
         val sameContent = cell.from.lines == cell.to.lines && cell.from.count == cell.to.count
         cell.rendered.contentOpacity = if (sameContent) {
           cell.from.contentOpacity + (cell.to.contentOpacity - cell.from.contentOpacity) * progress
@@ -603,20 +615,25 @@ class LibReferenceTreemapView @JvmOverloads constructor(
         }
         val alpha = (cell.alpha * 255).toInt()
         if (alpha <= 0) return@forEach
-        // This group also preserves antialiased cell edges when its opacity reaches one.
-        val layer = canvas.saveLayerAlpha(cell.rendered.bounds, alpha)
-        drawCell(canvas, cell.rendered, -1)
-        if (!sameContent && textProgress > 0f) {
-          val target = cell.incoming
-          target.bounds.set(cell.rendered.bounds)
-          target.contentOpacity = cell.to.contentOpacity * textProgress
-          updateContentScale(target)
-          drawCell(canvas, target, -1, drawBackground = false)
+        val bounds = cell.rendered.bounds
+        drawWithinOutline(canvas, bounds, -1) { clipped ->
+          val needsLayer = alpha < 255 || clipped || needsCapsuleLayer(bounds)
+          val layer = if (needsLayer) canvas.saveLayerAlpha(bounds, alpha) else -1
+          drawCell(canvas, cell.rendered, -1)
+          if (!sameContent && textProgress > 0f) {
+            val target = cell.incoming
+            target.bounds.set(bounds)
+            target.contentOpacity = cell.to.contentOpacity * textProgress
+            updateContentScale(target)
+            drawCell(canvas, target, -1, drawBackground = false)
+          }
+          if (layer >= 0) canvas.restoreToCount(layer)
         }
-        canvas.restoreToCount(layer)
       }
     } else if (previewCells == null) {
-      cells.forEachIndexed { index, cell -> drawCell(canvas, cell, index) }
+      cells.forEachIndexed { index, cell ->
+        drawWithinOutline(canvas, cell.bounds, index) { drawCell(canvas, cell, index) }
+      }
     } else {
       previewLayout?.layout(
         (width - paddingLeft - paddingRight).toDouble(),
@@ -635,23 +652,34 @@ class LibReferenceTreemapView @JvmOverloads constructor(
           transition.fromAlpha * (1f - textTransitionProgress)
         }
         incoming.contentOpacity = if (transition.sameLines) 0f else transition.toAlpha * textTransitionProgress
-        val clipCell = clipPreviewCells && !canSkipPreviewClip(outgoing.bounds, transition.sourceIndex)
-        if (clipCell) {
-          canvas.save()
-          canvas.clipPath(outerPath)
+        drawWithinOutline(canvas, outgoing.bounds, transition.sourceIndex) {
+          drawCell(canvas, outgoing, transition.sourceIndex)
+          if (incoming.contentOpacity > 0f) {
+            incoming.bounds.set(outgoing.bounds)
+            updateContentScale(incoming)
+            drawCell(canvas, incoming, -1, drawBackground = false)
+          }
         }
-        drawCell(canvas, outgoing, transition.sourceIndex)
-        if (incoming.contentOpacity > 0f) {
-          incoming.bounds.set(outgoing.bounds)
-          updateContentScale(incoming)
-          drawCell(canvas, incoming, -1, drawBackground = false)
-        }
-        if (clipCell) canvas.restore()
       }
     }
-    if (clipPreviewCells) canvas.clipPath(outerPath)
-    drawPinchHint(canvas)
+    if (pinchHintAnimator != null) {
+      if (canvas.isHardwareAccelerated) canvas.clipPath(outerPath)
+      drawPinchHint(canvas)
+    }
     canvas.restore()
+  }
+
+  private inline fun drawWithinOutline(canvas: Canvas, bounds: RectF, index: Int, draw: (clipped: Boolean) -> Unit) {
+    if (!canvas.isHardwareAccelerated) {
+      draw(true)
+    } else if (canSkipOutlineClip(bounds, index)) {
+      draw(false)
+    } else {
+      val saved = canvas.save()
+      canvas.clipPath(outerPath)
+      draw(true)
+      canvas.restoreToCount(saved)
+    }
   }
 
   private fun updateContentScale(cell: Cell) {
@@ -662,8 +690,8 @@ class LibReferenceTreemapView @JvmOverloads constructor(
     return canvas.isHardwareAccelerated && isAwayFromOuterCorners(bounds)
   }
 
-  private fun canSkipPreviewClip(bounds: RectF, index: Int): Boolean {
-    if (index >= 0 && (index == accessibility.keyboardFocusedVirtualViewId || index == accessibility.accessibilityFocusedVirtualViewId)) return false
+  private fun canSkipOutlineClip(bounds: RectF, index: Int): Boolean {
+    if (index >= 0 && (index == animatedCell || index == accessibility.keyboardFocusedVirtualViewId || index == accessibility.accessibilityFocusedVirtualViewId)) return false
     // Keep edge antialiasing and focus strokes on the original clipping path.
     val edgeInset = 1.5f * density + 1f
     return bounds.left >= paddingLeft + edgeInset && bounds.right <= width - paddingRight - edgeInset &&
@@ -678,18 +706,28 @@ class LibReferenceTreemapView @JvmOverloads constructor(
       (bounds.top >= paddingTop + cornerInset && bounds.bottom <= height - paddingBottom - cornerInset)
   }
 
+  private val cellRadius = 4 * density
+
+  private fun needsCapsuleLayer(bounds: RectF): Boolean {
+    val diameter = 2 * cellRadius
+    val side = minOf(bounds.width(), bounds.height())
+    // Skia scales oversized radii to fit. If the float round trip overshoots
+    // the short side, direct drawing can change coverage along the curved edge.
+    return side < diameter && side / diameter * diameter > side
+  }
+
   private fun drawCell(canvas: Canvas, cell: Cell, index: Int, drawBackground: Boolean = true) {
     val bounds = cell.bounds
     canvas.save()
     if (index == animatedCell) canvas.scale(pressScale, pressScale, bounds.centerX(), bounds.centerY())
     if (drawBackground) {
       fill.color = cell.style.background
-      canvas.drawRoundRect(bounds, 4 * density, 4 * density, fill)
+      canvas.drawRoundRect(bounds, cellRadius, cellRadius, fill)
       if (index == accessibility.keyboardFocusedVirtualViewId || index == accessibility.accessibilityFocusedVirtualViewId) {
         fill.color = cell.style.foreground
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = 2 * density
-        canvas.drawRoundRect(bounds, 4 * density, 4 * density, fill)
+        canvas.drawRoundRect(bounds, cellRadius, cellRadius, fill)
         fill.style = Paint.Style.FILL
       }
     }

@@ -5,13 +5,16 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.LinearInterpolator
 import android.widget.PopupMenu
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.AppCompatImageButton
@@ -216,6 +219,115 @@ class LibReferenceTreemapInstrumentedTest {
         assertEquals(setOf("other"), ids())
       }
     }
+  }
+
+  @Test
+  fun oversizedOtherKeepsItsRealCountsInTheSmallerTile() {
+    ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = LibReferenceTreemapView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 600, 900)
+        val large = LibReference("large", null, (1..30).map { "pkg$it" }.toSet(), NATIVE)
+        val small = (1..100).map { LibReference("lib$it", null, setOf("a", "b", "c"), NATIVE) }
+        view.submitReferences(small + large)
+        val provider = checkNotNull(view.accessibilityNodeProvider)
+        val other = checkNotNull(provider.createAccessibilityNodeInfo(1))
+        assertEquals(activity.getString(R.string.lib_reference_other_description, 100, 300L), other.contentDescription)
+        val bounds = Rect()
+        other.getBoundsInScreen(bounds)
+        // The view insets each tile for spacing after the partition assigns its area.
+        val share = bounds.width() * bounds.height() / (view.width * view.height).toFloat()
+        assertTrue("Other occupies $share of the viewport", share in 0.075f..0.10f)
+      }
+    }
+  }
+
+  @Test
+  fun slightZoomTowardsOtherDoesNotImmediatelyHideTheLibrary() {
+    ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = LibReferenceTreemapView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 600, 900)
+        val small = (1..1000).map { reference("lib$it", 3) }
+        view.submitReferences(small + reference("large", 30))
+        fun field(name: String) = LibReferenceTreemapView::class.java.getDeclaredField(name).apply { isAccessible = true }
+        field("zoomFocusX").setFloat(view, 300f)
+        field("zoomFocusY").setFloat(view, 855f)
+        val preview = LibReferenceTreemapView::class.java.getDeclaredMethod("updateZoomPreview").apply { isAccessible = true }
+        for (progress in listOf(0.01f, 0.1f, 0.5f, 1f)) {
+          field("zoom").setFloat(view, 1f + progress)
+          preview.invoke(view)
+          assertEquals(setOf("other"), field("previewIds").get(view))
+          assertEquals("Zoom progress $progress", 0.1f + 0.9f * progress, view.drawnOtherShare(), 0.04f)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun keyboardReflowKeepsOtherSmallWhenTheCutChangesDirection() {
+    ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = LibReferenceTreemapView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 720, 1280)
+        view.submitReferences(listOf(reference("large", 30), reference("small", 5)))
+        for (height in listOf(600, 1280)) {
+          view.layout(0, 0, 720, height)
+          view.reflowForViewport()
+          view.assertBoundedReflow()
+        }
+      }
+    }
+  }
+
+  @Test
+  fun changingDemoFiltersKeepsOtherSmallBetweenLayouts() {
+    ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = LibReferenceTreemapView(activity, zoomEnabled = false)
+        activity.setContentView(view)
+        view.layout(0, 0, 720, 440)
+        val original = listOf(reference("Flutter", 13), reference("Shizuku", 5))
+        view.submitReferences(original)
+        view.submitReferences(original + reference("AdMob", 7), animate = true)
+        view.assertBoundedReflow()
+      }
+    }
+  }
+
+  private fun reference(name: String, count: Int) = LibReference(name, null, (1..count).map { "pkg$it" }.toSet(), NATIVE)
+
+  private fun LibReferenceTreemapView.assertBoundedReflow() {
+    val field = LibReferenceTreemapView::class.java.getDeclaredField("filterAnimator").apply { isAccessible = true }
+    val animator = field.get(this) as ValueAnimator
+    animator.pause()
+    animator.interpolator = LinearInterpolator()
+    val shares = (0..10).map { step ->
+      animator.setCurrentFraction(step / 10f)
+      drawnOtherShare()
+    }
+    animator.end()
+    assertTrue("Other shares during reflow: $shares", shares.all { it in 0.06f..0.10f })
+  }
+
+  // Accessibility exposes the settled cells, not the bounds actually drawn in a transition.
+  private fun LibReferenceTreemapView.drawnOtherShare(): Float {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val inset = 2f * resources.displayMetrics.density
+    var share = 0f
+    draw(object : Canvas(bitmap) {
+      override fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) {
+        if (rect.contains(width - inset, height - inset)) {
+          share = rect.width() * rect.height() / (width * height)
+        }
+        super.drawRoundRect(rect, rx, ry, paint)
+      }
+    })
+    bitmap.recycle()
+    return share
   }
 
   @Test
