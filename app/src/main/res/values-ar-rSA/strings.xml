@@ -145,6 +145,11 @@
   <string name="reload_apps_summary">جربه عندما تظهر قائمة التطبيقات بشكل غير طبيعي</string>
   <string name="export_log_summary">تصدير ملف سجل التطبيق</string>
   <string name="export_apps_webui_tip">التطبيقات المصدرة يمكن عرضها في واجهة الويب WebUI</string>
+  <string name="export_apps_partial">تم تصدير %1$d تطبيق · %2$d غير مكتمل</string>
+  <string name="export_apps_empty">لا توجد تطبيقات للتصدير</string>
+  <string name="export_apps_cancelled">تم الإلغاء</string>
+  <string name="export_apps_residual">قد يكون الملف غير مكتمل</string>
+  <string name="export_apps_cancelling">جارٍ الإلغاء…</string>
   <string name="export_apps_start">بدأ</string>
   <string name="export_apps_success">تم تصدير %1$d تطبيق</string>
   <string name="export_apps_failed">تعذر تصدير التطبيقات : %1$s</string>
@@ -208,6 +213,9 @@
   <string name="app_detail_online_rules_detected_features">الميزات المكتشفة:</string>
   <string name="app_info_launch">تشغيل</string>
   <string name="app_info_settings">الاعدادات</string>
+  <string name="apk_preview_failed">فشلت المعاينة. تحقق من رابط ملف APK.</string>
+  <string name="package_operation_failed">فشلت العملية على الملف</string>
+  <string name="package_operation_busy">هناك عملية جارية على الملف</string>
   <string name="app_info_share">مشاركة</string>
   <string name="lib_detail_dialog_title">تفاصيل المكتبة</string>
   <string name="lib_permission_dialog_title">تفاصيل الإذن</string>
@@ -307,6 +315,7 @@
   <string name="feature_live_update_notification_summary">ويعزز النظام إشعارات التحديث المباشر. الإشعارات الترويجية تظهر بشكل أكثر بروزا على أسطح النظام، بما في ذلك في الجزء العلوي من درج الإشعارات وشاشة القفل، وكشريحة في شريط الحالة.</string>
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">نسخ إلى الحافظة</string>
+  <string name="snapshot_history_update_failed">فشل تحديث نقطة الاستعادة</string>
   <string name="snapshot_report_share_failed">فشلت مشاركة تقرير نقطة الاستعادة</string>
   <string name="toast_use_another_file_manager">الرجاء استخدام مدير ملفات آخر لفتح APK</string>
   <string name="toast_document_picker_unavailable">لا يتوفر منتقي ملفات في النظام. فعّل موفر مستندات ثم حاول مرة أخرى.</string>
@@ -357,6 +366,7 @@
     <item quantity="other">%d تحديث</item>
   </plurals>
   <string name="snapshot_contribution_recent_days">الأيام الأخيرة: %d</string>
+  <string name="snapshot_contribution_tile_detail">%1$s: %2$s</string>
   <string name="snapshot_contribution_tile_detail_with_snapshot">%1$s: %2$s · تم التقاط نقطة استعادة</string>
   <string name="snapshot_contribution_hint">اضغط على مربع لعرض التحديثات اليومية</string>
   <string name="snapshot_contribution_no_updates">لا توجد تحديثات للتطبيقات في هذا اليوم</string>
@@ -397,6 +407,10 @@
   <string name="album_backup_sheet_backup_description">حفظ ملف محلي يمكن استعادته لاحقًا</string>
   <string name="album_backup_detail">تم نسخ العناصر احتياطيًا: %1$d</string>
   <string name="album_backup_database_detail">اكتمل النسخ الاحتياطي لقاعدة البيانات</string>
+  <string name="album_merge_archive">دمج نقاط الاستعادة</string>
+  <string name="album_merge_archive_message">هل تريد إضافة نقاط الاستعادة هذه إلى سجلك الحالي؟</string>
+  <string name="album_replace_database">استبدال قاعدة البيانات</string>
+  <string name="album_restore_failed">فشلت الاستعادة</string>
   <string name="album_restore">استعادة</string>
   <string name="album_restore_from_file">استعادة من ملف</string>
   <string name="album_restore_auto_detect_summary">اكتشاف تنسيق النسخة الاحتياطية تلقائيًا</string>
