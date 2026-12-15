@@ -34,7 +34,6 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.comparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotListRenderer
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
@@ -174,14 +173,13 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
-  fun blockedCaptureDeliversSpecificAdviceOnceWithoutChangingSelection() = runBlocking {
+  fun failedCaptureReportsOnceWithoutChangingSelection() = runBlocking {
     val fixture = Fixture()
     val model = fixture.viewModel()
     val store = ViewModelStore().apply { put("snapshot", model) }
     try {
       withTimeout(5000) { model.uiState.first { it.timestamp == 1L && !it.comparing } }
-      val protection = SnapshotHistoryProtection(limitExceeded = true, keepPrevious = true, increaseRetention = false)
-      val blocked = CaptureState.Finished("blocked", null, protection)
+      val blocked = CaptureState.Finished("blocked", null)
       fixture.capture.value = blocked
       assertEquals(SnapshotListViewModel.Failure.Capture(blocked), withTimeout(5000) { model.effect.first() })
       assertEquals(1L, model.selectedSnapshotTimestamp)
@@ -203,14 +201,13 @@ class SnapshotComparisonBaselineInstrumentedTest {
   }
 
   @Test
-  fun failedRefreshCannotOverwriteCaptureAdviceWhileThePageIsAway() = runBlocking {
+  fun failedRefreshCannotOverwriteCaptureFailureWhileThePageIsAway() = runBlocking {
     val fixture = Fixture()
     val model = fixture.viewModel()
     val store = ViewModelStore().apply { put("snapshot", model) }
     try {
       awaitComparison(model)
-      val protection = SnapshotHistoryProtection(limitExceeded = false, keepPrevious = false, increaseRetention = true)
-      val blocked = CaptureState.Finished("blocked", null, protection)
+      val blocked = CaptureState.Finished("blocked", null)
       fixture.failScan = true
       fixture.capture.value = blocked
       withTimeout(5000) { model.uiState.first { it.capture == blocked && !it.comparing } }

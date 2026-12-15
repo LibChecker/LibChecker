@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.services
 
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +16,7 @@ internal sealed interface CaptureState {
 
   data class Running(override val requestId: String, val percent: Int) : Active
 
-  data class Finished(val requestId: String, val timestamp: Long?, val protection: SnapshotHistoryProtection? = null) : CaptureState
+  data class Finished(val requestId: String, val timestamp: Long?) : CaptureState
 }
 
 internal class SnapshotCaptureCoordinator {
@@ -53,10 +52,10 @@ internal class SnapshotCaptureCoordinator {
     }
   }
 
-  fun finish(id: String, timestamp: Long?, protection: SnapshotHistoryProtection? = null) {
+  fun finish(id: String, timestamp: Long?) {
     mutableState.update { current ->
       if (current is CaptureState.Active && current.requestId == id) {
-        CaptureState.Finished(id, timestamp, protection.takeIf { timestamp == null })
+        CaptureState.Finished(id, timestamp)
       } else {
         current
       }

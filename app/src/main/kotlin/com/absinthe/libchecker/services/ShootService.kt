@@ -22,8 +22,6 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.CaptureInstalledSnapshotUseCase
-import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotHistoryProtected
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.ui.home.homeNotificationIntent
 import com.absinthe.libchecker.utils.OsUtils
@@ -74,7 +72,6 @@ class ShootService : LifecycleService() {
     }
     captureJob = lifecycleScope.launch {
       var timestamp: Long? = null
-      var protection: SnapshotHistoryProtection? = null
       try {
         runCatching {
           if (!showNotification()) return@launch
@@ -87,19 +84,18 @@ class ShootService : LifecycleService() {
             computeSnapshotsImpl(id, installedAppRepository.getApplicationList(true), dropPrevious) { timestamp = it }
           }
         }.getOrElseRecoverable { e ->
-          if (e is SnapshotHistoryProtected) protection = e.reason
           Timber.w(e, "Snapshot capture failed")
         }
       } finally {
         try {
           runCatching {
-            if (requestId == id) finishShooting(timestamp, protection)
+            if (requestId == id) finishShooting(timestamp)
           }.getOrElse { e ->
             if (e !is RuntimeException) throw e
             Timber.w(e, "Failed to update capture notification")
           }
         } finally {
-          coordinator.finish(id, timestamp, protection)
+          coordinator.finish(id, timestamp)
           if (requestId == id) {
             requestId = null
             stopSelfResult(latestStartId)
@@ -191,17 +187,16 @@ class ShootService : LifecycleService() {
     Timber.d("computeSnapshots: $timer")
   }
 
-  private fun finishShooting(timestamp: Long?, protection: SnapshotHistoryProtection?) {
+  private fun finishShooting(timestamp: Long?) {
     stopForeground(STOP_FOREGROUND_REMOVE)
     notificationManager.cancel(notificationIdShoot)
     if (areNotificationsEnabled) {
-      val title = if (timestamp != null) R.string.noti_shoot_title_saved else protection?.titleRes ?: R.string.snapshot_history_update_failed
-      val message = timestamp?.let(formatSnapshotTimestamp::invoke) ?: protection?.let { getString(it.recoveryRes) }
+      val title = if (timestamp != null) R.string.noti_shoot_title_saved else R.string.snapshot_history_update_failed
+      val message = timestamp?.let(formatSnapshotTimestamp::invoke)
       builder.setProgress(0, 0, false)
         .setOngoing(false)
         .setContentTitle(getString(title))
         .setContentText(message)
-      if (protection != null) builder.setStyle(NotificationCompat.BigTextStyle().bigText(message))
       notificationManager.notify(notificationIdShootSuccess, builder.build())
     }
   }

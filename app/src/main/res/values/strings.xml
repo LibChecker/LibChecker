@@ -329,12 +329,6 @@
   <string name="toast_copied_to_clipboard">Copied to clipboard</string>
   <string name="snapshot_history_update_failed">Snapshot update failed</string>
   <string name="snapshot_activities_incomplete">Could not read activities. Comparison is incomplete.</string>
-  <string name="snapshot_details_incomplete">Some snapshot details could not be read. Comparison is incomplete.</string>
-  <string name="snapshot_stats_limit">Snapshot not saved: analysis limit reached</string>
-  <string name="snapshot_stats_unreadable">Snapshot not saved: incomplete app statistics</string>
-  <string name="snapshot_retry_keep">History is unchanged. Choose Keep for the previous snapshot and try again.</string>
-  <string name="snapshot_retry_retention">History is unchanged. Raise the snapshot limit or turn off automatic deletion, then try again.</string>
-  <string name="snapshot_retry_keep_and_retention">History is unchanged. Choose Keep for the previous snapshot and raise the snapshot limit or turn off automatic deletion, then try again.</string>
   <string name="snapshot_report_share_failed">Failed to share snapshot report</string>
   <string name="toast_use_another_file_manager">Please use another file manager to open the APK</string>
   <string name="toast_document_picker_unavailable">Enable a system file picker</string>
@@ -361,6 +355,7 @@
   <string name="snapshot_detail_size_label">Size</string>
   <string name="snapshot_detail_metric_description">%1$s, %2$s</string>
   <string name="snapshot_empty_list_title">No component changes</string>
+  <string name="snapshot_no_visible_changes">No changes to display</string>
   <string name="snapshot_no_snapshot">No Snapshot</string>
   <string name="snapshot_detail_new_install_title">This app has newly installed</string>
   <string name="snapshot_detail_deleted_title">This app has been removed</string>

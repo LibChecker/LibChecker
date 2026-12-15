@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.services
 
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,19 +26,6 @@ class SnapshotCaptureCoordinatorTest {
     coordinator.finish(second, 456L)
     coordinator.finish(second, null)
     assertEquals(CaptureState.Finished(second, 456L), coordinator.state.value)
-  }
-
-  @Test
-  fun aCommittedTimestampWinsOverFailureAdviceAndStaleFinishes() {
-    val coordinator = SnapshotCaptureCoordinator()
-    val reason = SnapshotHistoryProtection(limitExceeded = false, keepPrevious = true, increaseRetention = false)
-    val first = requireNotNull(coordinator.reserve())
-    coordinator.finish(first, null, reason)
-    assertEquals(CaptureState.Finished(first, null, reason), coordinator.state.value)
-    val second = requireNotNull(coordinator.reserve())
-    coordinator.finish(first, null, reason)
-    coordinator.finish(second, 12L, reason)
-    assertEquals(CaptureState.Finished(second, 12L), coordinator.state.value)
   }
 
   @Test

@@ -201,7 +201,10 @@ class SnapshotDetailActivity :
         entity.deleted -> SnapshotPackageChangeView(this, R.drawable.ic_no, R.string.snapshot_detail_deleted_title, warning)
 
         else -> SnapshotEmptyView(this).apply {
-          warning?.let { text.setText(it) }
+          when {
+            warning != null -> text.setText(warning)
+            entity.otherDetailsIncomplete -> text.setText(R.string.snapshot_no_visible_changes)
+          }
           layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
