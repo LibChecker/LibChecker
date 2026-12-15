@@ -46,6 +46,7 @@ import androidx.test.platform.view.inspector.WindowInspectorCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -55,9 +56,12 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppPropsAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.FeatureAdapter
+import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
+import com.absinthe.libchecker.domain.app.detail.ui.base.EXTRA_TYPE
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInformationDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.SignatureDetailBSDFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppPropItemView
@@ -717,6 +721,80 @@ class AppDetailIntentInstrumentedTest {
     instrumentation.runOnMainSync {
       assertFalse("Back from a referenced app closed the detail host instead of restoring $packageName", host.isFinishing || host.isDestroyed)
     }
+  }
+
+  @Test
+  fun apkSignaturesOpenIndependentlyOfTheInstalledDetail() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { installed ->
+      lateinit var parent: AppDetailActivity
+      installed.onActivity { parent = it }
+      val installedPage = signaturePage(parent)
+      installed.onActivity { openCertificate(installedPage) }
+      val monitor = instrumentation.addMonitor(ApkDetailActivity::class.java.name, null, false)
+      try {
+        installed.onActivity {
+          it.startActivity(
+            Intent(it, ApkDetailActivity::class.java)
+              .setAction(Intent.ACTION_SEND)
+              .setType("application/vnd.android.package-archive")
+              .putExtra(Intent.EXTRA_STREAM, Uri.fromFile(File(it.applicationInfo.sourceDir)))
+          )
+        }
+        val host = instrumentation.waitForMonitorWithTimeout(monitor, 10_000) as ApkDetailActivity
+        try {
+          val page = signaturePage(host)
+          instrumentation.runOnMainSync { openCertificate(page) }
+        } finally {
+          instrumentation.runOnMainSync { host.finish() }
+        }
+      } finally {
+        instrumentation.removeMonitor(monitor)
+      }
+      awaitUi("The installed detail must resume") { parent.lifecycle.currentState == Lifecycle.State.RESUMED }
+      installed.onActivity {
+        assertTrue(installedPage.childFragmentManager.fragments.filterIsInstance<SignatureDetailBSDFragment>().single().requireDialog().isShowing)
+      }
+    }
+  }
+
+  @Test
+  fun apkSignatureCanReopenImmediatelyAfterDismissal() {
+    withOrdinaryArchive(File(instrumentation.targetContext.applicationInfo.sourceDir)) { archive ->
+      lateinit var host: ApkDetailActivity
+      archive.onActivity { host = it }
+      val page = signaturePage(host)
+      archive.onActivity {
+        val sheet = openCertificate(page)
+        assertTrue(page.getRecyclerView().findViewHolderForAdapterPosition(0)!!.itemView.performClick())
+        page.childFragmentManager.executePendingTransactions()
+        assertEquals(listOf(sheet), page.childFragmentManager.fragments.filterIsInstance<SignatureDetailBSDFragment>())
+        sheet.dismissNow()
+        openCertificate(page)
+      }
+    }
+  }
+
+  private fun signaturePage(host: BaseAppDetailActivity): BaseDetailFragment<*> {
+    selectTab(host, R.string.ref_category_signatures)
+    lateinit var page: BaseDetailFragment<*>
+    awaitUi("The signature tab must display a certificate") {
+      page = host.supportFragmentManager.fragments.filterIsInstance<BaseDetailFragment<*>>()
+        .singleOrNull { it.isResumed && it.arguments?.getInt(EXTRA_TYPE) == SIGNATURES } ?: return@awaitUi false
+      val list = page.getRecyclerView()
+      (list.adapter as? LibStringAdapter)?.data?.firstOrNull()?.item?.source?.isNotEmpty() == true &&
+        list.findViewHolderForAdapterPosition(0)?.itemView?.isShown == true
+    }
+    return page
+  }
+
+  private fun openCertificate(page: BaseDetailFragment<*>): SignatureDetailBSDFragment {
+    val row = requireNotNull(page.getRecyclerView().findViewHolderForAdapterPosition(0)).itemView
+    assertTrue(row.performClick())
+    val manager = page.childFragmentManager
+    manager.executePendingTransactions()
+    val sheet = manager.fragments.filterIsInstance<SignatureDetailBSDFragment>().singleOrNull()
+    assertTrue("A certificate tap must show exactly one signature sheet in this page", sheet?.dialog?.isShowing == true)
+    return requireNotNull(sheet)
   }
 
   @Test
