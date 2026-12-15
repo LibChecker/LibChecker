@@ -283,19 +283,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
         viewModel.effect.collect { failure ->
           when (failure) {
             SnapshotListViewModel.Failure.PackageList -> Toasty.showShort(context, R.string.package_list_load_failed)
-
-            is SnapshotListViewModel.Failure.Capture -> {
-              val protection = failure.result.protection
-              if (protection == null) {
-                Toasty.showShort(context, R.string.snapshot_history_update_failed)
-              } else {
-                BaseAlertDialogBuilder(context)
-                  .setTitle(protection.titleRes)
-                  .setMessage(protection.recoveryRes)
-                  .setPositiveButton(android.R.string.ok, null)
-                  .show()
-              }
-            }
+            is SnapshotListViewModel.Failure.Capture -> Toasty.showShort(context, R.string.snapshot_history_update_failed)
           }
         }
       }

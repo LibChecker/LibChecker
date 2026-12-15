@@ -298,11 +298,7 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
 
 @get:StringRes
 internal val SnapshotDiffItem.incompleteMessage: Int?
-  get() = when {
-    otherDetailsIncomplete -> R.string.snapshot_details_incomplete
-    activitiesIncomplete -> R.string.snapshot_activities_incomplete
-    else -> null
-  }
+  get() = R.string.snapshot_activities_incomplete.takeIf { activitiesIncomplete }
 
 private val SnapshotDiffItem.packageStateLabel: SnapshotItemPackageStateLabel?
   get() = when {

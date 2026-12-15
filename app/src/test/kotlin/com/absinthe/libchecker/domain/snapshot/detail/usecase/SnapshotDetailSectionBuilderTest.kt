@@ -2,10 +2,44 @@ package com.absinthe.libchecker.domain.snapshot.detail.usecase
 
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
+import java.util.Locale
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 
 class SnapshotDetailSectionBuilderTest {
+  private val originalLocale = Locale.getDefault()
+  private val originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY)
+  private val originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT)
+
+  @Before
+  fun useUsLocaleForPercentages() {
+    Locale.setDefault(Locale.US)
+  }
+
+  @After
+  fun restoreLocale() {
+    Locale.setDefault(originalLocale)
+    Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale)
+    Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale)
+  }
+
+  @Test
+  fun `dex changes show unchanged metrics only once`() {
+    val old = DexEntryInfo("base/classes.dex", 100, 20, 1)
+    fun describe(new: DexEntryInfo) = buildDexChangedExtra(
+      oldEntry = old,
+      newEntry = new,
+      contentChangedText = "Content changed",
+      formatSize = { "$it bytes" },
+      formatClassCount = { "$it classes" },
+      formatSizeDelta = { "$it bytes" }
+    )
+
+    assertEquals("100 bytes → 120 bytes\n+20 bytes, +20.0%\n20 classes", describe(old.copy(size = 120, crc32 = 2)))
+    assertEquals("100 bytes\n20 classes → 15 classes\n-5 classes, -25.0%", describe(old.copy(classCount = 15, crc32 = 2)))
+  }
 
   @Test
   fun `changed dex metrics stay on their own lines`() {

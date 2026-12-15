@@ -11,7 +11,6 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.hasCompleteStats
 import com.absinthe.libchecker.domain.snapshot.hasRequiredFields
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotHistoryProtection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
@@ -27,8 +26,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-
-internal class SnapshotHistoryProtected(val reason: SnapshotHistoryProtection) : IllegalStateException("Incomplete statistics cannot replace snapshot history: $reason")
 
 class CaptureInstalledSnapshotUseCase(
   private val packageManager: PackageManager,
@@ -73,7 +70,6 @@ class CaptureInstalledSnapshotUseCase(
     val currentSnapshotTimestamp = snapshotSelection.getCurrentTimestamp()
     var count = 0
     var lastProgress = 0
-    var limitExceeded = false
 
     for (packages in request.appList.chunked(BATCH_SIZE)) {
       currentCoroutineContext().ensureActive()
@@ -107,12 +103,7 @@ class CaptureInstalledSnapshotUseCase(
       // Resolve gaps before staging this batch to keep the original package order.
       val complete = rows.mapIndexedNotNull { index, row ->
         currentCoroutineContext().ensureActive()
-        val item = row ?: run {
-          val retry = retryPackage(packages[index].packageName, refreshed) ?: return@mapIndexedNotNull null
-          // Only the final read matters. Do not retain decoded fields between batches.
-          if (retry.fields?.stats?.limitExceeded == true) limitExceeded = true
-          retry.item
-        }
+        val item = row ?: retryPackage(packages[index].packageName, refreshed)?.item ?: return@mapIndexedNotNull null
         item.copy(id = null, timeStamp = timestamp)
       }
       stage.append(complete)
@@ -125,15 +116,6 @@ class CaptureInstalledSnapshotUseCase(
     val threshold = snapshotSettingsRepository.autoRemoveThreshold
     check(summaries.isNotEmpty() || (request.dropPrevious == null && threshold <= 0)) {
       "Refusing to replace snapshot history with an empty scan"
-    }
-    // Some valid APKs exceed the statistics reader's limits. Their rows can be
-    // appended with availability flags, but must not displace existing history.
-    if (summaries.any { !it.isArchived && !it.hasCompleteStats() }) {
-      val replacing = currentSnapshotTimestamp > 0L && SnapshotWrites.isCurrent(request.dropPrevious, currentSnapshotTimestamp)
-      val pruning = threshold > 0 && snapshotRepository.timestampCount() >= threshold
-      if (replacing || pruning) {
-        throw SnapshotHistoryProtected(SnapshotHistoryProtection(limitExceeded, replacing, pruning))
-      }
     }
     val topApps = refreshSnapshotRepresentativeApps.forCapture(summaries.sortedBy { it.packageName }, currentSnapshotTimestamp)
     val node = TimeStampItem(timestamp, topApps, request.systemProps.toJson())

@@ -183,25 +183,40 @@ class SnapshotDetailNavigationInstrumentedTest {
       otherDetailsIncomplete = true,
       permissionsDiff = SnapshotDiffItem.DiffNode("", """["unknown.permission"]""")
     )
-    val cases = mapOf("partial" to partial, "mixed" to mixed, "unavailable" to unavailable)
+    val complete = snapshotDiffItem().copy(packageName = context.packageName, changed = 0)
+    val missing = complete.copy(
+      otherDetailsIncomplete = true,
+      servicesDiff = SnapshotDiffItem.DiffNode("", """["unknown.Service"]""")
+    )
+    val cases = mapOf("partial" to partial, "mixed" to mixed, "unavailable" to unavailable, "missing" to missing, "complete" to complete)
+    val noVisibleChanges = context.getString(R.string.snapshot_no_visible_changes)
     val unchanged = context.getString(R.string.snapshot_empty_list_title)
     try {
       koin.declare<SnapshotDetailPayloadRepository>(object : SnapshotDetailPayloadRepository by original {
         override suspend fun load(id: String) = cases.getValue(id)
       })
       for (id in cases.keys) {
-        val warning = context.getString(if (id == "unavailable") R.string.snapshot_details_incomplete else R.string.snapshot_activities_incomplete)
+        val warning = context.getString(R.string.snapshot_activities_incomplete)
         ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, id)).use { scenario ->
           withTimeout(10_000) {
             var ready = false
             while (!ready) {
               scenario.onActivity { host ->
                 val labels = host.binding.root.descendants.filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
-                if (warning in labels) {
-                  assertFalse(unchanged in labels)
+                val hasService = labels.any { "KnownService" in it }
+                val rendered = when (id) {
+                  "missing", "complete" -> unchanged in labels || noVisibleChanges in labels
+                  "partial" -> warning in labels
+                  else -> hasService
+                }
+                if (rendered) {
+                  assertEquals(id == "partial" || id == "mixed", warning in labels)
+                  assertEquals(id == "complete", unchanged in labels)
+                  assertEquals(id == "missing", noVisibleChanges in labels)
+                  assertFalse(labels.any { "unknown.Service" in it })
                   assertFalse(labels.any { "old.Activity" in it })
                   assertFalse(labels.any { "unknown.permission" in it })
-                  ready = id == "partial" || labels.any { "KnownService" in it }
+                  ready = true
                 }
               }
               if (!ready) delay(20)

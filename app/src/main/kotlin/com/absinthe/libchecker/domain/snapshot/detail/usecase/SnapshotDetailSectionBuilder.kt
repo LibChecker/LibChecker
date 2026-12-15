@@ -578,22 +578,21 @@ private fun buildMetricChangedExtra(
   formatValue: (Long) -> String,
   formatDelta: (Long) -> String
 ): String {
+  if (oldValue == newValue) return formatValue(newValue)
   val delta = newValue - oldValue
   return buildString {
     append(formatValue(oldValue))
     append(" $SNAPSHOT_DETAIL_DIFF_ARROW ")
     append(formatValue(newValue))
-    if (delta != 0L) {
-      appendLine()
-      append(if (delta > 0L) "+" else "-")
-      append(formatDelta(abs(delta)))
-      if (oldValue != 0L) {
-        append(", ")
-        if (delta > 0L) {
-          append("+")
-        }
-        append(String.format(Locale.getDefault(), "%.1f%%", delta.toDouble() / oldValue * 100))
+    appendLine()
+    append(if (delta > 0L) "+" else "-")
+    append(formatDelta(abs(delta)))
+    if (oldValue != 0L) {
+      append(", ")
+      if (delta > 0L) {
+        append("+")
       }
+      append(String.format(Locale.getDefault(), "%.1f%%", delta.toDouble() / oldValue * 100))
     }
   }
 }

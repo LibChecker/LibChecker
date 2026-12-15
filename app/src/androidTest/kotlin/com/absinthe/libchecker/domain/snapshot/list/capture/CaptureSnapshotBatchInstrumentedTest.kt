@@ -7,7 +7,6 @@ import android.os.TransactionTooLargeException
 import androidx.room3.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
@@ -106,7 +105,7 @@ class CaptureSnapshotBatchInstrumentedTest {
   }
 
   @Test
-  fun unavailableStatsRemainRetryableAndCannotDisplaceAnOlderSnapshot() = runBlocking {
+  fun unavailableStatsRemainRetryableAndRespectReplacementAndRetention() = runBlocking {
     verifyRecovery(Failure.STATS_APPEND)
     verifyRecovery(Failure.STATS_REPLACE)
     verifyRecovery(Failure.STATS_RETAIN)
@@ -157,10 +156,7 @@ class CaptureSnapshotBatchInstrumentedTest {
         Failure.CANCELLED,
         Failure.RETRY_CANCELLED,
         Failure.PROBE_ERROR,
-        Failure.LATE_PROBE_ERROR,
-        Failure.STATS_REPLACE,
-        Failure.STATS_RETAIN,
-        Failure.STATS_BOTH
+        Failure.LATE_PROBE_ERROR
       )
       val reads = mutableListOf<Int>()
       var refreshes = 0
@@ -239,21 +235,8 @@ class CaptureSnapshotBatchInstrumentedTest {
         val error = result.exceptionOrNull()
         when (failure) {
           Failure.CANCELLED, Failure.RETRY_CANCELLED -> assertTrue(error is CancellationException)
-
           Failure.PROBE_ERROR, Failure.LATE_PROBE_ERROR -> assertTrue(error is SecurityException)
-
-          Failure.STATS_REPLACE, Failure.STATS_RETAIN, Failure.STATS_BOTH -> {
-            val problem = (error as SnapshotHistoryProtected).reason
-            assertEquals(R.string.snapshot_stats_unreadable, problem.titleRes)
-            val message = when (failure) {
-              Failure.STATS_REPLACE -> R.string.snapshot_retry_keep
-              Failure.STATS_RETAIN -> R.string.snapshot_retry_retention
-              else -> R.string.snapshot_retry_keep_and_retention
-            }
-            assertEquals(message, problem.recoveryRes)
-          }
-
-          else -> assertTrue(error is IllegalStateException && error !is SnapshotHistoryProtected)
+          else -> assertTrue(error is IllegalStateException)
         }
         assertNull(committed)
         assertEquals(1L, selection.getCurrentTimestamp())
@@ -265,17 +248,18 @@ class CaptureSnapshotBatchInstrumentedTest {
         assertEquals(2L, committed)
         assertEquals(2L, selection.getCurrentTimestamp())
         val saved = dao.getSnapshots(2).sortedBy { it.id }
+        val statsUnavailable = failure in setOf(Failure.STATS_APPEND, Failure.STATS_REPLACE, Failure.STATS_RETAIN, Failure.STATS_BOTH)
         val expected = oldRows.mapIndexedNotNull { index, row ->
           when {
             index !in changed -> row.copy(timeStamp = 2)
             failure == Failure.REMOVED || (failure == Failure.LATE_REMOVAL && index == 100) -> null
-            else -> row.copy(versionCode = 2, timeStamp = 2, dexStatsAvailable = !append)
+            else -> row.copy(versionCode = 2, timeStamp = 2, dexStatsAvailable = !statsUnavailable)
           }
         }
         assertEquals(expected, saved.map { it.copy(id = null) })
+        if (statsUnavailable) assertTrue(!saved[55].isReusableForCapture(original[55]))
         if (append) {
           assertEquals(previous, dao.getSnapshots(1))
-          assertTrue(!saved[55].isReusableForCapture(original[55]))
         } else {
           assertTrue(dao.getSnapshots(1).isEmpty())
         }

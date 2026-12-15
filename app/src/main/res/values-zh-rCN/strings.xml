@@ -306,12 +306,6 @@
   <string name="toast_copied_to_clipboard">已复制到剪贴板</string>
   <string name="snapshot_history_update_failed">快照更新失败</string>
   <string name="snapshot_activities_incomplete">无法读取 Activity，对比结果不完整。</string>
-  <string name="snapshot_details_incomplete">部分快照详情无法读取，对比结果不完整。</string>
-  <string name="snapshot_stats_limit">超出分析上限，未保存快照</string>
-  <string name="snapshot_stats_unreadable">部分应用统计读取不完整，未保存快照</string>
-  <string name="snapshot_retry_keep">历史快照未改动。请选择保留上一张快照后重试。</string>
-  <string name="snapshot_retry_retention">历史快照未改动。请提高保留数量或关闭自动删除后重试。</string>
-  <string name="snapshot_retry_keep_and_retention">历史快照未改动。请选择保留上一张快照，并提高保留数量或关闭自动删除后重试。</string>
   <string name="snapshot_report_share_failed">分享快照报告失败</string>
   <string name="toast_use_another_file_manager">请使用其它文件管理器打开此 APK</string>
   <string name="toast_cant_open_app">无法启动此应用</string>
@@ -336,6 +330,7 @@
   <string name="snapshot_detail_size_label">体积</string>
   <string name="snapshot_detail_metric_description">%1$s，%2$s</string>
   <string name="snapshot_empty_list_title">没有组件变更</string>
+  <string name="snapshot_no_visible_changes">暂无可显示的变更</string>
   <string name="snapshot_no_snapshot">没有快照</string>
   <string name="snapshot_detail_new_install_title">这是一个全新的应用</string>
   <string name="snapshot_detail_deleted_title">此应用已被移除</string>
