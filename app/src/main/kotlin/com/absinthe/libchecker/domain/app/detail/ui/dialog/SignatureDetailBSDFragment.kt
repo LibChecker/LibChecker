@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.app.detail.ui.dialog
 
-import android.content.DialogInterface
 import androidx.fragment.app.FragmentManager
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.view.SignatureDetailBottomSheetView
@@ -26,25 +25,13 @@ class SignatureDetailBSDFragment : BaseBottomSheetViewDialogFragment<SignatureDe
     }
   }
 
-  override fun show(manager: FragmentManager, tag: String?) {
-    if (!isShowing) {
-      isShowing = true
-      super.show(manager, tag)
-    }
-  }
-
-  override fun onDismiss(dialog: DialogInterface) {
-    super.onDismiss(dialog)
-    isShowing = false
-  }
-
   companion object {
-    fun newInstance(detail: String): SignatureDetailBSDFragment {
-      return SignatureDetailBSDFragment().putArguments(
+    fun showForPage(manager: FragmentManager, detail: String) {
+      val tag = SignatureDetailBSDFragment::class.java.name
+      if (manager.isDestroyed || manager.isStateSaved || manager.findFragmentByTag(tag) != null) return
+      SignatureDetailBSDFragment().putArguments(
         EXTRA_SIGNATURE_DETAIL to detail
-      )
+      ).showNow(manager, tag)
     }
-
-    var isShowing = false
   }
 }

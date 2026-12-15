@@ -94,11 +94,9 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       adapter.setOnItemClickListener { _, view, position ->
         if (session != viewModel.tabs.session) return@setOnItemClickListener
         val item = adapter.data.getOrNull(position) ?: return@setOnItemClickListener
-        if (AntiShakeUtils.isInvalidClick(view)) return@setOnItemClickListener
         if (actions.click == Click.SIGNATURE) {
-          SignatureDetailBSDFragment.newInstance(item.item.source.orEmpty())
-            .show(childFragmentManager, SignatureDetailBSDFragment::class.java.name)
-        } else {
+          SignatureDetailBSDFragment.showForPage(childFragmentManager, item.item.source.orEmpty())
+        } else if (!AntiShakeUtils.isInvalidClick(view)) {
           openLibDetailDialog(item)
         }
       }

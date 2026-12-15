@@ -96,6 +96,8 @@ COMMON = (
     "data.SettingsRepositoriesInstrumentedTest",
     "data.DisplayPreferencesInstrumentedTest",
     "data.rules.RuleLanguageInstrumentedTest",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#apkSignaturesOpenIndependentlyOfTheInstalledDetail",
+    "domain.app.detail.ui.AppDetailIntentInstrumentedTest#apkSignatureCanReopenImmediatelyAfterDismissal",
     "domain.app.detail.ui.AppDetailIntentInstrumentedTest#ordinaryApkKeepsCompareWithInstalledApp",
     "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#appearanceSurvivesRecreationAndReturnsToTheSameSettingsPosition",
     "domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#amoledRepositoryWriteRecreatesAndRetainsAppearancePage",
