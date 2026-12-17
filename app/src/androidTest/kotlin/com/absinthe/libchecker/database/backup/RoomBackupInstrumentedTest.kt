@@ -99,7 +99,7 @@ class RoomBackupInstrumentedTest {
   @Test
   fun applicationContextExportIsMainSafeAndTruncatesExistingDocument() = runBlocking {
     val database = LCDatabase.openDatabase(TEST_DATABASE_NAME)
-    val destination = File.createTempFile("database-export-", ".sqlite3", context.cacheDir)
+    val destination = File.createTempFile("database-export-", ".sqlite3.gz", context.cacheDir)
     try {
       database.lcDao().insert(TimeStampItem(12, null, "exported"))
       destination.writeBytes(ByteArray(2 * 1024 * 1024) { 0x5a })
@@ -107,7 +107,11 @@ class RoomBackupInstrumentedTest {
         RoomBackup(context.applicationContext, database, TEST_DATABASE_NAME).backup(Uri.fromFile(destination))
       }
       assertTrue(result.message, result.success)
-      assertTrue(context.getDatabasePath(TEST_DATABASE_NAME).readBytes().contentEquals(destination.readBytes()))
+      assertTrue(destination.length() < context.getDatabasePath(TEST_DATABASE_NAME).length())
+      planner.withStagedBackup(Uri.fromFile(destination)) { plan, staged ->
+        assertEquals(SnapshotRestorePlan.DatabaseBackup, plan)
+        assertTrue(context.getDatabasePath(TEST_DATABASE_NAME).readBytes().contentEquals(staged.file.readBytes()))
+      }
       assertEquals(listOf(TimeStampItem(12, null, "exported")), database.lcDao().getTimeStamps())
     } finally {
       database.close()
@@ -432,8 +436,10 @@ class RoomBackupInstrumentedTest {
     val archive = Uri.parse("content://missing.provider/backup.lcss?name=other.sqlite3")
 
     assertTrue(planner.shouldRestoreFromLaunchUri(database))
-    assertEquals(SnapshotRestorePlan.DatabaseBackup, planner(database))
-    assertEquals(SnapshotRestorePlan.ArchiveBackup, planner(archive))
+    assertTrue(planner.shouldRestoreFromLaunchUri(archive))
+    assertTrue(planner.shouldRestoreFromLaunchUri(Uri.parse("content://provider/name.lcss.gz")))
+    assertTrue(planner.shouldRestoreFromLaunchUri(Uri.parse("content://provider/name.SQLITE3.GZ")))
+    assertFalse(planner.shouldRestoreFromLaunchUri(Uri.parse("content://provider/name.gz?name=test.lcss.gz")))
   }
 
   @Test
@@ -493,7 +499,7 @@ class RoomBackupInstrumentedTest {
   @Test
   fun detectsPlainSqliteBackupByHeaderWithoutSqliteExtension() = runBlocking {
     val legacyBackup = createLegacyPlainSqliteBackup()
-    val restorePlan = planner(Uri.fromFile(legacyBackup))
+    val restorePlan = planner.withStagedBackup(Uri.fromFile(legacyBackup)) { plan, _ -> plan }
 
     assertEquals(SnapshotRestorePlan.DatabaseBackup, restorePlan)
   }

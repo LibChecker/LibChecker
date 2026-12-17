@@ -386,7 +386,7 @@
   <string name="album_backup_summary">将所有快照备份</string>
   <string name="album_backup_scope_database">完整数据库</string>
   <string name="album_backup_scope_archive">仅快照</string>
-  <string name="album_backup_scope_message">数据量较大，建议备份完整数据库（.sqlite3）。这也会导出应用列表、跟踪记录和对比缓存，恢复时将替换本地数据。\n\n选择仅快照（.lcss），恢复时可与已有快照合并。</string>
+  <string name="album_backup_scope_message">数据量较大，建议备份完整数据库（.sqlite3.gz）。这也会导出应用列表、跟踪记录和对比缓存，恢复时将替换本地数据。\n\n选择仅快照（.lcss.gz），恢复时可与已有快照合并。</string>
   <string name="album_backup_sheet_backup_description">保存一份可在之后恢复的本地文件</string>
   <string name="album_backup_detail">已备份 %1$d 项</string>
   <string name="album_backup_database_detail">数据库备份完成</string>

@@ -225,6 +225,7 @@
   <string name="album_item_track_subtitle">Pilih aplikasi untuk menentukan perbandingan secara paksa</string>
   <string name="album_backup">Cadangkan</string>
   <string name="album_backup_summary">Cadangkan semua snapshot</string>
+  <string name="album_backup_scope_message">Untuk cadangan berukuran besar, sebaiknya cadangkan seluruh basis data (.sqlite3.gz). Cadangan ini juga mencakup daftar aplikasi, aplikasi yang dilacak, dan hasil perbandingan dalam cache. Pemulihan akan mengganti data lokal.\n\nPilih untuk mencadangkan snapshot saja (.lcss.gz) agar snapshot digabungkan dengan yang sudah ada saat dipulihkan.</string>
   <string name="album_restore">Pulihkan</string>
   <string name="album_click_to_choose">Klik untuk Memilih</string>
   <!--  Integration  -->

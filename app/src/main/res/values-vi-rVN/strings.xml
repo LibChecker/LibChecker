@@ -224,6 +224,7 @@
   <string name="album_item_track_subtitle">Chọn ứng dụng để buộc thay đổi so sánh</string>
   <string name="album_backup">Hỗ trợ</string>
   <string name="album_backup_summary">Sao lưu tất cả ảnh chụp nhanh</string>
+  <string name="album_backup_scope_message">Nếu có nhiều dữ liệu, bạn nên sao lưu toàn bộ cơ sở dữ liệu (.sqlite3.gz). Bản sao lưu này còn bao gồm danh sách ứng dụng, các ứng dụng được theo dõi và kết quả so sánh lưu trong bộ nhớ đệm. Khi khôi phục, dữ liệu cục bộ sẽ bị thay thế.\n\nChỉ sao lưu ảnh chụp nhanh (.lcss.gz) để hợp nhất với các ảnh chụp nhanh hiện có khi khôi phục.</string>
   <string name="album_restore">Khôi phục</string>
   <string name="album_click_to_choose">Bấm để chọn</string>
   <!--  Integration  -->

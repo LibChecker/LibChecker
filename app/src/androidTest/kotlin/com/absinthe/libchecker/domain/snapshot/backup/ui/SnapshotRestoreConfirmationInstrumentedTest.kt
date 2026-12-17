@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.backup.ui
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.SystemClock
 import android.widget.Button
 import androidx.core.content.FileProvider
@@ -10,6 +12,8 @@ import androidx.test.platform.view.inspector.WindowInspectorCompat
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import java.io.File
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SnapshotRestoreConfirmationInstrumentedTest {
@@ -21,6 +25,34 @@ class SnapshotRestoreConfirmationInstrumentedTest {
   @Test
   fun externalArchiveRequiresConfirmationAfterRecreation() {
     checkConfirmation("archive", R.string.album_merge_archive)
+  }
+
+  @Test
+  fun externalViewOnlyMatchesBackupFilePaths() {
+    for (path in listOf(
+      "content://provider/LibChecker-Snapshot-Backups.lcss",
+      "content://provider/LibChecker-Snapshot-Backups.sqlite3",
+      "content://provider/LibChecker-Snapshot-Backups.lcss.gz",
+      "content://provider/LibChecker-Snapshot-Backups.sqlite3.gz"
+    )) {
+      assertTrue("$path was not matched", matchesExternalView(path))
+    }
+    for (path in listOf(
+      "content://provider/photo.jpg",
+      "content://provider/notes.txt",
+      "content://provider/archive.zip",
+      "content://provider/LibChecker-Snapshot-Backups.lcss.bak"
+    )) {
+      assertFalse("$path was matched", matchesExternalView(path))
+    }
+  }
+
+  private fun matchesExternalView(path: String): Boolean {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val intent = Intent(Intent.ACTION_VIEW).setData(Uri.parse(path))
+    return context.packageManager
+      .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+      .any { it.activityInfo.name == MainActivity::class.java.name }
   }
 
   private fun checkConfirmation(content: String, action: Int) {

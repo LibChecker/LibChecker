@@ -14,6 +14,7 @@ import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.utils.copyToDocument
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.gzipBackup
 import com.absinthe.libchecker.utils.withDocumentExportIo
 import java.io.File
 import java.io.IOException
@@ -38,7 +39,7 @@ class RoomBackup(
       exportMutex.withLock {
         withBackupCopy { input ->
           input.copyToDocument {
-            requireNotNull(context.contentResolver.openOutputStream(destination, "wt")) { "Unable to open backup destination" }
+            requireNotNull(context.contentResolver.openOutputStream(destination, "wt")) { "Unable to open backup destination" }.gzipBackup()
           }
         }
         RoomBackupResult(true, "success", RoomBackupResult.EXIT_CODE_SUCCESS)

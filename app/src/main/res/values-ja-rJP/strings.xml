@@ -225,6 +225,7 @@
   <string name="album_item_track_subtitle">比較変更を強制するアプリを選択してください</string>
   <string name="album_backup">バックアップ</string>
   <string name="album_backup_summary">すべてのスナップショットをバックアップ</string>
+  <string name="album_backup_scope_message">データ量が多い場合は、データベース全体（.sqlite3.gz）のバックアップをおすすめします。アプリ一覧、追跡対象のアプリ、キャッシュされた比較結果も含まれます。復元するとローカルデータが置き換わります。\n\nスナップショットのみ（.lcss.gz）をバックアップすると、復元時に既存のスナップショットと統合できます。</string>
   <string name="album_restore">復元</string>
   <string name="album_click_to_choose">クリックで選択</string>
   <!--  Integration  -->

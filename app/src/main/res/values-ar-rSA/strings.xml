@@ -404,6 +404,7 @@
   <string name="album_item_track_subtitle">حدد التطبيقات لفرض تغيير المقارنة</string>
   <string name="album_backup">النسخ الاحتياطي</string>
   <string name="album_backup_summary">إدارة جميع نقاط الاستعادة</string>
+  <string name="album_backup_scope_message">إذا كان حجم النسخة الاحتياطية كبيرًا، نوصي بنسخ قاعدة البيانات كاملة (‎.sqlite3.gz‎). يشمل ذلك أيضًا قائمة التطبيقات والتطبيقات المتتبعة ونتائج المقارنات المخزّنة مؤقتًا. تحلّ البيانات المستعادة محلّ البيانات المحلية.\n\nلدمج نقاط الاستعادة مع النقاط الحالية عند الاستعادة، اختر نسخ نقاط الاستعادة فقط (‎.lcss.gz‎).</string>
   <string name="album_backup_sheet_backup_description">حفظ ملف محلي يمكن استعادته لاحقًا</string>
   <string name="album_backup_detail">تم نسخ العناصر احتياطيًا: %1$d</string>
   <string name="album_backup_database_detail">اكتمل النسخ الاحتياطي لقاعدة البيانات</string>

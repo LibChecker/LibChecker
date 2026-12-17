@@ -9,5 +9,5 @@ internal fun buildSnapshotBackupFileName(extension: String): String {
     "yyyy-MM-dd-HH-mm-ss",
     Locale.getDefault()
   ).format(Date())
-  return "LibChecker-Snapshot-Backups-$formatted.$extension"
+  return "LibChecker-Snapshot-Backups-$formatted.$extension.gz"
 }

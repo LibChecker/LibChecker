@@ -33,8 +33,10 @@ class TimeNodePickerCompatibilityInstrumentedTest {
     require(file.canonicalPath.startsWith("/data/local/tmp/"))
     val uri = Uri.fromFile(file)
     val koin = GlobalContext.get()
-    assertEquals(SnapshotRestorePlan.ArchiveBackup, koin.get<BuildSnapshotRestorePlanUseCase>()(uri))
-    val result = requireNotNull(koin.get<RestoreSnapshotArchiveFromUriUseCase>()(uri))
+    val result = koin.get<BuildSnapshotRestorePlanUseCase>().withStagedBackup(uri) { plan, staged ->
+      assertEquals(SnapshotRestorePlan.ArchiveBackup, plan)
+      requireNotNull(koin.get<RestoreSnapshotArchiveFromUriUseCase>()(Uri.fromFile(staged.file)))
+    }
     assertEquals(3, result.timeStampCounts.size)
     assertEquals(9, result.timeStampCounts.values.sum())
     val repository = koin.get<SnapshotRepository>()

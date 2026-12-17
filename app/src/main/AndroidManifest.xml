@@ -54,9 +54,11 @@
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
-        <data android:scheme="content"
-          tools:ignore="AppLinkUrlError" />
+        <data android:scheme="content" android:host="*" />
         <data android:pathPattern=".*\\.lcss" />
+        <data android:pathPattern=".*\\.sqlite3" />
+        <data android:pathPattern=".*\\.lcss\\.gz" />
+        <data android:pathPattern=".*\\.sqlite3\\.gz" />
       </intent-filter>
       <meta-data
         android:name="android.app.shortcuts"

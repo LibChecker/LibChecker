@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.snapshot.backup.usecase
 import android.content.ContentResolver
 import android.net.Uri
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
+import com.absinthe.libchecker.utils.gzipBackup
 import com.absinthe.libchecker.utils.withDocumentExportIo
 
 class BackupSnapshotArchiveToUriUseCase(
@@ -12,7 +13,7 @@ class BackupSnapshotArchiveToUriUseCase(
 
   suspend operator fun invoke(uri: Uri): SnapshotArchiveBackupResult = withDocumentExportIo {
     val itemCount = snapshotArchive.backup {
-      contentResolver.openOutputStream(uri, WRITE_TRUNCATE_MODE)
+      contentResolver.openOutputStream(uri, WRITE_TRUNCATE_MODE)?.gzipBackup()
     } ?: return@withDocumentExportIo SnapshotArchiveBackupResult.Failed
 
     if (itemCount > 0) {
