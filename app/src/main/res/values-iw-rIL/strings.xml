@@ -236,6 +236,7 @@
   <string name="album_item_track_subtitle">בחר אפליקציות כדי לכפות שינוי בהשוואה</string>
   <string name="album_backup">גיבוי</string>
   <string name="album_backup_summary">גבה את כל תמונות המצב</string>
+  <string name="album_backup_scope_message">לגיבויים גדולים מומלץ לגבות את כל מסד הנתונים (‎.sqlite3.gz‎). הגיבוי כולל גם את רשימת האפליקציות, אפליקציות במעקב והשוואות שנשמרו במטמון. השחזור יחליף את הנתונים המקומיים.\n\nכדי למזג את תמונות המצב עם התמונות הקיימות בעת השחזור, יש לגבות רק את תמונות המצב (‎.lcss.gz‎).</string>
   <string name="album_restore">שחזור</string>
   <string name="album_click_to_choose">לחץ כדי לבחור</string>
   <!--  Integration  -->

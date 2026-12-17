@@ -237,6 +237,7 @@
   <string name="album_item_track_subtitle">Выберите приложения для принудительного сравнения изменений</string>
   <string name="album_backup">Бекап</string>
   <string name="album_backup_summary">Резервирование всех снимков</string>
+  <string name="album_backup_scope_message">При большом объёме данных рекомендуем сохранить всю базу данных (.sqlite3.gz). В неё также входят список приложений, отслеживаемые приложения и кешированные результаты сравнений. При восстановлении локальные данные будут заменены.\n\nСохраните только снимки (.lcss.gz), чтобы при восстановлении объединить их с существующими.</string>
   <string name="album_restore">Восстановление</string>
   <string name="album_click_to_choose">Нажмите, чтобы выбрать</string>
   <!--  Integration  -->

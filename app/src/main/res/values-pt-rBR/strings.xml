@@ -239,6 +239,7 @@
   <string name="album_item_track_subtitle">Selecionar aplicativos para mostrar uma mudança de comparação</string>
   <string name="album_backup">Cópia de Segurança</string>
   <string name="album_backup_summary">Backup de todos os snapshots</string>
+  <string name="album_backup_scope_message">Para backups grandes, recomendamos fazer o backup do banco de dados completo (.sqlite3.gz). Ele também inclui a lista de apps, os apps monitorados e as comparações em cache. A restauração substitui os dados locais.\n\nFaça o backup apenas dos snapshots (.lcss.gz) para mesclá-los com os existentes na restauração.</string>
   <string name="album_restore">Restaurar</string>
   <string name="album_click_to_choose">Clique para Selecionar</string>
   <!--  Integration  -->

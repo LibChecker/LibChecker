@@ -238,6 +238,7 @@
   <string name="album_item_track_subtitle">Виберіть застосунки для примусового порівняння змін</string>
   <string name="album_backup">Бекап</string>
   <string name="album_backup_summary">Бекап усіх знімків</string>
+  <string name="album_backup_scope_message">Якщо даних багато, радимо створити резервну копію всієї бази даних (.sqlite3.gz). Вона також містить список застосунків, відстежувані застосунки та кешовані результати порівнянь. Під час відновлення локальні дані буде замінено.\n\nЗбережіть лише знімки (.lcss.gz), щоб під час відновлення об’єднати їх із наявними.</string>
   <string name="album_restore">Відновлення</string>
   <string name="album_click_to_choose">Натисніть для вибору</string>
   <!--  Integration  -->

@@ -230,6 +230,7 @@
   <string name="album_item_track_subtitle">Wählen Sie Anwendungen aus, um eine Vergleichsänderung zu erzwingen</string>
   <string name="album_backup">Sicherung</string>
   <string name="album_backup_summary">Alle Schnappschüsse sichern</string>
+  <string name="album_backup_scope_message">Bei großen Sicherungen empfehlen wir, die gesamte Datenbank zu sichern (.sqlite3.gz). Sie enthält auch die App-Liste, die verfolgten Apps und zwischengespeicherte Vergleiche. Beim Wiederherstellen werden die lokalen Daten ersetzt.\n\nSichere nur die Schnappschüsse (.lcss.gz), um sie beim Wiederherstellen mit den vorhandenen zusammenzuführen.</string>
   <string name="album_restore">Wiederherstellen</string>
   <string name="album_click_to_choose">Zum Auswählen klicken</string>
   <!--  Integration  -->

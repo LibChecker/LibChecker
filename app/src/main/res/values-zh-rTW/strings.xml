@@ -384,6 +384,7 @@
   <string name="album_item_track_subtitle">選取應用程式強制進行比較變更</string>
   <string name="album_backup">備份</string>
   <string name="album_backup_summary">備份所有快照</string>
+  <string name="album_backup_scope_message">資料量較大，建議備份完整資料庫（.sqlite3.gz）。備份也包含應用程式清單、追蹤記錄和快取的比較結果。還原時會取代本機資料。\n\n選擇僅備份快照（.lcss.gz），還原時可與現有快照合併。</string>
   <string name="album_backup_sheet_backup_description">儲存一份日後可還原的本機檔案</string>
   <string name="album_backup_detail">已備份 %1$d 個項目</string>
   <string name="album_backup_database_detail">資料庫備份完成</string>

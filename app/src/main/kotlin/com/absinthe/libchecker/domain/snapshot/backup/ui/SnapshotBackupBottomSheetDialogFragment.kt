@@ -51,12 +51,12 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
   private var activeRestoreUri: Uri? = null
 
   private val backupResultLauncher =
-    registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+    registerForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
       if (uri == null) viewModel.cancelBackupRequest(BackupState.Picking) else viewModel.backup(uri)
     }
 
   private val databaseBackupResultLauncher =
-    registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.sqlite3")) { uri ->
+    registerForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
       if (uri == null) viewModel.cancelBackupRequest(BackupState.Picking) else viewModel.createDatabaseBackup(uri)
     }
 

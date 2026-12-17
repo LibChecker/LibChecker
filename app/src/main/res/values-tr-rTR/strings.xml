@@ -339,6 +339,7 @@
   <string name="album_item_track_subtitle">Farkları görmek için uygulamaları belirleyin</string>
   <string name="album_backup">Yedekle</string>
   <string name="album_backup_summary">Tüm kayıtların yedeğini alın</string>
+  <string name="album_backup_scope_message">Büyük yedekler için tüm veritabanını (.sqlite3.gz) yedeklemenizi öneririz. Bu yedek, uygulama listesini, takip edilen uygulamaları ve önbellekteki karşılaştırmaları da içerir. Geri yükleme sırasında yerel veriler değiştirilir.\n\nGeri yüklerken durum kayıtlarını mevcut kayıtlarla birleştirmek için yalnızca durum kayıtlarını (.lcss.gz) yedekleyin.</string>
   <string name="album_backup_sheet_backup_description">Daha sonra geri yüklenebilecek yerel bir dosya oluşturun</string>
   <string name="album_backup_detail">%1$d kayıt başarıyla yedeklendi</string>
   <string name="album_backup_database_detail">Veritabanı yedeklemesi tamamlandı</string>

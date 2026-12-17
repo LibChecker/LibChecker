@@ -415,7 +415,7 @@
   <string name="album_backup_summary">Backup all snapshots</string>
   <string name="album_backup_scope_database">Full database</string>
   <string name="album_backup_scope_archive">Snapshots only</string>
-  <string name="album_backup_scope_message">For large backups, we recommend the full database (.sqlite3). It also includes your app list, tracked apps and cached comparisons. Restoring it replaces local data.\n\nChoose snapshots only (.lcss) to merge snapshots on restore.</string>
+  <string name="album_backup_scope_message">For large backups, we recommend the full database (.sqlite3.gz). It also includes your app list, tracked apps and cached comparisons. Restoring it replaces local data.\n\nChoose snapshots only (.lcss.gz) to merge snapshots on restore.</string>
   <string name="album_backup_sheet_backup_description">Save a local file that can be restored later</string>
   <string name="album_backup_detail">Backed up %1$d items</string>
   <string name="album_backup_database_detail">Database backup completed</string>

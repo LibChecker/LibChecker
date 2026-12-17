@@ -199,8 +199,8 @@ class SnapshotBackupLifecycleInstrumentedTest {
           }
           scenario.chooseBackup(android.R.id.button1, pickerIntents)
           val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
-          assertEquals("application/vnd.sqlite3", intent.type)
-          assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".sqlite3"))
+          assertEquals("application/gzip", intent.type)
+          assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".sqlite3.gz"))
           instrumentation.waitForIdleSync()
           scenario.recreate()
           scenario.onActivity { activity ->
@@ -272,8 +272,8 @@ class SnapshotBackupLifecycleInstrumentedTest {
           scenario.chooseBackup(button, pickerIntents)
           if (button == android.R.id.button3) {
             val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
-            assertEquals("*/*", intent.type)
-            assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".lcss"))
+            assertEquals("application/gzip", intent.type)
+            assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".lcss.gz"))
           }
           val ready = runBlocking {
             withTimeout(10_000) { model.uiState.first { it.confirmation != null } }
@@ -329,7 +329,7 @@ class SnapshotBackupLifecycleInstrumentedTest {
         assertTrue("Database picker opened without a scope choice", intents.isEmpty())
         val root = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { view ->
           val message = view.findViewById<TextView>(android.R.id.message)?.text ?: ""
-          view.isShown && ".sqlite3" in message && ".lcss" in message
+          view.isShown && ".sqlite3.gz" in message && ".lcss.gz" in message
         }
         if (root != null) chosen = root.findViewById<Button>(button).performClick()
       }

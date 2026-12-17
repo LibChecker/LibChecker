@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui
 
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.net.Uri
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.view.descendants
@@ -18,6 +19,7 @@ import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.BackupSnapshotArchiveToUriUseCase
+import com.absinthe.libchecker.domain.snapshot.backup.usecase.BuildSnapshotRestorePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.RestoreSnapshotArchiveFromUriUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotArchiveBackupResult
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
@@ -96,13 +98,16 @@ class SnapshotRoundTripJourneyTest {
       val archive = SnapshotArchiveUseCase(repository, ProtoSnapshotArchiveCodec(), refresh, baseline, selected) {
         FileSnapshotCaptureStage(File.createTempFile("archive", ".stage", context.cacheDir))
       }
-      val uri = FileProvider.getUriForFile(context, "$name.fileprovider", temporary.newFile("history.lcss"))
+      val uri = FileProvider.getUriForFile(context, "$name.fileprovider", temporary.newFile("history.lcss.gz"))
       val export = BackupSnapshotArchiveToUriUseCase(context.contentResolver, archive)
       val restore = RestoreSnapshotArchiveFromUriUseCase(context.contentResolver, archive)
       assertEquals(SnapshotArchiveBackupResult.Success(2), export(uri))
       repository.retainLatestSnapshots(0)
       assertEquals(emptyMap<Long, Int>(), repository.getSnapshotCountsByTimestamp())
-      assertEquals(20L, restore(uri)?.latestTimeStamp)
+      val planner = BuildSnapshotRestorePlanUseCase(context.contentResolver, temporary.newFolder())
+      planner.withStagedBackup(uri) { _, staged ->
+        assertEquals(20L, restore(Uri.fromFile(staged.file))?.latestTimeStamp)
+      }
       val restored = compare()
       assertEquals(before, restored)
       verifyDetail(context, restored)
