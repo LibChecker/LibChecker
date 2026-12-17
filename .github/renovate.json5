@@ -1,5 +1,7 @@
 {
-  dependencyDashboard: true,
+  dependencyDashboard: {
+    enabled: true,
+  },
   labels: [
     'dependencies',
   ],
@@ -22,7 +24,6 @@
       ],
     },
     {
-      // Filter-only aliases must match resolved transitive versions; review rules before updating.
       matchPackageNames: [
         'androidx.coordinatorlayout:coordinatorlayout',
         'com.google.android.gms:play-services-basement',
