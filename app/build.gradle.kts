@@ -202,6 +202,11 @@ dependencies {
 
   "marketCompileOnly"(fileTree("ohos"))
   "marketImplementation"(platform(libs.firebase.bom))
+  constraints {
+    // Sessions 4.0.3 removed the single-process DataStore fallback and crashes at
+    // startup without libdatastore_shared_counter.so, which we exclude above.
+    add("marketImplementation", libs.firebase.sessions)
+  }
   "marketImplementation"(libs.bundles.firebase) {
     exclude(group = "com.google.android.gms", module = "play-services-ads-identifier")
   }
