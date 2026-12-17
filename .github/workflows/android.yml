@@ -51,15 +51,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: 'zulu'
           java-version: 25
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Test workflow scripts
@@ -76,22 +76,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '2' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: zulu
           java-version: 25
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@v6.5.0
       - run: ./gradlew --non-interactive -PunitCoverage :app:createFossDebugUnitTestCoverageReport
       - name: Summarize JVM tests
         if: always()
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 .github/scripts/unit_coverage.py "$BASE_SHA" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: foss-jvm-reports
@@ -112,15 +112,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: zulu
           java-version: 25
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@v6.5.0
       - name: Enable emulator acceleration
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator"
@@ -152,7 +152,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "dev${API}_restore" -k "$package" <<< no
           fi
           python3 .github/scripts/database_restore.py --managed "$API"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: android-core-reports-api-${{ matrix.api }}
@@ -181,15 +181,15 @@ jobs:
             apk_path: app/build/outputs/distribution/marketRelease
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: 'zulu'
           java-version: 25
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@v6.5.0
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Build and verify release APK
@@ -228,21 +228,21 @@ jobs:
           python3 .github/scripts/read_apk_info.py "$directory" "${{ matrix.flavor }}" --info "$info" "${verify[@]}"
       - name: Upload R8 configuration analyzer report
         if: success() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: R8-configuration-analyzer-${{ matrix.flavor }}
           path: app/build/outputs/mapping/${{ matrix.flavor }}Release/configanalyzer.html
           if-no-files-found: error
       - name: Upload built APK
         if: success() && needs.check.outputs.distribute == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ github.workspace }}/${{ matrix.apk_path }}
           if-no-files-found: error
       - name: Upload mappings
         if: success() && needs.check.outputs.distribute == 'true' && matrix.flavor == 'market'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mappings
           path: "app/build/outputs/mapping/marketRelease"
@@ -257,21 +257,21 @@ jobs:
     if: success() && needs.check.outputs.distribute == 'true'
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Download Foss APK
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: Foss
           path: artifacts/foss
       - name: Download Market APK
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: Market
           path: artifacts/market
       - name: Checkout assets main branch
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           repository: LibChecker/assets
           ref: main
@@ -326,7 +326,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ startsWith(github.event.head_commit.message, '[skip ci]') }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Build Telegram message
@@ -354,7 +354,7 @@ jobs:
     if: ${{ false && cancelled() && github.repository == 'LibChecker/LibChecker' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     needs: [check, build]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Build Telegram message
