@@ -9,12 +9,12 @@ androidX-collection = "1.7.0"
 androidX-appfunctions = "1.0.0"
 appIconLoader = "1.5.0"
 coil = "3.7.0"
-firebase-bom = "35.2.0"
+firebase-bom = "35.3.0"
 hiddenApiRefine = "4.4.0"
 kotlin = "2.5.0"
 ktlint = "1.8.0"
 koin-bom = "4.2.2"
-protoc = "4.36.2"
+protoc = "4.37.0"
 shizuku = "13.1.5"
 spotless = "8.12.0"
 square-retrofit = "3.0.0"
@@ -28,7 +28,7 @@ firebase-crashlytics = { id = "com.google.firebase.crashlytics", version = "3.0.
 gms = { id = "com.google.gms.google-services", version = "4.6.0" }
 hiddenApiRefine = { id = "dev.rikka.tools.refine", version.ref = "hiddenApiRefine" }
 kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version = "2.3.15" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }
 androidX-room3 = { id = "androidx.room3", version.ref = "androidX-room3" }
 protobuf = { id = "com.google.protobuf", version = "0.10.1" }
 moshiX = "dev.zacsweers.moshix:0.39.1"
@@ -37,7 +37,7 @@ aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.re
 [libraries]
 gradlePlugin-android = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 gradlePlugin-aapt2Proto = "com.android.tools.build:aapt2-proto:9.5.3-16666295"
-gradlePlugin-protobuf = "com.google.protobuf:protobuf-java:4.36.2"
+gradlePlugin-protobuf = "com.google.protobuf:protobuf-java:4.37.0"
 gradlePlugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 gradlePlugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 
@@ -58,8 +58,8 @@ androidX-browser = "androidx.browser:browser:1.10.0"
 androidX-collection = { module = "androidx.collection:collection", version.ref = "androidX-collection" }
 androidX-constraintLayout = "androidx.constraintlayout:constraintlayout:2.2.2"
 androidX-coordinatorLayout = "androidx.coordinatorlayout:coordinatorlayout:1.1.0"
-androidX-core = "androidx.core:core:1.19.1"
-androidX-fragment = "androidx.fragment:fragment:1.9.1"
+androidX-core = "androidx.core:core:1.20.0"
+androidX-fragment = "androidx.fragment:fragment:1.9.2"
 androidX-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "androidX-lifecycle" }
 androidX-lifecycle-viewModel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "androidX-lifecycle" }
 androidX-preference = "androidx.preference:preference:1.2.1"
@@ -81,7 +81,7 @@ square-retrofit-moshi = { module = "com.squareup.retrofit2:converter-moshi", ver
 
 google-dexlib2 = "com.android.tools.smali:smali-dexlib2:3.0.10"
 google-material = "com.google.android.material:material:1.14.0"
-google-playServices-basement = "com.google.android.gms:play-services-basement:18.9.0"
+google-playServices-basement = "com.google.android.gms:play-services-basement:18.10.0"
 google-protobuf-javaLite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protoc" }
 google-protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
 
