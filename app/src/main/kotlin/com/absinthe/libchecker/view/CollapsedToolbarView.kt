@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.Build
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
@@ -16,6 +15,7 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
@@ -188,7 +188,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
   }
 
   private fun applyBlur(radius: Float) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (!OsUtils.atLeastS()) return
 
     val bucket = radius.coerceAtLeast(0f).roundToInt()
     if (bucket == blurBucket) return
@@ -207,7 +207,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
   }
 
   private fun clearBlur() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    if (!OsUtils.atLeastS()) return
     blurBucket = 0
     setRenderEffect(null)
   }

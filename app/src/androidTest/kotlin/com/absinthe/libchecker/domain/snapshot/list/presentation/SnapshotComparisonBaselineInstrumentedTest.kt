@@ -48,6 +48,7 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp
 import com.absinthe.libchecker.domain.snapshot.timenode.presentation.TimeNodeViewModel
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import com.absinthe.libchecker.services.CaptureState
+import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
 import java.lang.reflect.Proxy
 import java.util.Locale
@@ -505,7 +506,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
     val fixture = Fixture()
     val app = ApplicationInfo(fixture.packageInfo.applicationInfo)
     fixture.packageInfo.applicationInfo = app
-    val overlays = ApplicationInfo::class.java.getField(if (android.os.Build.VERSION.SDK_INT >= 31) "overlayPaths" else "resourceDirs")
+    val overlays = ApplicationInfo::class.java.getField(if (OsUtils.atLeastS()) "overlayPaths" else "resourceDirs")
     overlays.set(app, emptyArray<String>())
     app.sharedLibraryFiles = arrayOf("libvendor.so")
     fixture.compare(1L) {}

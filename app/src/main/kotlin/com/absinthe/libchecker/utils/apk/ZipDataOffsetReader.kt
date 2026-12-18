@@ -2,11 +2,92 @@ package com.absinthe.libchecker.utils.apk
 
 import android.os.Trace
 import java.io.File
+import java.util.zip.ZipEntry
 import kotlinx.coroutines.CancellationException
+import okio.ByteString.Companion.encodeUtf8
+import okio.buffer
+import okio.source
 import org.apache.commons.compress.archivers.zip.ZipFile
 import timber.log.Timber
 
 internal object ZipDataOffsetReader {
+
+  fun storedLibraries(file: File): Map<LongRange, String> {
+    val result = mutableMapOf<LongRange, String>()
+    scanDirectory(file, requested = null, checkCancelled = {}) { name, start, size ->
+      if (size == ZIP_UINT32_MAX) return readWithZip64Sizes(file)
+      result[start until start + size] = name.substringAfterLast('/')
+    }
+    return result
+  }
+
+  // Without an explicit name set, index only stored libraries in an installed APK.
+  // Stream the directory separately so local header seeks never disturb the buffer.
+  private inline fun scanDirectory(
+    file: File,
+    requested: MutableSet<String>?,
+    checkCancelled: () -> Unit,
+    accept: (String, Long, Long) -> Unit
+  ) {
+    FileSeekableInput(file).use { input ->
+      val end = input.findEndOfCentralDirectoryOffset()
+      if (end < 0L) return
+      val eocd = ByteArray(ZIP_EOCD_MIN_SIZE)
+      input.position = end
+      input.readFully(eocd)
+      val directory = input.readCentralDirectoryLocation(end, eocd) ?: return
+      val header = ByteArray(ZIP_CENTRAL_DIRECTORY_FIXED_SIZE)
+      var remaining = directory.size
+      file.inputStream().use { stream ->
+        stream.channel.position(directory.offset)
+        stream.source().buffer().use { entries ->
+          while (remaining >= header.size && requested?.isEmpty() != true) {
+            checkCancelled()
+            entries.readFully(header)
+            if (header.readUInt32Le(0) != ZIP_CENTRAL_DIRECTORY_SIGNATURE) break
+            val nameSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_NAME_SIZE_OFFSET)
+            val extraSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_EXTRA_SIZE_OFFSET)
+            val commentSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_COMMENT_SIZE_OFFSET)
+            val variable = nameSize + extraSize + commentSize
+            remaining -= header.size + variable
+            if (remaining < 0) break
+            if (requested == null && (header.readUInt16Le(10) != ZipEntry.STORED || nameSize < 7 || !entries.rangeEquals(0, LIB_PREFIX))) {
+              entries.skip(variable.toLong())
+              continue
+            }
+            val name = entries.readUtf8(nameSize.toLong())
+            val wanted = requested?.contains(name) ?: name.endsWith(".so")
+            if (!wanted) {
+              entries.skip((extraSize + commentSize).toLong())
+              continue
+            }
+            val extra = entries.readByteArray(extraSize.toLong())
+            entries.skip(commentSize.toLong())
+            val offset = header.readLocalHeaderOffset(extra) ?: continue
+            val start = input.readLocalDataOffset(offset)
+            val size = header.readUInt32Le(ZIP_CENTRAL_DIRECTORY_UNCOMPRESSED_SIZE_OFFSET)
+            if (start <= 0 || (requested == null && size != ZIP_UINT32_MAX && size > input.size - start)) continue
+            accept(name, start, size)
+            requested?.remove(name)
+          }
+        }
+      }
+    }
+  }
+
+  private val LIB_PREFIX = "lib/".encodeUtf8()
+
+  private fun readWithZip64Sizes(file: File): Map<LongRange, String> {
+    val sizes = java.util.zip.ZipFile(file).use { zip ->
+      zip.entries().asSequence().filter {
+        it.method == ZipEntry.STORED && it.name.startsWith("lib/") && it.name.endsWith(".so")
+      }.associate { it.name to it.size }
+    }
+    if (sizes.isEmpty()) return emptyMap()
+    return readFromCentralDirectory(file, sizes.keys).entries.associate { (entry, start) ->
+      (start until start + sizes.getValue(entry)) to entry.substringAfterLast('/')
+    }
+  }
 
   fun read(file: File, entryNames: Set<String>, checkCancelled: () -> Unit = {}): Map<String, Long> {
     checkCancelled()
@@ -24,59 +105,11 @@ internal object ZipDataOffsetReader {
 
   internal fun readFromCentralDirectory(file: File, entryNames: Set<String>, checkCancelled: () -> Unit = {}): Map<String, Long> {
     return runCatching {
-      FileSeekableInput(file).use { input ->
-        val eocdOffset = input.findEndOfCentralDirectoryOffset()
-        if (eocdOffset < 0L) {
-          return@runCatching emptyMap()
-        }
-
-        val eocd = ByteArray(ZIP_EOCD_MIN_SIZE)
-        input.position = eocdOffset
-        input.readFully(eocd)
-        val directory = input.readCentralDirectoryLocation(eocdOffset, eocd)
-          ?: return@runCatching emptyMap()
-
-        val offsets = mutableMapOf<String, Long>()
-        val remainingEntryNames = entryNames.toMutableSet()
-        var remainingBytes = directory.size
-        input.position = directory.offset
-        while (remainingBytes >= ZIP_CENTRAL_DIRECTORY_FIXED_SIZE && remainingEntryNames.isNotEmpty()) {
-          checkCancelled()
-          val entryOffset = input.position
-          val header = ByteArray(ZIP_CENTRAL_DIRECTORY_FIXED_SIZE)
-          input.readFully(header)
-          if (header.readUInt32Le(0) != ZIP_CENTRAL_DIRECTORY_SIGNATURE) {
-            return@runCatching offsets
-          }
-
-          val nameSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_NAME_SIZE_OFFSET)
-          val extraSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_EXTRA_SIZE_OFFSET)
-          val commentSize = header.readUInt16Le(ZIP_CENTRAL_DIRECTORY_COMMENT_SIZE_OFFSET)
-          val nameBytes = ByteArray(nameSize)
-          input.readFully(nameBytes)
-          val extra = ByteArray(extraSize)
-          input.readFully(extra)
-          val nextEntryOffset = entryOffset +
-            ZIP_CENTRAL_DIRECTORY_FIXED_SIZE +
-            nameSize +
-            extraSize +
-            commentSize
-
-          val name = nameBytes.toString(Charsets.UTF_8)
-          if (name in remainingEntryNames) {
-            val localHeaderOffset = header.readLocalHeaderOffset(extra)
-            val dataOffset = localHeaderOffset?.let { offset -> input.readLocalDataOffset(offset) } ?: -1L
-            if (dataOffset > 0L) {
-              offsets[name] = dataOffset
-              remainingEntryNames.remove(name)
-            }
-          }
-
-          input.position = nextEntryOffset
-          remainingBytes -= nextEntryOffset - entryOffset
-        }
-        offsets
+      val offsets = mutableMapOf<String, Long>()
+      scanDirectory(file, entryNames.toMutableSet(), checkCancelled) { name, start, _ ->
+        offsets[name] = start
       }
+      offsets
     }.onFailure {
       if (it is CancellationException) throw it
       Timber.w(it, "Failed to read ZIP data offsets from ${file.absolutePath}")

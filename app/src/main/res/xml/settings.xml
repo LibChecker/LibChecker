@@ -13,6 +13,14 @@
       app:summary="@string/apk_analytics_summary"
       app:title="@string/apk_analytics" />
 
+    <androidx.preference.SwitchPreferenceCompat
+      app:icon="@drawable/ic_component_monitor"
+      app:isPreferenceVisible="@bool/component_monitor_enabled"
+      app:key="componentMonitor"
+      app:persistent="false"
+      app:summary="@string/component_monitor_summary"
+      app:title="@string/component_monitor" />
+
     <com.absinthe.libchecker.ui.preference.InlineListPreference
       app:defaultValue="notify"
       app:entries="@array/snapshot_keep"

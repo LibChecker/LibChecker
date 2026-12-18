@@ -131,6 +131,18 @@
   <string name="pref_group_about">About and support</string>
 
   <string name="apk_analytics">APK analytics</string>
+  <string name="component_monitor">Live component recognition</string>
+  <string name="component_monitor_intro">When enabled, LibChecker detects in real time which components other apps start and which native libraries they load. Items in the rules database appear at the top of the screen</string>
+  <string name="component_monitor_intro_note">Requires Shizuku. Detection speed and coverage vary by system</string>
+  <string name="component_monitor_continue">Continue</string>
+  <string name="component_monitor_install_shizuku">Live component recognition requires Shizuku. Install and start Shizuku, then return here to turn on recognition.</string>
+  <string name="download_shizuku">Download Shizuku</string>
+  <string name="component_monitor_summary">Use Shizuku to show only marked components and native libraries</string>
+  <string name="component_monitor_running"><b>Running</b></string>
+  <string name="component_monitor_loading">is loading</string>
+  <string name="component_monitor_starting">is starting</string>
+  <string name="component_monitor_stop">Stop</string>
+  <string name="component_monitor_error">Monitoring stopped. Check Shizuku and system compatibility.</string>
   <string name="colorful_icon">Colorful icon</string>
   <string name="rules_repo_title">Rules repository</string>
   <string name="lib_ref_threshold">Library reference threshold</string>

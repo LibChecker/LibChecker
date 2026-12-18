@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -21,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.utils.OsUtils
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -123,7 +123,7 @@ class TreemapPreviewClipInstrumentedTest {
             val committed = CountDownLatch(1)
             scenario.onActivity {
               globalClip = index == 1
-              if (Build.VERSION.SDK_INT >= 29) {
+              if (OsUtils.atLeastQ()) {
                 container.viewTreeObserver.registerFrameCommitCallback { committed.countDown() }
               } else {
                 container.postOnAnimation { container.postOnAnimation { committed.countDown() } }

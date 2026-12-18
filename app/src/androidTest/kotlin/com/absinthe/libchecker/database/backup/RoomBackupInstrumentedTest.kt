@@ -25,6 +25,7 @@ import com.absinthe.libchecker.domain.snapshot.backup.usecase.SnapshotRestorePla
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
+import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -323,7 +324,7 @@ class RoomBackupInstrumentedTest {
       assertRejected(createLegacyPlainSqliteBackup())
       val intact = incomplete.readBytes()
       // Android 14+ supports generated columns hidden from Room's table_info check.
-      if (android.os.Build.VERSION.SDK_INT >= 34) {
+      if (OsUtils.atLeastU()) {
         SQLiteDatabase.openOrCreateDatabase(incomplete, null).use { db ->
           db.execSQL("DROP TABLE track_table")
           db.execSQL(

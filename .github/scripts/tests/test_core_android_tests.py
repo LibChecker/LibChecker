@@ -56,6 +56,8 @@ class CoreAndroidReportsTest(unittest.TestCase):
     def test_api_29_includes_archive_import_and_excludes_newer_suites(self):
         old = set(core.selectors(29))
         current = set(core.selectors(37))
+        self.assertIn("com.absinthe.libchecker.data.app.LocalPackageChangeObserverInstrumentedTest", old & current)
+        self.assertIn("com.absinthe.libchecker.data.monitor.MonitorBroadcastInstrumentedTest", old & current)
         self.assertIn("com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest", old)
         self.assertEqual(
             old - current,
@@ -68,7 +70,6 @@ class CoreAndroidReportsTest(unittest.TestCase):
                 "NativeLibScanReuseInstrumentedTest#referenceAppsKeepCompanionValidatedLibraries",
                 "NativeLibScanReuseInstrumentedTest#frozenReferencesRejectForeignSplitsAndRetryRepairedLibraries",
                 "NativeLibScanReuseInstrumentedTest#missingActionIsRetriedAfterManifestRepairWithoutRescanning",
-                "LocalPackageChangeObserverInstrumentedTest",
                 "AppFunctionQueriesTest",
                 "CoreScreenshotTest",
                 "AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation",

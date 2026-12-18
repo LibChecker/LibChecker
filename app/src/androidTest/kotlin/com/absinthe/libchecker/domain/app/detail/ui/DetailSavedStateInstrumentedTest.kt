@@ -14,6 +14,7 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.detailExtra
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailTabController
+import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.tabs.TabLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -69,7 +70,7 @@ class DetailSavedStateInstrumentedTest {
         host.intent = oldIntent(source)
         val readable = host.prepareLaunch(null)
         // Pre-13 Android may discard the entire eagerly decoded Bundle.
-        if (android.os.Build.VERSION.SDK_INT >= 33) assertTrue(readable)
+        if (OsUtils.atLeastT()) assertTrue(readable)
         if (readable) assertEquals(source, host.referenceOriginPackage)
         assertTrue(!host.intent.hasExtra("EXTRA_DETAIL_BEAN"))
         for (previous in listOf(source, "other.package")) {

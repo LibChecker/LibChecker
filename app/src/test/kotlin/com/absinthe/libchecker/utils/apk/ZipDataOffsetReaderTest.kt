@@ -3,6 +3,7 @@ package com.absinthe.libchecker.utils.apk
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
+import java.util.concurrent.CancellationException
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -10,6 +11,7 @@ import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -18,6 +20,26 @@ class ZipDataOffsetReaderTest {
 
   @get:Rule
   val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun `named lookup includes compressed entries and stops checking cancellation once found`() {
+    val archive = temporaryFolder.newFile("mixed.zip")
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      for (name in listOf("assets/first", "lib/x86/compressed.so")) {
+        zip.putNextEntry(ZipEntry(name))
+        zip.write(1)
+      }
+    }
+    var checks = 0
+    val first = ZipDataOffsetReader.readFromCentralDirectory(archive, setOf("assets/first")) {
+      if (++checks > 1) throw CancellationException()
+    }
+    assertEquals(setOf("assets/first"), first.keys)
+    assertEquals(emptyMap<LongRange, String>(), ZipDataOffsetReader.storedLibraries(archive))
+    assertThrows(CancellationException::class.java) {
+      ZipDataOffsetReader.readFromCentralDirectory(archive, setOf("missing")) { throw CancellationException() }
+    }
+  }
 
   @Test
   fun `reads a standard ZIP entry offset and ignores EOCD signatures in comments`() {
@@ -53,6 +75,7 @@ class ZipDataOffsetReaderTest {
     val offset = checkNotNull(ZipDataOffsetReader.readFromCentralDirectory(archive, setOf(entryName))[entryName])
 
     assertEquals((LOCAL_FILE_HEADER_SIZE + entryName.toByteArray().size).toLong(), offset)
+    assertEquals(mapOf((offset until offset + content.size) to "libsample.so"), ZipDataOffsetReader.storedLibraries(archive))
     assertEntryContent(archive, offset, content)
   }
 

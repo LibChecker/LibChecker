@@ -5,6 +5,7 @@
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
   <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
@@ -151,6 +152,22 @@
       <intent-filter>
         <action android:name="android.app.appfunctions.AppFunctionService" />
       </intent-filter>
+    </service>
+
+    <receiver
+      android:name=".data.monitor.MonitorRulesReceiver"
+      android:enabled="@bool/component_monitor_enabled"
+      android:exported="false" />
+
+    <service
+      android:name=".services.ComponentMonitorService"
+      android:process=":monitor"
+      android:enabled="@bool/component_monitor_enabled"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="User-initiated Shizuku session matching active components to local library rules and rendering live badges" />
     </service>
 
     <service android:name=".services.ShootService"

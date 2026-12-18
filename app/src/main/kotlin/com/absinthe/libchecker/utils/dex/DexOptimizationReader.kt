@@ -5,7 +5,7 @@ import android.content.pm.ApplicationInfoHidden
 import android.content.pm.PackageInfo
 import android.os.Build
 import android.os.SystemProperties
-import androidx.annotation.RequiresApi
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.ShizukuManager
 import dev.rikka.tools.refine.Refine
 import hidden.DexFileHidden
@@ -31,7 +31,7 @@ object DexOptimizationReader {
     packageDump: (String) -> String?,
     dexFile: (String, String) -> DexFileOptimizationInfo?
   ): DexFileOptimizationInfo? {
-    if (sdk < Build.VERSION_CODES.P) return null
+    if (!OsUtils.atLeastP(sdk)) return null
     val app = applicationInfo ?: return null
     val sourceDir = app.sourceDir ?: return null
     val abi = runCatching { primaryAbi(app) }.getOrNull()?.takeIf(String::isNotBlank) ?: deviceAbi()
@@ -68,8 +68,8 @@ object DexOptimizationReader {
     }.getOrNull()
   }
 
-  @RequiresApi(Build.VERSION_CODES.P)
   private fun readDexFile(sourceDir: String, instructionSet: String): DexFileOptimizationInfo? {
+    if (!OsUtils.atLeastP()) return null
     return runCatching {
       val info = DexFileHidden.getDexFileOptimizationInfo(sourceDir, instructionSet)
       DexFileOptimizationInfo(info.status, info.reason, instructionSet)

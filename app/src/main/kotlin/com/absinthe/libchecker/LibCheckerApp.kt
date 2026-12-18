@@ -17,6 +17,8 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.absinthe.libchecker.app.MainLooperFilter
+import com.absinthe.libchecker.data.monitor.initializeMonitorBinder
+import com.absinthe.libchecker.data.monitor.observeMonitorRules
 import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository
 import com.absinthe.libchecker.data.settings.PrivacyPreferences
 import com.absinthe.libchecker.database.RulesRepository
@@ -56,18 +58,26 @@ import org.koin.android.ext.koin.androidLogger
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.lsposed.hiddenapibypass.HiddenApiBypass
+import rikka.shizuku.ShizukuProvider
 import timber.log.Timber
 
 class LibCheckerApp : Application() {
 
-  private val appScope = MainScope()
+  private val monitorProcess = OsUtils.atLeastQ() && getProcessName() == BuildConfig.APPLICATION_ID + ":monitor"
+  private val appScope by lazy { MainScope() }
 
   override fun onCreate() {
     super.onCreate()
 
-    bypass()
-
     app = this
+    if (monitorProcess) {
+      if (OsUtils.atLeastR() && !OsUtils.atLeastU()) {
+        HiddenApiBypass.addHiddenApiExemptions("Landroid/view/SurfaceControlViewHost\$SurfacePackage;->getSurfaceControl(")
+      }
+      initializeMonitorBinder()
+      return
+    }
+    bypass()
 
     if (BuildConfig.DEBUG) {
       Timber.plant(ThreadAwareDebugTree())
@@ -99,6 +109,7 @@ class LibCheckerApp : Application() {
     }
     Telemetry.setEnable(PrivacyPreferences().anonymousAnalyticsEnabled)
     appScope.launch(Dispatchers.IO) { RulesRepository.init(this@LibCheckerApp) }
+    if (OsUtils.atLeastQ()) observeMonitorRules(appScope)
     Utility.init(this)
     val appearance = GlobalContext.get().get<AppearanceSettingsRepository>()
     if (OsUtils.atLeastT()) {
@@ -127,7 +138,8 @@ class LibCheckerApp : Application() {
 
   override fun attachBaseContext(base: Context?) {
     super.attachBaseContext(base)
-    MainLooperFilter.start()
+    if (OsUtils.atLeastQ()) ShizukuProvider.enableMultiProcessSupport(!monitorProcess)
+    if (!monitorProcess) MainLooperFilter.start()
   }
 
   private fun initSplitController() {

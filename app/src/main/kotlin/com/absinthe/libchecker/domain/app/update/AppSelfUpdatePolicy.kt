@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.app.update
 
-import android.os.Build
+import com.absinthe.libchecker.utils.OsUtils
 
 object AppSelfUpdatePolicy {
 
@@ -13,6 +13,6 @@ object AppSelfUpdatePolicy {
   }
 
   fun supportsUserActionNotRequiredInstall(sdkInt: Int): Boolean {
-    return sdkInt >= Build.VERSION_CODES.S
+    return OsUtils.atLeastS(sdkInt)
   }
 }

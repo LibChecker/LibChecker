@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.settings.presentation
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
@@ -11,6 +12,7 @@ import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesDialogState
 import com.absinthe.libchecker.domain.settings.model.LocalePreferenceDisplayData
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
+import com.absinthe.libchecker.utils.ShizukuManager
 import java.util.Locale
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,19 @@ class SettingsViewModel(
   private val settingsWorkflow: SettingsWorkflow,
   private val credentials: GitHubCredentialsRepository
 ) : ViewModel() {
+  val monitorPermissionGranted = MutableStateFlow(false)
+
+  fun requestMonitorPermission(code: Int) {
+    lateinit var listener: ShizukuManager.ListenerHandle
+    listener = ShizukuManager.registerRequestPermissionResultListener { request, grant ->
+      if (request != code) return@registerRequestPermissionResultListener
+      listener.close()
+      monitorPermissionGranted.value = grant == PackageManager.PERMISSION_GRANTED
+    }
+    addCloseable("monitorPermission", AutoCloseable { listener.close() })
+    ShizukuManager.requestPermission(code)
+  }
+
   var githubApiToken: String
     get() = credentials.token
     set(value) {

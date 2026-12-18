@@ -6,10 +6,13 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import com.absinthe.libchecker.LibCheckerApp
+import com.absinthe.libchecker.compat.PackageManagerCompat
 import java.io.File
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.ShizukuProvider
 import rikka.shizuku.SystemServiceHelper
+import rikka.sui.Sui
 import timber.log.Timber
 
 object ShizukuManager {
@@ -38,29 +41,42 @@ object ShizukuManager {
     }
   }
 
-  fun getAvailability(): Availability {
+  fun getAvailability(minVersion: Int = MIN_VERSION): Availability {
     return getAvailability(
       pingBinder = { Shizuku.pingBinder() },
       getVersion = { Shizuku.getVersion() },
-      checkSelfPermission = { Shizuku.checkSelfPermission() }
+      checkSelfPermission = { Shizuku.checkSelfPermission() },
+      minVersion = minVersion
     )
   }
 
   internal fun getAvailability(
     pingBinder: () -> Boolean,
     getVersion: () -> Int,
-    checkSelfPermission: () -> Int
+    checkSelfPermission: () -> Int,
+    minVersion: Int = MIN_VERSION
   ): Availability {
     return runCatching {
       when {
         !pingBinder() -> Availability.NotRunning
-        getVersion() < MIN_VERSION -> Availability.LowVersion
+        getVersion() < minVersion -> Availability.LowVersion
         checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> Availability.PermissionDenied
         else -> Availability.Available
       }
     }.onFailure {
       Timber.w(it, "Shizuku availability check failed")
     }.getOrDefault(Availability.NotRunning)
+  }
+
+  // Only used for guidance after the Binder check, never to gate compatible providers.
+  fun isManagerMissing(): Boolean {
+    if (Sui.isSui()) return false
+    return try {
+      PackageManagerCompat.getApplicationInfo(ShizukuProvider.MANAGER_APPLICATION_ID, 0)
+      false
+    } catch (_: PackageManager.NameNotFoundException) {
+      true
+    }
   }
 
   fun requireAvailable(): Boolean {

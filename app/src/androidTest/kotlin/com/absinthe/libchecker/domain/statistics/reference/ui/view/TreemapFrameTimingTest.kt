@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.view
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.Build
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
@@ -19,6 +18,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.utils.OsUtils
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
@@ -89,7 +89,7 @@ class TreemapFrameTimingTest {
             totals += metrics.getMetric(FrameMetrics.TOTAL_DURATION)
             draws += metrics.getMetric(FrameMetrics.DRAW_DURATION)
             dropped += lost
-            if (Build.VERSION.SDK_INT >= 31 && metrics.getMetric(FrameMetrics.TOTAL_DURATION) > metrics.getMetric(FrameMetrics.DEADLINE)) {
+            if (OsUtils.atLeastS() && metrics.getMetric(FrameMetrics.TOTAL_DURATION) > metrics.getMetric(FrameMetrics.DEADLINE)) {
               missedDeadlines++
             }
           }

@@ -3,4 +3,5 @@
   <!-- disable OnBackInvokedCallback for Android 13 and below -->
   <!-- for it causes flickering even with the developer option turned off (i.e. common user xp) -->
   <bool name="appOnBackInvokedCallbackEnabled">false</bool>
+  <bool name="component_monitor_enabled">false</bool>
 </resources>

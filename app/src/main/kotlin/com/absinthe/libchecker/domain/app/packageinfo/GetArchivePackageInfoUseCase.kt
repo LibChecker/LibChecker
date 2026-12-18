@@ -16,6 +16,7 @@ import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.ResolvedApks
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.apk.APKSParser
 import com.absinthe.libchecker.utils.apk.XAPKParser
 import com.absinthe.libchecker.utils.apk.apkVersionCode
@@ -98,7 +99,7 @@ class GetArchivePackageInfoUseCase {
       this.packageName = packageName
       versionName = properties["versionName"] as? String
       val version = identity.apkVersionCode()
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      if (OsUtils.atLeastP()) {
         longVersionCode = version
       } else {
         versionCode = version.toInt()
@@ -258,7 +259,7 @@ private fun buildApplicationInfo(
     publicSourceDir = file.path
     minSdkVersion = properties["minSdkVersion"].asInt() ?: 0
     targetSdkVersion = properties["targetSdkVersion"].asInt() ?: 0
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (OsUtils.atLeastS()) {
       compileSdkVersion = properties["compileSdkVersion"].asInt() ?: 0
     }
     properties["label"].asInt()?.let { labelRes = it }

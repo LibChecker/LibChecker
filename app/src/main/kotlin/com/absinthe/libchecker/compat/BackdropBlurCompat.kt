@@ -6,9 +6,9 @@ import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
-import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.withSave
+import com.absinthe.libchecker.utils.OsUtils
 
 /** Draws a backdrop filter before foreground content, using the caller's canvas clip. */
 @RequiresApi(33)
@@ -44,7 +44,6 @@ class BackdropBlurCompat {
 
   companion object {
     val isSupported: Boolean
-      get() = Build.VERSION.SDK_INT >= 36 &&
-        Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_2
+      get() = OsUtils.atLeastCinnamonBun2()
   }
 }

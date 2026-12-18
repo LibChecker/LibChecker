@@ -18,11 +18,13 @@ import com.absinthe.libchecker.domain.settings.presentation.SettingsWorkflow
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.domain.settings.repository.DeveloperSettingsRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
+import com.absinthe.libchecker.domain.settings.repository.MonitorIntroPreferences
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val settingsModule = module {
+  single { MonitorIntroPreferences() }
   single<GitHubCredentialsRepository> { EncryptedGitHubCredentialsRepository() }
   single<AboutLibrariesRepository> { AndroidAboutLibrariesRepository(androidContext()) }
   single<GitHubContributorsRepository> { AndroidGitHubContributorsRepository() }

@@ -2,10 +2,12 @@ package com.absinthe.libchecker.utils.extensions
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
@@ -16,7 +18,9 @@ import androidx.annotation.Dimension
 import androidx.annotation.StyleRes
 import androidx.annotation.StyleableRes
 import androidx.appcompat.widget.TintTypedArray
+import androidx.core.content.ContextCompat
 import com.absinthe.libchecker.compat.VersionCompat
+import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
 import timber.log.Timber
 
@@ -31,6 +35,12 @@ val Context.activity: Activity?
       }
     }
   }
+
+internal fun Context.registerInternalReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
+  // Before API 33 AndroidX emulates NOT_EXPORTED with a permission we remove.
+  val flags = if (OsUtils.atLeastT()) ContextCompat.RECEIVER_NOT_EXPORTED else ContextCompat.RECEIVER_EXPORTED
+  ContextCompat.registerReceiver(this, receiver, filter, flags)
+}
 
 fun Context.copyToClipboard(text: CharSequence?) = copyToClipboard(ClipData.newPlainText("label", text))
 

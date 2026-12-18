@@ -2,7 +2,9 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.SystemClock
@@ -12,12 +14,14 @@ import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.FLOATING_NAV_CORNER_SMOOTHING
 import com.absinthe.libchecker.view.app.FloatingNavigationBar
@@ -38,6 +42,26 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class FloatingNavigationPreferenceInstrumentedTest {
   private val appearanceSettings: AppearanceSettingsRepository get() = GlobalContext.get().get()
+
+  @Test
+  fun componentMonitorEntryAndServiceRequireAndroid10() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val context = instrumentation.targetContext
+    val supported = OsUtils.atLeastQ()
+    val service = ComponentName(context, "com.absinthe.libchecker.services.ComponentMonitorService")
+    val info = context.packageManager.getServiceInfo(service, PackageManager.MATCH_DISABLED_COMPONENTS)
+    assertEquals(supported, info.enabled)
+    assertEquals(context.packageName + ":monitor", info.processName)
+    val intent = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_APPLICATION_PREFERENCES)
+    ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+      scenario.onActivity { activity ->
+        val settings = requireNotNull(activity.settingsFragment())
+        val toggle = requireNotNull(settings.findPreference<TwoStatePreference>("componentMonitor"))
+        assertEquals(supported, toggle.isVisible)
+        assertEquals(supported, toggle.onPreferenceChangeListener != null)
+      }
+    }
+  }
 
   @Test
   fun settingsIsCreatedOnDemandAndVisibleOnFirstSelection() {
