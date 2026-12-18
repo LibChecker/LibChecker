@@ -17,6 +17,7 @@ import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
+import com.absinthe.libchecker.utils.OsUtils
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonEncodingException
 import java.io.File
@@ -166,7 +167,7 @@ class AndroidAppUpdateRepository(
       if (sizeBytes > 0) {
         setSize(sizeBytes)
       }
-      if (sdkInt >= Build.VERSION_CODES.S) {
+      if (OsUtils.atLeastS()) {
         setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
       }
     }
@@ -192,7 +193,7 @@ class AndroidAppUpdateRepository(
   ).intentSender
 
   private fun mutablePendingIntentFlag(): Int {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    return if (OsUtils.atLeastS()) {
       PendingIntent.FLAG_MUTABLE
     } else {
       0

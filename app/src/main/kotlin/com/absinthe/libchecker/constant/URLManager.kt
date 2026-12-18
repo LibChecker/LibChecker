@@ -8,6 +8,7 @@ object URLManager {
   const val GITHUB_HOST = "https://github.com/"
   const val GITHUB_REPO_PAGE = "https://github.com/LibChecker/LibChecker"
   const val FDROID_PAGE = "https://f-droid.org/packages/com.absinthe.libchecker/"
+  const val SHIZUKU_DOWNLOAD = "https://shizuku.rikka.app/download/"
 
   const val DOCS_PAGE = "https://absinthe.life/LibChecker-Docs"
   const val CROWDIN_PAGE = "https://crowdin.com/project/libchecker"

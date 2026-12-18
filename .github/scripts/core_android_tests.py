@@ -14,6 +14,9 @@ COMMON = (
     "domain.settings.ui.CloudRulesDialogInstrumentedTest#rulesRowShowsUpdateUntilTheNewCatalogIsActive",
     "domain.snapshot.track.ui.TrackActivityInstrumentedTest#retainedSearchReflectsReplacementTrackedPackages",
     "domain.app.list.ui.AppItemMeasureParityTest",
+    "services.BadgeRendererInstrumentedTest",
+    "data.app.LocalPackageChangeObserverInstrumentedTest",
+    "domain.settings.ui.FloatingNavigationPreferenceInstrumentedTest#componentMonitorEntryAndServiceRequireAndroid10",
     "domain.app.list.ui.AppListReplacementLightInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotRestoreConfirmationInstrumentedTest",
     "domain.snapshot.backup.ui.SnapshotBackupLifecycleInstrumentedTest",
@@ -110,6 +113,7 @@ def selectors(api):
     if api < 30:
         suites.append("domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#legacyLookupExposesOnlyTheInstallerAndDistinguishesMissingTargets")
     if api >= 29:
+        suites.append("data.monitor.MonitorBroadcastInstrumentedTest")
         suites.append("domain.app.detail.ui.AppDetailIntentInstrumentedTest#recreationResolvesStaleMemberAgainstItsParentAndFallsBackWhenMissing")
         suites.append("domain.app.packageinfo.PrepareApkAnalysisPackageInstrumentedTest")
     if api >= 31:
@@ -118,7 +122,6 @@ def selectors(api):
         suites.append("domain.statistics.reference.usecase.NativeLibScanReuseInstrumentedTest#frozenReferencesRejectForeignSplitsAndRetryRepairedLibraries")
         suites.append("domain.statistics.reference.usecase.NativeLibScanReuseInstrumentedTest#missingActionIsRetriedAfterManifestRepairWithoutRescanning")
     if api >= 33:
-        suites.append("data.app.LocalPackageChangeObserverInstrumentedTest")
         suites.append("domain.settings.ui.AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation")
     if api >= 36:
         suites.append("appfunctions.AppFunctionQueriesTest")

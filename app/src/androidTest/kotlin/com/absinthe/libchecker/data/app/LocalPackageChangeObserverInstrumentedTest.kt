@@ -9,7 +9,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.net.Uri
 import android.os.Looper
-import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +30,6 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@SdkSuppress(minSdkVersion = 33)
 class LocalPackageChangeObserverInstrumentedTest {
   private lateinit var receiver: BroadcastReceiver
   private val context = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {

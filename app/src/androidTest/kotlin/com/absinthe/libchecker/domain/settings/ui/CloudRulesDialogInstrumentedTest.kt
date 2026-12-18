@@ -80,7 +80,10 @@ class CloudRulesDialogInstrumentedTest {
         scenario.await { reopened.isLoadingShown() }
         background.complete(repository.plan)
         scenario.await { reopened.updateButton()?.isEnabled == true }
-        scenario.onActivity { reopened.dismissNow() }
+        scenario.onActivity { activity ->
+          reopened.dismissNow()
+          activity.settings().scrollToPreference(Constants.PREF_CLOUD_RULES)
+        }
         scenario.await { it.hasBadge() == true }
         assertEquals(1, repository.calls.get())
         assertEquals(0, repository.cancellations.get())

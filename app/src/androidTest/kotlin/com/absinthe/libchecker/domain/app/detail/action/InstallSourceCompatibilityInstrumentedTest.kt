@@ -30,6 +30,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInstallSourceBSDFr
 import com.absinthe.libchecker.domain.app.detail.ui.view.FeatureLabelView
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.view.app.AppItemView
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -119,7 +120,7 @@ class InstallSourceCompatibilityInstrumentedTest {
         val title = activity.getString(R.string.lib_detail_app_install_source_installing_package)
         val cards = root.descendants.filterIsInstance<AppItemView>().filter { it.isShown }.toList()
         if (cards.none { it.contentDescription?.startsWith(title) == true && it.getGlobalVisibleRect(Rect()) }) return@awaitUi false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) assertEquals("No requester or Shizuku prompt before R", 1, cards.size)
+        if (!OsUtils.atLeastR()) assertEquals("No requester or Shizuku prompt before R", 1, cards.size)
         true
       }
       awaitSheet()
@@ -170,7 +171,7 @@ class InstallSourceCompatibilityInstrumentedTest {
         cards.singleOrNull { it.contentDescription == "$requester, $unknown, $unknownDetail" }?.let {
           assertStatusCard(it, unknown, unknownDetail)
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) assertEquals(1, cards.size)
+        if (!OsUtils.atLeastR()) assertEquals(1, cards.size)
         true
       }
     }

@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.ET_DYN
@@ -30,6 +29,7 @@ import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.matchComponentRule
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getArchiveSignatures
@@ -175,21 +175,9 @@ class DetailContentResolver(
     }
 
     suspend fun StatefulComponent.toChip(@LibType componentType: Int): LibStringItemChip {
-      var rule = if (!componentName.startsWith(".")) {
-        getRuleCached(componentName, componentType, true)
-      } else {
-        null
-      }
-      if (rule == null && components.actionsByComponent.isNotEmpty()) {
-        val fullComponentName = if (componentName.startsWith(".")) {
-          packageName + componentName
-        } else {
-          componentName
-        }
-        for (action in components.actionsByComponent[componentType to fullComponentName].orEmpty()) {
-          rule = getRuleCached(action, ACTION_IN_RULES, false)
-          if (rule != null) break
-        }
+      val rule = matchComponentRule(componentName, componentType, ::getRuleCached) {
+        val fullName = if (componentName.startsWith(".")) packageName + componentName else componentName
+        components.actionsByComponent[componentType to fullName].orEmpty()
       }
 
       val source = when {

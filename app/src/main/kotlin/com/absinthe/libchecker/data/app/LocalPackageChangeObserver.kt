@@ -4,8 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import androidx.core.content.ContextCompat
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import com.absinthe.libchecker.utils.extensions.registerInternalReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -94,7 +94,7 @@ class LocalPackageChangeObserver(
       addDataScheme("package")
     }
     runCatching {
-      ContextCompat.registerReceiver(context, packageReceiver, intentFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+      context.registerInternalReceiver(packageReceiver, intentFilter)
     }.onFailure { Timber.w(it, "Unable to monitor installed apps") }
   }
 

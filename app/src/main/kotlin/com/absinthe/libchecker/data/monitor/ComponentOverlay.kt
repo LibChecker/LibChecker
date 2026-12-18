@@ -1,0 +1,405 @@
+package com.absinthe.libchecker.data.monitor
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.Rect
+import android.graphics.RectF
+import android.os.Build
+import android.view.Choreographer
+import android.view.Surface
+import android.view.SurfaceControl
+import androidx.annotation.RequiresApi
+import com.absinthe.libchecker.services.ComponentBadge
+import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.view.drawable.setG2Shape
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+internal fun badgeTransitionMillis(fromWidth: Int, toWidth: Int): Int = if (fromWidth == toWidth) 800 else 360
+
+@RequiresApi(Build.VERSION_CODES.Q)
+internal class ComponentOverlay(private val failed: () -> Unit, private val dismissed: (Int) -> Unit) : Choreographer.FrameCallback {
+  private val body = Path()
+  private var settledWidth = 0f
+  private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+  private val image = Paint(Paint.FILTER_BITMAP_FLAG)
+  private var liquid: LiquidMask? = null
+  private val anchor = RectF()
+  private var top = 0
+  private var width = 0
+  private var cardHeight = 0
+  private val bufferHeight get() = top + cardHeight * 5 / 4
+  private var control: SurfaceControl? = null
+  private var surface: Surface? = null
+  private var target: Bitmap? = null
+  private var previous: Bitmap? = null
+  private var progress = 0f
+  private var changes = 0
+  private var blur: BadgeBlur? = null
+  private var blurFailed = false
+  private var blend = 1f
+  private var transitionMillis = 0
+  private var opening = false
+  private var scale = 1f
+  private var last = 0L
+
+  private var hardware = false
+  private var input: SurfaceControl? = null
+  private var inputPlaced = false
+  private var remoteInput = false
+
+  fun attachInput(layer: SurfaceControl, id: Int) {
+    val badge = target
+    if (generation != id || !opening || badge == null || !layer.isValid) {
+      layer.release()
+      return
+    }
+    detachInput()
+    input = layer
+    remoteInput = true
+    if (progress == 1f) {
+      place(layer, (width - badge.width) / 2f, top.toFloat(), badge.width, badge.height, parent = control)
+      inputPlaced = true
+    }
+  }
+  private var generation = 0
+  private var motion: SwipeMotion? = null
+  private var originX = 0f
+  val dismissing get() = motion?.dismissing == true
+
+  private fun detachInput() {
+    input?.let { layer ->
+      // The local SurfacePackage owns this handle, including across content changes.
+      if (layer.isValid) SurfaceControl.Transaction().use { it.setVisibility(layer, false).reparent(layer, null).apply() }
+    }
+    if (remoteInput) input?.release()
+    remoteInput = false
+    input = null
+    inputPlaced = false
+  }
+
+  private fun place(layer: SurfaceControl, x: Float, y: Float, w: Int, h: Int, alpha: Float = 1f, parent: SurfaceControl? = null) {
+    SurfaceControl.Transaction().use {
+      if (OsUtils.atLeastT()) {
+        it.setPosition(layer, x, y)
+      } else {
+        val left = x.roundToInt()
+        val top = y.roundToInt()
+        @Suppress("DEPRECATION")
+        it.setGeometry(layer, null, Rect(left, top, left + w, top + h), Surface.ROTATION_0)
+      }
+      if (parent != null) it.reparent(layer, parent)
+      it.setLayer(layer, if (parent == null) 100000 else 1).setAlpha(layer, alpha).setVisibility(layer, true).apply()
+    }
+  }
+
+  fun drag(id: Int, dx: Float, dy: Float, vx: Float, vy: Float, released: Boolean) {
+    val badge = target ?: return
+    if (id != generation || !opening || dismissing) return
+    if (previous != null) {
+      try {
+        finishTransition()
+        draw()
+      } catch (_: Exception) {
+        release()
+        failed()
+        return
+      }
+    }
+    val swipe = motion ?: SwipeMotion().also { motion = it }
+    val w = badge.width.toFloat()
+    val h = badge.height.toFloat()
+    swipe.move(dx, dy, w, h)
+    if (released) {
+      swipe.release(vx, vy, w, h, top.toFloat())
+      last = System.nanoTime()
+    }
+    val clock = Choreographer.getInstance()
+    clock.removeFrameCallback(this)
+    clock.postFrameCallback(this)
+  }
+
+  private fun moveLayer(swipe: SwipeMotion) {
+    val badge = target ?: return
+    val distance = maxOf(abs(swipe.x) / badge.width, -swipe.y / (top + badge.height))
+    val alpha = 1f - smooth((distance - 0.12f) / 0.82f)
+    if (swipe.dismissing && (alpha <= 0.01f || !swipe.settling)) {
+      release()
+      dismissed(generation)
+      return
+    }
+    place(control ?: return, originX + swipe.x, swipe.y, width, bufferHeight, alpha)
+    if (swipe.settling) Choreographer.getInstance().postFrameCallback(this)
+  }
+
+  // First HWUI submission initializes the renderer and the alpha shader.
+  // Pay that once at session startup on an invisible, disposable surface.
+  fun prepare() {
+    hardware = runCatching {
+      val layer = SurfaceControl.Builder().setName("LibChecker warmup").setBufferSize(64, 64).build()
+      try {
+        val output = Surface(layer)
+        try {
+          val mask = LiquidMask(64, 64, 6f)
+          val hole = RectF(26f, 2f, 38f, 14f)
+          body.addCircle(32f, 28f, 10f, Path.Direction.CW)
+          repeat(2) {
+            val canvas = output.lockHardwareCanvas()
+            try {
+              canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+              mask.draw(canvas, hole, body, 10f, 18f, 1f)
+            } finally {
+              output.unlockCanvasAndPost(canvas)
+            }
+          }
+        } finally {
+          output.release()
+        }
+      } finally {
+        layer.release()
+      }
+    }.isSuccess
+  }
+
+  fun display(content: Bitmap?, origin: RectF?, cardTop: Int, bufferWidth: Int, durationScale: Float, changedRows: Int, touchLayer: SurfaceControl?, id: Int) {
+    generation = id
+    detachInput()
+    if (motion != null) {
+      control?.let { place(it, originX, 0f, width, bufferHeight) }
+      motion = null
+    }
+    if (content == null && target == null) return
+    val clock = Choreographer.getInstance()
+    clock.removeFrameCallback(this)
+    val openingComplete = opening && progress == 1f && target != null
+    opening = content != null
+    if (content != null) {
+      requireNotNull(origin)
+      if (width != bufferWidth || top != cardTop || cardHeight != content.height || anchor != origin) {
+        release()
+        width = bufferWidth
+        top = cardTop
+        cardHeight = content.height
+        anchor.set(origin)
+      }
+      if (control == null) {
+        val layer = SurfaceControl.Builder()
+          .setName("LibChecker component")
+          .setFormat(PixelFormat.RGBA_8888)
+          .setBufferSize(width, bufferHeight)
+          .build()
+        control = layer
+        surface = Surface(layer)
+        originX = anchor.centerX() - width / 2f
+        place(layer, originX, 0f, width, bufferHeight)
+      }
+      input = touchLayer
+      changes = changedRows
+      previous = target?.takeIf { openingComplete && changedRows != 0 }
+      previous?.let { transitionMillis = badgeTransitionMillis(it.width, content.width) }
+      target = content
+      blend = if (previous == null) 1f else 0f
+    } else {
+      finishTransition()
+    }
+    last = System.nanoTime()
+    scale = if (anchor.isEmpty && previous == null) 0f else durationScale
+    if (scale <= 0f) {
+      progress = if (opening) 1f else 0f
+      finishTransition()
+      if (opening) draw() else release()
+    } else {
+      clock.postFrameCallback(this)
+    }
+  }
+
+  override fun doFrame(frameTimeNanos: Long) {
+    try {
+      val now = maxOf(last, frameTimeNanos)
+      val elapsed = (now - last).coerceAtLeast(0) / 1000000000f
+      motion?.let {
+        last = now
+        if (it.settling) it.advance(elapsed)
+        moveLayer(it)
+        return
+      }
+      val dt = elapsed * 1000f / scale
+      last = now
+      progress = (progress + dt / (if (opening) 540f else -420f)).coerceIn(0f, 1f)
+      if (previous != null) {
+        blend = min(1f, blend + dt / transitionMillis)
+        if (blend >= 1f) finishTransition()
+      }
+      if (progress <= 0f && !opening) {
+        release()
+        return
+      }
+      draw()
+      if (!opening || progress < 1f || blend < 1f) Choreographer.getInstance().postFrameCallback(this)
+    } catch (_: Exception) {
+      release()
+      failed()
+    }
+  }
+
+  private fun finishTransition() {
+    previous = null
+    blend = 1f
+    if (OsUtils.atLeastS()) blur?.clear()
+  }
+
+  private fun release() {
+    detachInput()
+    motion = null
+    liquid = null
+    settledWidth = 0f
+    surface?.release()
+    surface = null
+    control?.release()
+    control = null
+    target = null
+    finishTransition()
+    progress = 0f
+  }
+
+  private fun draw() {
+    val output = surface ?: return
+    val canvas = if (hardware) output.lockHardwareCanvas() else output.lockCanvas(null)
+    try {
+      canvas.drawColor(0, PorterDuff.Mode.CLEAR)
+      drawDrop(canvas, target ?: return)
+    } finally {
+      output.unlockCanvasAndPost(canvas)
+    }
+    val badge = target ?: return
+    if (opening && progress == 1f && !inputPlaced) {
+      input?.let {
+        place(it, (width - badge.width) / 2f, top.toFloat(), badge.width, badge.height, parent = control)
+        inputPlaced = true
+      }
+    }
+  }
+
+  private fun drawDrop(canvas: Canvas, badge: Bitmap) {
+    val x = width / 2f
+    val h = cardHeight.toFloat()
+    val r = min(anchor.height(), anchor.width()) / 2f
+    val p = progress
+    val merge = smooth(blend)
+    val old = previous
+    val endWidth = badge.width + ((old?.width ?: badge.width) - badge.width) * (1 - merge)
+    // Move the round lobe away from the camera before unfolding the card.
+    // Both directions use the same geometry, including mid-flight reversals.
+    val travel = smooth(p / 0.72f)
+    val unfold = smooth((p - 0.49f) / 0.36f)
+    val settle = smooth((p - 0.69f) / 0.31f)
+    val seed = min(r * 0.5f, h / 4f)
+    // Keep the drop compact until detachment, then make room for the subtitle.
+    val halfH = seed + (h * (0.40f + 0.10f * unfold) - seed) * travel
+    val halfW = halfH + (endWidth / 2 - halfH) * unfold
+    val start = anchor.bottom - r - seed
+    val drift = h * 0.10f * (travel - settle)
+    val edge = start + (top - start) * travel + drift
+    val y = edge + halfH
+    val radius = halfH * (1f - 0.40f * unfold)
+    // Same-width content transitions reuse the exact settled G2 outline.
+    if (p != 1f || endWidth != settledWidth) {
+      body.setG2Shape(x - halfW, edge, x + halfW, y + halfH, radius, cornerSmoothing = unfold)
+      settledWidth = if (p == 1f) endWidth else 0f
+    }
+    val pull = 1f - smooth((p - 0.38f) / 0.33f)
+    if (pull > 0f) {
+      val mask = liquid ?: LiquidMask(width, bufferHeight, r).also { liquid = it }
+      mask.draw(canvas, anchor, body, halfH, edge, pull)
+    } else {
+      canvas.drawPath(body, ink)
+    }
+    val opacity = smooth((p - 0.59f) / 0.26f)
+    if (opacity == 0f) return
+    canvas.save()
+    canvas.translate(x, y)
+    val zoom = min(1f, halfW * 2 / endWidth) * (0.93f + 0.07f * opacity)
+    canvas.scale(zoom, zoom)
+    canvas.clipRect(-endWidth / 2f, -h / 2, endWidth / 2f, h / 2)
+    if (old == null) {
+      drawContent(canvas, badge, opacity, endWidth)
+    } else {
+      drawTransition(canvas, old, badge, endWidth, merge)
+    }
+    canvas.restore()
+  }
+
+  private fun drawTransition(canvas: Canvas, old: Bitmap, next: Bitmap, contentWidth: Float, mix: Float) {
+    val h = next.height.toFloat()
+    val left = -contentWidth / 2
+    val top = -h / 2
+    // The separator is at 39dp on a 94dp badge. Keep it out of the blur pass.
+    val divider = h * 39 / 94
+    val start = when {
+      changes and ComponentBadge.APP != 0 -> 0
+      changes and ComponentBadge.RULE != 0 -> (h * 41 / 94).roundToInt()
+      changes and ComponentBadge.SUBTITLE != 0 -> (h * 65 / 94).roundToInt()
+      else -> next.height
+    }
+    canvas.translate(left, top)
+    if (start > 0) {
+      canvas.save()
+      canvas.clipRect(0f, 0f, contentWidth, start.toFloat())
+      if (changes and ComponentBadge.HEADER != 0) {
+        val titleLeft = h * 50 / 94
+        canvas.save()
+        canvas.clipRect(titleLeft, 0f, contentWidth, divider - 2f)
+        image.alpha = (255 * (1f - mix)).roundToInt()
+        canvas.drawBitmap(old, 0f, 0f, image)
+        image.alpha = (255 * mix).roundToInt()
+        canvas.drawBitmap(next, 0f, 0f, image)
+        canvas.restore()
+        canvas.clipOutRect(titleLeft, 0f, contentWidth, divider - 2f)
+      }
+      canvas.drawBitmap(next, 0f, 0f, null)
+      canvas.restore()
+    }
+    if (start == next.height) return
+    canvas.clipRect(0f, start.toFloat(), contentWidth, h)
+    if (start == 0) {
+      canvas.save()
+      canvas.clipRect(0f, divider - 2f, contentWidth, divider + 2f)
+      canvas.drawBitmap(next, 0f, 0f, null)
+      canvas.restore()
+      canvas.clipOutRect(0f, divider - 2f, contentWidth, divider + 2f)
+    }
+    if (OsUtils.atLeastS() && canvas.isHardwareAccelerated && !blurFailed) {
+      canvas.save()
+      try {
+        val effect = blur ?: BadgeBlur().also { blur = it }
+        effect.draw(canvas, old, next, start, mix)
+        return
+      } catch (_: RuntimeException) {
+        blurFailed = true
+        blur = null
+      } finally {
+        canvas.restore()
+      }
+    }
+    image.alpha = (255 * (1f - mix)).roundToInt()
+    canvas.drawBitmap(old, 0f, 0f, image)
+    image.alpha = (255 * mix).roundToInt()
+    canvas.drawBitmap(next, 0f, 0f, image)
+  }
+
+  private fun drawContent(canvas: Canvas, bitmap: Bitmap, opacity: Float, contentWidth: Float) {
+    image.alpha = (255 * opacity).toInt().coerceIn(0, 255)
+    canvas.drawBitmap(bitmap, -contentWidth / 2f, -bitmap.height / 2f, image)
+  }
+
+  private fun smooth(value: Float): Float {
+    val t = value.coerceIn(0f, 1f)
+    return t * t * (3 - 2 * t)
+  }
+}

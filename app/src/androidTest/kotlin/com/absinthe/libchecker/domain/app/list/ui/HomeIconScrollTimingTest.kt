@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.app.list.ui
 
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
@@ -24,6 +23,7 @@ import coil3.size.Size
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.ui.adapter.AppAdapter
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.view.app.AppItemView
 import java.util.Collections
 import kotlin.math.ceil
@@ -60,7 +60,7 @@ class HomeIconScrollTimingTest {
       val listener = Window.OnFrameMetricsAvailableListener { _, frame, dropped ->
         if (frame.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
           val total = frame.getMetric(FrameMetrics.TOTAL_DURATION)
-          val deadline = if (Build.VERSION.SDK_INT >= 31) frame.getMetric(FrameMetrics.DEADLINE) else -1L
+          val deadline = if (OsUtils.atLeastS()) frame.getMetric(FrameMetrics.DEADLINE) else -1L
           frames.add(
             Frame(
               frame.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP),

@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.compat
 
-import android.os.Build
 import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.utils.OsUtils
 import java.io.IOException
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,7 +24,7 @@ class EchHandshakeInstrumentedTest {
 
   @Test
   fun echCapableDnsNegotiatesEch() {
-    assumeTrue(Build.VERSION.SDK_INT >= 37)
+    assumeTrue(OsUtils.atLeastCinnamonBun())
     val dns = DnsCompat.echCapableDns
     assertNotNull("DnsCompat.echCapableDns must be available on API 37+", dns)
 
@@ -33,13 +33,13 @@ class EchHandshakeInstrumentedTest {
 
   @Test
   fun appApiClientNegotiatesEch() {
-    assumeTrue(Build.VERSION.SDK_INT >= 37)
+    assumeTrue(OsUtils.atLeastCinnamonBun())
     assertEquals("sni=encrypted", sniOf(ApiManager.okHttpClient))
   }
 
   @Test
   fun defaultResolverStaysPlaintext() {
-    assumeTrue(Build.VERSION.SDK_INT >= 37)
+    assumeTrue(OsUtils.atLeastCinnamonBun())
     assertEquals("sni=plaintext", sniOf(OkHttpClient()))
   }
 

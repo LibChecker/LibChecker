@@ -2,10 +2,12 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -18,7 +20,12 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.app.sync.AppListSyncCoordinator
+import com.absinthe.libchecker.domain.settings.repository.MonitorIntroPreferences
+import com.absinthe.libchecker.services.BadgeTouch
+import com.absinthe.libchecker.services.ComponentMonitorService
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
+import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.ShizukuManager
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
@@ -28,12 +35,92 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 class SettingsFragment : BaseSettingsFragment() {
   override val preferencesResource = R.xml.settings
   private val appSync: AppListSyncCoordinator by activityViewModel()
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun bindComponentMonitor() {
+    val toggle = requireNotNull(findPreference<TwoStatePreference>("componentMonitor"))
+    val intro: MonitorIntroPreferences by inject()
+    val tag = MonitorIntroDialogFragment::class.java.name
+    childFragmentManager.setFragmentResultListener(tag, viewLifecycleOwner) { _, _ ->
+      intro.confirmed = true
+      runCatching { startMonitor() }.onFailure { Toasty.showShort(requireContext(), R.string.component_monitor_error) }
+    }
+    toggle.setOnPreferenceChangeListener { _, enabled ->
+      runCatching {
+        when {
+          enabled != true -> requireContext().stopService(monitorIntent())
+
+          intro.confirmed -> startMonitor()
+
+          !childFragmentManager.isStateSaved && childFragmentManager.findFragmentByTag(tag) == null ->
+            MonitorIntroDialogFragment().showNow(childFragmentManager, tag)
+
+          else -> Unit
+        }
+      }.onFailure { Toasty.showShort(requireContext(), R.string.component_monitor_error) }
+      false
+    }
+    viewLifecycleOwner.lifecycleScope.launch {
+      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        launch {
+          val granted = settingsViewModel.monitorPermissionGranted
+          granted.collect {
+            if (!granted.compareAndSet(true, false)) return@collect
+            runCatching { startMonitor() }.onFailure { Toasty.showShort(requireContext(), R.string.component_monitor_error) }
+          }
+        }
+        ComponentMonitorService.status(requireContext()).collect { status ->
+          toggle.isChecked = status != null
+          toggle.summary = getText(status ?: R.string.component_monitor_summary)
+          rebindVisiblePreference(toggle)
+        }
+      }
+    }
+  }
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun monitorIntent() = Intent(requireContext(), ComponentMonitorService::class.java)
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun startMonitor() {
+    val context = requireContext()
+    when (ShizukuManager.getAvailability(minVersion = 12)) {
+      ShizukuManager.Availability.NotRunning -> {
+        if (ShizukuManager.isManagerMissing()) {
+          BaseAlertDialogBuilder(context)
+            .setTitle(R.string.component_monitor)
+            .setMessage(R.string.component_monitor_install_shizuku)
+            .setPositiveButton(R.string.download_shizuku) { _, _ ->
+              context.openUrlInBrowser(URLManager.SHIZUKU_DOWNLOAD)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        } else {
+          Toasty.showShort(context, R.string.lib_detail_app_install_source_shizuku_unavailable_detail)
+        }
+      }
+
+      ShizukuManager.Availability.LowVersion -> Toasty.showShort(context, R.string.lib_detail_app_install_source_shizuku_api_too_old)
+
+      ShizukuManager.Availability.PermissionDenied -> settingsViewModel.requestMonitorPermission(R.id.navigation_settings)
+
+      ShizukuManager.Availability.Available -> {
+        val intent = monitorIntent()
+        if (OsUtils.atLeastR()) {
+          val token = runCatching { BadgeTouch.hostToken(requireActivity().findViewById(android.R.id.content)) }.getOrNull()
+          intent.putExtras(Bundle().apply { putBinder(ComponentMonitorService.HOST, token) })
+        }
+        context.startForegroundService(intent)
+      }
+    }
+  }
 
   override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
     super.onCreatePreferences(savedInstanceState, rootKey)
@@ -163,6 +250,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
+    if (OsUtils.atLeastQ()) bindComponentMonitor()
     if (savedInstanceState == null) prepareVisiblePreferenceRows()
     settingsViewModel.updateBadgeVisible.onEach { visible ->
       showUpdateBadge(Constants.PREF_GET_UPDATES, visible)

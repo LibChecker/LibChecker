@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto"
+  android:layout_width="match_parent"
+  android:layout_height="wrap_content"
+  android:overScrollMode="ifContentScrolls">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <com.absinthe.libchecker.domain.settings.ui.MonitorIntroPreview
+      android:id="@+id/preview"
+      android:layout_width="match_parent"
+      android:layout_height="170dp"
+      android:layout_marginHorizontal="16dp"
+      android:importantForAccessibility="no" />
+
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginHorizontal="12dp"
+      android:layout_marginTop="16dp"
+      android:gravity="center"
+      android:text="@string/component_monitor_intro"
+      android:textAppearance="?attr/textAppearanceBodyLarge"
+      android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginHorizontal="12dp"
+      android:layout_marginTop="8dp"
+      android:gravity="center"
+      android:text="@string/component_monitor_intro_note"
+      android:textAppearance="?attr/textAppearanceBodyMedium"
+      android:textColor="?attr/colorOnSurfaceVariant" />
+
+    <com.google.android.material.button.MaterialButton
+      android:id="@+id/continueButton"
+      style="@style/Widget.Material3Expressive.Button"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="16dp"
+      android:text="@string/component_monitor_continue"
+      app:materialSizeOverlay="@style/SizeOverlay.Material3Expressive.Button.Medium" />
+  </LinearLayout>
+</androidx.core.widget.NestedScrollView>

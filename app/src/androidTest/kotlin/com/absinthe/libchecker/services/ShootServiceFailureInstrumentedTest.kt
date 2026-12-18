@@ -34,6 +34,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
@@ -41,19 +42,26 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class ShootServiceFailureInstrumentedTest {
 
-  @Test
-  @Suppress("DEPRECATION")
-  fun failedPackageScanNotifiesListenerAndClearsShootingState() {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val context = instrumentation.targetContext
-    // A reused service may already hold the real repository through lazy injection.
-    assertFalse(
-      "Close any existing snapshot screen before running this test",
-      context.getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
-        .any { it.service.className == ShootService::class.java.name }
-    )
+  // Capture completion can precede stopSelfResult and destruction of the previous service.
+  @Before
+  fun awaitPreviousCapture() = runBlocking {
+    awaitStopped()
     assertFalse(ShootService.coordinator.state.value is CaptureState.Active)
+  }
 
+  @Suppress("DEPRECATION")
+  private suspend fun awaitStopped() = withTimeout(10000) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val manager = instrumentation.targetContext.getSystemService(ActivityManager::class.java)
+    while (manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == ShootService::class.java.name }) {
+      delay(20)
+    }
+    instrumentation.waitForIdleSync()
+  }
+
+  @Test
+  fun failedPackageScanNotifiesListenerAndClearsShootingState() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
     val koin = GlobalContext.get()
     val original = koin.get<InstalledAppRepository>()
     val enteredScan = CountDownLatch(1)
@@ -136,10 +144,8 @@ class ShootServiceFailureInstrumentedTest {
   }
 
   @Test
-  @Suppress("DEPRECATION")
   fun stoppingAfterCommitReportsPublishedTimestamp() = runBlocking {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val context = instrumentation.targetContext
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
     val koin = GlobalContext.get()
     val originalApps = koin.get<InstalledAppRepository>()
     val originalCapture = koin.get<CaptureInstalledSnapshotUseCase>()
@@ -173,15 +179,7 @@ class ShootServiceFailureInstrumentedTest {
       RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),
       SnapshotCaptureBaseline(baseline)
     ) { FileSnapshotCaptureStage(File.createTempFile("capture", ".stage", context.cacheDir)) }
-    val manager = context.getSystemService(ActivityManager::class.java)
-    suspend fun awaitStopped() = withTimeout(10000) {
-      while (manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == ShootService::class.java.name }) {
-        delay(20)
-      }
-      instrumentation.waitForIdleSync()
-    }
     try {
-      awaitStopped()
       koin.declare<InstalledAppRepository>(apps)
       koin.declare(capture)
       val id = requireNotNull(ShootService.request(context, null))

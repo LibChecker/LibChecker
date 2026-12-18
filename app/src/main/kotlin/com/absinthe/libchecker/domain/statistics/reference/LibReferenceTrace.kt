@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.statistics.reference
 
-import android.os.Build
 import android.os.Trace
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTIVITY
@@ -13,6 +12,7 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
+import com.absinthe.libchecker.utils.OsUtils
 
 internal const val TRACE_REFERENCE_BUILD_INDEX = "LC Reference buildIndex"
 internal const val TRACE_REFERENCE_LOAD_BATCH = "LC Reference loadBatch"
@@ -48,13 +48,13 @@ internal inline fun <T> traceReferenceSection(sectionName: String, block: () -> 
 }
 
 internal fun beginReferenceAsyncSection(sectionName: String, cookie: Int) {
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+  if (OsUtils.atLeastQ()) {
     Trace.beginAsyncSection(sectionName, cookie)
   }
 }
 
 internal fun endReferenceAsyncSection(sectionName: String, cookie: Int) {
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+  if (OsUtils.atLeastQ()) {
     Trace.endAsyncSection(sectionName, cookie)
   }
 }

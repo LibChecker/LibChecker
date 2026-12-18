@@ -10,6 +10,7 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
 import com.absinthe.libchecker.utils.FreezeUtils
+import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.extensions.getVersionCode
@@ -49,8 +50,8 @@ internal fun snapshotResourceConfiguration(configuration: Configuration): ByteAr
       output.writeInt(config.navigation)
       output.writeInt(config.navigationHidden)
       output.writeFloat(config.fontScale)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) output.writeInt(config.fontWeightAdjustment)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) output.writeInt(config.grammaticalGender)
+      if (OsUtils.atLeastS()) output.writeInt(config.fontWeightAdjustment)
+      if (OsUtils.atLeastU()) output.writeInt(config.grammaticalGender)
     }
   }
   return digest.hash.toByteArray()
@@ -71,7 +72,7 @@ internal class SnapshotResourceRevisions {
         if (app.publicSourceDir == app.sourceDir) null else listOfNotNull(app.publicSourceDir),
         if (app.splitPublicSourceDirs.contentEquals(app.splitSourceDirs)) null else app.splitPublicSourceDirs.orEmpty().toList(),
         hidden.resourceDirs.orEmpty().toList(),
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hidden.overlayPaths.orEmpty().toList() else emptyList(),
+        if (OsUtils.atLeastS()) hidden.overlayPaths.orEmpty().toList() else emptyList(),
         // ResourcesManager ignores code-only JARs and native sonames.
         app.sharedLibraryFiles.orEmpty().filter { it.endsWith(".apk") }
       )
