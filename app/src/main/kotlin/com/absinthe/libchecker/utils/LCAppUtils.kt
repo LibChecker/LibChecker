@@ -22,18 +22,18 @@ object LCAppUtils {
   private val bidiFormatter by lazy { BidiFormatter.getInstance() }
 
   fun buildAppTitle(context: Context): Spannable {
-    val sb = SpannableStringBuilder(context.getString(R.string.app_name))
+    val sb = SpannableStringBuilder(context.getString(R.string.app_title))
 
     DateUtils.getHolidayEmoji()?.let {
       sb.append(it)
     }
 
-    if (BuildConfig.IS_DEV_VERSION) {
+    if (BuildConfig.DEBUG || BuildConfig.IS_DEV_VERSION) {
       val spanString = SpannableString("   ")
+      val label = R.drawable.ic_ci_label.getDrawable(context)!!
+      label.setBounds(0, 0, label.intrinsicWidth, label.intrinsicHeight)
       val span = CenterAlignImageSpan(
-        R.drawable.ic_ci_label.getDrawable(context)!!.also {
-          it.setBounds(0, 0, it.intrinsicWidth, it.intrinsicHeight)
-        }
+        if (BuildConfig.DEBUG) label.markCiVersion(context.resources, BuildConfig.VERSION_CODE) else label
       )
       spanString.setSpan(span, 1, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
       sb.append(spanString)
