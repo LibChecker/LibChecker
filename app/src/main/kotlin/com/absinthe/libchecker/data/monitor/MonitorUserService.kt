@@ -156,6 +156,10 @@ class MonitorUserService(private val context: Context) :
     main.post { presentation.attachInput(layer, generation) }
   }
 
+  override fun press(generation: Int, down: Boolean, confirmed: Boolean) {
+    main.post { presentation.press(generation, down, confirmed) }
+  }
+
   override fun toggle(generation: Int, bottomFraction: Float) {
     main.post { presentation.toggle(generation, bottomFraction) }
   }

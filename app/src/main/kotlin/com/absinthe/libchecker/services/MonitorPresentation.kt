@@ -63,8 +63,11 @@ internal class MonitorPresentation(
   private val nativeSession = NativeSession()
   private val timings = NativeTimings()
   private var groupLoads = emptyList<NativeLoad>()
-  private var expanded = false
+  private val reading = BadgeReading()
   private var resumeUpdates: Job? = null
+  private val hold = BadgeHold()
+  private var nativeDeadline = 0L
+  private var transientDeadline = 0L
   private var foreground: Pair<String, Int>? = null
   private var nativeMatch: ComponentBadge? = null
 
@@ -115,7 +118,7 @@ internal class MonitorPresentation(
     scope.launch {
       if (!active) return@launch
       val next = component?.packageName?.let { it to userId }
-      if (next != foreground && (expanded || resumeUpdates != null)) {
+      if (next != foreground && (reading.pinned || resumeUpdates != null || hold.down)) {
         stopReading()
         displayLayout = null
       }
@@ -223,6 +226,7 @@ internal class MonitorPresentation(
         transientTimeout?.cancel()
         transientMatch = null
       }
+      nativeDeadline = expires
       nativeTimeout?.cancel()
       nativeTimeout = scope.launch {
         if (nativePriorityUntil > now) {
@@ -246,10 +250,11 @@ internal class MonitorPresentation(
       if (nativeMatch?.isForeground() == true && !badge.isForeground()) continue
       window.remember(queued)
       transientTimeout?.cancel()
+      transientDeadline = queued.time + TRANSIENT_MS
       transientMatch = badge
       render()
       transientTimeout = scope.launch {
-        delay(queued.time + TRANSIENT_MS - SystemClock.elapsedRealtime())
+        delay(transientDeadline - SystemClock.elapsedRealtime())
         transientMatch = null
         render()
       }
@@ -267,9 +272,15 @@ internal class MonitorPresentation(
 
   private fun ComponentBadge.isForeground() = foreground?.first == component.packageName && foreground?.second == userId
 
+  private fun deadlineFor(match: ComponentBadge?) = when (match?.type) {
+    null, ACTIVITY -> 0L
+    NATIVE -> nativeDeadline
+    else -> transientDeadline
+  }
+
   private fun render(layoutChanged: Boolean = false) {
     // onDismiss renders the latest match after the swipe finishes.
-    if (active && (overlay.dismissing || expanded || resumeUpdates != null)) return
+    if (active && (overlay.dismissing || reading.pinned || resumeUpdates != null || hold.down)) return
     val match = when {
       !active -> null
 
@@ -285,6 +296,7 @@ internal class MonitorPresentation(
 
       else -> transientMatch ?: nativeMatch
     }
+    if (match != null && match == rendered) hold.reuse(deadlineFor(match))
     if (match == requested && active && !layoutChanged && (rendered == null || displayLayout != null)) return
     requested = match
     drawing?.cancel()
@@ -326,6 +338,7 @@ internal class MonitorPresentation(
         renderedWidth = width
         displayLayout = layout
         rendered = match
+        hold.reset(deadlineFor(match))
         activityTimeout?.cancel()
         activityTimeout = scope.expireUntouchableActivity(match?.type) {
           if (generation == id && activityMatch == match) {
@@ -353,7 +366,7 @@ internal class MonitorPresentation(
       null
     } else {
       runCatching {
-        host.attach(width, height, { toggle(id, it) }) { dx, dy, vx, vy, released ->
+        host.attach(width, height, { toggle(id, it) }, { down, confirmed -> press(id, down, confirmed) }) { dx, dy, vx, vy, released ->
           if (generation == id) runCatching { drag(id, dx, dy, vx, vy, released) }.onFailure { fail() }
         }
       }.onFailure {
@@ -369,9 +382,49 @@ internal class MonitorPresentation(
   }
 
   private fun stopReading() {
-    expanded = false
+    if (reading.pinned) drawing?.cancel()
+    hold.reset(0L)
+    reading.reset()
     resumeUpdates?.cancel()
     resumeUpdates = null
+  }
+
+  fun press(id: Int, down: Boolean, confirmed: Boolean) {
+    if (id != generation || !active || rendered == null || displayLayout == null) return
+    val now = SystemClock.elapsedRealtime()
+    if (down) {
+      if (overlay.dismissing) return
+      if (!confirmed) {
+        // A burst can otherwise rebind the touch host before the long-press deadline.
+        hold.begin()
+        if (reading.canInterruptDrawing(resumeUpdates != null)) {
+          drawing?.cancel()
+          requested = rendered
+        }
+      } else if (hold.down) {
+        if (!reading.pinned) {
+          resumeUpdates?.cancel()
+          resumeUpdates = null
+        }
+        hold.confirm(now)
+        overlay.setHeld(true, animatorScale())
+      }
+      return
+    }
+    if (!hold.down) return
+    val remaining = hold.end(now)
+    if (confirmed) overlay.setHeld(false, animatorScale())
+    if (reading.pinned || overlay.dismissing || resumeUpdates != null) return
+    if (remaining > 0L) resumeAfter(remaining) else render()
+  }
+
+  private fun resumeAfter(millis: Long) {
+    resumeUpdates = scope.launch {
+      delay(millis)
+      resumeUpdates = null
+      nextTransitionAt = 0
+      render()
+    }
   }
 
   fun toggle(id: Int, bottomFraction: Float) {
@@ -379,16 +432,20 @@ internal class MonitorPresentation(
     if (!overlay.hitsButton(bottomFraction)) return
     val badge = rendered?.takeIf { it.expandable } ?: return
     val layout = displayLayout ?: return
+    hold.reset(0L)
     // Freeze the exact burst the user tapped. Detection continues behind the list.
     drawing?.cancel()
     resumeUpdates?.cancel()
     resumeUpdates = null
     requested = badge
-    expanded = !expanded
+    val expanded = reading.beginToggle()
     drawing = scope.launch {
       try {
         val rows = if (expanded) layout.renderer.details(badge, renderedWidth, timings::measured) else emptyList()
-        if (!canPublish()) return@launch
+        if (!canPublish()) {
+          stopReading()
+          return@launch
+        }
         val count = minOf(layout.extraRows, rows.size)
         val scale = animatorScale()
         if (!overlay.resize(rows, count, id, scale)) {
@@ -398,13 +455,11 @@ internal class MonitorPresentation(
           render(layoutChanged = true)
           return@launch
         }
+        reading.applied()
         if (!expanded) {
-          resumeUpdates = scope.launch {
-            delay((360 * scale).toLong() + 350L)
-            resumeUpdates = null
-            nextTransitionAt = 0
-            render()
-          }
+          val wait = (360 * scale).toLong() + 350L
+          hold.reuse(SystemClock.elapsedRealtime() + wait)
+          resumeAfter(wait)
         }
       } catch (cancel: CancellationException) {
         throw cancel
@@ -432,6 +487,64 @@ internal class MonitorPresentation(
   }
 
   private fun newLoadQueue() = Channel<NativeLoad>(256, BufferOverflow.DROP_OLDEST)
+}
+
+internal class BadgeReading {
+  private var targetExpanded = false
+  var pinned = false
+    private set
+
+  fun canInterruptDrawing(waitingToResume: Boolean) = !pinned && !waitingToResume
+
+  fun beginToggle(): Boolean {
+    // Keep content and touch-down callbacks from cancelling a pending collapse.
+    // A second arrow tap can still reverse the requested direction.
+    targetExpanded = !targetExpanded
+    pinned = true
+    return targetExpanded
+  }
+
+  fun applied() {
+    pinned = targetExpanded
+  }
+
+  fun reset() {
+    targetExpanded = false
+    pinned = false
+  }
+}
+
+// Pause only the visible card. Detection and expiration of incoming events continue.
+internal class BadgeHold {
+  var down = false
+    private set
+  private var deadline = 0L
+  private var remaining = 0L
+
+  fun reset(expires: Long) {
+    deadline = expires
+    down = false
+    remaining = 0L
+  }
+
+  fun reuse(expires: Long) {
+    // Equal content can belong to a newer event. Never shorten a paused lifetime.
+    deadline = maxOf(deadline, expires)
+  }
+
+  fun begin() {
+    down = true
+  }
+
+  fun confirm(now: Long) {
+    remaining = (deadline - now).coerceAtLeast(0L)
+  }
+
+  fun end(now: Long): Long {
+    down = false
+    if (remaining > 0L) deadline = now + remaining
+    return remaining.also { remaining = 0L }
+  }
 }
 
 private const val TRANSIENT_MS = 3000L
