@@ -52,7 +52,7 @@ class ComponentMonitorService :
     Shizuku.UserServiceArgs(ComponentName(this, MonitorUserService::class.java))
       .daemon(false)
       .processNameSuffix("component_monitor")
-      .version(BuildConfig.VERSION_CODE * 10 + 5)
+      .version(BuildConfig.VERSION_CODE * 10 + 7)
   }
 
   private var hostToken: IBinder? = null
@@ -200,7 +200,15 @@ class ComponentMonitorService :
           }
           runCatching {
             val host = touch ?: BadgeTouch(this@ComponentMonitorService, hostToken).also { touch = it }
-            val layer = host.attach(width, height) { dx, dy, vx, vy, released ->
+            val layer = host.attach(width, height, { bottomFraction ->
+              if (remote === monitor) {
+                try {
+                  monitor.toggle(generation, bottomFraction)
+                } catch (_: android.os.RemoteException) {
+                  disconnected()
+                }
+              }
+            }) { dx, dy, vx, vy, released ->
               if (remote === monitor) {
                 try {
                   monitor.drag(generation, dx, dy, vx, vy, released)

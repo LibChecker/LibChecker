@@ -15,6 +15,7 @@ COMMON = (
     "domain.snapshot.track.ui.TrackActivityInstrumentedTest#retainedSearchReflectsReplacementTrackedPackages",
     "domain.app.list.ui.AppItemMeasureParityTest",
     "services.BadgeRendererInstrumentedTest",
+    "services.BadgeExpansionInstrumentedTest",
     "data.app.LocalPackageChangeObserverInstrumentedTest",
     "domain.settings.ui.FloatingNavigationPreferenceInstrumentedTest#componentMonitorEntryAndServiceRequireAndroid10",
     "domain.app.list.ui.AppListReplacementLightInstrumentedTest",

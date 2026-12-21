@@ -15,7 +15,7 @@ class NativeLoadsTest {
   @Test
   fun handlesSplitsExtractedLibrariesAndPrivateCopiesWithoutRetainingPaths() {
     start("com.test")
-    val expected = NativeLoad(10123, 123, 101000, 102000, "com.test", "liba.so")
+    val expected = NativeLoad(10123, 123, 101000, 102000, "com.test", "liba.so", tid = 99)
     for (path in listOf(
       "/data/app/~~token/com.test-abc/split_config.arm64_v8a.apk!/lib/arm64-v8a/liba.so",
       "/data/app/com.test-xyz/lib/arm64/liba.so",
@@ -92,6 +92,55 @@ class NativeLoadsTest {
       reused.recordStart(event.replace("101.000", "107.000"))
       assertEquals(107000L, reused.resolve(10123, 123, 108000, "liba.so")?.started)
     }
+  }
+
+  @Test
+  fun onlyTheMeasuredLibraryGetsItsDurationRegardlessOfDeliveryOrder() {
+    val timings = NativeTimings()
+    val log = requireNotNull(load("liba.so"))
+    val trace = log.copy(constructorNs = 42000)
+    assertNull(timings.select(log))
+    assertEquals(log, timings.complete(trace, 1297000))
+    assertEquals(1297000L, timings.select(log.copy(tid = 0, timestamp = 102300)))
+    assertEquals(1297000L, timings.select(trace))
+    assertNull(timings.select(log.copy(name = "libdependency.so")))
+    assertNull(timings.complete(trace, 1297000))
+    assertNull(timings.select(log.copy(tid = 0, timestamp = 101900)))
+    assertNull(timings.select(log.copy(privateCopy = true)))
+    assertNull(timings.select(log.copy(tid = 35)))
+    assertNull(timings.select(log.copy(pid = 321)))
+    assertNull(timings.select(log.copy(started = 101500)))
+    assertNull(timings.select(log.copy(timestamp = 104000)))
+    assertNull(timings.select(trace.copy(constructorNs = 43000)))
+    timings.clear()
+    assertNull(timings.select(log))
+  }
+
+  @Test
+  fun aReloadCannotReplaceTheDurationOfAnEarlierRow() {
+    val timings = NativeTimings()
+    val first = requireNotNull(load("liba.so")).copy(constructorNs = 42000)
+    val later = first.copy(constructorNs = 43000, tid = first.tid + 1)
+    timings.complete(first, 1000000)
+    assertEquals(1000000L, timings.select(first))
+    timings.select(first.copy(name = "libb.so"))
+    timings.complete(later, 3000000)
+    assertEquals(1000000L, timings.measured(first))
+    assertEquals(3000000L, timings.measured(later))
+    timings.clear()
+    assertNull(timings.measured(first))
+  }
+
+  @Test
+  fun lateMeasurementStaysWithTheLogRowAfterItLeavesTheHeader() {
+    val timings = NativeTimings()
+    val log = requireNotNull(load("liba.so"))
+    assertNull(timings.select(log))
+    timings.select(log.copy(name = "libb.so"))
+    val trace = log.copy(constructorNs = 42000)
+    assertNull(timings.complete(trace, 1000000))
+    assertNull(timings.complete(trace.copy(constructorNs = 43000, tid = trace.tid + 1), 3000000))
+    assertEquals(1000000L, timings.measured(log))
   }
 
   @Test

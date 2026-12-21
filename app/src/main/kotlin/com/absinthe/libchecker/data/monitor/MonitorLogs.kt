@@ -44,6 +44,7 @@ internal class MonitorLogs(
   private val worker: Handler,
   private val maps: NativeMaps?,
   private val onNative: (NativeLoad) -> Unit,
+  private val onTiming: (NativeLoad, Long) -> Unit,
   private val onStart: (ProcessStart) -> Unit
 ) {
   private var launcher = false
@@ -60,18 +61,29 @@ internal class MonitorLogs(
       if (loads != null && reader == null) openReader()
     }
   }
-  private val trace = if (maps == null) {
-    NativeTrace(worker) { uid, pid, timestamp, path ->
-      loads?.resolve(uid, pid, timestamp, path)?.let(onNative)
+  private val pending = LinkedHashMap<Pair<Int, Long>, NativeLoad>()
+  private val trace = NativeTrace(worker, { pid, constructor, duration ->
+    val load = synchronized(pending) { pending.remove(pid to constructor) }
+    if (load != null) onTiming(load, duration)
+  }) { uid, pid, timestamp, path, constructor, tid ->
+    loads?.resolve(uid, pid, timestamp, path, tid, constructor)?.let { load ->
+      synchronized(pending) {
+        pending[pid to constructor] = load
+        if (pending.size > 256) pending.remove(pending.keys.first())
+      }
+      // Keep maps and logcat as the primary sources where available.
+      if (!timingOnly) onNative(load)
     }
-  } else {
-    null
   }
+
+  @Volatile private var timingOnly = maps != null
 
   @Synchronized
   fun foreground(launcher: Boolean) {
     this.launcher = launcher
-    if (loads != null && !health.supported(System.currentTimeMillis())) trace?.foreground(launcher)
+    if (loads == null) return
+    timingOnly = maps != null || health.supported(System.currentTimeMillis())
+    trace.foreground(launcher, timingOnly = timingOnly)
   }
 
   @Synchronized
@@ -80,7 +92,8 @@ internal class MonitorLogs(
     this.user = user
     health = NativeLogHealth(user)
     retryDelay = 1000L
-    trace?.foreground(launcher, 1000)
+    timingOnly = maps != null
+    trace.foreground(launcher, timingOnly = timingOnly)
     openReader()
   }
 
@@ -110,10 +123,13 @@ internal class MonitorLogs(
               loads.recordStart(line)?.let(onStart)
             } else {
               loads.parse(line)?.let {
-                if (trace != null) {
+                if (maps == null) {
                   synchronized(this) {
                     if (reader !== process) return@thread
-                    if (health.record(it, System.currentTimeMillis())) trace.stop()
+                    if (health.record(it, System.currentTimeMillis())) {
+                      timingOnly = true
+                      trace.foreground(launcher, timingOnly = true)
+                    }
                   }
                 }
                 maps?.loaded(it)
@@ -138,7 +154,8 @@ internal class MonitorLogs(
   }
 
   private fun scheduleRetry() {
-    if (retryDelay == 1000L || health.supported(System.currentTimeMillis())) trace?.foreground(launcher)
+    timingOnly = maps != null
+    if (maps == null && (retryDelay == 1000L || health.supported(System.currentTimeMillis()))) trace.foreground(launcher)
     health = NativeLogHealth(user)
     worker.postDelayed(retry, retryDelay)
     retryDelay = minOf(retryDelay * 2, 30000L)
@@ -147,8 +164,9 @@ internal class MonitorLogs(
   @Synchronized
   fun stop() {
     worker.removeCallbacks(retry)
-    trace?.stop()
     loads = null
+    trace.stop()
+    synchronized(pending) { pending.clear() }
     val process = reader ?: return
     reader = null
     process.destroyForcibly()

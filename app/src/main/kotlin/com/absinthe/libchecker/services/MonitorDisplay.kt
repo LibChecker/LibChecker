@@ -36,6 +36,12 @@ internal class MonitorDisplay(context: Context) {
 
   val cardTop = maxOf(cutout?.safeInsetTop ?: 0, anchor.bottom.toInt(), 32.dp) + 6.dp
 
+  val extraRows = if (OsUtils.atLeastR()) {
+    ((metrics.heightPixels - cardTop - 126.dp - ComponentBadge.BUTTON_SPACE) / 48.dp).coerceIn(1, 5)
+  } else {
+    0
+  }
+
   @Suppress("DiscouragedApi")
   private fun legacyOutline(context: Context): Path? {
     if (display.rotation != 0) return null
