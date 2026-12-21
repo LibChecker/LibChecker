@@ -52,7 +52,7 @@ class ComponentMonitorService :
     Shizuku.UserServiceArgs(ComponentName(this, MonitorUserService::class.java))
       .daemon(false)
       .processNameSuffix("component_monitor")
-      .version(BuildConfig.VERSION_CODE * 10 + 7)
+      .version(BuildConfig.VERSION_CODE * 10 + 8)
   }
 
   private var hostToken: IBinder? = null
@@ -204,6 +204,14 @@ class ComponentMonitorService :
               if (remote === monitor) {
                 try {
                   monitor.toggle(generation, bottomFraction)
+                } catch (_: android.os.RemoteException) {
+                  disconnected()
+                }
+              }
+            }, { down, confirmed ->
+              if (remote === monitor) {
+                try {
+                  monitor.press(generation, down, confirmed)
                 } catch (_: android.os.RemoteException) {
                   disconnected()
                 }

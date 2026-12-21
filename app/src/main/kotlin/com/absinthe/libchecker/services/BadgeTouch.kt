@@ -6,6 +6,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
 import android.view.Display
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.SurfaceControlViewHost
@@ -26,17 +27,17 @@ internal class BadgeTouch(private val context: Context, private val token: IBind
   private var surface: SurfaceControlViewHost.SurfacePackage? = null
 
   @Suppress("DEPRECATION")
-  fun attach(width: Int, height: Int, toggle: (Float) -> Unit, drag: (Float, Float, Float, Float, Boolean) -> Unit): SurfaceControl? {
+  fun attach(width: Int, height: Int, toggle: (Float) -> Unit, press: (Boolean, Boolean) -> Unit, drag: (Float, Float, Float, Float, Boolean) -> Unit): SurfaceControl? {
     val window = host
     if (window == null) {
       val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
       val created = SurfaceControlViewHost(context, display, token)
       host = created
-      created.setView(SwipeView(context, toggle, drag), width, height)
+      created.setView(SwipeView(context, toggle, press, drag), width, height)
     } else {
       // The input host belongs to the visible card, not to each rule in a burst.
       val view = window.view as SwipeView
-      view.rebind(toggle, drag)
+      view.rebind(toggle, press, drag)
       if (view.width != width || view.height != height) window.relayout(width, height)
     }
     val pkg = surface ?: host?.surfacePackage?.also { surface = it } ?: return null
@@ -66,7 +67,7 @@ internal class BadgeTouch(private val context: Context, private val token: IBind
 }
 
 @SuppressLint("ClickableViewAccessibility")
-internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, private var drag: (Float, Float, Float, Float, Boolean) -> Unit) : View(context) {
+internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, private var press: (Boolean, Boolean) -> Unit, private var drag: (Float, Float, Float, Float, Boolean) -> Unit) : View(context) {
   private val slop = ViewConfiguration.get(context).scaledTouchSlop
   private val tracker = VelocityTracker.obtain()
   private var x = 0f
@@ -74,8 +75,32 @@ internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, 
   private var downY = 0f
   private var moving = false
   private var cancelled = false
+  private var touching = false
+  private var held = false
+  private val confirmHold = Runnable {
+    if (touching && !moving && !held) {
+      held = true
+      press(true, true)
+      try {
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+      } catch (_: RuntimeException) {
+        // System haptics are optional on a remote window.
+      }
+    }
+  }
 
-  fun rebind(onToggle: (Float) -> Unit, next: (Float, Float, Float, Float, Boolean) -> Unit) {
+  private fun endTouch() {
+    removeCallbacks(confirmHold)
+    if (touching) {
+      touching = false
+      press(false, held)
+    }
+    held = false
+  }
+
+  fun rebind(onToggle: (Float) -> Unit, onPress: (Boolean, Boolean) -> Unit, next: (Float, Float, Float, Float, Boolean) -> Unit) {
+    endTouch()
+    press = onPress
     cancelled = true
     moving = false
     toggle = onToggle
@@ -88,20 +113,29 @@ internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, 
     if (cancelled && event.actionMasked != MotionEvent.ACTION_DOWN) return true
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        endTouch()
         cancelled = false
         tracker.clear()
         moving = false
         downY = event.y
         x = event.rawX
         y = event.rawY
+        touching = true
+        press(true, false)
+        postDelayed(confirmHold, ViewConfiguration.getLongPressTimeout().toLong())
       }
 
       MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
         cancelled = true
+        endTouch()
         if (moving) drag(0f, 0f, 0f, 0f, true)
         moving = false
         return true
       }
+    }
+    if (held) {
+      if (event.actionMasked == MotionEvent.ACTION_UP) endTouch()
+      return true
     }
     // The layer moves under the finger, so local velocity underestimates a flick.
     val offsetX = event.rawX - event.x
@@ -114,7 +148,10 @@ internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, 
     when (event.actionMasked) {
       MotionEvent.ACTION_MOVE -> {
         if (dx * dx + dy * dy > slop * slop) moving = true
-        if (moving) drag(dx, dy, 0f, 0f, false)
+        if (moving) {
+          removeCallbacks(confirmHold)
+          drag(dx, dy, 0f, 0f, false)
+        }
       }
 
       MotionEvent.ACTION_UP -> if (moving || dx * dx + dy * dy > slop * slop) {
@@ -127,10 +164,12 @@ internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, 
         toggle((height - minOf(downY, event.y)) / height)
       }
     }
+    if (event.actionMasked == MotionEvent.ACTION_UP) endTouch()
     return true
   }
 
   override fun onDetachedFromWindow() {
+    endTouch()
     tracker.recycle()
     super.onDetachedFromWindow()
   }

@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.data.monitor
 
+import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -19,7 +21,7 @@ import com.absinthe.libchecker.services.ComponentBadge
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.view.drawable.setG2Shape
-import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -30,6 +32,13 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   private val body = Path()
   private var settledWidth = 0f
   private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+  private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.WHITE
+    style = Paint.Style.STROKE
+    // Only the inner half (0.7dp) lands on the opaque card. Keep its silhouette intact.
+    strokeWidth = (1.4f * Resources.getSystem().displayMetrics.density).coerceAtLeast(2f)
+    blendMode = BlendMode.SRC_ATOP
+  }
   private val image = Paint(Paint.FILTER_BITMAP_FLAG)
   private var liquid: LiquidMask? = null
   private val anchor = RectF()
@@ -58,6 +67,46 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   private var opening = false
   private var scale = 1f
   private var last = 0L
+
+  private var pressScale = 1f
+  private var pressFrom = 1f
+  private var pressTo = 1f
+  private var pressStart = 0L
+  private var pressDuration = 0f
+  private val pressFrame = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      val t = ((frameTimeNanos - pressStart) / 1_000_000f / pressDuration).coerceIn(0f, 1f)
+      val decay = if (t == 1f) 0f else (1f + 8f * t) * exp(-8f * t)
+      pressScale = pressTo + (pressFrom - pressTo) * decay
+      try {
+        control?.let { place(it, originX, 0f, width, bufferHeight) }
+        if (t < 1f) Choreographer.getInstance().postFrameCallback(this)
+      } catch (_: Exception) {
+        release()
+        failed()
+      }
+    }
+  }
+
+  fun setHeld(held: Boolean, durationScale: Float) {
+    val clock = Choreographer.getInstance()
+    clock.removeFrameCallback(pressFrame)
+    resetMotion()
+    pressFrom = pressScale
+    pressTo = if (held && durationScale > 0f) 0.96f else 1f
+    if (pressFrom == pressTo) return
+    pressDuration = ((if (held) 200f else 300f) * durationScale).coerceAtLeast(1f)
+    pressStart = System.nanoTime()
+    clock.postFrameCallback(pressFrame)
+  }
+
+  private fun clearPress() {
+    Choreographer.getInstance().removeFrameCallback(pressFrame)
+    pressTo = 1f
+    if (pressScale == 1f) return
+    pressScale = 1f
+    control?.let { place(it, originX, 0f, width, bufferHeight) }
+  }
 
   private var hardware = false
   private var input: SurfaceControl? = null
@@ -100,17 +149,22 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
 
   fun hitsButton(bottomFraction: Float) = expansion.hitsButton(bottomFraction, placedHeight)
 
-  private fun place(layer: SurfaceControl, x: Float, y: Float, w: Int, h: Int, alpha: Float = 1f, parent: SurfaceControl? = null) {
+  private fun place(layer: SurfaceControl, x: Float, y: Float, w: Int, h: Int, alpha: Float = 1f, parent: SurfaceControl? = null, scaleX: Float = 1f) {
+    // Scale the parent around the visible card, not the taller reserved buffer.
+    // The child touch surface inherits the same transform.
+    val factor = if (parent == null) pressScale else 1f
+    val px = x + (1f - factor) * w / 2f
+    val py = y + (1f - factor) * (top + inputHeight / 2f)
     SurfaceControl.Transaction().use {
       if (OsUtils.atLeastT()) {
-        it.setPosition(layer, x, y)
-        if (parent != null) it.setScale(layer, 1f, h.toFloat() / hostHeight)
+        it.setPosition(layer, px, py)
+        it.setScale(layer, scaleX * factor, if (parent != null) h.toFloat() / hostHeight else factor)
       } else {
-        val left = x.roundToInt()
-        val top = y.roundToInt()
+        val left = px.roundToInt()
+        val top = py.roundToInt()
         val source = if (parent == null) null else Rect(0, 0, w, hostHeight)
         @Suppress("DEPRECATION")
-        it.setGeometry(layer, source, Rect(left, top, left + w, top + h), Surface.ROTATION_0)
+        it.setGeometry(layer, source, Rect(left, top, left + (w * scaleX * factor).roundToInt(), top + (h * factor).roundToInt()), Surface.ROTATION_0)
       }
       if (parent != null) it.reparent(layer, parent)
       it.setLayer(layer, if (parent == null) 100000 else 1).setAlpha(layer, alpha).setVisibility(layer, true).apply()
@@ -120,6 +174,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   fun drag(id: Int, dx: Float, dy: Float, vx: Float, vy: Float, released: Boolean) {
     val badge = target ?: return
     if (id != generation || !opening || dismissing) return
+    if (pressScale != 1f || pressTo != 1f) clearPress()
     // Always deliver UP to the axis lock, including when a swipe is active.
     if (expansion.scroll(dx, dy, released)) {
       resetMotion()
@@ -159,15 +214,14 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   }
 
   private fun moveLayer(swipe: SwipeMotion) {
-    val badge = target ?: return
-    val distance = maxOf(abs(swipe.x) / badge.width, -swipe.y / (top + inputHeight))
+    val distance = -swipe.y / (top + inputHeight)
     val alpha = 1f - smooth((distance - 0.12f) / 0.82f)
     if (swipe.dismissing && (alpha <= 0.01f || !swipe.settling)) {
       release()
       dismissed(generation)
       return
     }
-    place(control ?: return, originX + swipe.x, swipe.y, width, bufferHeight, alpha)
+    place(control ?: return, originX + swipe.leftOffset(width), swipe.y, width, bufferHeight, alpha, scaleX = 1f + swipe.stretch)
     if (swipe.settling) Choreographer.getInstance().postFrameCallback(this)
   }
 
@@ -219,6 +273,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   }
 
   fun display(content: Bitmap?, origin: RectF?, cardTop: Int, bufferWidth: Int, durationScale: Float, changedRows: Int, touchLayer: SurfaceControl?, id: Int, expandable: Boolean, maxExtraRows: Int) {
+    clearPress()
     generation = id
     timingOnly = false
     hadButton = expansion.enabled
@@ -334,6 +389,8 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   }
 
   private fun release() {
+    Choreographer.getInstance().removeFrameCallback(pressFrame)
+    pressScale = 1f
     detachInput()
     motion = null
     liquid = null
@@ -359,7 +416,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     updateInput(target ?: return)
   }
 
-  private fun drawDrop(canvas: Canvas, badge: Bitmap) {
+  internal fun drawDrop(canvas: Canvas, badge: Bitmap) {
     val x = width / 2f
     val h = cardHeight.toFloat()
     val r = min(anchor.height(), anchor.width()) / 2f
@@ -402,6 +459,9 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
       mask.draw(canvas, anchor, body, halfH, edge, pull)
     } else {
       canvas.drawPath(body, ink)
+      // Let the camera bridge separate before the rim appears.
+      border.alpha = (56 * smooth((p - 0.71f) / 0.19f)).roundToInt()
+      canvas.drawPath(body, border)
     }
     val opacity = smooth((p - 0.59f) / 0.26f)
     if (opacity == 0f) return

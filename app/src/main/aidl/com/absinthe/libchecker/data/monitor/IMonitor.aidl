@@ -14,4 +14,5 @@ interface IMonitor {
   oneway void drag(int generation, float dx, float dy, float velocityX, float velocityY, boolean released) = 5;
   oneway void screenChanged() = 6;
   oneway void toggle(int generation, float bottomFraction) = 7;
+  oneway void press(int generation, boolean down, boolean confirmed) = 8;
 }

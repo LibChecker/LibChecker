@@ -5,18 +5,25 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
+import android.graphics.Picture
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.SurfaceControl
+import android.view.ViewConfiguration
+import android.view.ViewGroup
 import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.lc.rulesbundle.R as RuleR
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.data.monitor.BadgeExpansion
 import com.absinthe.libchecker.data.monitor.ComponentOverlay
 import com.absinthe.libchecker.data.monitor.NativeLoad
+import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.rulesbundle.Rule
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,7 +55,7 @@ class BadgeExpansionInstrumentedTest {
   fun onlyAStationaryButtonTapTogglesTheList() {
     var taps = 0
     var releases = 0
-    val view = SwipeView(context, { taps++ }) { _, _, _, _, released -> if (released) releases++ }
+    val view = SwipeView(context, { taps++ }, { _, _ -> }) { _, _, _, _, released -> if (released) releases++ }
     view.layout(0, 0, width, height)
     fun send(action: Int, x: Int) {
       val event = MotionEvent.obtain(1, 10, action, x.toFloat(), (height - 26.dp).toFloat(), 0)
@@ -67,6 +74,38 @@ class BadgeExpansionInstrumentedTest {
     send(MotionEvent.ACTION_UP, button)
     assertEquals(1, taps)
     assertEquals(1, releases)
+  }
+
+  @Test
+  fun holdingTheArrowSuppressesToggleAndReleasesOnUpOrCancel() {
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      for (finish in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+        val held = CountDownLatch(1)
+        val transitions = mutableListOf<Pair<Boolean, Boolean>>()
+        lateinit var view: SwipeView
+        fun send(action: Int) {
+          val event = MotionEvent.obtain(1, 10, action, (width - 32.dp).toFloat(), (height - 26.dp).toFloat(), 0)
+          view.onTouchEvent(event)
+          event.recycle()
+        }
+        scenario.onActivity { activity ->
+          view = SwipeView(activity, { error("Unexpected toggle") }, { down, confirmed ->
+            transitions += down to confirmed
+            if (confirmed) held.countDown()
+          }) { _, _, _, _, _ -> error("Unexpected drag") }
+          view.isHapticFeedbackEnabled = false
+          activity.addContentView(view, ViewGroup.LayoutParams(width, height))
+          view.layout(0, 0, width, height)
+          send(MotionEvent.ACTION_DOWN)
+        }
+        assertTrue(held.await(ViewConfiguration.getLongPressTimeout() + 3000L, TimeUnit.MILLISECONDS))
+        scenario.onActivity {
+          send(finish)
+          (view.parent as ViewGroup).removeView(view)
+          assertEquals(listOf(true to false, true to true, false to true), transitions)
+        }
+      }
+    }
   }
 
   @Test
@@ -154,6 +193,33 @@ class BadgeExpansionInstrumentedTest {
     expansion.advance(180f)
     assertTrue(collapsed.sameAs(frame(expansion)))
     assertFalse(expansion.animating)
+  }
+
+  @Test
+  fun subtleBorderFollowsTheCardWithoutTintingItsInterior() {
+    withOverlay { overlay, _ ->
+      val content = createBitmap(width, height)
+      val bottom = height + ComponentBadge.BUTTON_SPACE
+      val buffer = createBitmap(width, bottom + 100.dp)
+      fun checkFrame(edge: Int) {
+        buffer.eraseColor(Color.TRANSPARENT)
+        overlay.drawDrop(Canvas(buffer), content)
+        val top = buffer.getPixel(width / 2, 0)
+        assertTrue(Color.red(top) in 24..80)
+        assertEquals(Color.red(top), Color.green(top))
+        assertEquals(Color.red(top), Color.blue(top))
+        assertEquals(top, buffer.getPixel(width / 2, edge - 1))
+        assertEquals(Color.BLACK, buffer.getPixel(width / 2, edge - 3.dp))
+        assertEquals(Color.TRANSPARENT, buffer.getPixel(width / 2, edge))
+        assertEquals(Color.TRANSPARENT, buffer.getPixel(0, 0))
+      }
+      checkFrame(bottom)
+      val rows = List(2) { Picture() }
+      assertTrue(overlay.resize(rows, 2, 1, 0f))
+      checkFrame(bottom + 2 * 48.dp)
+      assertTrue(overlay.resize(emptyList(), 0, 1, 0f))
+      checkFrame(bottom)
+    }
   }
 
   @Test
