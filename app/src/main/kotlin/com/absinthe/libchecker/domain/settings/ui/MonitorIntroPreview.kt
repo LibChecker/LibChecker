@@ -34,7 +34,7 @@ class MonitorIntroPreview(context: Context, attrs: AttributeSet) : View(context,
   private val frame = Path().apply { setG2Shape(13f, 2f, 307f, 230f, 38f) }
   private val screen = Path().apply { setG2Shape(19f, 8f, 301f, 230f, 32f) }
   private val card = Path()
-  private val appName = resources.getString(R.string.app_name).removeSuffix("-β")
+  private val appName = resources.getString(R.string.app_title)
   private val appIcon = context.getDrawable(R.mipmap.ic_launcher_round)?.apply { setBounds(0, 0, 108, 108) }
   private val iconMask = Path().apply { addCircle(23f, 19f, 11f, Path.Direction.CW) }
   private val google = context.getDrawable(RuleR.drawable.ic_lib_google)?.mutate()
