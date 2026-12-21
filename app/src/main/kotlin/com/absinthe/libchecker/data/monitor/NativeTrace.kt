@@ -10,9 +10,13 @@ import java.io.IOException
 import java.io.InputStream
 import kotlin.concurrent.thread
 
-// Shell fallback only. A short lease bounds tracing even if the UserService is killed.
+// Linker trace. A short lease bounds tracing even if the UserService is killed.
 @RequiresApi(29)
-internal class NativeTrace(private val worker: Handler, private val emit: (Int, Int, Long, String) -> Unit) {
+internal class NativeTrace(
+  private val worker: Handler,
+  private val onTiming: (Int, Long, Long) -> Unit,
+  private val emit: (Int, Int, Long, String, Long, Int) -> Unit
+) {
   private var process: Process? = null
   private var retiring: Process? = null
   private var disabled = false
@@ -26,13 +30,18 @@ internal class NativeTrace(private val worker: Handler, private val emit: (Int, 
   private val recent = TraceEvents()
 
   @Synchronized
-  fun foreground(launcher: Boolean, delay: Long = 0) {
+  fun foreground(launcher: Boolean, delay: Long = 0, timingOnly: Boolean = false) {
     if (disabled) return
     watching = true
-    this.launcher = launcher
+    this.launcher = launcher && !timingOnly
     worker.removeCallbacks(idle)
-    worker.postDelayed(idle, if (launcher) 10000 else 30000)
-    if ((process == null || (standby && !launcher)) && !worker.hasCallbacks(launch)) {
+    val timeout = when {
+      timingOnly -> 5000L
+      launcher -> 10000L
+      else -> 30000L
+    }
+    worker.postDelayed(idle, timeout)
+    if ((process == null || (standby && !this.launcher)) && !worker.hasCallbacks(launch)) {
       worker.postDelayed(launch, delay)
     }
   }
@@ -85,16 +94,18 @@ internal class NativeTrace(private val worker: Handler, private val emit: (Int, 
           var lastPid = 0
           var uid = -1
           var checked = 0L
-          readBionicTrace(stream) { pid, time, path ->
+          readBionicTrace(stream, worker, { pid, constructor, duration ->
+            if (accept(child, pid, constructor, "")) onTiming(pid, constructor, duration)
+          }) { pid, time, path, tid ->
             val now = SystemClock.elapsedRealtime()
-            val age = now - time
+            val age = now - time / 1000000
             if (age !in 0..1500 || !accept(child, pid, time, path)) return@readBionicTrace
             if (pid != lastPid || now - checked >= 20) {
               uid = processUid(pid) ?: return@readBionicTrace
               lastPid = pid
               checked = now
             }
-            emit(uid, pid, System.currentTimeMillis() - age, path)
+            emit(uid, pid, System.currentTimeMillis() - age, path, time, tid)
           }
         }
       } catch (_: IOException) {
@@ -164,45 +175,193 @@ internal class TraceEvents {
 
 // Trace.packet -> TracePacket.ftrace_events -> FtraceEventBundle.event -> FtraceEvent.print.buf.
 // Stream bounded submessages rather than retaining full packets or a trace file.
-internal fun readBionicTrace(input: InputStream, emit: (Int, Long, String) -> Unit) {
+@JvmOverloads
+internal fun readBionicTrace(
+  input: InputStream,
+  worker: Handler? = null,
+  onTiming: (Int, Long, Long) -> Unit,
+  emit: (Int, Long, String, Int) -> Unit
+) {
+  val timeline = LinkerTimeline(worker, onTiming)
   val wire = CodedInputStream.newInstance(input)
-  wire.messages(1) {
+  try {
     wire.messages(1) {
-      wire.messages(2) {
-        var marker: String? = null
-        val timestamp = wire.messages(3) {
-          wire.messages(2) {
-            val size = wire.bytesUntilLimit
-            if (size in 30..4096) marker = String(wire.readRawBytes(size)) else wire.skipRawBytes(size)
+      wire.messages(1, onValue = { tag, value ->
+        if (tag == 336 && value != 0L) timeline.reset() // TracePacket.previous_packet_dropped
+      }) {
+        wire.messages(2, onValue = { tag, value ->
+          if (tag == 24 && value != 0L) timeline.reset() // FtraceEventBundle.lost_events
+        }) event@{
+          var marker: String? = null
+          var tid = 0
+          var timestamp = 0L
+          wire.messages(3, onValue = { tag, value ->
+            if (tag == 8) timestamp = value
+            if (tag == 16) tid = value.toInt()
+          }) {
+            wire.messages(2) {
+              val size = wire.bytesUntilLimit
+              if (size in 1..4096) {
+                marker = String(wire.readRawBytes(size)).trimEnd()
+              } else {
+                wire.skipRawBytes(size)
+                marker = ""
+              }
+            }
+          }
+          // Trace fields can follow the marker. Never publish before the event is complete.
+          val line = marker ?: return@event
+          if (timestamp <= 0 || line.isEmpty()) {
+            timeline.reset()
+          } else if (line.startsWith("B|")) {
+            val split = line.indexOf('|', 2)
+            val pid = if (split in 3..12) line.substring(2, split).toIntOrNull() else null
+            if (pid == null || pid <= 0) {
+              timeline.reset()
+              return@event
+            }
+            val name = line.substring(split + 1)
+            val path = if (name.startsWith(CONSTRUCTORS) && name.endsWith(".so")) {
+              name.substring(CONSTRUCTORS.length).takeIf { it.startsWith("/data/") || it.startsWith("/mnt/expand/") }
+            } else {
+              null
+            }
+            if (path != null) emit(pid, timestamp, path, tid)
+            if (tid <= 0) return@event
+            val target = if (name.startsWith("dlopen: ") && name.endsWith(".so")) name.substring(8) else null
+            timeline.add(LinkerMarker(timestamp, tid, pid, false, target, path))
+          } else if (line == "E" || line.startsWith("E|")) {
+            val pid = if (line.length > 2) line.substring(2).toIntOrNull() ?: -1 else 0
+            timeline.add(LinkerMarker(timestamp, tid, pid, true))
           }
         }
-        if (timestamp > 0) marker?.let { readConstructor(it, timestamp / 1000000, emit) }
       }
     }
+    timeline.finish()
+  } finally {
+    timeline.reset()
   }
 }
 
-private fun readConstructor(line: String, time: Long, emit: (Int, Long, String) -> Unit) {
-  if (!line.startsWith("B|")) return
-  val split = line.indexOf('|', 2)
-  val prefix = "|calling constructors: "
-  if (split !in 3..12 || !line.startsWith(prefix, split)) return
-  val pid = line.substring(2, split).toIntOrNull() ?: return
-  val path = line.substring(split + prefix.length).trimEnd()
-  if (pid > 0 && path.endsWith(".so") && (path.startsWith("/data/") || path.startsWith("/mnt/expand/"))) {
-    emit(pid, time, path)
+// A pipe read can split one Perfetto flush between CPU bundles. Hold a timestamp
+// watermark for a full slow flush period, including while the reader is blocked.
+// Only timing is delayed. Constructors are delivered immediately above.
+private class LinkerTimeline(
+  private val worker: Handler?,
+  private val onTiming: (Int, Long, Long) -> Unit
+) {
+  private val threads = LinkedHashMap<Int, LinkerStack>()
+  private val markers = ArrayList<LinkerMarker>()
+  private var watermark = 0L
+  private var lastDrain = 0L
+  private val drain = Runnable { finishWindow() }
+
+  @Synchronized
+  fun add(marker: LinkerMarker) {
+    // A busy pipe (or offline replay) can span many flush periods without blocking.
+    // Drain only the older prefix, retaining recent events from every CPU.
+    if (marker.time - lastDrain >= 100_000_000L || markers.size >= 8192) {
+      flush(marker.time - 250_000_000L)
+      lastDrain = marker.time
+    }
+    if (markers.size >= 8192) reset()
+    markers.add(marker)
+    if (watermark == 0L) schedule(marker.time)
+  }
+
+  private fun schedule(time: Long) {
+    watermark = time
+    worker?.postDelayed(drain, 250L)
+  }
+
+  @Synchronized
+  private fun finishWindow() {
+    flush(watermark)
+    watermark = 0L
+    if (markers.isNotEmpty()) schedule(markers.last().time)
+  }
+
+  @Synchronized
+  fun finish() = flush(Long.MAX_VALUE)
+
+  private fun flush(through: Long) {
+    markers.sortBy { it.time }
+    var count = 0
+    for (marker in markers) {
+      if (marker.time > through) break
+      count++
+      val (time, tid, pid, end, target, path) = marker
+      var stack = threads[tid]
+      if (stack != null && (time < stack.last || (pid != 0 && stack.pid != pid) || stack.full)) {
+        threads.remove(tid)
+        stack = null
+      }
+      if (end) {
+        if (stack?.end(time, onTiming) == true) threads.remove(tid)
+      } else {
+        if (stack == null && target != null) {
+          if (threads.size >= 128) threads.remove(threads.keys.first())
+          stack = LinkerStack(pid)
+          threads[tid] = stack
+        }
+        stack?.begin(time, target, path)
+      }
+    }
+    markers.subList(0, count).clear()
+  }
+
+  @Synchronized
+  fun reset() {
+    worker?.removeCallbacks(drain)
+    watermark = 0L
+    lastDrain = 0L
+    threads.clear()
+    markers.clear()
   }
 }
 
-// FtraceEvent.timestamp is field 1 (varint) and may follow the print message.
-private inline fun CodedInputStream.messages(field: Int, body: () -> Unit): Long {
-  var timestamp = 0L
+private data class LinkerMarker(val time: Long, val tid: Int, val pid: Int, val end: Boolean, val target: String? = null, val path: String? = null)
+
+private const val CONSTRUCTORS = "calling constructors: "
+
+// Keep every nested B/E inside a dlopen, even unrelated short markers. Only the
+// requested library's constructor is eligible, never an automatically loaded dependency.
+private class LinkerStack(val pid: Int) {
+  private class Frame(val target: String?, val start: Long, var constructor: Long = 0)
+  private val frames = ArrayDeque<Frame>()
+  val full get() = frames.size >= 64
+  var last = 0L
+
+  fun begin(time: Long, target: String?, path: String?) {
+    last = time
+    val parent = frames.lastOrNull()
+    val requested = parent?.target
+    if (requested != null && path != null) {
+      val matches = requested == path || ('/' !in requested && path.substringAfterLast('/') == requested)
+      if (parent.constructor != 0L) {
+        parent.constructor = -1L
+      } else if (matches) {
+        parent.constructor = time
+      }
+    }
+    frames.addLast(Frame(target, time))
+  }
+
+  fun end(time: Long, onTiming: (Int, Long, Long) -> Unit): Boolean {
+    last = time
+    val frame = frames.removeLast()
+    if (frame.constructor > frame.start && time > frame.constructor) onTiming(pid, frame.constructor, time - frame.start)
+    return frames.isEmpty()
+  }
+}
+
+private inline fun CodedInputStream.messages(field: Int, onValue: (Int, Long) -> Unit = { _, _ -> }, body: () -> Unit) {
   val messageTag = (field shl 3) or 2
   while (true) {
     when (val tag = readTag()) {
-      0 -> return timestamp
+      0 -> return
 
-      8 -> timestamp = readUInt64()
+      8, 16, 24, 336 -> onValue(tag, readUInt64())
 
       messageTag -> {
         val old = pushLimit(readRawVarint32())

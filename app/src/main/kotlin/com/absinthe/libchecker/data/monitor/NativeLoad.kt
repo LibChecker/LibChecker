@@ -7,7 +7,9 @@ internal data class NativeLoad(
   val timestamp: Long,
   val packageHint: String?,
   val name: String,
-  val privateCopy: Boolean = false
+  val privateCopy: Boolean = false,
+  val tid: Int = 0,
+  val constructorNs: Long = 0
 ) {
   fun isFresh(now: Long = System.currentTimeMillis()) = now - timestamp in 0..1500
 }
@@ -70,7 +72,7 @@ internal class NativeLoads(
     val uid = header[1].toIntOrNull() ?: return null
     val pid = header[2].toIntOrNull()?.takeIf { it > 0 } ?: return null
     val time = timestamp(header[0]) ?: return null
-    return resolve(uid, pid, time, path)
+    return resolve(uid, pid, time, path, header[3].toIntOrNull() ?: 0)
   }
 
   private fun owner(uid: Int, pid: Int): Owner? {
@@ -86,7 +88,7 @@ internal class NativeLoads(
   }
 
   @Synchronized
-  fun resolve(uid: Int, pid: Int, time: Long, path: String): NativeLoad? {
+  fun resolve(uid: Int, pid: Int, time: Long, path: String, tid: Int = 0, constructorNs: Long = 0): NativeLoad? {
     if (user != null && uid / 100000 != user) return null
     if (uid % 100000 !in 10000..19999 || time < since) return null
     if ('/' in path && !path.startsWith("/data/") && !path.startsWith("/mnt/expand/")) return null
@@ -103,7 +105,7 @@ internal class NativeLoads(
     val pathPackage = match?.groupValues?.get(1)
     if (pathPackage != null && owner?.pkg != null && pathPackage != owner.pkg) return null
     // Shared UIDs require an unambiguous owner. Never guess from the top activity.
-    return NativeLoad(uid, pid, owner?.time ?: 0L, time, pathPackage ?: owner?.pkg, name, !installed && match != null)
+    return NativeLoad(uid, pid, owner?.time ?: 0L, time, pathPackage ?: owner?.pkg, name, !installed && match != null, tid, constructorNs)
   }
 
   private fun timestamp(value: String) = value.toDoubleOrNull()?.let { (it * 1000).toLong() }?.takeIf { it >= since }
@@ -133,5 +135,57 @@ internal class NativeLogHealth(private val user: Int) {
     if (!wasSupported && (previous == null || now - previous.timestamp !in 0..30000 || previous.name == load.name)) return false
     supportedUntil = now + 30000
     return !wasSupported
+  }
+}
+
+// A trace can arrive before or after logcat/maps. Never infer elapsed time from
+// the gap between sources. Only use the measured interval for the same load.
+internal class NativeTimings {
+  private val completed = LinkedHashMap<NativeLoad, Long>()
+  private val selected = LinkedHashMap<NativeLoad, Long?>()
+  private var current: NativeLoad? = null
+
+  private fun NativeLoad.matches(trace: NativeLoad, duration: Long): Boolean {
+    if (uid != trace.uid || pid != trace.pid || started != trace.started || name != trace.name) return false
+    if (packageHint != null && trace.packageHint != null && packageHint != trace.packageHint) return false
+    if (constructorNs != 0L) return constructorNs == trace.constructorNs
+    if (tid != 0 && tid != trace.tid) return false
+    // A mapping may precede constructors, but cannot predate the outer dlopen.
+    // Account for millisecond rounding when converting the trace clock.
+    val earliest = if (tid == 0) -(duration / 1_000_000) - 2 else -2L
+    return privateCopy == trace.privateCopy && timestamp - trace.timestamp in earliest..1500L
+  }
+
+  @Synchronized
+  fun select(load: NativeLoad): Long? {
+    current = load
+    val duration = measured(load)
+    selected[load] = duration
+    if (selected.size > 256) selected.remove(selected.keys.first())
+    return duration
+  }
+
+  @Synchronized
+  fun measured(load: NativeLoad): Long? {
+    // Keep the first matched duration even if the same file is loaded again.
+    return selected[load] ?: completed.entries.lastOrNull { load.matches(it.key, it.value) }?.value
+  }
+
+  @Synchronized
+  fun complete(trace: NativeLoad, duration: Long): NativeLoad? {
+    if (duration <= 0 || trace.constructorNs <= 0) return null
+    completed[trace] = duration
+    if (completed.size > 256) completed.remove(completed.keys.first())
+    for (entry in selected.entries) {
+      if (entry.value == null && entry.key.matches(trace, duration)) entry.setValue(duration)
+    }
+    return current?.takeIf { it.matches(trace, duration) }
+  }
+
+  @Synchronized
+  fun clear() {
+    current = null
+    completed.clear()
+    selected.clear()
   }
 }

@@ -17,6 +17,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.extensions.dp
 import dev.rikka.tools.refine.Refine
 
 @RequiresApi(Build.VERSION_CODES.R)
@@ -25,17 +26,17 @@ internal class BadgeTouch(private val context: Context, private val token: IBind
   private var surface: SurfaceControlViewHost.SurfacePackage? = null
 
   @Suppress("DEPRECATION")
-  fun attach(width: Int, height: Int, drag: (Float, Float, Float, Float, Boolean) -> Unit): SurfaceControl? {
+  fun attach(width: Int, height: Int, toggle: (Float) -> Unit, drag: (Float, Float, Float, Float, Boolean) -> Unit): SurfaceControl? {
     val window = host
     if (window == null) {
       val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
       val created = SurfaceControlViewHost(context, display, token)
       host = created
-      created.setView(SwipeView(context, drag), width, height)
+      created.setView(SwipeView(context, toggle, drag), width, height)
     } else {
       // The input host belongs to the visible card, not to each rule in a burst.
       val view = window.view as SwipeView
-      view.rebind(drag)
+      view.rebind(toggle, drag)
       if (view.width != width || view.height != height) window.relayout(width, height)
     }
     val pkg = surface ?: host?.surfacePackage?.also { surface = it } ?: return null
@@ -65,19 +66,23 @@ internal class BadgeTouch(private val context: Context, private val token: IBind
 }
 
 @SuppressLint("ClickableViewAccessibility")
-private class SwipeView(context: Context, private var drag: (Float, Float, Float, Float, Boolean) -> Unit) : View(context) {
+internal class SwipeView(context: Context, private var toggle: (Float) -> Unit, private var drag: (Float, Float, Float, Float, Boolean) -> Unit) : View(context) {
   private val slop = ViewConfiguration.get(context).scaledTouchSlop
   private val tracker = VelocityTracker.obtain()
   private var x = 0f
   private var y = 0f
+  private var downY = 0f
   private var moving = false
   private var cancelled = false
 
-  fun rebind(next: (Float, Float, Float, Float, Boolean) -> Unit) {
+  fun rebind(onToggle: (Float) -> Unit, next: (Float, Float, Float, Float, Boolean) -> Unit) {
     cancelled = true
     moving = false
+    toggle = onToggle
     drag = next
   }
+
+  private fun hitsButton(x: Float, y: Float) = kotlin.math.abs(x - (width - 32.dp)) <= 24.dp && y >= height - 48.dp && y <= height
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (cancelled && event.actionMasked != MotionEvent.ACTION_DOWN) return true
@@ -86,6 +91,7 @@ private class SwipeView(context: Context, private var drag: (Float, Float, Float
         cancelled = false
         tracker.clear()
         moving = false
+        downY = event.y
         x = event.rawX
         y = event.rawY
       }
@@ -115,6 +121,10 @@ private class SwipeView(context: Context, private var drag: (Float, Float, Float
         tracker.computeCurrentVelocity(1000)
         drag(dx, dy, tracker.xVelocity, tracker.yVelocity, true)
         moving = false
+      } else if (hitsButton(event.x, event.y) && hitsButton(event.x - dx, downY)) {
+        // The layer scales vertically during expansion. Let the overlay apply
+        // the 48dp hit target in screen pixels using the current frame height.
+        toggle((height - minOf(downY, event.y)) / height)
       }
     }
     return true

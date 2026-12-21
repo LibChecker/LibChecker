@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Picture
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.Rect
@@ -16,6 +17,7 @@ import android.view.SurfaceControl
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.services.ComponentBadge
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.view.drawable.setG2Shape
 import kotlin.math.abs
 import kotlin.math.min
@@ -34,7 +36,14 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   private var top = 0
   private var width = 0
   private var cardHeight = 0
-  private val bufferHeight get() = top + cardHeight * 5 / 4
+
+  // A burst can start as a single match. Budget for its viewport once, before
+  // posting the first frame, so neither direction has to replace the live Surface.
+  private var bufferHeight = 0
+  private val expansion = BadgeExpansion()
+  private var hadButton = false
+  private val hostHeight get() = cardHeight + if (expansion.enabled) ComponentBadge.BUTTON_SPACE else 0
+  private var inputHeight = 0
   private var control: SurfaceControl? = null
   private var surface: Surface? = null
   private var target: Bitmap? = null
@@ -45,28 +54,26 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   private var blurFailed = false
   private var blend = 1f
   private var transitionMillis = 0
+  private var timingOnly = false
   private var opening = false
   private var scale = 1f
   private var last = 0L
 
   private var hardware = false
   private var input: SurfaceControl? = null
-  private var inputPlaced = false
+  private var placedHeight = 0
   private var remoteInput = false
 
   fun attachInput(layer: SurfaceControl, id: Int) {
     val badge = target
-    if (generation != id || !opening || badge == null || !layer.isValid) {
+    if (generation != id || !opening || badge == null || input != null || !layer.isValid) {
       layer.release()
       return
     }
     detachInput()
     input = layer
     remoteInput = true
-    if (progress == 1f) {
-      place(layer, (width - badge.width) / 2f, top.toFloat(), badge.width, badge.height, parent = control)
-      inputPlaced = true
-    }
+    updateInput(badge)
   }
   private var generation = 0
   private var motion: SwipeMotion? = null
@@ -81,18 +88,29 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     if (remoteInput) input?.release()
     remoteInput = false
     input = null
-    inputPlaced = false
+    placedHeight = 0
   }
+
+  private fun updateInput(badge: Bitmap) {
+    val layer = input ?: return
+    if (!opening || progress != 1f || inputHeight == placedHeight) return
+    place(layer, (width - badge.width) / 2f, top.toFloat(), badge.width, inputHeight, parent = control)
+    placedHeight = inputHeight
+  }
+
+  fun hitsButton(bottomFraction: Float) = expansion.hitsButton(bottomFraction, placedHeight)
 
   private fun place(layer: SurfaceControl, x: Float, y: Float, w: Int, h: Int, alpha: Float = 1f, parent: SurfaceControl? = null) {
     SurfaceControl.Transaction().use {
       if (OsUtils.atLeastT()) {
         it.setPosition(layer, x, y)
+        if (parent != null) it.setScale(layer, 1f, h.toFloat() / hostHeight)
       } else {
         val left = x.roundToInt()
         val top = y.roundToInt()
+        val source = if (parent == null) null else Rect(0, 0, w, hostHeight)
         @Suppress("DEPRECATION")
-        it.setGeometry(layer, null, Rect(left, top, left + w, top + h), Surface.ROTATION_0)
+        it.setGeometry(layer, source, Rect(left, top, left + w, top + h), Surface.ROTATION_0)
       }
       if (parent != null) it.reparent(layer, parent)
       it.setLayer(layer, if (parent == null) 100000 else 1).setAlpha(layer, alpha).setVisibility(layer, true).apply()
@@ -102,6 +120,15 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
   fun drag(id: Int, dx: Float, dy: Float, vx: Float, vy: Float, released: Boolean) {
     val badge = target ?: return
     if (id != generation || !opening || dismissing) return
+    // Always deliver UP to the axis lock, including when a swipe is active.
+    if (expansion.scroll(dx, dy, released)) {
+      resetMotion()
+      val clock = Choreographer.getInstance()
+      clock.removeFrameCallback(this)
+      clock.postFrameCallback(this)
+      return
+    }
+    if (expansion.animating) return
     if (previous != null) {
       try {
         finishTransition()
@@ -114,7 +141,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     }
     val swipe = motion ?: SwipeMotion().also { motion = it }
     val w = badge.width.toFloat()
-    val h = badge.height.toFloat()
+    val h = inputHeight.toFloat()
     swipe.move(dx, dy, w, h)
     if (released) {
       swipe.release(vx, vy, w, h, top.toFloat())
@@ -125,9 +152,15 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     clock.postFrameCallback(this)
   }
 
+  private fun resetMotion() {
+    if (motion == null) return
+    control?.let { place(it, originX, 0f, width, bufferHeight) }
+    motion = null
+  }
+
   private fun moveLayer(swipe: SwipeMotion) {
     val badge = target ?: return
-    val distance = maxOf(abs(swipe.x) / badge.width, -swipe.y / (top + badge.height))
+    val distance = maxOf(abs(swipe.x) / badge.width, -swipe.y / (top + inputHeight))
     val alpha = 1f - smooth((distance - 0.12f) / 0.82f)
     if (swipe.dismissing && (alpha <= 0.01f || !swipe.settling)) {
       release()
@@ -167,13 +200,31 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     }.isSuccess
   }
 
-  fun display(content: Bitmap?, origin: RectF?, cardTop: Int, bufferWidth: Int, durationScale: Float, changedRows: Int, touchLayer: SurfaceControl?, id: Int) {
-    generation = id
-    detachInput()
-    if (motion != null) {
-      control?.let { place(it, originX, 0f, width, bufferHeight) }
-      motion = null
+  // A late measurement belongs to the visible frame. Keep its gesture, layer and deadline.
+  fun updateTiming(content: Bitmap, id: Int) {
+    val old = target ?: return
+    if (generation != id || !opening || dismissing || content.width != old.width || content.height != old.height) return
+    target = content
+    if (motion != null || scale <= 0f) {
+      draw()
+    } else if (progress == 1f && previous == null) {
+      previous = old
+      timingOnly = true
+      changes = ComponentBadge.SUBTITLE
+      transitionMillis = 160
+      blend = 0f
+      last = System.nanoTime()
+      Choreographer.getInstance().postFrameCallback(this)
     }
+  }
+
+  fun display(content: Bitmap?, origin: RectF?, cardTop: Int, bufferWidth: Int, durationScale: Float, changedRows: Int, touchLayer: SurfaceControl?, id: Int, expandable: Boolean, maxExtraRows: Int) {
+    generation = id
+    timingOnly = false
+    hadButton = expansion.enabled
+    expansion.reset(expandable || (content == null && hadButton))
+    detachInput()
+    resetMotion()
     if (content == null && target == null) return
     val clock = Choreographer.getInstance()
     clock.removeFrameCallback(this)
@@ -181,24 +232,17 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     opening = content != null
     if (content != null) {
       requireNotNull(origin)
-      if (width != bufferWidth || top != cardTop || cardHeight != content.height || anchor != origin) {
+      val extra = if (maxExtraRows > 0) ComponentBadge.BUTTON_SPACE + maxExtraRows * 48.dp else 0
+      val requiredHeight = cardTop + content.height + maxOf(content.height / 4, extra)
+      if (width != bufferWidth || bufferHeight != requiredHeight || top != cardTop || cardHeight != content.height || anchor != origin) {
         release()
         width = bufferWidth
         top = cardTop
         cardHeight = content.height
+        bufferHeight = requiredHeight
         anchor.set(origin)
       }
-      if (control == null) {
-        val layer = SurfaceControl.Builder()
-          .setName("LibChecker component")
-          .setFormat(PixelFormat.RGBA_8888)
-          .setBufferSize(width, bufferHeight)
-          .build()
-        control = layer
-        surface = Surface(layer)
-        originX = anchor.centerX() - width / 2f
-        place(layer, originX, 0f, width, bufferHeight)
-      }
+      if (control == null) createSurface()
       input = touchLayer
       changes = changedRows
       previous = target?.takeIf { openingComplete && changedRows != 0 }
@@ -219,17 +263,52 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     }
   }
 
+  private fun createSurface() {
+    val layer = SurfaceControl.Builder()
+      .setName("LibChecker component")
+      .setFormat(PixelFormat.RGBA_8888)
+      .setBufferSize(width, bufferHeight)
+      .build()
+    control = layer
+    surface = Surface(layer)
+    originX = anchor.centerX() - width / 2f
+    place(layer, originX, 0f, width, bufferHeight)
+  }
+
+  fun resize(rows: List<Picture>, visible: Int, id: Int, durationScale: Float): Boolean {
+    // Keep the original local or remote input host throughout both animations.
+    // A missing or stale host must never leave presentation pinned.
+    if (id != generation || !opening || dismissing || input?.isValid != true || placedHeight == 0) return false
+    resetMotion()
+    expansion.resize(rows, visible)
+    scale = durationScale
+    last = System.nanoTime()
+    if (scale <= 0f) {
+      expansion.advance(Float.MAX_VALUE)
+      finishTransition()
+    }
+    draw()
+    val clock = Choreographer.getInstance()
+    clock.removeFrameCallback(this)
+    if (expansion.animating || blend < 1f) clock.postFrameCallback(this)
+    return true
+  }
+
   override fun doFrame(frameTimeNanos: Long) {
     try {
       val now = maxOf(last, frameTimeNanos)
       val elapsed = (now - last).coerceAtLeast(0) / 1000000000f
       motion?.let {
         last = now
-        if (it.settling) it.advance(elapsed)
+        if (it.settling) {
+          it.advance(elapsed)
+          if (!it.settling && !it.dismissing) motion = null
+        }
         moveLayer(it)
         return
       }
-      val dt = elapsed * 1000f / scale
+      val dt = if (scale > 0f) elapsed * 1000f / scale else 0f
+      expansion.advance(dt)
       last = now
       progress = (progress + dt / (if (opening) 540f else -420f)).coerceIn(0f, 1f)
       if (previous != null) {
@@ -241,7 +320,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
         return
       }
       draw()
-      if (!opening || progress < 1f || blend < 1f) Choreographer.getInstance().postFrameCallback(this)
+      if (!opening || progress < 1f || blend < 1f || expansion.animating) Choreographer.getInstance().postFrameCallback(this)
     } catch (_: Exception) {
       release()
       failed()
@@ -277,13 +356,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     } finally {
       output.unlockCanvasAndPost(canvas)
     }
-    val badge = target ?: return
-    if (opening && progress == 1f && !inputPlaced) {
-      input?.let {
-        place(it, (width - badge.width) / 2f, top.toFloat(), badge.width, badge.height, parent = control)
-        inputPlaced = true
-      }
-    }
+    updateInput(target ?: return)
   }
 
   private fun drawDrop(canvas: Canvas, badge: Bitmap) {
@@ -309,7 +382,17 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     val y = edge + halfH
     val radius = halfH * (1f - 0.40f * unfold)
     // Same-width content transitions reuse the exact settled G2 outline.
-    if (p != 1f || endWidth != settledWidth) {
+    val button = when {
+      old != null && !timingOnly && hadButton != expansion.enabled -> if (expansion.enabled) merge else 1f - merge
+      expansion.enabled -> 1f
+      else -> 0f
+    }
+    val footer = ComponentBadge.BUTTON_SPACE * button * unfold
+    inputHeight = cardHeight + footer.roundToInt() + expansion.visibleHeight
+    if (footer > 0f) {
+      expansion.outline(body, x, halfW, edge, y + halfH + footer, radius)
+      settledWidth = 0f
+    } else if (p != 1f || endWidth != settledWidth) {
       body.setG2Shape(x - halfW, edge, x + halfW, y + halfH, radius, cornerSmoothing = unfold)
       settledWidth = if (p == 1f) endWidth else 0f
     }
@@ -333,6 +416,9 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
       drawTransition(canvas, old, badge, endWidth, merge)
     }
     canvas.restore()
+    if (button > 0f) {
+      expansion.draw(canvas, x, y, endWidth, h, zoom, opacity * button, footer)
+    }
   }
 
   private fun drawTransition(canvas: Canvas, old: Bitmap, next: Bitmap, contentWidth: Float, mix: Float) {
@@ -342,6 +428,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     // The separator is at 39dp on a 94dp badge. Keep it out of the blur pass.
     val divider = h * 39 / 94
     val start = when {
+      timingOnly -> (h * 67 / 94).roundToInt()
       changes and ComponentBadge.APP != 0 -> 0
       changes and ComponentBadge.RULE != 0 -> (h * 41 / 94).roundToInt()
       changes and ComponentBadge.SUBTITLE != 0 -> (h * 65 / 94).roundToInt()
@@ -374,7 +461,7 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
       canvas.restore()
       canvas.clipOutRect(0f, divider - 2f, contentWidth, divider + 2f)
     }
-    if (OsUtils.atLeastS() && canvas.isHardwareAccelerated && !blurFailed) {
+    if (!timingOnly && OsUtils.atLeastS() && canvas.isHardwareAccelerated && !blurFailed) {
       canvas.save()
       try {
         val effect = blur ?: BadgeBlur().also { blur = it }
@@ -390,7 +477,8 @@ internal class ComponentOverlay(private val failed: () -> Unit, private val dism
     image.alpha = (255 * (1f - mix)).roundToInt()
     canvas.drawBitmap(old, 0f, 0f, image)
     image.alpha = (255 * mix).roundToInt()
-    canvas.drawBitmap(next, 0f, 0f, image)
+    val rise = if (timingOnly) (1f - mix) * h * 2 / 94 else 0f
+    canvas.drawBitmap(next, 0f, rise, image)
   }
 
   private fun drawContent(canvas: Canvas, bitmap: Bitmap, opacity: Float, contentWidth: Float) {

@@ -2,7 +2,6 @@ package com.absinthe.libchecker.services
 
 import android.content.ComponentName
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -14,6 +13,7 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.data.monitor.ComponentOverlay
 import com.absinthe.libchecker.data.monitor.MonitorCatalog
 import com.absinthe.libchecker.data.monitor.NativeLoad
+import com.absinthe.libchecker.data.monitor.NativeTimings
 import com.absinthe.libchecker.data.monitor.badgeTransitionMillis
 import com.absinthe.libchecker.domain.monitor.MonitorRuleResolver
 import com.absinthe.libchecker.domain.monitor.NativeProcess
@@ -61,6 +61,10 @@ internal class MonitorPresentation(
 
   private data class Event(val component: ComponentName, val user: Int, val type: Int)
   private val nativeSession = NativeSession()
+  private val timings = NativeTimings()
+  private var groupLoads = emptyList<NativeLoad>()
+  private var expanded = false
+  private var resumeUpdates: Job? = null
   private var foreground: Pair<String, Int>? = null
   private var nativeMatch: ComponentBadge? = null
 
@@ -98,6 +102,9 @@ internal class MonitorPresentation(
     transientTimeout?.cancel()
     nativeTimeout?.cancel()
     nativeSession.clear(rulesChanged)
+    timings.clear()
+    groupLoads = emptyList()
+    stopReading()
     nativeMatch = null
     transientMatch = null
     activityMatch = null
@@ -107,7 +114,12 @@ internal class MonitorPresentation(
   fun onActivity(component: ComponentName?, userId: Int) {
     scope.launch {
       if (!active) return@launch
-      foreground = component?.packageName?.let { it to userId }
+      val next = component?.packageName?.let { it to userId }
+      if (next != foreground && (expanded || resumeUpdates != null)) {
+        stopReading()
+        displayLayout = null
+      }
+      foreground = next
       activityLookup?.cancel()
       activityLookup = scope.launch {
         activityMatch = component?.let { resolve(it, userId, ACTIVITY) }
@@ -124,9 +136,20 @@ internal class MonitorPresentation(
     nativeLoads.trySend(load)
   }
 
+  fun onTiming(trace: NativeLoad, duration: Long) {
+    val load = timings.complete(trace, duration) ?: return
+    scope.launch {
+      val badge = nativeMatch ?: return@launch
+      if (!active || groupLoads.firstOrNull() !== load || badge.durationNs != null) return@launch
+      nativeMatch = badge.copy(durationNs = duration)
+      if (requested === badge) render()
+    }
+  }
+
   private fun onDismiss(id: Int) {
     if (id != generation) return
     val badge = rendered ?: return
+    stopReading()
     drawing?.cancel()
     // A newer match may be waiting for the previous transition to finish.
     when (badge.type) {
@@ -145,7 +168,7 @@ internal class MonitorPresentation(
     requested = null
     rendered = null
     displayLayout = null
-    if (OsUtils.atLeastR()) touchLayer(null, id)
+    if (OsUtils.atLeastR()) touchLayer(0, 0, id)
     render()
   }
 
@@ -180,13 +203,17 @@ internal class MonitorPresentation(
         if (!load.isFresh() || (nativeMatch?.isForeground() == true && foreground?.first != pkg)) continue
         val process = NativeProcess(load.uid, load.pid, load.started)
         val group = nativeSession.accept(process, pkg, rule, now) ?: continue
+        val earlier = if (group.rules.size == 1) emptyList() else groupLoads
+        groupLoads = listOf(load) + earlier
         nativeMatch = ComponentBadge(
           ComponentName(pkg, load.name),
           rule,
           NATIVE,
           load.uid / 100000,
           group.rules.drop(1),
-          load.privateCopy
+          load.privateCopy,
+          timings.select(load),
+          earlier
         )
         nativePriorityUntil = group.opened + 1200
         expires = group.expires
@@ -242,7 +269,7 @@ internal class MonitorPresentation(
 
   private fun render(layoutChanged: Boolean = false) {
     // onDismiss renders the latest match after the swipe finishes.
-    if (active && overlay.dismissing) return
+    if (active && (overlay.dismissing || expanded || resumeUpdates != null)) return
     val match = when {
       !active -> null
 
@@ -258,7 +285,7 @@ internal class MonitorPresentation(
 
       else -> transientMatch ?: nativeMatch
     }
-    if (match == requested && active && !layoutChanged) return
+    if (match == requested && active && !layoutChanged && (rendered == null || displayLayout != null)) return
     requested = match
     drawing?.cancel()
     drawing = scope.launch {
@@ -267,6 +294,13 @@ internal class MonitorPresentation(
         // A cancelled configuration redraw leaves the old card without an input layer.
         val relayout = layoutChanged || (old != null && displayLayout == null)
         if (match != null && old == match && !relayout) return@launch
+        if (!relayout && match?.durationNs != null && old == match.copy(durationNs = null)) {
+          val content = checkNotNull(displayLayout).renderer.render(match, renderedWidth)
+          if (!canPublish()) return@launch
+          overlay.updateTiming(content, generation)
+          rendered = match
+          return@launch
+        }
         val scale = if (active && !relayout) animatorScale() else 0f
         val switching = old != null && match != null && scale > 0f
         // Cancelled renders never enter a queue. Leave the last result readable
@@ -277,13 +311,17 @@ internal class MonitorPresentation(
         if (content != null && !canPublish()) return@launch
         val changes = if (old != null && match != null) match.changesFrom(old) else ComponentBadge.APP
         val id = ++generation
-        val input = if (OsUtils.atLeastR()) touchLayer(content, id) else null
-        overlay.display(content, layout?.anchor, layout?.cardTop ?: 0, layout?.width ?: 0, scale, changes, input, id)
+        val input = if (OsUtils.atLeastR()) touchLayer(content?.width ?: 0, (content?.height ?: 0) + (match?.footerHeight ?: 0), id) else null
+        overlay.display(content, layout?.anchor, layout?.cardTop ?: 0, layout?.width ?: 0, scale, changes, input, id, match?.expandable == true, layout?.extraRows ?: 0)
         val width = content?.width ?: 0
         nextTransitionAt = if (switching) {
           SystemClock.uptimeMillis() + (badgeTransitionMillis(renderedWidth, width) * scale).toLong() + 140L
         } else {
           0L
+        }
+        if (match?.expandable == true && old?.expandable != true) {
+          // Allow a tap after the drop opens, even if a service follows the load burst.
+          nextTransitionAt = maxOf(nextTransitionAt, SystemClock.uptimeMillis() + (540 * scale).toLong() + 1000L)
         }
         renderedWidth = width
         displayLayout = layout
@@ -305,9 +343,9 @@ internal class MonitorPresentation(
   }
 
   @RequiresApi(Build.VERSION_CODES.R)
-  private fun touchLayer(content: Bitmap?, id: Int): SurfaceControl? {
+  private fun touchLayer(width: Int, height: Int, id: Int): SurfaceControl? {
     val host = touch
-    if (content == null) {
+    if (width == 0) {
       if (host != null) host.detach() else requestTouch(0, 0, id)
       return null
     }
@@ -315,7 +353,7 @@ internal class MonitorPresentation(
       null
     } else {
       runCatching {
-        host.attach(content.width, content.height) { dx, dy, vx, vy, released ->
+        host.attach(width, height, { toggle(id, it) }) { dx, dy, vx, vy, released ->
           if (generation == id) runCatching { drag(id, dx, dy, vx, vy, released) }.onFailure { fail() }
         }
       }.onFailure {
@@ -325,9 +363,56 @@ internal class MonitorPresentation(
     }
     if (layer == null) {
       touch = null
-      requestTouch(content.width, content.height, id)
+      requestTouch(width, height, id)
     }
     return layer
+  }
+
+  private fun stopReading() {
+    expanded = false
+    resumeUpdates?.cancel()
+    resumeUpdates = null
+  }
+
+  fun toggle(id: Int, bottomFraction: Float) {
+    if (!OsUtils.atLeastR() || !active || generation != id || overlay.dismissing) return
+    if (!overlay.hitsButton(bottomFraction)) return
+    val badge = rendered?.takeIf { it.expandable } ?: return
+    val layout = displayLayout ?: return
+    // Freeze the exact burst the user tapped. Detection continues behind the list.
+    drawing?.cancel()
+    resumeUpdates?.cancel()
+    resumeUpdates = null
+    requested = badge
+    expanded = !expanded
+    drawing = scope.launch {
+      try {
+        val rows = if (expanded) layout.renderer.details(badge, renderedWidth, timings::measured) else emptyList()
+        if (!canPublish()) return@launch
+        val count = minOf(layout.extraRows, rows.size)
+        val scale = animatorScale()
+        if (!overlay.resize(rows, count, id, scale)) {
+          // The host may have gone away while recording the rows. Never pin
+          // a card that cannot receive its collapse gesture.
+          stopReading()
+          render(layoutChanged = true)
+          return@launch
+        }
+        if (!expanded) {
+          resumeUpdates = scope.launch {
+            delay((360 * scale).toLong() + 350L)
+            resumeUpdates = null
+            nextTransitionAt = 0
+            render()
+          }
+        }
+      } catch (cancel: CancellationException) {
+        throw cancel
+      } catch (e: Exception) {
+        android.util.Log.e("ComponentMonitor", "Cannot resize badge", e)
+        fail()
+      }
+    }
   }
 
   fun attachInput(layer: SurfaceControl, id: Int) {
@@ -340,6 +425,7 @@ internal class MonitorPresentation(
   }
 
   fun configurationChanged() {
+    stopReading()
     displayLayout = null
     if (OsUtils.atLeastR()) touch?.detach()
     render(layoutChanged = true)

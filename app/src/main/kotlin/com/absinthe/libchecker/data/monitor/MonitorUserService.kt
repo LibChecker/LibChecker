@@ -55,7 +55,9 @@ class MonitorUserService(private val context: Context) :
   private val worker = Handler(HandlerThread("ComponentMonitor").apply { start() }.looper)
   private val workerDispatcher = worker.asCoroutineDispatcher()
   private val maps = if (Process.myUid() == 0) NativeMaps({ activityManager.runningAppProcesses.orEmpty() }, ::nativeLoad) else null
-  private val logs = MonitorLogs(worker, maps, ::nativeLoad) { event ->
+  private val logs = MonitorLogs(worker, maps, ::nativeLoad, { load, duration ->
+    if (active) presentation.onTiming(load, duration)
+  }) { event ->
     val component = ComponentName.unflattenFromString(event.name) ?: return@MonitorLogs
     if (active) presentation.onTransient(component, event.userId, event.type)
   }
@@ -152,6 +154,10 @@ class MonitorUserService(private val context: Context) :
 
   override fun touch(layer: SurfaceControl, generation: Int) {
     main.post { presentation.attachInput(layer, generation) }
+  }
+
+  override fun toggle(generation: Int, bottomFraction: Float) {
+    main.post { presentation.toggle(generation, bottomFraction) }
   }
 
   override fun drag(generation: Int, dx: Float, dy: Float, velocityX: Float, velocityY: Float, released: Boolean) {

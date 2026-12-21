@@ -13,4 +13,5 @@ interface IMonitor {
   oneway void touch(in SurfaceControl layer, int generation) = 4;
   oneway void drag(int generation, float dx, float dy, float velocityX, float velocityY, boolean released) = 5;
   oneway void screenChanged() = 6;
+  oneway void toggle(int generation, float bottomFraction) = 7;
 }
