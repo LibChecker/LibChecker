@@ -163,10 +163,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       activity = this,
       viewPager = binding.viewpager,
       tabLayout = binding.tabLayout,
-      onTabSelected = { owner, type -> if (owner == viewModel.tabs.session) viewModel.tabs.select(type) },
-      onProcessTooltipTextChanged = { tooltipTextRes ->
-        toolbarController.updateProcessTooltip(tooltipTextRes)
-      }
+      onTabSelected = { owner, type -> if (owner == viewModel.tabs.session) viewModel.tabs.select(type) }
     )
   }
   private val listInteractionController: DetailListInteractionController by unsafeLazy {
@@ -174,7 +171,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       viewModel = viewModel,
       notGrantedLabel = getString(R.string.permission_not_granted),
       notGrantedColor = getColorByAttr(androidx.appcompat.R.attr.colorError),
-      onProcessActionVisible = { toolbarController.setProcessActionVisible(it) },
       processBarController = processBarController,
       onCurrentItemsCountChanged = { count ->
         binding.tsComponentCount.setText(count.toString())
@@ -193,21 +189,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   private val toolbarController by unsafeLazy {
     DetailToolbarController(
       toolbarView = binding.rvToolbar,
-      appBarLayout = binding.headerLayout,
-      onSortClick = { listInteractionController.toggleSortMode() },
-      onAdvancedMenuClick = {
-        val tag = ComponentMenuDialogFragment::class.java.name
-        if (supportFragmentManager.findFragmentByTag(tag) == null) {
-          ComponentMenuDialogFragment().show(supportFragmentManager, tag)
-        }
-      },
-      onOnlineRuleAnalysisClick = ::showOnlineRuleAnalysisDialog,
-      onQuickLaunchClick = {
-        if (viewModel.isPackageInfoAvailable()) {
-          showAppInfoDialog(viewModel.packageInfo.packageName)
-        }
-      },
-      onProcessClick = { listInteractionController.toggleProcessMode() }
+      onOnlineRuleAnalysisClick = ::showOnlineRuleAnalysisDialog
     )
   }
   private val menuController by unsafeLazy {
@@ -233,7 +215,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       viewModel = viewModel,
       coroutineScope = lifecycleScope,
       onFiltersChanged = {
-        viewModel.tabs.state.value.selectedType?.let(toolbarController::setSelectedType)
         listInteractionController.render()
       },
       onOnlineRuleAnalysisVisibilityChanged = toolbarController::setOnlineRuleAnalysisVisible,
@@ -322,6 +303,12 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     }
     packageShareController.bind(viewModel.packageOperations, state)
     binding.viewpager.isSaveEnabled = false
+    binding.advancedMenu.setOnClickListener {
+      val tag = ComponentMenuDialogFragment::class.java.name
+      if (!supportFragmentManager.isStateSaved && supportFragmentManager.findFragmentByTag(tag) == null) {
+        ComponentMenuDialogFragment().showNow(supportFragmentManager, tag)
+      }
+    }
     addMenuProvider(menuController, this, Lifecycle.State.CREATED)
     setSupportActionBar(getToolbar())
     binding.toolbar.isBackInvokedCallbackEnabled = false
@@ -438,6 +425,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     selectedMember = member
     backToBundle.isEnabled = true
     val file = File(member.path)
+    binding.collapsedToolbarTitle.resetCollapse()
     binding.collapsedToolbarTitle.visibility = View.GONE
     val button = LayoutBundleUpButtonBinding.inflate(layoutInflater, binding.toolbar, true)
     bundleUpButton = button
@@ -455,7 +443,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     bundleUpButton?.let {
       binding.toolbar.removeView(it.root)
       bundleUpButton = null
-      binding.collapsedToolbarTitle.visibility = View.VISIBLE
+      binding.collapsedToolbarTitle.resetCollapse()
       supportActionBar?.setDisplayHomeAsUpEnabled(true)
       supportActionBar?.setDisplayShowTitleEnabled(true)
       binding.headerLayout.setExpanded(true, false)
@@ -500,7 +488,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   override fun onDestroy() {
     dismissLoadingDialog()
     tabController.reset()
-    toolbarController.release()
     headerController.release()
     super.onDestroy()
   }
@@ -620,9 +607,12 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   }
 
   private fun showAppInfoDialog(packageName: String) {
+    if (!viewModel.isPackageInfoAvailable() || viewModel.packageName() != packageName) return
+    val tag = AppInfoBottomSheetDialogFragment::class.java.name
+    if (supportFragmentManager.findFragmentByTag(tag) != null) return
     AppInfoBottomSheetDialogFragment()
       .putArguments(EXTRA_PACKAGE_NAME to packageName)
-      .show(supportFragmentManager, AppInfoBottomSheetDialogFragment::class.java.name)
+      .show(supportFragmentManager, tag)
   }
 
   internal fun collapseAppBar() {

@@ -36,11 +36,6 @@ object Constants {
   const val TEMP_ICON = "lc_temp_icon.png"
   const val EXAMPLE_PACKAGE = "this.is.an.example"
 
-  const val EXAMPLE_EXPORTED = "this.is.exported"
-  const val EXAMPLE_NORMAL = "this.is.normal"
-  const val EXAMPLE_DISABLED = "this.is.disabled"
-  const val EXAMPLE_RULE = "Example SDK"
-
   const val PREF_APK_ANALYTICS = "apkAnalytics"
   const val PREF_RULES_REPO = "rulesRepository"
   const val PREF_COLORFUL_ICON = "colorfulIcon"

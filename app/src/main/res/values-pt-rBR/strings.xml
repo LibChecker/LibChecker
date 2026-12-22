@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">Um snapshot foi salvo</string>
   <!--  App list  -->
   <string name="menu_search">Procurar</string>
-  <string name="menu_sort">Classificar</string>
   <string name="menu_filter">Filtrar</string>
   <string name="search_hint">Procurar…</string>
   <string name="string_64_bit">64-bit</string>
@@ -128,7 +127,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[O Android 15 introduziu suporte para páginas de memória de 16 KB para otimizar o desempenho da plataforma. O Android 16 adiciona um modo de compatibilidade, permitindo que alguns aplicativos feitos para páginas de memória de 4 KB rodem em dispositivos configurados para páginas de 16 KB.\n\nSe o Android detectar que seu app possui páginas de memória alinhadas em 4 KB, ele usará automaticamente o modo de compatibilidade e exibirá um diálogo de notificação para o usuário. Definir a propriedade <b>android:pageSizeCompat</b> no <b>AndroidManifest.xml</b> para ativar o modo de compatibilidade retroativa irá impedir a exibição do diálogo ao abrir seu app. Para melhor desempenho, confiabilidade e estabilidade, seu app ainda deve ser alinhado em 16 KB.]]></string>
   <string name="format_last_updated">Atualizado em: %s</string>
   <string name="menu_process">Processo</string>
-  <string name="menu_split">Separar em categorias</string>
   <string name="alternative_launch_method">Método de Início Alternativo</string>
   <string name="compare_with_current">Compare com o pacote atual</string>
   <string name="permission_not_granted">Não concedido</string>

@@ -18,7 +18,6 @@
 
   <!--  App list  -->
   <string name="menu_search">Search</string>
-  <string name="menu_sort">Sort</string>
   <string name="chart_statistics_add">Add statistics</string>
   <string name="chart_statistics_edit">Edit statistics</string>
   <string name="chart_statistics_added">Added</string>
@@ -50,6 +49,10 @@
   <string name="shortcuts_drop_hint">Release to pin</string>
   <string name="uncharted_territory">Uncharted territory</string>
   <string name="get_app_list_denied_tip">Please grant\n"Get info about installed apps"\npermission to LibChecker</string>
+  <string name="detail_sort_recognized">Recognized libraries first</string>
+  <string name="detail_sort_descending">Size / name ↓</string>
+  <string name="detail_show_process_bar">Show processes</string>
+  <string name="detail_component_display">Component display</string>
   <string name="advanced_menu">Advanced menu</string>
   <string name="snapshot_version_archived">Archived</string>
   <string name="toast_archived_app_detail_unavailable">Restore this archived app before viewing its details</string>
@@ -260,7 +263,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 introduced support for 16 KB memory pages to optimize performance of the platform. Android 16 adds a compatibility mode, allowing some apps built for 4 KB memory pages to run on a device configured for 16 KB memory pages.\n\nIf Android detects that your app has 4 KB aligned memory pages, it automatically uses compatibility mode and display a notification dialog to the user. Setting the <b>android:pageSizeCompat</b> property in the <b>AndroidManifest.xml</b> to enable the backwards compatibility mode will prevent the display of the dialog when your app launches. For best performance, reliability, and stability, your app should still be 16 KB aligned.]]></string>
   <string name="format_last_updated">Updated at: %s</string>
   <string name="menu_process">Process</string>
-  <string name="menu_split">Split</string>
   <string name="alternative_launch_method">Alternative launch method</string>
   <string name="compare_with_current">Compare with current package</string>
   <string name="permission_not_granted">Not granted</string>

@@ -18,7 +18,6 @@
   <string name="noti_shoot_title_saved">تم حفظ نقطة الاستعادة</string>
   <!--  App list  -->
   <string name="menu_search">بحث</string>
-  <string name="menu_sort">الفرز</string>
   <string name="chart_statistics_add">إضافة إحصائيات</string>
   <string name="chart_statistics_edit">تعديل الإحصائيات</string>
   <string name="chart_statistics_added">المضافة</string>
@@ -237,7 +236,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[أدخل أندرويد 15 دعم صفحات الذاكرة بحجم 16 كيلوبايت لتحسين أداء المنصة. أما أندرويد 16، فيضيف وضع التوافق، مما يسمح لبعض التطبيقات المبنية لصفحات الذاكرة بحجم 4 كيلوبايت بالعمل على الأجهزة المضبوطة لصفحات 16 كيلوبايت.\n\nإذا اكتشف أندرويد أن تطبيقك يحتوي على صفحات ذاكرة محاذاة لـ 4 كيلوبايت، فسيتم استخدام وضع التوافق تلقائياً ويظهر مربع حوار تنبيه للمستخدم. تعيين الخاصية <b>android:pageSizeCompat</b> في <b>AndroidManifest.xml</b> لتمكين وضع التوافق الخلفي يمنع ظهور هذا الحوار عند تشغيل التطبيق. ولتحقيق أفضل أداء وموثوقية واستقرار، يجب أن يكون التطبيق متوافقاً مع 16 كيلوبايت.]]></string>
   <string name="format_last_updated">تم التحديث في: %s</string>
   <string name="menu_process">العمليات</string>
-  <string name="menu_split">مقسم</string>
   <string name="alternative_launch_method">طريقة تشغيل بديلة</string>
   <string name="compare_with_current">مقارنة مع الحزمة الحالية</string>
   <string name="permission_not_granted">لم يتم المنح</string>

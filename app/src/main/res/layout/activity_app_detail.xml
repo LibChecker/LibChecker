@@ -52,6 +52,7 @@
 
         <com.absinthe.libchecker.view.CollapsedToolbarView
           android:id="@+id/collapsed_toolbar_title"
+          android:background="@drawable/bg_detail_title_ripple"
           android:layout_width="wrap_content"
           android:layout_height="match_parent"
           android:layout_gravity="start|center_vertical" />
@@ -121,8 +122,19 @@
             android:layout_height="match_parent"
             android:overScrollMode="never"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/advanced_menu"
             app:layout_constraintStart_toEndOf="@id/ts_component_count" />
+
+          <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/advanced_menu"
+            android:layout_width="@dimen/detail_toolbar_size"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/advanced_menu"
+            android:scaleType="center"
+            android:tooltipText="@string/advanced_menu"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:srcCompat="@drawable/ic_menu" />
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 

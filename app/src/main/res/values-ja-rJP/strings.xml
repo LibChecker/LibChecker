@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">スナップショットが保存されました</string>
   <!--  App list  -->
   <string name="menu_search">検索</string>
-  <string name="menu_sort">ソート</string>
   <string name="menu_filter">フィルタ</string>
   <string name="search_hint">検索…</string>
   <string name="string_64_bit">64bit</string>
@@ -126,7 +125,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15では、プラットフォームのパフォーマンス最適化のために16KBメモリページのサポートが導入されました。Android 16では互換モードが追加され、4KBメモリページ向けに作成された一部のアプリが16KBメモリページ設定デバイスで動作できるようになりました。\n\nAndroidがアプリのメモリページが4KBアライメントであると検出すると、自動的に互換モードを使用し、ユーザーに通知ダイアログが表示されます。<b>AndroidManifest.xml</b>の<b>android:pageSizeCompat</b>プロパティを設定して後方互換モードを有効にすることで、アプリ起動時のダイアログ表示を防ぐことができます。最適なパフォーマンス・信頼性・安定性を得るためには、アプリが16KBアライメントになるよう構築してください。]]></string>
   <string name="format_last_updated">更新日：%s</string>
   <string name="menu_process">プロセス</string>
-  <string name="menu_split">分割</string>
   <string name="alternative_launch_method">代替起動方法</string>
   <string name="compare_with_current">現在のパッケージと比較</string>
   <string name="permission_not_granted">許可されていません</string>

@@ -72,10 +72,9 @@ class DetailViewModel(
   DetailDialogActions {
   val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
-  fun getComponentMenuState(rulePackageName: String) = buildComponentMenuState(
+  fun getComponentMenuState() = buildComponentMenuState(
     options = appListSettingsRepository.itemDisplayOptions,
-    colorfulRuleIcon = appListSettingsRepository.colorfulRuleIcon,
-    rulePackageName = rulePackageName
+    colorfulRuleIcon = appListSettingsRepository.colorfulRuleIcon
   )
 
   fun setComponentDisplayOption(option: Int, checked: Boolean) {

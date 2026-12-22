@@ -17,7 +17,6 @@
   <string name="noti_shoot_title_saved">Durum kaydı alındı</string>
   <!--  App list  -->
   <string name="menu_search">Ara</string>
-  <string name="menu_sort">Sırala</string>
   <string name="chart_statistics_add">İstatistik ekle</string>
   <string name="chart_statistics_edit">İstatistikleri düzenle</string>
   <string name="chart_statistics_added">Eklenenler</string>
@@ -184,7 +183,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15, sistem performansını artırmak adına 16 KB bellek sayfaları desteğini tanıttı. Android 16 ise 4 KB için derlenmiş uygulamaların 16 KB kullanan cihazlarda da açılabilmesini sağlayan bir uyumluluk modu ekledi.\n\nSistem, uygulamanızın 4 KB hizalı olduğunu tespit ederse otomatik olarak uyumluluk modunu devreye sokar ve kullanıcıya bir bildirim gösterir. Uygulama açılışında bu uyarının çıkmaması için <b>AndroidManifest.xml</b> içinde <b>android:pageSizeCompat</b> özelliği tanımlanabilir. Ancak en iyi kararlılık ve performans için uygulamanın doğrudan 16 KB hizalı derlenmesi önerilir.]]></string>
   <string name="format_last_updated">Güncelleme: %s</string>
   <string name="menu_process">İşlemler (Process)</string>
-  <string name="menu_split">Parçalar (Split APK)</string>
   <string name="alternative_launch_method">Alternatif başlatma yöntemi</string>
   <string name="compare_with_current">Mevcut paketle karşılaştır</string>
   <string name="permission_not_granted">İzin verilmedi</string>

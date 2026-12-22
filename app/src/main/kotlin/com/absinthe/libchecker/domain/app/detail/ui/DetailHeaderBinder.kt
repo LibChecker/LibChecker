@@ -85,6 +85,10 @@ class DetailHeaderBinder(
     collapsedToolbarView.apply {
       bindTitle(title.title)
       setIcon(icon)
+      tooltipText = context.getString(R.string.further_operation)
+      setTitleClickListener {
+        if (!AntiShakeUtils.isInvalidClick(it)) onAppInfoClick(title.packageName)
+      }
     }
     detailsTitleView.renderIdentity(
       AppIdentityHeaderRenderState(

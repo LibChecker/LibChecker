@@ -9,7 +9,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,18 +22,20 @@ class DetailFilterControllerTest {
 
   @Test
   fun `search intersects process across component tabs but not permission or metadata`() {
-    controller.toggleProcessMode()
+    controller.setProcessMode(true)
     controller.select(SERVICE, "worker")
+    controller.setProcessMode(true)
+    assertEquals("worker", controller.state.value.process)
     controller.search("AUTH")
     controller.select(PERMISSION, "Not granted")
     val rows = arrayOf(row("authMain", "main", 2), row("other", "worker"), row("worker", "worker", source = "auth"))
     assertEquals(listOf("worker"), names(ACTIVITY, *rows))
     assertEquals(listOf("worker"), names(PERMISSION, *rows))
     assertEquals(listOf("authMain", "worker"), names(METADATA, *rows))
-    controller.toggleProcessMode()
+    controller.setProcessMode(false)
     assertEquals(listOf("authMain", "worker"), names(SERVICE, *rows))
     assertEquals(listOf("worker"), names(PERMISSION, *rows))
-    controller.toggleProcessMode()
+    controller.setProcessMode(true)
     assertEquals(null, controller.state.value.process)
     controller.select(PERMISSION, null)
     assertEquals(listOf("authMain", "worker"), names(PERMISSION, *rows))
@@ -42,7 +43,7 @@ class DetailFilterControllerTest {
 
   @Test
   fun `sort uses the captured mode and clearing search preserves the process`() {
-    controller.toggleProcessMode()
+    controller.setProcessMode(true)
     controller.search("a")
     controller.select(ACTIVITY, "worker")
     val before = controller.state.value
@@ -57,14 +58,14 @@ class DetailFilterControllerTest {
 
   @Test
   fun `restore keeps temporary filters but respects current preferences and resets counts`() {
-    controller.toggleProcessMode()
+    controller.setProcessMode(true)
     controller.select(SERVICE, "worker")
     controller.select(PERMISSION, "未授权")
     controller.search("auth")
     controller.updateCount(101, 5)
     assertEquals(5, controller.itemCounts.value[101])
     val saved = controller.state.value
-    controller.toggleProcessMode()
+    controller.setProcessMode(false)
     controller.toggleSortMode()
     controller.reset(saved)
     assertEquals(DetailFilterState(1, false, "auth", null, true), controller.state.value)
@@ -74,7 +75,7 @@ class DetailFilterControllerTest {
   }
 
   @Test
-  fun `component process map makes process action visible`() {
+  fun `component filter bar receives process colors`() {
     val data = controller.buildProcessFilterData(
       type = ACTIVITY,
       componentProcessesMap = mapOf("com.example:worker" to 1),
@@ -83,20 +84,20 @@ class DetailFilterControllerTest {
       permissionNotGrantedColor = 2
     )
 
-    assertTrue(data.processToolIconVisible)
+    assertEquals(mapOf("com.example:worker" to 1), data)
   }
 
   @Test
-  fun `empty component process map keeps process action hidden`() {
+  fun `permission filter bar only receives denied permissions`() {
     val data = controller.buildProcessFilterData(
-      type = ACTIVITY,
-      componentProcessesMap = emptyMap(),
-      hasDeniedPermissions = false,
+      type = PERMISSION,
+      componentProcessesMap = mapOf("worker" to 1),
+      hasDeniedPermissions = true,
       permissionNotGrantedLabel = "Not granted",
       permissionNotGrantedColor = 2
     )
 
-    assertFalse(data.processToolIconVisible)
+    assertEquals(mapOf("Not granted" to 2), data)
   }
 }
 

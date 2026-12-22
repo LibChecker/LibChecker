@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
+import com.absinthe.lc.rulesbundle.R as RulesR
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.rulesbundle.Rule
@@ -14,11 +14,11 @@ data class ComponentMenuState(
   val componentOptions: List<MenuOptionItem>
 )
 
-fun buildComponentMenuState(options: Int, colorfulRuleIcon: Boolean, rulePackageName: String): ComponentMenuState {
+fun buildComponentMenuState(options: Int, colorfulRuleIcon: Boolean): ComponentMenuState {
   return ComponentMenuState(
     itemDisplayOptions = options,
     colorfulRuleIcon = colorfulRuleIcon,
-    componentDemoItems = buildComponentDemoItems(rulePackageName),
+    componentDemoItems = buildComponentDemoItems(),
     componentOptions = listOf(
       MenuOptionItem(R.string.adv_mark_exported, AdvancedOptions.MARK_EXPORTED, options),
       MenuOptionItem(R.string.adv_mark_disabled, AdvancedOptions.MARK_DISABLED, options),
@@ -27,37 +27,21 @@ fun buildComponentMenuState(options: Int, colorfulRuleIcon: Boolean, rulePackage
   )
 }
 
-private fun buildComponentDemoItems(rulePackageName: String): List<LibStringItemChip> {
-  fun rule(): Rule {
-    return Rule(
-      rulePackageName,
-      NATIVE,
-      Constants.EXAMPLE_RULE,
-      R.drawable.ic_logo,
-      null,
-      null,
-      true
-    )
-  }
+internal const val DEMO_PUSH_PROCESS = ":push"
+internal const val DEMO_SYNC_PROCESS = ":sync"
 
+private fun buildComponentDemoItems(): List<LibStringItemChip> {
+  val job = "androidx.work.impl.background.systemjob.SystemJobService"
+  val messaging = "com.google.firebase.messaging.FirebaseMessagingService"
   return listOf(
     LibStringItemChip(
-      LibStringItem(
-        name = Constants.EXAMPLE_EXPORTED,
-        source = EXPORTED
-      ),
-      rule()
+      LibStringItem(name = job, source = EXPORTED, process = DEMO_SYNC_PROCESS),
+      Rule(job, SERVICE, "Jetpack", RulesR.drawable.ic_lib_jetpack, null, null, false)
     ),
     LibStringItemChip(
-      LibStringItem(name = Constants.EXAMPLE_NORMAL),
-      rule()
+      LibStringItem(name = messaging, source = DISABLED, process = DEMO_PUSH_PROCESS),
+      Rule(messaging, SERVICE, "FCM", RulesR.drawable.ic_lib_firebase, null, null, false)
     ),
-    LibStringItemChip(
-      LibStringItem(
-        name = Constants.EXAMPLE_DISABLED,
-        source = DISABLED
-      ),
-      rule()
-    )
+    LibStringItemChip(LibStringItem(name = ".domain.app.detail.ui.AppDetailActivity"), null)
   )
 }

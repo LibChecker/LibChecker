@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.rulesbundle.Rule
 
 data class LibStringItemChip(
@@ -13,3 +14,9 @@ data class NativeLibraryItemDisplayData(
   val sizeText: String,
   val labels: List<String>
 )
+
+internal fun List<LibStringItemChip>.sortedForDetail(type: Int, recognizedFirst: Boolean): List<LibStringItemChip> = when {
+  recognizedFirst -> sortedWith(compareByDescending<LibStringItemChip> { it.rule != null }.thenBy { it.item.name })
+  type == NATIVE -> sortedByDescending { it.item.size }
+  else -> sortedByDescending { it.item.name }
+}

@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">快照已儲存</string>
   <!--  App list  -->
   <string name="menu_search">搜尋</string>
-  <string name="menu_sort">排序</string>
   <string name="menu_filter">過濾</string>
   <string name="search_hint">搜尋…</string>
   <string name="string_64_bit">64 位元</string>
@@ -116,7 +115,6 @@
   <string name="xml_detail">XML 詳細資料</string>
   <string name="format_last_updated">最近更新：%s</string>
   <string name="menu_process">處理程序</string>
-  <string name="menu_split">分割</string>
   <string name="alternative_launch_method">替代啟動方法</string>
   <string name="compare_with_current">與目前套件比較</string>
   <string name="permission_not_granted">未授予</string>

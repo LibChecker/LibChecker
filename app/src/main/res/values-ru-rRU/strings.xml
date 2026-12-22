@@ -17,7 +17,6 @@
   <string name="noti_shoot_title_saved">Снимок сохранен</string>
   <!--  App list  -->
   <string name="menu_search">Поиск</string>
-  <string name="menu_sort">Сортировка</string>
   <string name="chart_statistics_add">Добавить статистику</string>
   <string name="chart_statistics_edit">Редактировать статистику</string>
   <string name="chart_statistics_added">Добавлено</string>
@@ -144,7 +143,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[В Android 15 появилась поддержка страниц памяти размером 16 КБ для оптимизации производительности платформы. В Android 16 добавлен режим совместимости, позволяющий некоторым приложениям, созданным для страниц памяти размером 4 КБ, работать на устройстве, настроенном для страниц памяти размером 16 КБ.\n\nЕсли Android обнаруживает, что у вашего приложения есть выровненные страницы памяти размером 4 КБ, он автоматически использует режим совместимости и отображает диалоговое окно уведомления для пользователя. Установка свойства <b>android:pageSizeCompat</b> в <b>AndroidManifest.xml</b> для включения режима обратной совместимости предотвратит отображение диалогового окна при запуске вашего приложения. Для лучшей производительности, надёжности и стабильности ваше приложение по-прежнему должно быть выровнено по размеру 16 КБ.]]></string>
   <string name="format_last_updated">Обновлено: %s</string>
   <string name="menu_process">Приложение</string>
-  <string name="menu_split">Разделение</string>
   <string name="alternative_launch_method">Альтернативный метод запуска</string>
   <string name="compare_with_current">Сравнить с текущим пакетом</string>
   <string name="permission_not_granted">Не предоставлено</string>

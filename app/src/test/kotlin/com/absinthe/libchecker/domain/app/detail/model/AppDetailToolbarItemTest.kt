@@ -8,12 +8,12 @@ class AppDetailToolbarItemTest {
   @Test
   fun stableIdDoesNotChangeWithVisibleLabel() {
     val item = AppDetailToolbarItem(
-      action = AppDetailToolbarAction.PROCESS,
+      action = AppDetailToolbarAction.COMPARE,
       iconRes = 1,
-      label = "Processes"
+      label = "Compare"
     )
 
-    assertEquals(item.stableId, item.copy(label = "Running processes").stableId)
+    assertEquals(item.stableId, item.copy(label = "Compare with current").stableId)
   }
 
   @Test

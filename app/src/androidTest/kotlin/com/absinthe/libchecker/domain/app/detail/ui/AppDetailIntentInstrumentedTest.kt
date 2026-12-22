@@ -47,12 +47,15 @@ import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SIGNATURES
+import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_LIB
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppDetailToolbarAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.AppPropsAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.FeatureAdapter
@@ -60,7 +63,9 @@ import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.base.BaseDetailFragment
 import com.absinthe.libchecker.domain.app.detail.ui.base.EXTRA_TYPE
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppBundleBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInfoBottomSheetDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.AppInformationDialogFragment
+import com.absinthe.libchecker.domain.app.detail.ui.dialog.ComponentMenuDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.SignatureDetailBSDFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.XposedInfoDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.view.AppBundleItemView
@@ -70,15 +75,19 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.domain.app.detail.ui.view.FeatureLabelView
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
+import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
+import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
 import com.absinthe.libchecker.utils.apk.font.BundledFontEntry
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.view.app.CheckableChipView
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
 import java.io.File
 import java.util.UUID
@@ -104,6 +113,142 @@ class AppDetailIntentInstrumentedTest {
   private val second = instrumentation.targetContext.packageName
   private fun detailIntent(name: String) = Intent(instrumentation.targetContext, AppDetailActivity::class.java)
     .putExtra(EXTRA_PACKAGE_NAME, name)
+
+  @Test
+  fun advancedMenuKeepsAllOptionsAcrossTabsAndCollapsedTitleOpensActions() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      fun menu() = host.supportFragmentManager.findFragmentByTag(ComponentMenuDialogFragment::class.java.name) as? ComponentMenuDialogFragment
+      fun checkMenu(tab: Int) {
+        selectTab(host, tab)
+        instrumentation.runOnMainSync {
+          val button = host.findViewById<View>(R.id.advanced_menu)
+          assertTrue(button.isShown)
+          if (button.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+            assertEquals(0, button.left)
+          } else {
+            assertEquals((button.parent as View).width, button.right)
+          }
+          repeat(2) { assertTrue(button.performClick()) }
+          assertEquals(1, host.supportFragmentManager.fragments.filterIsInstance<ComponentMenuDialogFragment>().size)
+        }
+        fun previewOrder(): List<String> {
+          val root = menu()?.view as? ViewGroup ?: return emptyList()
+          val list = root.descendants.filterIsInstance<RecyclerView>().singleOrNull() ?: return emptyList()
+          return (0 until list.childCount).map { index ->
+            list.getChildAt(index).findViewById<TextView>(android.R.id.title).text.toString()
+          }
+        }
+        lateinit var originalOrder: List<String>
+        lateinit var selected: MaterialButton
+        awaitUi("Advanced menu should show three example rows") {
+          menu()?.dialog?.isShowing == true && previewOrder().size == 3
+        }
+        instrumentation.runOnMainSync {
+          val sheet = requireNotNull(menu())
+          val labels = (sheet.requireView() as ViewGroup).descendants.filterIsInstance<TextView>().filter { it.isShown }.toList()
+          assertTrue(labels.any { it.text == host.getString(R.string.detail_component_display) })
+          val chips = (sheet.requireView() as ViewGroup).descendants.filterIsInstance<CheckableChipView>().filter { it.isShown }.toList()
+          assertEquals(4, chips.size)
+          assertTrue(chips.any { it.text == host.getString(R.string.detail_show_process_bar) })
+          val choices = labels.filterIsInstance<MaterialButton>().filter { it.text == host.getString(R.string.detail_sort_recognized) || it.text == host.getString(R.string.detail_sort_descending) }
+          assertEquals(2, choices.size)
+          originalOrder = previewOrder()
+          selected = choices.single { it.isChecked }
+          val other = choices.single { !it.isChecked }
+          other.performClick()
+          assertTrue(other.isChecked)
+          assertTrue(sheet.requireDialog().isShowing)
+        }
+        awaitUi("Sorting should reorder the preview") {
+          val rows = previewOrder()
+          rows.size == 3 && rows.toSet() == originalOrder.toSet() && rows != originalOrder
+        }
+        instrumentation.runOnMainSync { selected.performClick() }
+        awaitUi("Switching back should restore the preview") { previewOrder() == originalOrder }
+        instrumentation.runOnMainSync { requireNotNull(menu()).dismissNow() }
+      }
+      checkMenu(R.string.ref_category_perm)
+      checkMenu(R.string.ref_category_activity)
+      scenario.onActivity { it.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(false, false) }
+      awaitUi("Collapsed title should be clickable") {
+        host.findViewById<View>(R.id.collapsed_toolbar_title).let { it.isVisiblyDrawn() && it.isClickable }
+      }
+      scenario.onActivity { assertTrue(it.findViewById<View>(R.id.collapsed_toolbar_title).performClick()) }
+      awaitUi("Collapsed title should open further operations") {
+        host.supportFragmentManager.fragments.filterIsInstance<AppInfoBottomSheetDialogFragment>().any { it.dialog?.isShowing == true }
+      }
+    }
+  }
+
+  @Test
+  fun openMenuRefreshesSharedPreferencesAfterResume() {
+    val settings = GlobalContext.get().get<AppDetailSettingsRepository>()
+    val list = GlobalContext.get().get<AppListSettingsRepository>()
+    val originalProcess = settings.processMode
+    val originalSort = settings.sortMode
+    val originalOptions = list.itemDisplayOptions
+    try {
+      ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+        awaitPackage(scenario, second)
+        lateinit var host: AppDetailActivity
+        scenario.onActivity {
+          host = it
+          it.findViewById<View>(R.id.advanced_menu).performClick()
+        }
+        fun menu() = host.supportFragmentManager.fragments.filterIsInstance<ComponentMenuDialogFragment>().singleOrNull()
+        awaitUi("Menu must be visible before leaving the detail") { menu()?.view?.isShown == true }
+        scenario.moveToState(Lifecycle.State.CREATED)
+        settings.setProcessMode(!originalProcess)
+        settings.setSortMode(if (originalSort == MODE_SORT_BY_LIB) MODE_SORT_BY_SIZE else MODE_SORT_BY_LIB)
+        list.setItemDisplayOptions(originalOptions xor AdvancedOptions.MARK_EXPORTED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        scenario.onActivity {
+          val root = requireNotNull(menu()).requireView() as ViewGroup
+          fun chip(id: Int) = root.descendants.filterIsInstance<CheckableChipView>().single { it.text == it.context.getString(id) }
+          val process = chip(R.string.detail_show_process_bar)
+          assertEquals(!originalProcess, process.isChecked)
+          assertEquals(originalOptions and AdvancedOptions.MARK_EXPORTED == 0, chip(R.string.adv_mark_exported).isChecked)
+          val sort = root.descendants.filterIsInstance<MaterialButton>().single { it.text == host.getString(R.string.detail_sort_recognized) }
+          assertEquals(originalSort == MODE_SORT_BY_LIB, sort.isChecked)
+          process.performClick()
+          assertEquals(originalProcess, settings.processMode)
+        }
+      }
+    } finally {
+      settings.setProcessMode(originalProcess)
+      settings.setSortMode(originalSort)
+      list.setItemDisplayOptions(originalOptions)
+    }
+  }
+
+  @Test
+  fun expandedTitleStaysHiddenAfterLeavingBundleMember() {
+    ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+      awaitPackage(scenario, second)
+      lateinit var host: AppDetailActivity
+      scenario.onActivity { host = it }
+      awaitUi("Parent must be ready") { host.appBundleOwner?.packageName == second }
+      val base = File(instrumentation.targetContext.applicationInfo.sourceDir)
+      scenario.onActivity { it.openBundleMember(base, requireNotNull(it.appBundleOwner)) }
+      awaitUi("Member must be ready") {
+        host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() == base.name &&
+          host.findViewById<View>(R.id.bundle_up_button)?.isShown == true
+      }
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      awaitUi("Parent must be restored") {
+        host.findViewById<View>(R.id.bundle_up_button) == null && host.appBundleOwner?.packageName == second &&
+          host.findViewById<DetailsTitleView>(R.id.details_title).appNameView.text.toString() != base.name
+      }
+      scenario.onActivity {
+        val title = it.findViewById<View>(R.id.collapsed_toolbar_title)
+        assertFalse("Expanded toolbar must not contain a transparent action", title.isShown)
+        assertFalse(title.isClickable)
+      }
+    }
+  }
 
   @Test
   fun bundleMemberUsesTheInstalledDetailAndReturnsToItsParent() {
@@ -164,8 +309,7 @@ class AppDetailIntentInstrumentedTest {
         host.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(false, false)
       }
       awaitUi("Collapsing the header should move the filename into the Up button") {
-        host.hasToolbarAction(AppDetailToolbarAction.QUICK_LAUNCH) &&
-          host.findViewById<View>(R.id.bundle_up_split_label).let { it.isVisiblyDrawn() && it.alpha >= 0.99f }
+        host.findViewById<View>(R.id.bundle_up_split_label).let { it.isVisiblyDrawn() && it.alpha >= 0.99f }
       }
       instrumentation.runOnMainSync {
         val button = host.findViewById<ViewGroup>(R.id.bundle_up_button)
@@ -193,8 +337,7 @@ class AppDetailIntentInstrumentedTest {
         host.findViewById<AppBarLayout>(R.id.header_layout).setExpanded(true, false)
       }
       awaitUi("Expanding again should restore the one-line parent button") {
-        !host.hasToolbarAction(AppDetailToolbarAction.QUICK_LAUNCH) &&
-          !host.findViewById<View>(R.id.bundle_up_split_label).isVisiblyDrawn()
+        !host.findViewById<View>(R.id.bundle_up_split_label).isVisiblyDrawn()
       }
       instrumentation.runOnMainSync {
         val label = host.findViewById<TextView>(R.id.bundle_up_label)

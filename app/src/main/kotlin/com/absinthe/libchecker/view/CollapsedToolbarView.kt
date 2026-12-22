@@ -86,6 +86,18 @@ class CollapsedToolbarView @JvmOverloads constructor(
     iconView.setImageResource(R.drawable.ic_icon_blueprint)
   }
 
+  fun setTitleClickListener(listener: OnClickListener) {
+    setOnClickListener(listener)
+    isClickable = revealProgress > 0f
+  }
+
+  fun resetCollapse() {
+    revealAnimator?.cancel()
+    revealAnimator = null
+    revealRequested = false
+    applyRevealProgress(0f)
+  }
+
   fun updateCollapseFraction(collapseFraction: Float) {
     val shouldReveal = resolveCollapsedToolbarVisibility(
       collapseFraction = collapseFraction,
@@ -182,6 +194,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
     revealProgress = progress.coerceIn(0f, 1f)
     val motion = calculateCollapsedToolbarMotion(revealProgress)
     visibility = if (revealProgress > 0f) VISIBLE else INVISIBLE
+    isClickable = hasOnClickListeners() && revealProgress > 0f
     alpha = motion.alpha
     translationY = ENTRY_TRANSLATION * motion.translationFraction
     applyBlur(MAX_BLUR_RADIUS * motion.blurFraction)

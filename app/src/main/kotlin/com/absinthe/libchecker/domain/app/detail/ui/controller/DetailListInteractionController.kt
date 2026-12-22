@@ -11,7 +11,6 @@ class DetailListInteractionController(
   private val processBarController: DetailProcessBarController,
   private val notGrantedLabel: String,
   private val notGrantedColor: Int,
-  private val onProcessActionVisible: (Boolean) -> Unit,
   private val onCurrentItemsCountChanged: (Int) -> Unit
 ) {
   private var displayedCount: Int? = null
@@ -19,10 +18,6 @@ class DetailListInteractionController(
   fun onSearchTextChanged(newText: String) = viewModel.filters.search(newText)
 
   fun onProcessFilterChanged(process: String?) = viewModel.filters.select(viewModel.tabs.state.value.selectedType ?: NATIVE, process)
-
-  fun toggleProcessMode() = viewModel.filters.toggleProcessMode()
-
-  fun toggleSortMode() = viewModel.filters.toggleSortMode()
 
   fun render() {
     val type = viewModel.tabs.state.value.selectedType ?: NATIVE
@@ -32,14 +27,13 @@ class DetailListInteractionController(
       onCurrentItemsCountChanged(count)
     }
     val filter = viewModel.filters.state.value.forTab(type)
-    val data = viewModel.buildProcessFilterData(type, notGrantedLabel, notGrantedColor)
-    onProcessActionVisible(data.processToolIconVisible)
+    val processMap = viewModel.buildProcessFilterData(type, notGrantedLabel, notGrantedColor)
     processBarController.render(
       ProcessBarRenderState.create(
-        processColors = data.processMap,
+        processColors = processMap,
         selectedProcess = if (filter.onlyNotGranted) notGrantedLabel else filter.process,
         processMode = filter.processMode,
-        hasNonGrantedPermissions = type == PERMISSION && data.processMap.isNotEmpty()
+        hasNonGrantedPermissions = type == PERMISSION && processMap.isNotEmpty()
       )
     )
   }
