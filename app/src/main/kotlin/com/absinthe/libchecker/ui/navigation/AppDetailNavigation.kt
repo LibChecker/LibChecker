@@ -13,6 +13,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.annotation.ACTION
+import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
@@ -33,6 +35,7 @@ import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivi
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.putArguments
+import com.absinthe.rulesbundle.Rule
 
 fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, refType: Int = NATIVE, forceDetail: Boolean = false) {
   if (item.isArchived) {
@@ -64,17 +67,28 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
   }
 }
 
+internal fun FragmentManager.showSdkDetail(rule: Rule, enableLibraryInsight: Boolean = true) {
+  showLibraryDetail(
+    libName = rule.libName,
+    type = if (rule.libType == ACTION_IN_RULES) ACTION else rule.libType,
+    regexName = rule.regexName,
+    enableLibraryInsight = enableLibraryInsight,
+    sdkLabel = rule.label
+  )
+}
+
 internal fun FragmentManager.showLibraryDetail(
   libName: String,
   @LibType type: Int,
   regexName: String? = null,
   isValidLib: Boolean = true,
-  enableLibraryInsight: Boolean = false
+  enableLibraryInsight: Boolean = false,
+  sdkLabel: String? = null
 ) {
   val tag = LibDetailDialogFragment::class.java.name
   if (isDestroyed || isStateSaved || findFragmentByTag(tag) != null) return
   // Register the dialog before a second tap, without sharing a process-wide flag across hosts.
-  LibDetailDialogFragment.newInstance(libName, type, regexName, isValidLib, enableLibraryInsight).showNow(this, tag)
+  LibDetailDialogFragment.newInstance(libName, type, regexName, isValidLib, enableLibraryInsight, sdkLabel).showNow(this, tag)
 }
 
 fun Activity.launchLibReferencePage(

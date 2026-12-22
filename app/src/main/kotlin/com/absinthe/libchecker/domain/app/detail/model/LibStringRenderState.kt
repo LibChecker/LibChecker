@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.rulesbundle.Rule
 
 data class LibStringRenderState(
   val itemDisplayOptions: Int = AdvancedOptions.ITEM_DEFAULT_OPTIONS,
@@ -17,6 +18,8 @@ data class LibStringRenderState(
 }
 
 sealed interface LibStringAction {
+  data class SdkClicked(val rule: Rule) : LibStringAction
+
   data class MetadataResourceClicked(
     val item: LibStringItemChip,
     val display: LibStringMetadataItemDisplay

@@ -22,7 +22,9 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
+import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupingSource
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
+import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
@@ -62,6 +64,36 @@ class DetailRuleRefreshInstrumentedTest {
     }
   }
   private val resolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, koin.get(), koin.get(), catalog)
+
+  @Test fun groupingRetriesAfterReturningToDegradedPage() = runBlocking {
+    val session = DetailAnalysisSession(this, 1, null)
+    val loader = DetailContentLoader(resolver, koin.get())
+    val preferences = object : AppDetailSettingsRepository by koin.get<AppDetailSettingsRepository>() {
+      override val sortMode = MODE_SORT_BY_SDK
+    }
+    val tabs = DetailTabsStateHolder(session, loader, DetailFilterController(preferences), settings)
+    val calls = AtomicInteger()
+    val transient = object : RuleCatalog by catalog {
+      override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> {
+        if (calls.incrementAndGet() == 1) error("Catalog temporarily unavailable")
+        return rules.associateWith { "Alternate" }
+      }
+    }
+    val rows = listOf("sdk.One", "sdk.Two").map {
+      LibStringItemChip(LibStringItem(it), Rule(it, SERVICE, "SDK", 42, null, null, false))
+    }
+    try {
+      loader.contentState.componentsMap[SERVICE]!!.value = rows
+      loader.componentGroups.value = SdkGroupingSource(transient, mapOf(SERVICE to rows))
+      suspend fun visit() = withTimeout(5000) { tabs.page(SERVICE, false, tabs.session).first { it.ready } }
+      assertEquals(rows, visit().rows)
+      assertEquals(true, visit().hasGroups)
+      assertEquals(true, visit().hasGroups)
+      assertEquals(2, calls.get())
+    } finally {
+      session.close()
+    }
+  }
 
   @Test fun partialComponentsRetryOnlyUnavailableGroupsAndManifestActions() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext

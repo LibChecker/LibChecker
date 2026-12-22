@@ -7,7 +7,9 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.app.detail.model.NativeLibraryItemDisplayData
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
+import com.absinthe.rulesbundle.Rule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,6 +74,51 @@ class DetailFilterControllerTest {
     assertTrue(controller.itemCounts.value.isEmpty())
     controller.reset()
     assertEquals(DetailFilterState(1, false), controller.state.value)
+  }
+
+  @Test
+  fun `grouping persists and follows visible components only`() {
+    val rows = listOf("Z", "A", "B").map { name ->
+      row(name, if (name == "Z") "other" else "worker").copy(rule = Rule(name, SERVICE, "One", 1, null, null, false))
+    }
+    controller.setSortMode(MODE_SORT_BY_SDK)
+    controller.setProcessMode(true)
+    controller.reset()
+    controller.select(SERVICE, "worker")
+    val state = controller.state.value
+    assertEquals(MODE_SORT_BY_SDK, state.sortMode)
+    val visible = controller.filterAndSort(rows, SERVICE, state)
+    assertEquals(listOf("A", "B"), visible.map { it.item.name })
+    assertEquals(listOf(0, 1), visible.map { it.group?.index })
+    assertEquals(2, visible.first().group?.count)
+    assertTrue(controller.filterAndSort(rows, METADATA, state).all { it.group == null })
+    controller.search("B")
+    assertEquals(null, controller.filterAndSort(rows, SERVICE, controller.state.value).single().group)
+    controller.setSortMode(MODE_SORT_BY_SIZE)
+    controller.search("")
+    assertTrue(controller.filterAndSort(rows, SERVICE, controller.state.value).all { it.group == null })
+  }
+
+  @Test
+  fun `native grouping uses validated rules in the current ABI and preserves each library`() {
+    fun native(name: String, size: Long, label: String?) = row(name, size = size).copy(
+      rule = label?.let { Rule(name, NATIVE, it, 1, null, null, false) },
+      nativeDisplayData = NativeLibraryItemDisplayData("$size B", listOf("16 KB"))
+    )
+    val core = native("libalpha.so", 100, "Media")
+    val extra = native("libzeta.so", 300, "Media")
+    val other = native("libbeta.so", 200, "Codec")
+    val unknown = native("libalpha_extra.so", 500, null)
+    val rows = listOf(unknown, other, extra, core)
+    controller.setSortMode(MODE_SORT_BY_SDK)
+    val state = controller.state.value
+    val grouped = controller.filterAndSort(rows, NATIVE, state)
+    assertEquals(listOf(core, extra, other, unknown), grouped.map { it.copy(group = null) })
+    assertEquals(listOf(0, 1, null, null), grouped.map { it.group?.index })
+    assertEquals(core.rule, grouped[1].group?.rule)
+    assertEquals(listOf(extra), controller.filterAndSort(rows, NATIVE, state.copy(query = "zeta")))
+    assertEquals(listOf(core), controller.filterAndSort(listOf(core), NATIVE, state))
+    assertEquals(listOf(unknown, extra, other, core), controller.filterAndSort(rows, NATIVE, state.copy(sortMode = MODE_SORT_BY_LIB)))
   }
 
   @Test

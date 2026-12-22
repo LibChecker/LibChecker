@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.graphics.drawable.TransitionDrawable
 import android.view.ContextThemeWrapper
 import android.view.ViewGroup
+import androidx.annotation.AttrRes
 import androidx.core.graphics.drawable.toDrawable
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
@@ -22,6 +23,7 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringStaticItemDispla
 import com.absinthe.libchecker.domain.app.detail.model.isOptionEnabled
 import com.absinthe.libchecker.domain.app.detail.resource.AppResourcePreview
 import com.absinthe.libchecker.domain.app.detail.ui.view.ComponentLibItemView
+import com.absinthe.libchecker.domain.app.detail.ui.view.GroupedLibraryView
 import com.absinthe.libchecker.domain.app.detail.ui.view.MetadataLibItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.NativeLibItemView
 import com.absinthe.libchecker.domain.app.detail.ui.view.RuleChipIconCache
@@ -38,6 +40,7 @@ class LibStringAdapter(
   @LibType private val type: Int,
   // Broad component filters and reorders cost more to diff than to rebind the visible rows.
   internal val componentPage: Boolean = false,
+  @AttrRes private val groupHeaderColorAttr: Int = com.google.android.material.R.attr.colorSurfaceContainerHigh,
   private val onAction: ((LibStringAction) -> Unit)? = null
 ) : HighlightAdapter<LibStringItemChip>(if (componentPage) null else LibStringDiffUtil()) {
 
@@ -69,21 +72,27 @@ class LibStringAdapter(
     }
   }
 
+  override fun getItemViewType(position: Int, list: List<LibStringItemChip>): Int = if (list[position].group != null) 1 else 0
+
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
-    val itemView = when (type) {
+    val row = when (type) {
       NATIVE -> NativeLibItemView(context)
       METADATA -> MetadataLibItemView(context)
       STATIC -> StaticLibItemView(context)
       else -> ComponentLibItemView(context, titleContext)
     }
+    val itemView = if (viewType == 1) GroupedLibraryView(context, row, context.getColorByAttr(groupHeaderColorAttr)) else row
     itemView.setBackgroundResource(context.getResourceIdByAttr(android.R.attr.selectableItemBackground))
     return createBaseViewHolder(itemView)
   }
 
   override fun convert(holder: BaseViewHolder, item: LibStringItemChip) {
+    val groupView = holder.itemView as? GroupedLibraryView
+    val row = groupView?.row ?: holder.itemView
+    val rowItem = if (groupView == null) item else item.copy(rule = null)
     when (type) {
-      NATIVE -> (holder.itemView as NativeLibItemView).bind(
-        display = LibStringNativeItemDisplay.create(item, renderState.itemDisplayOptions),
+      NATIVE -> (row as NativeLibItemView).bind(
+        display = LibStringNativeItemDisplay.create(rowItem, renderState.itemDisplayOptions),
         highlightText = highlightText,
         colorfulRuleIcon = renderState.colorfulRuleIcon
       )
@@ -105,7 +114,10 @@ class LibStringAdapter(
         colorfulRuleIcon = renderState.colorfulRuleIcon
       )
 
-      else -> bindComponent(holder.itemView as ComponentLibItemView, item)
+      else -> bindComponent(row as ComponentLibItemView, rowItem)
+    }
+    groupView?.bind(item, renderState.colorfulRuleIcon, renderState.itemDisplayOptions.isOptionEnabled(AdvancedOptions.SHOW_MARKED_LIB)) {
+      item.group?.rule?.let { onAction?.invoke(LibStringAction.SdkClicked(it)) }
     }
 
     bindHighlightBackground(holder)

@@ -33,6 +33,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.dialog.XmlBSDFragment
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseFragment
 import com.absinthe.libchecker.ui.navigation.showLibraryDetail
+import com.absinthe.libchecker.ui.navigation.showSdkDetail
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
@@ -71,6 +72,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       list = getRecyclerView(),
       adapter = LibStringAdapter(type = type, componentPage = !ability && isComponentType(type), onAction = { action ->
         when (action) {
+          is LibStringAction.SdkClicked -> if (session == viewModel.tabs.session) childFragmentManager.showSdkDetail(action.rule)
           is LibStringAction.MetadataResourceClicked -> onMetadataResourceClick(action.item, action.display)
         }
       }),

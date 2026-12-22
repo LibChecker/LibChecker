@@ -129,7 +129,8 @@ val appDetailModule = module {
       detailPackageLoader = get(),
       appListSettingsRepository = get(),
       analyzeAppStatisticRules = get(),
-      ruleSettings = get()
+      ruleSettings = get(),
+      ruleCatalog = get()
     )
   }
   viewModel { LibraryDetailViewModel(get(), get()) }

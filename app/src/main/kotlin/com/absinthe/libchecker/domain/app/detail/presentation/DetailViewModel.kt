@@ -19,9 +19,11 @@ import com.absinthe.libchecker.domain.app.detail.model.AppBundleDisplayData
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceRequesterAccess
 import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
+import com.absinthe.libchecker.domain.app.detail.model.ComponentDemo
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.buildComponentMenuState
+import com.absinthe.libchecker.domain.app.detail.model.loadComponentDemo
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.packageinfo.GetAppDetailPackageUseCase
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
@@ -33,11 +35,14 @@ import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageU
 import com.absinthe.libchecker.domain.app.packageinfo.releaseApkAnalysisCache
 import com.absinthe.libchecker.domain.app.packageinfo.retainApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
 import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageCoverage
 import com.absinthe.libchecker.utils.apk.locale.PackagedLanguageScanner
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.sha256
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -50,8 +55,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,14 +72,23 @@ class DetailViewModel(
   private val detailPackageLoader: DetailPackageLoader,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val analyzeAppStatisticRules: AnalyzeAppStatisticRulesUseCase,
-  ruleSettings: RuleSettingsRepository
+  ruleSettings: RuleSettingsRepository,
+  ruleCatalog: RuleCatalog
 ) : ViewModel(),
   DetailSessionAccess,
   DetailScreenState,
   DetailDialogActions {
   val itemDisplayOptions = appListSettingsRepository.itemDisplayOptionsValues
 
-  fun getComponentMenuState() = buildComponentMenuState(
+  internal val componentDemo = ruleSettings.ruleChanges.distinctUntilChanged().map {
+    runCatching { loadComponentDemo(ruleCatalog) }.getOrElseRecoverable {
+      Timber.w(it)
+      ComponentDemo.Empty
+    }
+  }
+
+  fun getComponentMenuState(demo: ComponentDemo) = buildComponentMenuState(
+    demo = demo,
     options = appListSettingsRepository.itemDisplayOptions,
     colorfulRuleIcon = appListSettingsRepository.colorfulRuleIcon
   )

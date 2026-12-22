@@ -1,10 +1,13 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.drawable.RippleDrawable
 import android.os.Parcelable
 import android.view.View
 import android.widget.Button
+import androidx.annotation.ColorInt
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
@@ -42,6 +45,15 @@ internal data class BundleMemberSelection(val path: String, val ownerName: Strin
   }
 }
 
+internal fun Context.detailTitleRipple(@ColorInt fillColor: Int? = null): RippleDrawable {
+  val pill = G2PillDrawable(fillColor ?: Color.WHITE)
+  val highlight = getColorStateListByAttr(androidx.appcompat.R.attr.colorControlHighlight)
+  val ripple = if (fillColor == null) RippleDrawable(highlight, null, pill) else RippleDrawable(highlight, pill, null)
+  val inset = dpToDimensionPixelSize(4)
+  ripple.setLayerInset(0, 0, inset, 0, inset)
+  return ripple
+}
+
 internal fun AppCompatActivity.bindBundleUpButton(
   button: LayoutBundleUpButtonBinding,
   ownerName: String,
@@ -59,11 +71,7 @@ internal fun AppCompatActivity.bindBundleUpButton(
     button.bundleUpIcon.setImageBitmap(ownerIcon)
   }
   button.root.apply {
-    val pill = G2PillDrawable(context.getColorByAttr(MaterialR.attr.colorSurfaceContainerHigh))
-    background = RippleDrawable(context.getColorStateListByAttr(androidx.appcompat.R.attr.colorControlHighlight), pill, null).apply {
-      val inset = context.dpToDimensionPixelSize(4)
-      setLayerInset(0, 0, inset, 0, inset)
-    }
+    background = context.detailTitleRipple(context.getColorByAttr(MaterialR.attr.colorSurfaceContainerHigh))
     contentDescription = getString(R.string.bundle_navigate_up, ownerName)
     ViewCompat.setAccessibilityDelegate(
       this,

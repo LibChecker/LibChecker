@@ -73,6 +73,15 @@
     <item name="liftOnScrollColor">?attr/colorSurfaceContainer</item>
   </style>
 
+  <style name="App.ThemeOverlay.DetailToolbar" parent="">
+    <item name="toolbarNavigationButtonStyle">@style/App.Widget.DetailToolbar.Navigation</item>
+  </style>
+
+  <style name="App.Widget.DetailToolbar.Navigation" parent="Widget.Material3.Toolbar.Button.Navigation">
+    <item name="android:minWidth">48dp</item>
+    <item name="android:minHeight">48dp</item>
+  </style>
+
   <style name="App.Widget.M3E.Toolbar.Surface" parent="Widget.Material3Expressive.Toolbar.Surface">
     <item name="android:minHeight">?attr/actionBarSize</item>
   </style>

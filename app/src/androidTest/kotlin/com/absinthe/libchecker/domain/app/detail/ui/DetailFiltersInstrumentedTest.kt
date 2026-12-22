@@ -180,7 +180,7 @@ class DetailFiltersInstrumentedTest {
   @Test
   fun componentReplacementRebindsVisibleRowsAfterSearchEmptyAndSort() {
     activity = instrumentation.startActivitySync(intent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as AppDetailActivity
-    var toggled = false
+    var previousMode: Int? = null
     fun AppDetailActivity.firstRowMatches(): Boolean {
       val list = activePage!!.getRecyclerView()
       val row = list.findViewHolderForAdapterPosition(0)?.itemView as? ViewGroup ?: return false
@@ -205,8 +205,8 @@ class DetailFiltersInstrumentedTest {
       onActivity { it.model.filters.search("") }
       await("all services restored") { names() == original && firstRowMatches() }
       onActivity {
+        previousMode = it.model.filters.state.value.sortMode
         it.model.filters.toggleSortMode()
-        toggled = true
       }
       await("sorted rows rebound") {
         val sorted = names()
@@ -214,7 +214,7 @@ class DetailFiltersInstrumentedTest {
       }
     } finally {
       onActivity {
-        if (toggled) it.model.filters.toggleSortMode()
+        previousMode?.let(it.model.filters::setSortMode)
         it.finish()
       }
     }
