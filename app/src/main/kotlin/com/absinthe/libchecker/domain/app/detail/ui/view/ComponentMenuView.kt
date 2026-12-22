@@ -19,9 +19,13 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.app.detail.model.ComponentMenuState
 import com.absinthe.libchecker.domain.app.detail.model.DEMO_PUSH_PROCESS
 import com.absinthe.libchecker.domain.app.detail.model.DEMO_SYNC_PROCESS
+import com.absinthe.libchecker.domain.app.detail.model.LibStringAction
 import com.absinthe.libchecker.domain.app.detail.model.LibStringRenderState
 import com.absinthe.libchecker.domain.app.detail.model.ProcessBarItemRenderState
 import com.absinthe.libchecker.domain.app.detail.model.sortedForDetail
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_LIB
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SDK
+import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
@@ -32,6 +36,7 @@ import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.CheckableChipView
 import com.absinthe.libchecker.view.app.WrappingRowLayout
+import com.absinthe.rulesbundle.Rule
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
@@ -39,9 +44,15 @@ import kotlin.math.roundToInt
 
 class ComponentMenuView(
   context: Context,
-  private val onHeightAnimationChanged: (Boolean) -> Unit
+  private val onHeightAnimationChanged: (Boolean) -> Unit,
+  onSdkClick: (Rule) -> Unit
 ) : BottomSheetScaffoldView(context) {
-  private val itemAdapter = LibStringAdapter(type = SERVICE)
+  private val itemAdapter = LibStringAdapter(
+    type = SERVICE,
+    groupHeaderColorAttr = com.google.android.material.R.attr.colorSecondaryContainer
+  ) { action ->
+    if (action is LibStringAction.SdkClicked) onSdkClick(action.rule)
+  }
   private val componentStyleDemoView = RecyclerView(context).apply {
     setPadding(0, 8.dp, 0, 8.dp)
     overScrollMode = OVER_SCROLL_NEVER
@@ -93,11 +104,13 @@ class ComponentMenuView(
   }
   private val recognized = sortButton(R.string.detail_sort_recognized)
   private val descending = sortButton(R.string.detail_sort_descending)
+  private val grouped = sortButton(R.string.detail_sort_grouped)
   private val sort = MaterialButtonToggleGroup(context).apply {
     isSingleSelection = true
     isSelectionRequired = true
     addView(recognized)
     addView(descending)
+    addView(grouped)
   }
 
   init {
@@ -158,21 +171,22 @@ class ComponentMenuView(
 
   fun bind(
     state: ComponentMenuState,
-    recognizedFirst: Boolean,
+    sortMode: Int,
     processEnabled: Boolean,
-    onSortChanged: (Boolean) -> Unit,
+    onSortChanged: (Int) -> Unit,
     onProcessChanged: (Boolean) -> Unit,
     onChanged: (MenuOptionItem, Boolean) -> Unit
   ) {
     sort.clearOnButtonCheckedListeners()
-    sort.check(if (recognizedFirst) recognized.id else descending.id)
+    val choices = mapOf(recognized.id to MODE_SORT_BY_SIZE, descending.id to MODE_SORT_BY_LIB, grouped.id to MODE_SORT_BY_SDK)
+    sort.check(choices.entries.firstOrNull { it.value == sortMode }?.key ?: recognized.id)
     sort.addOnButtonCheckedListener { _, id, checked ->
-      if (checked) onSortChanged(id == recognized.id)
+      if (checked) onSortChanged(choices.getValue(id))
     }
     process.onCheckedTargetChangeListener = null
     if (process.isChecked != processEnabled) process.isChecked = processEnabled
     process.onCheckedTargetChangeListener = { _, enabled -> onProcessChanged(enabled) }
-    bindComponentDemo(state, recognizedFirst, processEnabled)
+    bindComponentDemo(state, sortMode, processEnabled)
     state.componentOptions.forEachIndexed { index, item ->
       val row = options.getChildAt(index) as? MenuOptionItemView
         ?: MenuOptionItemView(context, dispatchCheckedChangeImmediately = true).also { options.addView(it) }
@@ -199,9 +213,14 @@ class ComponentMenuView(
     super.onDetachedFromWindow()
   }
 
-  private fun bindComponentDemo(state: ComponentMenuState, recognizedFirst: Boolean, processEnabled: Boolean) {
+  private fun bindComponentDemo(state: ComponentMenuState, sortMode: Int, processEnabled: Boolean) {
     updateProcessPreview(processEnabled)
-    itemAdapter.setList(state.componentDemoItems.sortedForDetail(SERVICE, recognizedFirst))
+    val preview = if (sortMode == MODE_SORT_BY_SDK) {
+      state.demo.grouped
+    } else {
+      state.demo.items.sortedForDetail(SERVICE, sortMode != MODE_SORT_BY_LIB)
+    }
+    itemAdapter.setList(preview)
     itemAdapter.bind(
       LibStringRenderState(
         itemDisplayOptions = state.itemDisplayOptions,

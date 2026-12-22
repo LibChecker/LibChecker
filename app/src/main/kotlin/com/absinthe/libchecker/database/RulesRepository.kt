@@ -142,22 +142,36 @@ object RulesRepository : RuleCatalog, KoinComponent {
   }
 
   override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
-    return withContext(Dispatchers.IO) {
-      init(LibCheckerApp.app)
+    return withContext(Dispatchers.IO) { lookup(name, type, regex, ruleSettings.preferredRuleLanguage) }
+  }
+
+  override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> = withContext(Dispatchers.IO) {
+    val preferred = ruleSettings.preferredRuleLanguage.substringBefore('-').substringBefore('_')
+    val language = if (preferred.equals("zh", ignoreCase = true)) "en" else "zh"
+    val labels = mutableMapOf<Rule, String>()
+    for (rule in rules) {
+      currentCoroutineContext().ensureActive()
+      val match = lookup(rule.libName, rule.libType, rule.libType != ACTION_IN_RULES, language) ?: continue
+      labels[rule] = match.label
+    }
+    labels
+  }
+
+  private suspend fun lookup(name: String, @LibType type: Int, regex: Boolean, language: String): Rule? {
+    init(LibCheckerApp.app)
+    return runCatching {
+      LCRules.getRule(name, type, regex, language)
+    }.getOrElse { e ->
+      if (e !is SQLiteException) throw e
+      if (!e.isRecoverableRulesDatabaseFailure()) throw e
+      recover(e)
       runCatching {
-        LCRules.getRule(name, type, regex, ruleSettings.preferredRuleLanguage)
-      }.getOrElse { e ->
-        if (e !is SQLiteException) throw e
-        if (!e.isRecoverableRulesDatabaseFailure()) throw e
-        recover(e)
-        runCatching {
-          LCRules.getRule(name, type, regex, ruleSettings.preferredRuleLanguage)
-        }.getOrElse { retryFailure ->
-          if (retryFailure !is SQLiteException) throw retryFailure
-          if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure
-          Timber.e(retryFailure)
-          null
-        }
+        LCRules.getRule(name, type, regex, language)
+      }.getOrElse { retryFailure ->
+        if (retryFailure !is SQLiteException) throw retryFailure
+        if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure
+        Timber.e(retryFailure)
+        null
       }
     }
   }

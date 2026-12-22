@@ -1,17 +1,21 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
 import com.absinthe.libchecker.annotation.LibType
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.isComponentType
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.app.detail.model.groupBySdk
 import com.absinthe.libchecker.domain.app.detail.model.sortedForDetail
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
+import com.absinthe.rulesbundle.Rule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 const val MODE_SORT_BY_SIZE = 0
 const val MODE_SORT_BY_LIB = 1
+const val MODE_SORT_BY_SDK = 2
 
 class DetailFilterController(
   private val appDetailSettingsRepository: AppDetailSettingsRepository
@@ -63,6 +67,10 @@ class DetailFilterController(
 
   fun toggleSortMode() {
     val mode = if (filters.value.sortMode == MODE_SORT_BY_LIB) MODE_SORT_BY_SIZE else MODE_SORT_BY_LIB
+    setSortMode(mode)
+  }
+
+  fun setSortMode(mode: Int) {
     appDetailSettingsRepository.setSortMode(mode)
     filters.update { it.copy(sortMode = mode) }
   }
@@ -70,7 +78,8 @@ class DetailFilterController(
   fun filterAndSort(
     items: List<LibStringItemChip>,
     @LibType type: Int,
-    state: DetailFilterState
+    state: DetailFilterState,
+    otherLabels: Map<Rule, String> = emptyMap()
   ): List<LibStringItemChip> {
     val filter = state.forTab(type)
     val matches = items.asSequence().filter { row ->
@@ -79,6 +88,7 @@ class DetailFilterController(
         (!filter.onlyNotGranted || item.size == 0L) &&
         (filter.query.isEmpty() || item.name.contains(filter.query, true) || item.source?.contains(filter.query, true) == true)
     }.toList()
+    if (filter.sortMode == MODE_SORT_BY_SDK && (type == NATIVE || isComponentType(type))) return matches.groupBySdk(otherLabels)
     return matches.sortedForDetail(type, filter.recognizedFirst)
   }
 

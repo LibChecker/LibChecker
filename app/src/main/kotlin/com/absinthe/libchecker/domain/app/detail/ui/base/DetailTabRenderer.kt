@@ -1,6 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.ui.base
 
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -12,10 +15,12 @@ import com.absinthe.libchecker.domain.app.detail.navigation.DetailLocationReques
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailTabUiState
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
+import com.absinthe.libchecker.domain.app.detail.ui.view.GroupedLibraryView
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.view.app.EmptyListView
+import kotlin.math.roundToInt
 
 internal class DetailTabRenderer(
   private val list: RecyclerView,
@@ -32,7 +37,7 @@ internal class DetailTabRenderer(
   private var submission = 0L
   private var displayed: DetailTabUiState? = null
   private var committed = false
-  private var hasDivider = false
+  private var activeDivider: RecyclerView.ItemDecoration? = null
   private val divider by lazy {
     DividerItemDecoration(list.context, DividerItemDecoration.VERTICAL).apply {
       drawable?.mutate()?.let {
@@ -41,6 +46,32 @@ internal class DetailTabRenderer(
       }
     }
   }
+
+  // Grouped rows draw their own inset lines and outline. Keep the theme divider between plain rows.
+  private val mixedDivider = object : RecyclerView.ItemDecoration() {
+    private fun needsDivider(view: View, parent: RecyclerView): Boolean {
+      if (view is GroupedLibraryView) return false
+      val position = parent.getChildAdapterPosition(view) - headerOffset
+      val rows = adapter.data
+      return position in 0 until rows.lastIndex && rows[position + 1].group == null
+    }
+
+    override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+      if (needsDivider(view, parent)) divider.getItemOffsets(outRect, view, parent, state) else outRect.setEmpty()
+    }
+
+    override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+      val line = divider.drawable ?: return
+      for (index in 0 until parent.childCount) {
+        val child = parent.getChildAt(index)
+        if (!needsDivider(child, parent)) continue
+        val top = child.bottom + child.translationY.roundToInt()
+        line.setBounds(child.left, top, child.right, top + line.intrinsicHeight)
+        line.draw(canvas)
+      }
+    }
+  }
+
   private val emptyView = EmptyListView(list.context).apply {
     layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL)
     addPaddingTop(96.dp)
@@ -82,7 +113,7 @@ internal class DetailTabRenderer(
     submission++
     displayed = null
     committed = false
-    if (hasDivider) list.removeItemDecoration(divider)
+    activeDivider?.let(list::removeItemDecoration)
     list.removeOnScrollListener(scrollListener)
     list.adapter = null
   }
@@ -107,12 +138,17 @@ internal class DetailTabRenderer(
     // The adapter defers submissions during layout. Only the latest commit may touch this view.
     adapter.setDiffNewData(page.rows) {
       if (!isCurrent(generation)) return@setDiffNewData
-      val showDivider = page.rows.isNotEmpty()
-      if (showDivider != hasDivider) {
-        if (showDivider) list.addItemDecoration(divider) else list.removeItemDecoration(divider)
-        hasDivider = showDivider
+      val decoration = when {
+        page.rows.isEmpty() -> null
+        page.hasGroups -> mixedDivider
+        else -> divider
       }
-      if (!showDivider) emptyView.text.setText(page.emptyMessage)
+      if (decoration !== activeDivider) {
+        activeDivider?.let(list::removeItemDecoration)
+        decoration?.let(list::addItemDecoration)
+        activeDivider = decoration
+      }
+      if (page.rows.isEmpty()) emptyView.text.setText(page.emptyMessage)
       state = state.copy(highlightText = page.filter.query, processMode = page.filter.processMode, processColors = page.colors)
       adapter.bind(state, refreshItems = !adapter.componentPage)
       updateHighlight()

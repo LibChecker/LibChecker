@@ -7,7 +7,9 @@ data class LibStringItemChip(
   val item: LibStringItem,
   val rule: Rule?,
   val labels: List<String> = emptyList(),
-  val nativeDisplayData: NativeLibraryItemDisplayData? = null
+  val nativeDisplayData: NativeLibraryItemDisplayData? = null,
+  val suggestion: SdkSuggestion? = null,
+  val group: SdkGroup? = null
 )
 
 data class NativeLibraryItemDisplayData(

@@ -28,6 +28,7 @@ import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
+private const val EXTRA_SDK_LABEL = "EXTRA_SDK_LABEL"
 const val EXTRA_LIB_NAME = "EXTRA_LIB_NAME"
 const val EXTRA_LIB_TYPE = "EXTRA_LIB_TYPE"
 const val EXTRA_REGEX_NAME = "EXTRA_REGEX_NAME"
@@ -48,7 +49,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
   private val insightViewModel: LibraryInsightViewModel by viewModel()
   private var contentJob: Job? = null
   private val dialogTitle by lazy {
-    if (type == ACTION) "< $libName >" else libName
+    arguments?.getString(EXTRA_SDK_LABEL) ?: if (type == ACTION) "< $libName >" else libName
   }
 
   override fun initRootView(): LibDetailBottomSheetView {
@@ -153,10 +154,12 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
       @LibType type: Int,
       regexName: String? = null,
       isValidLib: Boolean = true,
-      enableLibraryInsight: Boolean = false
+      enableLibraryInsight: Boolean = false,
+      sdkLabel: String? = null
     ): LibDetailDialogFragment {
       return LibDetailDialogFragment().putArguments(
         EXTRA_LIB_NAME to libName,
+        EXTRA_SDK_LABEL to sdkLabel,
         EXTRA_LIB_TYPE to type,
         EXTRA_REGEX_NAME to regexName,
         EXTRA_IS_VALID_LIB to isValidLib,

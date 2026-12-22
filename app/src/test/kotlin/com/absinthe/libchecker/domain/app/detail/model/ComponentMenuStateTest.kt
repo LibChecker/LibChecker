@@ -2,14 +2,25 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.rulesbundle.Rule
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ComponentMenuStateTest {
+  private val catalog = object : RuleCatalog by EmptyRuleCatalog {
+    override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule {
+      val label = if (name.startsWith("androidx.work.")) "Work from catalog" else "Messaging from catalog"
+      return Rule(name, type, label, 1, null, null, false)
+    }
+  }
+
   @Test
-  fun preservesExistingOptionsAndAllPreviewStates() {
-    val state = buildComponentMenuState(AdvancedOptions.MARK_EXPORTED, false)
+  fun preservesExistingOptionsAndAllPreviewStates() = runBlocking {
+    val state = buildComponentMenuState(AdvancedOptions.MARK_EXPORTED, false, loadComponentDemo(catalog))
     assertEquals(
       listOf(AdvancedOptions.MARK_EXPORTED, AdvancedOptions.MARK_DISABLED, AdvancedOptions.SHOW_MARKED_LIB),
       state.componentOptions.map { it.option }
@@ -21,17 +32,21 @@ class ComponentMenuStateTest {
         "com.google.firebase.messaging.FirebaseMessagingService" to DISABLED,
         ".domain.app.detail.ui.AppDetailActivity" to null
       ),
-      state.componentDemoItems.map { it.item.name to it.item.source }
+      state.demo.items.map { it.item.name to it.item.source }
     )
     assertFalse(state.colorfulRuleIcon)
   }
 
   @Test
-  fun previewShowsRecognizedAndUnrecognizedRowsInBothOrdersAndTwoProcesses() {
-    val items = buildComponentMenuState(0, false).componentDemoItems
+  fun previewShowsRecognizedAndUnrecognizedRowsInBothOrdersAndTwoProcesses() = runBlocking {
+    val demo = loadComponentDemo(catalog)
+    val items = demo.items
+    assertEquals(listOf(0, 1, null, null), demo.grouped.map { it.group?.index })
+    assertEquals(demo.grouped.first().item.name, demo.grouped.first().group?.rule?.libName)
+    assertEquals(listOf(null, null, null, null), loadComponentDemo(EmptyRuleCatalog).grouped.map { it.rule })
     val recognized = items.sortedForDetail(SERVICE, recognizedFirst = true)
     val descending = items.sortedForDetail(SERVICE, recognizedFirst = false)
-    assertEquals(listOf("Jetpack", "FCM", null), recognized.map { it.rule?.label })
+    assertEquals(listOf("Work from catalog", "Messaging from catalog", null), recognized.map { it.rule?.label })
     assertEquals(listOf(EXPORTED, DISABLED, null), recognized.map { it.item.source })
     assertEquals(listOf(DISABLED, EXPORTED, null), descending.map { it.item.source })
     assertEquals(listOf(":sync", ":push", null), recognized.map { it.item.process })

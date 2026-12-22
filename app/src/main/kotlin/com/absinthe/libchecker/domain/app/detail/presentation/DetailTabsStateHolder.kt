@@ -16,6 +16,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.STATIC_LIBRARY_POSITION
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState.Key
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
+import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupingSource
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_SET_ITEMS
 import com.absinthe.libchecker.domain.rules.RuleRevision
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
@@ -63,6 +64,7 @@ class DetailTabUiState internal constructor(
 ) {
   enum class Status { LOADING, READY, FAILED }
   val ready get() = status == Status.READY
+  val hasGroups = rows.firstOrNull()?.group != null
 }
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -225,6 +227,11 @@ class DetailTabsStateHolder internal constructor(
     }
     val id = key to type
     val source = items ?: content.signatures
+    val grouping = when (key) {
+      Key.COMPONENTS -> loader.componentGroups
+      Key.NATIVE_LIBS -> loader.nativeGroups
+      else -> null
+    }
     fun failed() = key in loader.failures.value || (type == NATIVE && Key.NATIVE_CHIPS in loader.failures.value)
     fun currentFilter() = filters.state.value.forTab(type)
     return state.map { it.session }.distinctUntilChanged().transformLatest<Int, DetailTabUiState?> { current ->
@@ -234,7 +241,8 @@ class DetailTabsStateHolder internal constructor(
         return@transformLatest
       }
       ensureLoaded(key)
-      combine(source, filters.state.map { it.forTab(type) }.distinctUntilChanged(), loader.failures) { _, _, _ -> Unit }
+      val changes = if (grouping == null) source else combine(source, grouping) { _, _ -> Unit }
+      combine(changes, filters.state.map { it.forTab(type) }.distinctUntilChanged(), loader.failures) { _, _, _ -> Unit }
         .collectLatest {
           if (owner != session) return@collectLatest
           val cached = pages[id]
@@ -252,7 +260,8 @@ class DetailTabsStateHolder internal constructor(
             filters.select(type, null)
             return@collectLatest
           }
-          val rows = project(input.orEmpty(), type, filter)
+          val groups = grouping?.value.takeIf { filter.sortMode == MODE_SORT_BY_SDK }
+          val (rows, cacheable) = project(input.orEmpty(), type, filter, groups)
           val status = when {
             error -> DetailTabUiState.Status.FAILED
             input == null -> DetailTabUiState.Status.LOADING
@@ -268,10 +277,11 @@ class DetailTabsStateHolder internal constructor(
             else -> R.string.empty_list
           }
           val page = DetailTabUiState(rows, filter, colors, status, message) {
-            owner == session && raw === source.value && filter == currentFilter() && error == failed()
+            owner == session && raw === source.value && filter == currentFilter() && error == failed() &&
+              (filter.sortMode != MODE_SORT_BY_SDK || grouping?.value === groups)
           }
           if (page.isCurrent()) {
-            pages[id] = page
+            if (cacheable) pages[id] = page else pages.remove(id)
             filters.updateCount(type, rows.size)
             emit(page)
           }
@@ -301,14 +311,27 @@ class DetailTabsStateHolder internal constructor(
     current.selectedAbi?.takeIf { it in current.abis }?.let { loader.loadSoAnalysisData(scope, pkg, it) }
   }
 
-  private suspend fun project(input: List<LibStringItemChip>, type: Int, filter: DetailFilterState): List<LibStringItemChip> {
-    if (input.isEmpty()) return emptyList()
+  private suspend fun project(
+    input: List<LibStringItemChip>,
+    type: Int,
+    filter: DetailFilterState,
+    groups: SdkGroupingSource?
+  ): Pair<List<LibStringItemChip>, Boolean> {
+    if (input.isEmpty()) return emptyList<LibStringItemChip>() to true
     return withContext(Dispatchers.Default) {
-      if (type == NATIVE) {
-        traceSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(input, type, filter) }
-      } else {
-        filters.filterAndSort(input, type, filter)
+      val resolved = groups?.resolve(type, input)
+      if (groups != null && resolved == null) {
+        // Render the rows without ambiguous merging. The next visit must retry the lookup.
+        return@withContext filters.filterAndSort(input, type, filter.copy(sortMode = MODE_SORT_BY_SIZE)) to false
       }
+      val items = resolved?.rows?.get(type) ?: input
+      val labels = resolved?.otherLabels.orEmpty()
+      val rows = if (type == NATIVE) {
+        traceSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(items, type, filter, labels) }
+      } else {
+        filters.filterAndSort(items, type, filter, labels)
+      }
+      rows to true
     }
   }
 }

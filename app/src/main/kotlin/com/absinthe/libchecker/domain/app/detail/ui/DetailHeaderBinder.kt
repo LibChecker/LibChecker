@@ -39,6 +39,10 @@ class DetailHeaderBinder(
   private val onAppInfoClick: (String) -> Unit,
   private val onPackageSizeClick: () -> Unit
 ) {
+  init {
+    collapsedToolbarView.background = collapsedToolbarView.context.detailTitleRipple()
+  }
+
   private var boundState: DetailHeaderRenderState? = null
   private var boundApplicationInfo: ApplicationInfo? = null
   internal var appBundleOwner: AppBundleOwner? = null

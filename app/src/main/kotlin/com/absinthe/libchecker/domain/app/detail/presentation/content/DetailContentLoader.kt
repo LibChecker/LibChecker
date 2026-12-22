@@ -1,11 +1,18 @@
 package com.absinthe.libchecker.domain.app.detail.presentation.content
 
+import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
+import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.annotation.PROVIDER
+import com.absinthe.libchecker.annotation.RECEIVER
+import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponents
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
+import com.absinthe.libchecker.domain.app.detail.model.ComponentSdkDetector
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
+import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsState
@@ -17,6 +24,7 @@ import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.UiUtils
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
@@ -26,6 +34,13 @@ class DetailContentLoader(
   private val appDetailSettingsRepository: AppDetailSettingsRepository
 ) {
   val contentState = DetailContentState()
+  internal val componentGroups = MutableStateFlow<SdkGroupingSource?>(null)
+  internal val nativeGroups = MutableStateFlow<SdkGroupingSource?>(null)
+
+  private fun publishNative(items: List<LibStringItemChip>?) {
+    nativeGroups.value = items?.let { SdkGroupingSource(contentResolver.ruleCatalog, mapOf(NATIVE to it)) }
+    contentState.nativeLibItems.value = items
+  }
   private val loadJobsState = DetailLoadJobsState { _, error -> Timber.e(error) }
   val failures = loadJobsState.failures
 
@@ -84,7 +99,7 @@ class DetailContentLoader(
     val key = DetailLoadJobsState.Key.NATIVE_CHIPS
     loadJobsState.cancel(key)
     val cached = contentState.cachedNativeLibItems(tab, sortBySizeMode)
-    contentState.nativeLibItems.value = cached
+    publishNative(cached)
     val libraries = contentState.nativeLibraries.value ?: return
     val originals = libraries.itemsByAbi[tab] ?: return
     var resolved = cached
@@ -111,7 +126,7 @@ class DetailContentLoader(
       if (complete) {
         contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
       }
-      contentState.nativeLibItems.emit(items)
+      publishNative(items)
     }
   }
 
@@ -224,8 +239,18 @@ class DetailContentLoader(
       hasData = contentState.hasComponentsData(),
       read = { previous: AppDetailComponents? -> contentResolver.readComponents(source, preview, unresolvedComponentFlags, previous) },
       complete = { it.complete },
-      match = { contentResolver.matchComponents(it, packageName) }
-    ) { components ->
+      match = { contentResolver.matchComponents(it, packageName) to it }
+    ) { (components, evidence) ->
+      val rows = mapOf(
+        SERVICE to components.services,
+        ACTIVITY to components.activities,
+        RECEIVER to components.receivers,
+        PROVIDER to components.providers
+      )
+      val applicationClass = source.info.applicationInfo?.className
+      componentGroups.value = SdkGroupingSource(contentResolver.ruleCatalog, rows) { labels ->
+        if (evidence.complete) ComponentSdkDetector.detect(rows, packageName, evidence.actionsByComponent, applicationClass, labels) else rows
+      }
       if (preview == null) {
         contentState.emitComponents(components) { UiUtils.getRandomColor() }
       } else {

@@ -60,7 +60,7 @@ class DetailContentResolver(
   private val context: Context,
   private val sizes: FileSizeFormatter,
   private val installedAppRepository: InstalledAppRepository,
-  private val ruleCatalog: RuleCatalog
+  internal val ruleCatalog: RuleCatalog
 ) {
   private val nativeReader = DetailNativeLibraryReader(installedAppRepository)
   private val componentReader = DetailComponentReader(installedAppRepository)

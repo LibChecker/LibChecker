@@ -15,6 +15,6 @@ class LibStringDiffUtil : DiffUtil.ItemCallback<LibStringItemChip>() {
   ): Boolean {
     return oldItem.item == newItem.item &&
       oldItem.rule == newItem.rule &&
-      oldItem.labels == newItem.labels
+      oldItem.labels == newItem.labels && oldItem.group == newItem.group && oldItem.suggestion == newItem.suggestion
   }
 }

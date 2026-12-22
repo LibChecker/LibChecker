@@ -53,6 +53,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
     addView(this)
   }
 
+  private val contentGap get() = if (hasOnClickListeners()) 6.dp else 10.dp
   private val visibilityInterpolator = FastOutSlowInInterpolator()
   private var revealAnimator: ValueAnimator? = null
   private var revealProgress = 0f
@@ -88,6 +89,9 @@ class CollapsedToolbarView @JvmOverloads constructor(
 
   fun setTitleClickListener(listener: OnClickListener) {
     setOnClickListener(listener)
+    // The interactive pill needs less horizontal space than the passive blur animation.
+    setPaddingRelative(8.dp, BLUR_OUTSET, 12.dp, BLUR_OUTSET)
+    updateStartTranslation()
     isClickable = revealProgress > 0f
   }
 
@@ -120,14 +124,14 @@ class CollapsedToolbarView @JvmOverloads constructor(
     }
 
     iconView.measure(ICON_SIZE.toExactlyMeasureSpec(), ICON_SIZE.toExactlyMeasureSpec())
-    val titleMaxWidth = (availableWidth - paddingStart - paddingEnd - ICON_SIZE - CONTENT_GAP)
+    val titleMaxWidth = (availableWidth - paddingStart - paddingEnd - ICON_SIZE - contentGap)
       .coerceAtLeast(0)
     titleView.measure(
       titleMaxWidth.toAtMostMeasureSpec(),
       (availableHeight - paddingTop - paddingBottom).coerceAtLeast(0).toAtMostMeasureSpec()
     )
 
-    val contentWidth = iconView.measuredWidth + CONTENT_GAP + titleView.measuredWidth
+    val contentWidth = iconView.measuredWidth + contentGap + titleView.measuredWidth
     val contentHeight = maxOf(iconView.measuredHeight, titleView.measuredHeight)
     setMeasuredDimension(
       resolveSize(paddingStart + contentWidth + paddingEnd, widthMeasureSpec),
@@ -141,9 +145,9 @@ class CollapsedToolbarView @JvmOverloads constructor(
     val titleTop = centerY - titleView.measuredHeight / 2
 
     if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
-      var nextRight = width - paddingEnd
+      var nextRight = width - paddingStart
       iconView.layout(nextRight - iconView.measuredWidth, iconTop, nextRight, iconTop + iconView.measuredHeight)
-      nextRight -= iconView.measuredWidth + CONTENT_GAP
+      nextRight -= iconView.measuredWidth + contentGap
       titleView.layout(
         nextRight - titleView.measuredWidth,
         titleTop,
@@ -153,7 +157,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
     } else {
       var nextLeft = paddingStart
       iconView.layout(nextLeft, iconTop, nextLeft + iconView.measuredWidth, iconTop + iconView.measuredHeight)
-      nextLeft += iconView.measuredWidth + CONTENT_GAP
+      nextLeft += iconView.measuredWidth + contentGap
       titleView.layout(
         nextLeft,
         titleTop,
@@ -226,7 +230,10 @@ class CollapsedToolbarView @JvmOverloads constructor(
   }
 
   private fun updateStartTranslation() {
-    translationX = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+    // Interactive titles must stay inside the space Toolbar reserves after its navigation button.
+    translationX = if (hasOnClickListeners()) {
+      0f
+    } else if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
       START_ALIGNMENT_OFFSET
     } else {
       -START_ALIGNMENT_OFFSET
@@ -235,7 +242,6 @@ class CollapsedToolbarView @JvmOverloads constructor(
 
   private companion object {
     val ICON_SIZE = 28.dp
-    val CONTENT_GAP = 10.dp
     val ENTRY_TRANSLATION = 6.dp.toFloat()
     val MAX_BLUR_RADIUS = 18.dp.toFloat()
     val BLUR_OUTSET = 18.dp

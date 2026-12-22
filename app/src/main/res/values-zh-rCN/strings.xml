@@ -44,7 +44,9 @@
   <string name="uncharted_territory">未知领域</string>
   <string name="get_app_list_denied_tip">请授予 LibChecker\n“读取应用列表”\n权限</string>
   <string name="detail_sort_recognized">已识别的库优先</string>
-  <string name="detail_sort_descending">大小 / 名称降序</string>
+  <string name="detail_sort_grouped">同类合并</string>
+  <string name="detail_sdk_possible">可能的组合</string>
+  <string name="detail_sort_descending">体积 / 名称降序</string>
   <string name="detail_show_process_bar">显示进程</string>
   <string name="detail_component_display">组件显示</string>
   <string name="advanced_menu">高级菜单</string>
