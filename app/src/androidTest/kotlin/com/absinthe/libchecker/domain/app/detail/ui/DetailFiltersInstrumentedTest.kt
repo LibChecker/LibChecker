@@ -369,7 +369,7 @@ class DetailFiltersInstrumentedTest {
       await("component load completes") { select(SERVICE) && model.contentState.componentsMap[SERVICE].value != null }
       onActivity {
         changedMode = !it.model.filters.state.value.processMode
-        if (changedMode) it.model.filters.toggleProcessMode()
+        if (changedMode) it.model.filters.setProcessMode(true)
       }
       publish(emptySet())
       await("empty page without processes") { bar == null && model.filters.itemCounts.value[SERVICE] == 0 }
@@ -381,7 +381,7 @@ class DetailFiltersInstrumentedTest {
       await("obsolete controls disappear") { bar == null }
     } finally {
       onActivity {
-        if (changedMode) it.model.filters.toggleProcessMode()
+        if (changedMode) it.model.filters.setProcessMode(false)
         it.finish()
       }
     }
@@ -453,7 +453,7 @@ class DetailFiltersInstrumentedTest {
       onActivity { host ->
         val filters = host.model.filters
         if (!filters.state.value.processMode) {
-          filters.toggleProcessMode()
+          filters.setProcessMode(true)
           changedMode = true
         }
         val rows = checkNotNull(host.model.contentState.componentsMap[SERVICE].value)
@@ -521,7 +521,7 @@ class DetailFiltersInstrumentedTest {
       onActivity { assertEquals(context.packageName, it.model.packageName()) }
     } finally {
       onActivity {
-        if (changedMode && it.model.filters.state.value.processMode) it.model.filters.toggleProcessMode()
+        if (changedMode && it.model.filters.state.value.processMode) it.model.filters.setProcessMode(false)
         it.finish()
       }
     }

@@ -153,7 +153,7 @@ class DetailSavedStateInstrumentedTest {
         val tabs = TabLayout(host)
         val pager = ViewPager2(host)
         var navigation = DetailTabNavigation().locate(STATIC, "library")
-        val controller = DetailTabController(host, pager, tabs, { _, type -> navigation = navigation.select(type) }, {})
+        val controller = DetailTabController(host, pager, tabs) { _, type -> navigation = navigation.select(type) }
         val spec = DetailTabSpec(listOf(DetailTabItem(NATIVE, "Native")))
         controller.setup("example", 1, spec)
         tabs.getTabAt(0)!!.select()

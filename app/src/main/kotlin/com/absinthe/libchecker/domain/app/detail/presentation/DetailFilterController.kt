@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
 import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.isComponentType
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.app.detail.model.sortedForDetail
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,8 +55,8 @@ class DetailFilterController(
     }
   }
 
-  fun toggleProcessMode() {
-    val enabled = !filters.value.processMode
+  fun setProcessMode(enabled: Boolean) {
+    if (enabled == filters.value.processMode) return
     appDetailSettingsRepository.setProcessMode(enabled)
     filters.update { it.copy(processMode = enabled, process = null) }
   }
@@ -79,15 +79,7 @@ class DetailFilterController(
         (!filter.onlyNotGranted || item.size == 0L) &&
         (filter.query.isEmpty() || item.name.contains(filter.query, true) || item.source?.contains(filter.query, true) == true)
     }.toList()
-    return if (filter.sortMode == MODE_SORT_BY_LIB) {
-      if (type == NATIVE) {
-        matches.sortedByDescending { it.item.size }
-      } else {
-        matches.sortedByDescending { it.item.name }
-      }
-    } else {
-      matches.sortedWith(compareByDescending<LibStringItemChip> { it.rule != null }.thenBy { it.item.name })
-    }
+    return matches.sortedForDetail(type, filter.recognizedFirst)
   }
 
   fun buildProcessFilterData(
@@ -96,21 +88,12 @@ class DetailFilterController(
     hasDeniedPermissions: Boolean,
     permissionNotGrantedLabel: String,
     permissionNotGrantedColor: Int
-  ): DetailProcessFilterData {
+  ): Map<String, Int> {
     val hasNonGrantedPermissions = type == PERMISSION && hasDeniedPermissions
-    val processMap = when {
+    return when {
       isComponentType(type) -> componentProcessesMap
       hasNonGrantedPermissions -> mapOf(permissionNotGrantedLabel to permissionNotGrantedColor)
       else -> emptyMap()
     }
-    return DetailProcessFilterData(
-      processMap = processMap,
-      processToolIconVisible = processMap.isNotEmpty() && !hasNonGrantedPermissions
-    )
   }
 }
-
-data class DetailProcessFilterData(
-  val processMap: Map<String, Int>,
-  val processToolIconVisible: Boolean
-)

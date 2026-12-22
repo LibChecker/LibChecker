@@ -53,16 +53,22 @@ complex real-app flow when a device is available.
 Use meaningful regression checks for changed behavior; avoid tests that merely
 repeat the implementation.
 
-Before handing off code for commit or push, validate the combined change, even
-when the user will commit it. Reuse results only if the relevant inputs have
-not changed. Do not repeat the full checks for each intermediate edit.
+Local verification timing:
 
-- For Android source or test changes, run `spotlessCheck`,
-  `:app:checkArchitectureBoundaries` and the full FossDebug JVM suite.
-- For Android runtime, resource, instrumentation or managed test setup changes,
-  follow the [managed CI checks](.github/AGENTS.md#managed-android-tests) on
-  both API 29 and 37. Focused tests and physical devices supplement, not
-  replace, the complete suites.
+- During development, review and handoff for user acceptance, defer
+  instrumentation tests until commit. Run them earlier only to fix the tests
+  themselves, reproduce or verify a specific bug, or fulfill an explicit
+  request. Limit early runs to the affected or requested scope.
+- At handoff or before committing Android source or test changes, run
+  `spotlessCheck`, `:app:checkArchitectureBoundaries` and the full FossDebug
+  JVM suite on the combined change.
+- Immediately before executing `git commit` for Android runtime, resource,
+  instrumentation or managed test setup changes, run the complete
+  [managed CI checks](.github/AGENTS.md#managed-android-tests) on API 29 and
+  37 for the final change. Focused tests and physical devices cannot replace
+  these checks. If the user will commit manually, report them as pending.
+- Reuse successful checks through commit and push while their relevant inputs
+  remain unchanged. Avoid repeating full checks for intermediate edits.
 - Report results by suite and API. If a required check is blocked or not run,
   say which and why. Do not describe partial results as a CI pass.
 

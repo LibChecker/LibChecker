@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">Snapshot telah disimpan</string>
   <!--  App list  -->
   <string name="menu_search">Cari</string>
-  <string name="menu_sort">Urutan</string>
   <string name="menu_filter">Saring</string>
   <string name="search_hint">Cari…</string>
   <string name="string_64_bit">64bit</string>
@@ -126,7 +125,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 memperkenalkan dukungan untuk halaman memori 16 KB untuk mengoptimalkan performa platform. Android 16 menambahkan mode kompatibilitas, memungkinkan beberapa aplikasi yang dibangun untuk halaman memori 4 KB dapat berjalan di perangkat yang dikonfigurasi untuk halaman memori 16 KB.\n\nJika Android mendeteksi bahwa aplikasi Anda memiliki halaman memori yang sejajar 4 KB, secara otomatis akan menggunakan mode kompatibilitas dan menampilkan dialog notifikasi kepada pengguna. Mengatur properti <b>android:pageSizeCompat</b> di <b>AndroidManifest.xml</b> untuk mengaktifkan mode kompatibilitas mundur akan mencegah dialog tersebut ditampilkan saat aplikasi Anda diluncurkan. Untuk performa, keandalan, dan stabilitas terbaik, aplikasi Anda tetap harus disesuaikan ke 16 KB.]]></string>
   <string name="format_last_updated">Diperbarui pada: %s</string>
   <string name="menu_process">Proses</string>
-  <string name="menu_split">Pisah</string>
   <string name="alternative_launch_method">Metode Peluncuran Alternatif</string>
   <string name="compare_with_current">Bandingkan dengan paket saat ini</string>
   <string name="permission_not_granted">Tidak Diberikan</string>

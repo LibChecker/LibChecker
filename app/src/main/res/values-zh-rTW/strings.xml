@@ -17,7 +17,6 @@
   <string name="noti_shoot_title_saved">快照已儲存</string>
   <!--  App list  -->
   <string name="menu_search">搜尋</string>
-  <string name="menu_sort">排序</string>
   <string name="chart_statistics_add">新增統計資料</string>
   <string name="chart_statistics_edit">編輯統計資料</string>
   <string name="chart_statistics_added">已新增</string>
@@ -228,7 +227,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 引入了 16 KB 記憶體頁面的支援，以優化平台效能。Android 16 新增相容模式，允許部分為 4 KB 記憶體頁面設計的應用程式，在設定為 16 KB 記憶體頁面的裝置上運行。\n\n若 Android 偵測到您的應用程式有 4 KB 記憶體頁面對齊，會自動啟用相容模式並顯示通知對話框給使用者。在 <b>AndroidManifest.xml</b> 中設定 <b>android：pageSizeComppat</b>，啟用向下相容模式，會阻止應用程式啟動時對話框的顯示。為了達到最佳效能、可靠性和穩定性，您的應用程式仍應該保持 16 KB 對齊。]]></string>
   <string name="format_last_updated">最近更新：%s</string>
   <string name="menu_process">處理程序</string>
-  <string name="menu_split">分割</string>
   <string name="alternative_launch_method">替代啟動方法</string>
   <string name="compare_with_current">與目前套件比較</string>
   <string name="permission_not_granted">未授予</string>

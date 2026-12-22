@@ -13,6 +13,8 @@ data class DetailFilterState(
   val process: String? = null,
   val onlyNotGranted: Boolean = false
 ) : Parcelable {
+  val recognizedFirst: Boolean get() = sortMode != MODE_SORT_BY_LIB
+
   fun forTab(type: Int): DetailFilterState {
     val showProcesses = processMode && isComponentType(type)
     return copy(

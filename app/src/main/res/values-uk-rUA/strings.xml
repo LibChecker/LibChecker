@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">Знімок збережено</string>
   <!--  App list  -->
   <string name="menu_search">Пошук</string>
-  <string name="menu_sort">Сортування</string>
   <string name="menu_filter">Фільтр</string>
   <string name="search_hint">Пошук…</string>
   <string name="string_64_bit">64-біт</string>
@@ -128,7 +127,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 додав підтримку сторінок пам\'яті по 16 КБ для підвищення продуктивності платформи. Android 16 додає режим сумісності, що дозволяє деяким додаткам, створеним для сторінок по 4 КБ, працювати на пристрої із сторінками по 16 КБ.\n\nЯкщо Android виявляє, що ваш додаток має сторінки пам\'яті, вирівняні по 4 КБ, автоматично увімкнеться режим сумісності та буде показано діалогове повідомлення користувачу. Встановлення властивості <b>android:pageSizeCompat</b> у <b>AndroidManifest.xml</b> для увімкнення зворотної сумісності дозволить уникнути показу повідомлення під час запуску додатка. Для найкращої продуктивності, надійності та стабільності рекомендується використовувати вирівнювання по 16 КБ.]]></string>
   <string name="format_last_updated">Оновлено о: %s</string>
   <string name="menu_process">Процес</string>
-  <string name="menu_split">Розділити</string>
   <string name="alternative_launch_method">Альтернативний метод запуску</string>
   <string name="compare_with_current">Порівняти з поточним пакетом</string>
   <string name="permission_not_granted">Не надано</string>

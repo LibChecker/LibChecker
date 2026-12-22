@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">תמונת מצב נשמרה</string>
   <!--  App list  -->
   <string name="menu_search">חיפוש</string>
-  <string name="menu_sort">מיין</string>
   <string name="menu_filter">מסנן</string>
   <string name="search_hint">חיפוש…</string>
   <string name="string_64_bit">64bit</string>
@@ -128,7 +127,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[אנדרואיד 15 הוסיף תמיכה בדפי זיכרון בגודל 16 KB כדי לשפר את ביצועי הפלטפורמה. אנדרואיד 16 מוסיף מצב תאימות, המאפשר לאפליקציות מסוימות שנבנו לדפים בגודל 4 KB לפעול במכשיר שמוגדר ל-16 KB.\n\nאם אנדרואיד מזהה שהאפליקציה שלך כוללת דפי זיכרון מיושרים ל-4 KB, הוא משתמש אוטומטית במצב תאימות ומציג תיבת הודעה למשתמש. הגדרת המאפיין <b>android:pageSizeCompat</b> בתוך <b>AndroidManifest.xml</b> להפעלת מצב התאימות תאפשר הימנעות מהצגת ההודעה בעת פתיחת האפליקציה שלך. לביצועים ואמינות מירביים, מומלץ ליישר את האפליקציה ל-16 KB.]]></string>
   <string name="format_last_updated">עודכן בתאריך: %s</string>
   <string name="menu_process">עיבוד</string>
-  <string name="menu_split">פצל</string>
   <string name="alternative_launch_method">שיטת הפעלה חלופית</string>
   <string name="compare_with_current">השווה מול החבילה הנוכחית</string>
   <string name="permission_not_granted">לא ניתן הרשאה</string>

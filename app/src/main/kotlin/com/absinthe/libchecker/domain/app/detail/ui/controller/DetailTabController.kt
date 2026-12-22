@@ -3,12 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.ui.controller
 import android.graphics.Outline
 import android.view.View
 import android.view.ViewOutlineProvider
-import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.domain.app.detail.ui.DetailTabSpec
@@ -21,13 +19,11 @@ class DetailTabController(
   private val activity: FragmentActivity,
   private val viewPager: ViewPager2,
   private val tabLayout: TabLayout,
-  private val onTabSelected: (Int, Int) -> Unit,
-  private val onProcessTooltipTextChanged: (Int) -> Unit
+  private val onTabSelected: (Int, Int) -> Unit
 ) {
 
   private var state = DetailTabSpec()
   private var tabLayoutMediator: TabLayoutMediator? = null
-  private var pageChangeCallback: ViewPager2.OnPageChangeCallback? = null
 
   private var updatingTabs = false
   private val tabOutline = object : ViewOutlineProvider() {
@@ -67,12 +63,6 @@ class DetailTabController(
         return state.items.any { it.type.toLong() == itemId }
       }
     }
-    pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
-      override fun onPageSelected(position: Int) {
-        super.onPageSelected(position)
-        onProcessTooltipTextChanged(getProcessTooltipTextRes(position))
-      }
-    }.also { viewPager.registerOnPageChangeCallback(it) }
 
     tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
       override fun onTabSelected(tab: TabLayout.Tab) {
@@ -114,20 +104,9 @@ class DetailTabController(
   fun reset() {
     tabLayoutMediator?.detach()
     tabLayoutMediator = null
-    pageChangeCallback?.let { viewPager.unregisterOnPageChangeCallback(it) }
-    pageChangeCallback = null
     viewPager.adapter = null
     tabLayout.clearOnTabSelectedListeners()
     tabLayout.removeAllTabs()
     state = DetailTabSpec()
-  }
-
-  @StringRes
-  private fun getProcessTooltipTextRes(position: Int): Int {
-    return if (state.itemAt(position)?.type == NATIVE) {
-      R.string.menu_split
-    } else {
-      R.string.menu_process
-    }
   }
 }

@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">Ein Schnappschuss wurde gespeichert</string>
   <!--  App list  -->
   <string name="menu_search">Suchen</string>
-  <string name="menu_sort">Sortierung</string>
   <string name="chart_statistics_added">Hinzugefügt</string>
   <string name="chart_statistics_available">Verfügbar</string>
   <string name="chart_statistics_remove_description">Entferne %1$s</string>
@@ -131,7 +130,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 bietet Unterstützung für 16-KB-Speicherseiten, um die Plattformleistung zu optimieren. Android 16 fügt einen Kompatibilitätsmodus hinzu, in dem einige für 4-KB-Speicherseiten gebaute Apps auf einem Gerät mit 16-KB-Seitengröße laufen können.\n\nErkennt Android, dass Ihre App 4-KB-ausgerichtete Speicherseiten verwendet, wird automatisch der Kompatibilitätsmodus verwendet und ein Hinweis an den Nutzer angezeigt. Wenn Sie die Eigenschaft <b>android:pageSizeCompat</b> in der <b>AndroidManifest.xml</b> setzen, aktivieren Sie den Rückwärtskompatibilitätsmodus, sodass beim Start der App kein Dialog angezeigt wird. Für bestmögliche Leistung, Zuverlässigkeit und Stabilität sollte Ihre App jedoch weiterhin auf 16 KB ausgerichtet sein.]]></string>
   <string name="format_last_updated">Aktualisiert am: %s</string>
   <string name="menu_process">Verarbeiten</string>
-  <string name="menu_split">Teilen</string>
   <string name="alternative_launch_method">Alternative Startmethode</string>
   <string name="compare_with_current">Mit aktuellem Paket vergleichen</string>
   <string name="permission_not_granted">Nicht gewährt</string>

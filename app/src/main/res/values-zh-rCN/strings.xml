@@ -20,7 +20,6 @@
   <string name="noti_shoot_title_saved">快照已保存</string>
   <!--  App list  -->
   <string name="menu_search">搜索</string>
-  <string name="menu_sort">排序</string>
   <string name="chart_statistics_add">添加统计项</string>
   <string name="chart_statistics_edit">编辑统计项</string>
   <string name="chart_statistics_added">已添加</string>
@@ -44,6 +43,10 @@
   <string name="empty_list">空列表</string>
   <string name="uncharted_territory">未知领域</string>
   <string name="get_app_list_denied_tip">请授予 LibChecker\n“读取应用列表”\n权限</string>
+  <string name="detail_sort_recognized">已识别的库优先</string>
+  <string name="detail_sort_descending">大小 / 名称降序</string>
+  <string name="detail_show_process_bar">显示进程</string>
+  <string name="detail_component_display">组件显示</string>
   <string name="advanced_menu">高级菜单</string>
   <string name="snapshot_version_archived">已归档</string>
   <string name="toast_archived_app_detail_unavailable">应用已归档，恢复后才能查看详情</string>
@@ -237,7 +240,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 引入了对 16 KB 内存页面的支持，以优化平台性能。Android 16 添加了兼容模式，让一些针对 4 KB 内存页面构建的应用可以在配置为 16 KB 内存页面的设备上运行。\n\n如果 Android 检测到您的应用具有 4 KB 对齐的内存页，则会自动使用兼容模式并向用户显示通知对话框。在 <b>AndroidManifest.xml</b> 中设置 <b>android:pageSizeCompat</b> 属性以启用向后兼容模式，将会阻止应用启动时显示对话框。为了获得最佳性能、可靠性和稳定性，您的应用仍应采用 16 KB 对齐。]]></string>
   <string name="format_last_updated">更新于: %s</string>
   <string name="menu_process">进程</string>
-  <string name="menu_split">模块</string>
   <string name="alternative_launch_method">备选的启动方式</string>
   <string name="compare_with_current">与当前包比较</string>
   <string name="permission_not_granted">未授予</string>

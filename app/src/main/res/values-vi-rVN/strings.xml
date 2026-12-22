@@ -12,7 +12,6 @@
   <string name="noti_shoot_title_saved">Ảnh chụp màn hình đã được lưu</string>
   <!--  App list  -->
   <string name="menu_search">Tìm kiếm</string>
-  <string name="menu_sort">Sắp xếp</string>
   <string name="menu_filter">Lọc</string>
   <string name="search_hint">Tìm kiếm…</string>
   <string name="string_64_bit">64bit</string>
@@ -125,7 +124,6 @@
   <string name="lib_detail_dialog_content_16kb_page_size_compat"><![CDATA[Android 15 giới thiệu hỗ trợ các trang bộ nhớ 16 KB để tối ưu hóa hiệu suất nền tảng. Android 16 bổ sung chế độ tương thích, cho phép một số ứng dụng xây dựng cho trang bộ nhớ 4 KB chạy trên thiết bị cấu hình cho 16 KB.\n\nNếu Android phát hiện ứng dụng của bạn có các trang bộ nhớ căn chỉnh 4 KB, hệ thống sẽ tự động sử dụng chế độ tương thích và hiển thị một hộp thoại thông báo cho người dùng. Cài đặt thuộc tính <b>android:pageSizeCompat</b> trong <b>AndroidManifest.xml</b> để bật chế độ tương thích ngược sẽ ngăn hộp thoại này hiển thị khi ứng dụng của bạn khởi chạy. Để đạt hiệu suất, độ tin cậy và ổn định tốt nhất, ứng dụng của bạn vẫn nên căn chỉnh 16 KB.]]></string>
   <string name="format_last_updated">Đã cập nhật: %s</string>
   <string name="menu_process">Quá trình</string>
-  <string name="menu_split">Tách</string>
   <string name="alternative_launch_method">Phương pháp chia sẻ thay thế</string>
   <string name="compare_with_current">So sánh với gói hiện tại</string>
   <string name="permission_not_granted">Chưa cấp quyền</string>
