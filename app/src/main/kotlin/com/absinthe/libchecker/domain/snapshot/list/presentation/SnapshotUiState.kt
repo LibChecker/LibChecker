@@ -14,6 +14,7 @@ internal data class SnapshotUiState(
   val count: SnapshotDashboardCount? = null,
   val systemProps: List<SnapshotSystemPropChange> = emptyList(),
   val comparing: Boolean = false,
+  val comparisonFailed: Boolean = false,
   val dropTarget: SnapshotDropTarget? = null,
   val comparisonId: Long = 0,
   val query: String = "",

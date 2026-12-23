@@ -48,6 +48,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
   private var recordVisit = true
   private var replacementExtras: Bundle? = null
   private var displayed: State.Ready? = null
+  internal val displayedAppCount get() = displayed?.apps?.items?.size
   private var actionBarIconJob: Job? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {

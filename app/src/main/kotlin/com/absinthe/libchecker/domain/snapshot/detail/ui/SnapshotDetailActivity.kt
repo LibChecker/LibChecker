@@ -91,6 +91,9 @@ class SnapshotDetailActivity :
     )
   }
 
+  internal var displayedPackage: String? = null
+    private set
+
   override fun requirePackageName() = if (::entity.isInitialized) {
     entity.packageName.takeIf { it.contains("/").not() }
   } else {
@@ -263,6 +266,7 @@ class SnapshotDetailActivity :
       binding.activitiesIncomplete.isVisible = warning != null && content.isNotEmpty()
       adapter.isStateViewEnable = content.isEmpty()
       adapter.submitSections(content)
+      displayedPackage = entity.packageName
     }.launchIn(lifecycleScope)
   }
 

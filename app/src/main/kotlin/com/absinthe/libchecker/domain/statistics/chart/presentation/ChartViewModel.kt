@@ -51,7 +51,8 @@ class ChartViewModel internal constructor(
 
   private val chartUiStatePlanner = ChartUiStatePlanner()
   private var selectedStatisticId: String? = null
-  private var featureInitializationPending = observeChartFeatureInitializationPlans.initialPending
+  internal var featureInitializationPending = observeChartFeatureInitializationPlans.initialPending
+    private set
 
   private val _statisticDefinitions = MutableStateFlow<List<StatisticDefinition>>(emptyList())
   private val _statisticSelectorPlan = MutableStateFlow(StatisticSelectorPlan(emptyList(), null))

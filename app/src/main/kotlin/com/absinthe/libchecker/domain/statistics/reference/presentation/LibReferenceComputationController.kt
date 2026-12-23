@@ -54,6 +54,8 @@ class LibReferenceComputationController(
   private var cachedIndex: ComputeLibReferenceUseCase.ReferenceIndex? = null
   private var rulesDirty = false
 
+  internal var temporaryOptions: Int? = null
+
   fun compute() = start(forceScan = true)
 
   fun match() = start(forceScan = false)
@@ -69,7 +71,8 @@ class LibReferenceComputationController(
   }
 
   private fun start(forceScan: Boolean) = synchronized(requestLock) {
-    val referenceConfig = getLibReferenceConfigUseCase.getReferenceConfig()
+    val configured = getLibReferenceConfigUseCase.getReferenceConfig()
+    val referenceConfig = temporaryOptions?.let { configured.copy(options = it) } ?: configured
     val revision = applicationRevision.value
     if (forceScan || scanConfig != referenceConfig || scanRevision != revision) {
       if (forceScan || scanConfig?.options != referenceConfig.options) cachedIndex = null

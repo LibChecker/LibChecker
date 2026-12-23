@@ -61,7 +61,7 @@ class ChartFragment :
 
   override fun inflateBinding(inflater: LayoutInflater) = FragmentPieChartBinding.inflate(inflater)
 
-  private val viewModel: ChartViewModel by activityViewModel()
+  internal val viewModel: ChartViewModel by activityViewModel()
   private lateinit var chartView: ViewGroup
   private var dataSource: IChartDataSource<*>? = null
   private var dialog: ClassifyBottomSheetDialogFragment? = null
@@ -70,6 +70,8 @@ class ChartFragment :
   private lateinit var statisticSelectorController: StatisticSelectorController
   private lateinit var dashboardVisibilityController: DashboardVisibilityController
   private var currentChartRequestKey: ChartRenderRequestKey? = null
+  internal val renderedStatisticId
+    get() = committedChartRequestKey?.takeIf { it == currentChartRequestKey }?.statisticKey?.substringBeforeLast('@')
   private var committedChartRequestKey: ChartRenderRequestKey? = null
   private var currentProgressPlan: ChartProgressPlan? = null
 

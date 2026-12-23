@@ -86,6 +86,9 @@ Local verification timing:
 - Manual device launch after installing debug should target
   `com.absinthe.libchecker.debug`; `com.absinthe.libchecker` may be a separate
   release install used for snapshot export/import checks.
+- For direct screen setup, use the existing intents and Debug shortcuts in
+  [Agent navigation](docs/agent-debugging.md). Follow the real user path when
+  testing search, gestures, transitions or Back.
 - Device UI validation: prefer AndroMeld MCP Phone Screen sessions for visible
   launch, navigation, and UI-state checks. Use Gradle/adb for install and
   package-state operations only when needed. For performance/detail checks, use

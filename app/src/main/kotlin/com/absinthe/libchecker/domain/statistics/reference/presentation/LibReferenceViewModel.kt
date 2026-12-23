@@ -172,6 +172,12 @@ class LibReferenceViewModel(
 
   fun releaseIndex() = libReferenceComputationController.releaseIndex()
 
+  internal fun previewOptions(options: Int?): ReferenceWorkPlan? {
+    if (libReferenceComputationController.temporaryOptions == options) return null
+    libReferenceComputationController.temporaryOptions = options
+    return requestMatchRules(isVisible = options != null, needShowLoading = true)
+  }
+
   fun getLibReferenceOptions(): Int {
     return libReferenceSettingsRepository.options
   }

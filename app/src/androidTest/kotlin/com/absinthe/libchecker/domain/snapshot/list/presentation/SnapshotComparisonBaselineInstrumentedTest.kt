@@ -82,6 +82,56 @@ import org.koin.core.context.GlobalContext
 @RunWith(AndroidJUnit4::class)
 class SnapshotComparisonBaselineInstrumentedTest {
   @Test
+  fun previewFollowsReplacementAndReturnsToSelectionAfterDeletion() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val album = fixture.album()
+    val store = ViewModelStore().apply {
+      put("snapshot", model)
+      put("album", album)
+    }
+    try {
+      assertEquals(1L, awaitComparison(model).timestamp)
+      withContext(Dispatchers.Main) { model.preview(2L) }
+      val preview = awaitComparison(model)
+      assertEquals(2L, preview.timestamp)
+      SnapshotWrites.mutate {
+        SnapshotDiffCache.mutateInputs { fixture.restoredVersion = 7L }
+      }
+      val replaced = withTimeout(5_000) {
+        model.uiState.first { !it.busy && it.timestamp == 2L && it.dropTarget != preview.dropTarget }
+      }
+      assertEquals(7L, checkNotNull(replaced.rows).items.single().versionCodeDiff.old)
+      album.deleteAndWait(2L)
+      withTimeout(5_000) { model.uiState.first { !it.busy && it.timestamp == 1L } }
+      assertEquals(1L, model.selectedSnapshotTimestamp)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
+  fun failedSameTimestampPreviewIsNotASuccessfulComparison() = runBlocking {
+    val fixture = Fixture()
+    val model = fixture.viewModel()
+    val store = ViewModelStore().apply { put("snapshot", model) }
+    try {
+      val previous = awaitComparison(model)
+      fixture.failScan = true
+      withContext(Dispatchers.Main) { model.preview(previous.timestamp) }
+      val failed = awaitComparison(model)
+      assertEquals(previous.timestamp, failed.timestamp)
+      assertEquals(true, checkNotNull(failed.rows).items.isNotEmpty())
+      assertEquals(true, failed.comparisonFailed)
+      fixture.failScan = false
+      withContext(Dispatchers.Main) { model.refreshSelectedSnapshot() }
+      assertEquals(false, awaitComparison(model).comparisonFailed)
+    } finally {
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
   fun replacementAtSameTimestampInvalidatesTheDisplayedDeletionTarget() = runBlocking {
     val fixture = Fixture()
     val model = fixture.viewModel()

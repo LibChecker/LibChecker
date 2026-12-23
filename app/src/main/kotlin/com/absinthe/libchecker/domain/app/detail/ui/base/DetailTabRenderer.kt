@@ -36,6 +36,7 @@ internal class DetailTabRenderer(
   private var highlighted: String? = null
   private var submission = 0L
   private var displayed: DetailTabUiState? = null
+  internal val committedPage get() = displayed?.takeIf { committed && it.isCurrent() }
   private var committed = false
   private var activeDivider: RecyclerView.ItemDecoration? = null
   private val divider by lazy {
