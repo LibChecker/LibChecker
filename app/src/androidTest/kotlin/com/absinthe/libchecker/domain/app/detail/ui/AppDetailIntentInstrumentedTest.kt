@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.app.Activity
 import android.app.Application
+import android.app.Instrumentation
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -50,6 +52,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.detail.action.IconSource
 import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailContentState
@@ -1069,6 +1072,45 @@ class AppDetailIntentInstrumentedTest {
       } finally {
         event.recycle()
       }
+    }
+  }
+
+  @Test
+  fun iconShareRejectsStaleCallbacksAndRepeatedLayerClicks() {
+    val shared = mutableListOf<Uri>()
+    val monitor = object : Instrumentation.ActivityMonitor() {
+      override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+        if (intent.action != Intent.ACTION_CHOOSER) return null
+        shared += requireNotNull(intent.clipData?.getItemAt(0)?.uri)
+        return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+      }
+    }
+    instrumentation.addMonitor(monitor)
+    try {
+      ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
+        awaitPackage(scenario, second)
+        val icon = ColorDrawable(Color.BLUE)
+        lateinit var oldClick: (Drawable, String?) -> Unit
+        scenario.onActivity { host ->
+          oldClick = host.iconShare.bind(IconSource(second, null))
+          oldClick(icon, "background")
+          host.replaceDetailIntent(detailIntent(first))
+        }
+        awaitPackage(scenario, first)
+        scenario.onActivity { host ->
+          oldClick(icon, "foreground")
+          val click = host.iconShare.bind(IconSource(first, null))
+          click(icon, "foreground")
+          click(icon, "background")
+        }
+        awaitUi("Only the new detail should launch the chooser") { shared.isNotEmpty() }
+        scenario.onActivity {
+          assertEquals(listOf("${first}_foreground.png"), shared.map { it.lastPathSegment })
+        }
+      }
+    } finally {
+      instrumentation.removeMonitor(monitor)
+      shared.forEach { instrumentation.targetContext.contentResolver.delete(it, null, null) }
     }
   }
 

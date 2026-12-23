@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
 import androidx.core.os.BundleCompat
@@ -48,6 +50,7 @@ import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
+import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getVersionCode
@@ -67,6 +70,13 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   override fun inflateBinding(inflater: LayoutInflater) = ActivityAppDetailBinding.inflate(inflater)
 
   private val packageShareController = AppInfoPackageShareController(this)
+  internal val iconShare by unsafeLazy { DetailIconShare(this, viewModel) }
+  private var pendingIcon: Uri? = null
+  private val saveIconDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { destination ->
+    val source = pendingIcon
+    pendingIcon = null
+    if (source != null && destination != null) exportDetailIcon(source, destination)
+  }
   protected val viewModel: DetailViewModel by viewModel()
   private val appListSettingsRepository: AppListSettingsRepository by inject()
   private val getHarmonyBundleInfo: GetHarmonyBundleInfoUseCase by inject()
@@ -301,6 +311,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       finish()
       return
     }
+    pendingIcon = state?.getString("pending_icon")?.let(Uri::parse)
     packageShareController.bind(viewModel.packageOperations, state)
     binding.viewpager.isSaveEnabled = false
     binding.advancedMenu.setOnClickListener {
@@ -343,6 +354,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
           }
 
           is DetailAnalysisState.Loading -> {
+            iconShare.cancel()
             stateObserverController.clearFeatures()
             featureListController.reset()
             toolbarController.reset()
@@ -387,6 +399,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
+    outState.putString("pending_icon", pendingIcon?.toString())
     packageShareController.save(outState)
     DetailSavedState.mark(outState, applicationInfo.sourceDir, fallbackSource())
     outState.putParcelable(STATE_TAB_STATE, DetailSavedState.bounded(currentPage()))
@@ -394,6 +407,27 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     outState.putBoolean(STATE_REOPEN_BUNDLE, reopenBundleSheet)
     outState.putParcelable(STATE_BUNDLE_PARENT, DetailSavedState.bounded(bundleParentPosition))
     outState.putBoolean(STATE_HARMONY, isHarmonyMode)
+  }
+
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode != SAVE_ICON_REQUEST && requestCode != COPY_ICON_REQUEST) {
+      super.onActivityResult(requestCode, resultCode, data)
+      return
+    }
+    val source = data?.data ?: return
+    val name = source.lastPathSegment ?: return
+    if (requestCode == COPY_ICON_REQUEST) {
+      copyToClipboard(ClipData.newUri(contentResolver, name, source))
+      return
+    }
+    pendingIcon = source
+    try {
+      saveIconDocument.launch(name)
+    } catch (error: Exception) {
+      pendingIcon = null
+      reportIconFailure(error)
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -468,6 +502,11 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   override fun onPostResume() {
     super.onPostResume()
     showPendingBundleSheet()
+  }
+
+  override fun onPause() {
+    iconShare.cancel()
+    super.onPause()
   }
 
   override fun onResume() {

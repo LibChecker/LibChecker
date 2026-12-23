@@ -1,0 +1,13 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@android:color/white" />
+  <foreground>
+    <layer-list>
+      <item android:drawable="@drawable/pic_logo" />
+      <item>
+        <shape android:shape="rectangle">
+          <solid android:color="#ff12ab34" />
+        </shape>
+      </item>
+    </layer-list>
+  </foreground>
+</adaptive-icon>

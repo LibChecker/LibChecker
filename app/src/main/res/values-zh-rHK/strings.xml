@@ -156,9 +156,10 @@
   <string name="lib_detail_app_install_source_shizuku_permission_not_granted_detail">按一下這裡進行 Shizuku 授權以取得安裝要求者</string>
   <string name="adaptive_icon_layer_background">背景</string>
   <string name="adaptive_icon_layer_foreground">前景</string>
-  <string name="adaptive_icon_copy_full">複製完整圖示</string>
-  <string name="adaptive_icon_copy_background">複製背景圖層</string>
-  <string name="adaptive_icon_copy_foreground">複製前景圖層</string>
+  <string name="adaptive_icon_share_full">分享完整圖示</string>
+  <string name="adaptive_icon_share_background">分享背景圖層</string>
+  <string name="adaptive_icon_share_foreground">分享前景圖層</string>
+  <string name="save_icon">儲存</string>
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">已複製到剪貼簿</string>
   <string name="toast_use_another_file_manager">請使用其它檔案管理員開啟此 APK</string>

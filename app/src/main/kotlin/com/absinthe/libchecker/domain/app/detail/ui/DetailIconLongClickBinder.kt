@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.detail.ui
 
 import android.animation.ValueAnimator
-import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color
@@ -18,58 +17,50 @@ import android.widget.ImageView
 import androidx.annotation.RequiresApi
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.animation.doOnEnd
-import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.doOnPreDraw
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.detail.action.IconSource
 import com.absinthe.libchecker.domain.app.detail.ui.view.AdaptiveIconLayerCardView
 import com.absinthe.libchecker.domain.app.detail.ui.view.copyDrawable
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.extensions.copyBitmapToClipboard
-import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 
-fun ImageView.setDetailIconLongClick(blurView: View, loadIcon: () -> Drawable?) {
+internal fun ImageView.setDetailIconLongClick(blurView: View, source: IconSource, loadIcon: () -> Drawable?) {
   if (OsUtils.atLeastT()) {
     post(ProgressiveBlurShaderCache::prewarm)
   }
+  val activity = context.findActivity() ?: return
+  val share = activity.iconShare.bind(source)
   setOnLongClickListener {
-    val adaptiveIcon = loadIcon() as? AdaptiveIconDrawable
-    if (adaptiveIcon == null) {
-      copyToClipboard()
+    val icon = loadIcon() ?: drawable ?: return@setOnLongClickListener true
+    if (icon is AdaptiveIconDrawable && icon.hasCompleteLayers()) {
+      AdaptiveIconLayerOverlay(activity, icon, this, blurView, share).show()
     } else {
-      showAdaptiveIconLayerOverlay(adaptiveIcon, blurView)
+      share(icon, null)
     }
     true
   }
-}
-
-private fun ImageView.showAdaptiveIconLayerOverlay(icon: AdaptiveIconDrawable, blurView: View) {
-  val activity = context.findActivity()
-  if (activity == null || !icon.hasCompleteLayers()) {
-    copyToClipboard()
-    return
-  }
-  AdaptiveIconLayerOverlay(activity, icon, this, blurView).show()
 }
 
 internal fun AdaptiveIconDrawable.hasCompleteLayers(): Boolean {
   return background != null && foreground != null
 }
 
-private tailrec fun Context.findActivity(): Activity? {
+private tailrec fun Context.findActivity(): BaseAppDetailActivity? {
   return when (this) {
-    is Activity -> this
+    is BaseAppDetailActivity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
   }
 }
 
 private class AdaptiveIconLayerOverlay(
-  private val activity: Activity,
+  private val activity: BaseAppDetailActivity,
   private val icon: AdaptiveIconDrawable,
   private val sourceView: ImageView,
-  private val blurView: View
+  private val blurView: View,
+  share: (Drawable, String?) -> Unit
 ) {
 
   private val context = activity
@@ -97,19 +88,19 @@ private class AdaptiveIconLayerOverlay(
   private val originalView = createIconView(
     sourceView.drawable?.copyDrawable() ?: icon.copyDrawable()
   ).apply {
-    contentDescription = context.getString(R.string.adaptive_icon_copy_full)
+    contentDescription = context.getString(R.string.adaptive_icon_share_full)
     setOnClickListener {
-      context.copyBitmapToClipboard(icon.toBitmap(itemSize, itemSize))
+      share(icon, null)
     }
   }
   private val layerCardView = AdaptiveIconLayerCardView(
     context = context,
     icon = icon,
     onBackgroundClick = {
-      context.copyBitmapToClipboard(icon.background.toBitmap(itemSize, itemSize))
+      share(icon, "background")
     },
     onForegroundClick = {
-      context.copyBitmapToClipboard(icon.foreground.toBitmap(itemSize, itemSize))
+      share(icon, "foreground")
     }
   ).apply {
     alpha = 0f
