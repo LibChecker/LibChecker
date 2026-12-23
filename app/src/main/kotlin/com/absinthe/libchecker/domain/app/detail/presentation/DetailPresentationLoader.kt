@@ -103,7 +103,7 @@ class DetailPresentationLoader(
     val label = app?.nonLocalizedLabel
       ?: app?.labelRes?.takeUnless { it == 0 }?.let { runCatching { resources?.getText(it) }.getOrNull() }
     val icon = app?.icon?.takeUnless { it == 0 }?.let { runCatching { resources?.getDrawable(it, null) }.getOrNull() }
-    ArchiveHeaderIdentity(label?.toString()?.trim()?.takeIf(String::isNotBlank) ?: packageInfo.packageName, icon)
+    ArchiveHeaderIdentity(label?.toString()?.trim()?.takeIf(String::isNotBlank) ?: packageInfo.packageName, icon, app)
   }
 
   fun buildAppDetailHeaderTitleData(

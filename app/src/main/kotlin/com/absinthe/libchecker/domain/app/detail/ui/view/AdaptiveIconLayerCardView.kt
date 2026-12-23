@@ -234,14 +234,14 @@ class AdaptiveIconLayerCardView(
       context = context,
       drawable = maskedBackgroundDrawable,
       label = context.getString(R.string.adaptive_icon_layer_background),
-      actionDescription = context.getString(R.string.adaptive_icon_copy_background),
+      actionDescription = context.getString(R.string.adaptive_icon_share_background),
       onClick = onBackgroundClick
     )
     private val foregroundView = LayerPreviewView(
       context = context,
       drawable = icon.foreground.copyDrawable(),
       label = context.getString(R.string.adaptive_icon_layer_foreground),
-      actionDescription = context.getString(R.string.adaptive_icon_copy_foreground),
+      actionDescription = context.getString(R.string.adaptive_icon_share_foreground),
       onClick = onForegroundClick
     )
 

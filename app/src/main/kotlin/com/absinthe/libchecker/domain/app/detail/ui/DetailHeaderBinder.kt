@@ -17,6 +17,7 @@ import androidx.core.text.inSpans
 import androidx.core.text.method.LinkMovementMethodCompat
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.detail.action.IconSource
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
@@ -53,7 +54,7 @@ class DetailHeaderBinder(
     applicationInfo: ApplicationInfo?
   ) {
     val previousState = boundState
-    if (previousState?.title != state.title || boundApplicationInfo !== applicationInfo) {
+    if (previousState?.renderId != state.renderId || previousState.title != state.title || boundApplicationInfo !== applicationInfo) {
       bindTitle(state.title, applicationInfo)
     }
     if (previousState?.extraInfo != state.extraInfo) {
@@ -114,7 +115,8 @@ class DetailHeaderBinder(
       } else {
         setOnClickListener(null)
       }
-      setDetailIconLongClick(blurView) {
+      val source = IconSource(title.packageName, archiveIdentity?.resourcesApp ?: applicationInfo)
+      setDetailIconLongClick(blurView, source) {
         if (archiveIdentity != null) archiveIdentity.icon else applicationInfo?.loadIcon(context.packageManager)
       }
     }

@@ -306,9 +306,10 @@
   <string name="apk_preview_item_not_available">لا يمكن عرضها في وضع المعاينة</string>
   <string name="adaptive_icon_layer_background">الخلفية</string>
   <string name="adaptive_icon_layer_foreground">الواجهة</string>
-  <string name="adaptive_icon_copy_full">نسخ الأيقونة كاملة</string>
-  <string name="adaptive_icon_copy_background">نسخ طبقة الخلفية</string>
-  <string name="adaptive_icon_copy_foreground">نسخ طبقة الواجهة</string>
+  <string name="adaptive_icon_share_full">مشاركة الأيقونة كاملة</string>
+  <string name="adaptive_icon_share_background">مشاركة طبقة الخلفية</string>
+  <string name="adaptive_icon_share_foreground">مشاركة طبقة الواجهة</string>
+  <string name="save_icon">حفظ</string>
   <string name="feature_live_update_notification">إشعار التحديث المباشر</string>
   <string name="feature_live_update_notification_summary">ويعزز النظام إشعارات التحديث المباشر. الإشعارات الترويجية تظهر بشكل أكثر بروزا على أسطح النظام، بما في ذلك في الجزء العلوي من درج الإشعارات وشاشة القفل، وكشريحة في شريط الحالة.</string>
   <!--  Toast  -->

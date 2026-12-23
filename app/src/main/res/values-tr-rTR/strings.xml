@@ -251,9 +251,10 @@
   <string name="apk_preview_item_not_available">Önizleme modunda gösterilemiyor</string>
   <string name="adaptive_icon_layer_background">Arka plan</string>
   <string name="adaptive_icon_layer_foreground">Ön plan</string>
-  <string name="adaptive_icon_copy_full">Simgenin tamamını kopyala</string>
-  <string name="adaptive_icon_copy_background">Arka plan katmanını kopyala</string>
-  <string name="adaptive_icon_copy_foreground">Ön plan katmanını kopyala</string>
+  <string name="adaptive_icon_share_full">Simgenin tamamını paylaş</string>
+  <string name="adaptive_icon_share_background">Arka plan katmanını paylaş</string>
+  <string name="adaptive_icon_share_foreground">Ön plan katmanını paylaş</string>
+  <string name="save_icon">Kaydet</string>
   <string name="feature_live_update_notification">Canlı Güncelleme bildirimi</string>
   <string name="feature_live_update_notification_summary">Sistem bu bildirimleri öne çıkarır. Bildirimler kilit ekranında, bildirim panelinin en üstünde ve durum çubuğunda hap şeklinde dikkat çekecek şekilde gösterilir.</string>
   <!--  Toast  -->

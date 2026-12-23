@@ -3,9 +3,9 @@ package com.absinthe.libchecker.compat
 import android.content.Context
 import android.os.SystemProperties
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.absinthe.libchecker.utils.showToast
@@ -16,14 +16,17 @@ object VersionCompat {
   private const val CLASS_NAME_CLIPBOARD_OVERLAY_VIEW = "com.android.systemui.clipboardoverlay.ClipboardOverlayView"
 
   private val hasClipboardOverlayView: Boolean by lazy {
-    runCatching {
-      if (SystemProperties.get("ro.oplus.image.system_ext.area") == "domestic") {
-        return@runCatching false
-      }
+    val area = runCatching { SystemProperties.get("ro.oplus.image.system_ext.area") }.getOrNull()
+    if (area == "domestic") return@lazy false
 
-      val sourceDir =
-        PackageUtils.getPackageInfo(Constants.PackageNames.SYSTEMUI).applicationInfo?.sourceDir
-          ?: return@runCatching false
+    val systemUi = Constants.PackageNames.SYSTEMUI
+    val pm = SystemServices.packageManager
+    // Prefer the overlay layout even when SystemUI's DEX cannot be scanned.
+    val hasLayout = runCatching {
+      pm.getResourcesForApplication(systemUi).getIdentifier("clipboard_overlay", "layout", systemUi) != 0
+    }.getOrDefault(false)
+    hasLayout || runCatching {
+      val sourceDir = pm.getApplicationInfo(systemUi, 0).sourceDir ?: return@runCatching false
       DexArchiveScanner.findDexClasses(
         File(sourceDir),
         listOf(CLASS_NAME_CLIPBOARD_OVERLAY_VIEW.toClassDefType())
