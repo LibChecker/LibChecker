@@ -307,7 +307,13 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     renderControls(viewModel.uiState.value)
   }
 
+  internal fun preview(timestamp: Long?) = viewModel.preview(timestamp)
+
+  internal val displayedSnapshot
+    get() = viewModel.uiState.value.takeIf { renderer?.hasCommitted(it) == true }
+
   override fun onPause() {
+    viewModel.preview(null)
     super.onPause()
     (parentFragmentManager.findFragmentByTag(advancedMenuTag) as? SnapshotMenuBSDFragment)?.dismissAllowingStateLoss()
   }

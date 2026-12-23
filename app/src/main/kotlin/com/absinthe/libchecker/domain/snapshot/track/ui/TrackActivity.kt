@@ -103,6 +103,9 @@ class TrackActivity :
     }
   }
 
+  internal val loadFailed get() = viewModel.uiState.value.loadFailed
+  internal val displayedTrackCount get() = adapter.data.size.takeIf { isEmptyStateViewReady && !viewModel.uiState.value.isLoading }
+
   private fun renderTrackList(state: TrackListUiState) {
     if (state.loadFailed) {
       adapter.stateView = EmptyListView(this).apply {

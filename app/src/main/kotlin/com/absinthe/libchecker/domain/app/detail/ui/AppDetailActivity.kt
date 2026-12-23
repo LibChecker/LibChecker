@@ -10,6 +10,7 @@ import android.os.Parcelable
 import androidx.activity.OnBackPressedCallback
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.lifecycleScope
+import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ALL
 import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
@@ -165,9 +166,14 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
   internal override fun initialPage(intent: Intent): DetailPageState? {
     val source = intent.detailPackageName() ?: return null
-    val name = intent.getStringExtra(EXTRA_REF_NAME) ?: return null
     val type = intent.getIntExtra(EXTRA_REF_TYPE, ALL)
-    return DetailPageState(source, DetailTabNavigation.fromReference(source, type, name))
+    val name = intent.getStringExtra(EXTRA_REF_NAME)
+    val navigation = when {
+      name != null -> DetailTabNavigation.fromReference(source, type, name)
+      BuildConfig.DEBUG && type != ALL -> DetailTabNavigation(selectedType = type)
+      else -> return null
+    }
+    return DetailPageState(source, navigation)
   }
 
   private fun checkInstallation() {

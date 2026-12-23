@@ -250,7 +250,15 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
     super.onDetach()
   }
 
+  internal val displayedCount get() = displayed?.takeIf { isListReady && it === libReferenceViewModel.uiState.value.rows }?.references?.size
+  internal val loadFailed get() = libReferenceViewModel.uiState.value.loading == LibReferenceLoadingState.Failed
+
+  internal fun previewOptions(options: Int) {
+    applyReferenceWork(libReferenceViewModel.previewOptions(options))
+  }
+
   override fun onPause() {
+    libReferenceViewModel.previewOptions(null)
     super.onPause()
     advancedMenuBSDFragment?.dismiss()
     advancedMenuBSDFragment = null

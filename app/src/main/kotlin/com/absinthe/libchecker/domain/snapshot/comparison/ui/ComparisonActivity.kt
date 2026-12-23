@@ -273,11 +273,22 @@ class ComparisonActivity :
     }
   }
 
+  internal fun compareSnapshots(from: Long, to: Long) {
+    viewModel.selectSnapshot(SnapshotComparisonSide.LEFT, from)
+    viewModel.selectSnapshot(SnapshotComparisonSide.RIGHT, to)
+    compareSelectedItems()
+  }
+
+  internal val comparisonIdle get() = viewModel.comparison.value == ComparisonResult.Idle
+  private var displayedRows: ComparisonResult.Rows? = null
+  internal val displayedDiffCount get() = displayedRows?.takeIf { it === viewModel.comparison.value }?.items?.size
+
   private fun compareSelectedItems() {
     viewModel.compare(resources.getDimensionPixelSize(R.dimen.lib_detail_icon_size))
   }
 
   private suspend fun renderComparison(result: ComparisonResult) {
+    displayedRows = null
     if (result !is ComparisonResult.Rows) flip(if (result == ComparisonResult.Loading) VF_LOADING else VF_LIST)
     when (result) {
       ComparisonResult.Loading -> adapter.setList(emptyList())
@@ -288,6 +299,7 @@ class ComparisonActivity :
         val icons = getSnapshotPackageIconSources(result.items.map { it.packageName })
         adapter.bind(SnapshotListRenderState(packageIconSources = icons))
         adapter.setList(result.items)
+        displayedRows = result
         flip(VF_LIST)
       }
 

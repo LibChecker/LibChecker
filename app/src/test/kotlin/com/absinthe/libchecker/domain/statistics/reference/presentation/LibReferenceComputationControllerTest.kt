@@ -103,6 +103,31 @@ class LibReferenceComputationControllerTest {
   }
 
   @Test
+  fun temporaryCategoryRescansWithoutChangingSavedOptions() = runBlocking {
+    val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"), app("common.sdk.two"))) {}
+    val settings = FakeLibReferenceSettingsRepository().apply { options = 0 }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, EmptyRuleCatalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    suspend fun names() = withTimeout(TEST_TIMEOUT_MILLIS) {
+      controller.libReference.filterNotNull().first().rows.map { it.libName }
+    }
+    settings.setThreshold(1)
+    controller.temporaryOptions = LibReferenceOptions.PACKAGES
+    controller.match()
+    assertEquals(listOf("common.sdk"), names())
+    assertEquals(0, settings.options)
+    controller.temporaryOptions = null
+    controller.match()
+    assertEquals(emptyList<String>(), names())
+  }
+
+  @Test
   fun filtersReuseScanAndLazyMatchesUntilRulesOrScanOptionsChange() = runBlocking {
     var scans = 0
     val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"), app("common.sdk.two"), app("rare.sdk.one"))) { scans++ }

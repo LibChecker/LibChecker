@@ -162,7 +162,10 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
     super.onDestroyView()
   }
 
-  private fun openLibDetailDialog(item: LibStringItemChip) {
+  internal val committedPage
+    get() = renderer?.committedPage?.takeIf { session == viewModel.tabs.session && type == viewModel.tabs.state.value.selectedType }
+
+  internal fun openLibDetailDialog(item: LibStringItemChip) {
     when (val request = viewModel.buildDetailItemDialogRequest(item, type)) {
       is DetailItemDialogRequest.Permission -> {
         PermissionDetailDialogFragment.newInstance(request.permissionName)

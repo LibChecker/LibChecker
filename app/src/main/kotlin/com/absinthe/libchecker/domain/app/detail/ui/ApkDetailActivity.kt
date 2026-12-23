@@ -8,6 +8,8 @@ import com.absinthe.libchecker.compat.IntentCompat
 
 class ApkDetailActivity : BaseAppDetailActivity() {
 
+  internal val analyzedPackage get() = if (viewModel.isPackageInfoAvailable()) viewModel.packageInfo.packageName else null
+
   override val apkAnalyticsMode: Boolean = true
   override fun requirePackageName() = loadedApkPath
 

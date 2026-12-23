@@ -26,6 +26,7 @@ import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
 import com.absinthe.libchecker.services.CaptureState
 import com.absinthe.libraries.utils.manager.TimeRecorder
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -80,7 +81,46 @@ internal class SnapshotListViewModel(
   private var dashboardDirty = false
   private var observedTarget: SnapshotTimestampCount? = null
   private val sync = SnapshotListSyncCoordinator(viewModelScope, ::compare, ::updatePackages)
-  val selectedSnapshotTimestamp get() = snapshotSelection.getCurrentTimestamp()
+
+  // A temporary comparison must not change the persisted selection or its publication receipt.
+  private var previewTimestamp: Long? = null
+  private var displayedPreview = false
+  val selectedSnapshotTimestamp get() = previewTimestamp ?: snapshotSelection.getCurrentTimestamp()
+
+  private var previewJob: Job? = null
+
+  private fun clearPreview() {
+    previewJob?.cancel()
+    previewJob = null
+    previewTimestamp = null
+  }
+
+  internal fun preview(timestamp: Long?) {
+    if (timestamp == null && previewTimestamp == null) return
+    clearPreview()
+    if (timestamp == null) {
+      refreshSelectedSnapshot()
+      return
+    }
+    previewTimestamp = timestamp
+    beginComparison()
+    // Keep the persisted selection observer alive for publication recovery. The DAO can
+    // return the newest remaining node when the previewed timestamp has been deleted.
+    previewJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+      SnapshotWrites.revisions.collectLatest {
+        repository.observeTarget(timestamp).collect { target ->
+          if (target?.timestamp != timestamp) {
+            preview(null)
+          } else {
+            observedTarget = target
+            refreshSelectedSnapshot()
+          }
+        }
+      }
+    }
+    previewJob?.start()
+  }
+
   var currentTimeStamp = 0L
     private set
 
@@ -101,7 +141,7 @@ internal class SnapshotListViewModel(
     viewModelScope.launch {
       SnapshotWrites.revisions.collectLatest {
         snapshotSelection.observeTarget(repository).collect { target ->
-          if (target.timestamp == selectedSnapshotTimestamp) {
+          if (previewTimestamp == null && target.timestamp == selectedSnapshotTimestamp) {
             observedTarget = target
             refreshSelectedSnapshot()
           }
@@ -123,6 +163,7 @@ internal class SnapshotListViewModel(
   fun handlePackagesChanged(changes: List<PackageChangeState>) = sync.changed(changes.map { it.packageName })
 
   fun refreshSnapshotTimestamp(timestamp: Long, shouldClearDiff: Boolean = false) {
+    clearPreview()
     if (timestamp == selectedSnapshotTimestamp) {
       refreshSelectedSnapshot(shouldClearDiff)
     } else {
@@ -147,6 +188,7 @@ internal class SnapshotListViewModel(
     state.value = state.value.copy(
       capture = capture,
       comparing = true,
+      comparisonFailed = false,
       comparisonProgress = 0,
       comparisonId = state.value.comparisonId + 1
     )
@@ -183,16 +225,17 @@ internal class SnapshotListViewModel(
         previous != 0L && repository.hasTimestamp(previous)
       }
       if (selectedSnapshotTimestamp != timestamp) return
-      if (exists && SnapshotWrites.isCurrent(state.value.dropTarget, previous)) {
+      if (!displayedPreview && exists && SnapshotWrites.isCurrent(state.value.dropTarget, previous)) {
         currentTimeStamp = previous
         comparedTarget = state.value.dropTarget
         items = displayedItems
-        snapshotSelection.replaceIfSelected(timestamp, previous)
+        if (previewTimestamp == null) snapshotSelection.replaceIfSelected(timestamp, previous)
       } else {
         comparedTarget = null
         currentTimeStamp = 0L
         items = emptyList()
       }
+      state.value = state.value.copy(comparisonFailed = true)
       reportLoadFailure()
     }
     dashboardDirty = true
@@ -243,6 +286,7 @@ internal class SnapshotListViewModel(
         if (e !is Exception) throw e
         ensureActive()
         Timber.w(e)
+        state.value = state.value.copy(comparisonFailed = true)
         reportLoadFailure()
         state.value.rows?.takeIf { sameTarget }
           ?: SnapshotListContent(emptyList(), SnapshotListRenderState(highlightText = state.value.query), false)
@@ -252,6 +296,7 @@ internal class SnapshotListViewModel(
       val previous = state.value.takeIf { sameTarget }
         ?: state.value.copy(timestamp = timestamp, count = null, systemProps = emptyList())
       displayedItems = items
+      displayedPreview = previewTimestamp != null && timestamp != snapshotSelection.getCurrentTimestamp()
       state.value = previous.copy(rows = rows, comparing = false, dropTarget = comparedTarget)
       if (dashboardDirty) {
         dashboardDirty = false
