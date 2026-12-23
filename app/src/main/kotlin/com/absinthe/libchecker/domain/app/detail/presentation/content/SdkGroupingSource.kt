@@ -1,20 +1,40 @@
 package com.absinthe.libchecker.domain.app.detail.presentation.content
 
+import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.domain.app.detail.content.NativeSdkScan
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
+import com.absinthe.libchecker.domain.app.detail.model.groupBySdk
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.rulesbundle.Rule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 // One matched component snapshot or ABI. Filtering and switching tabs reuse its evidence.
 internal class SdkGroupingSource(
   private val catalog: RuleCatalog,
   private val rows: Map<Int, List<LibStringItemChip>>,
-  private val infer: (Map<Rule, String>) -> Map<Int, List<LibStringItemChip>> = { rows }
+  private val nativeScan: (suspend (suspend () -> Map<Rule, String>?) -> NativeSdkScan.Result?)? = null,
+  private val infer: suspend (Map<Rule, String>) -> Result? = { Result(rows, it) }
 ) {
-  class Result(val rows: Map<Int, List<LibStringItemChip>>, val otherLabels: Map<Rule, String>)
+  class Result(
+    val rows: Map<Int, List<LibStringItemChip>>,
+    val otherLabels: Map<Rule, String>,
+    val revisions: List<ArtifactRevision> = emptyList(),
+    val complete: Boolean = true
+  ) {
+    // The unfiltered projection lives exactly as long as the validated inference.
+    val nativeGroups by lazy { rows.getValue(NATIVE).groupBySdk(otherLabels) }
+  }
+
+  // File-backed projections check revisions on IO. Start there to avoid an extra dispatcher hop.
+  val projectionDispatcher = if (nativeScan != null) Dispatchers.IO else Dispatchers.Default
 
   private val mutex = Mutex()
   private var result: Result? = null
@@ -22,16 +42,40 @@ internal class SdkGroupingSource(
   suspend fun resolve(type: Int, input: List<LibStringItemChip>): Result? {
     if (rows[type] != input) return null
     return mutex.withLock {
-      result?.let { return@withLock it }
+      result?.let { cached ->
+        if (cached.revisions.isEmpty() || withContext(Dispatchers.IO) { cached.revisions.all { it.isCurrent() } }) {
+          return@withLock cached
+        }
+        result = null
+      }
       val rules = rows.values.asSequence().flatten().mapNotNull { it.rule }.toSet()
-      val collisions = rules.groupBy { it.label }.values.filter { it.size > 1 }.flatten().toSet()
-      val otherLabels = runCatching {
-        resolveLabels(collisions)
+      // Native product words are evidence even when only a single rule matched that SDK.
+      val needsProducts = type == NATIVE && input.any { it.rule == null }
+      val candidates = if (needsProducts) rules else rules.groupBy { it.label }.values.filter { it.size > 1 }.flatten().toSet()
+      suspend fun labels() = runCatching {
+        resolveLabels(candidates)
       }.getOrElseRecoverable {
         Timber.w(it)
         null
-      } ?: return@withLock null
-      Result(infer(otherLabels), otherLabels).also { result = it }
+      }
+
+      val inferred = if (nativeScan != null) {
+        // ELF dependencies need no labels. Join before interpreting any product or symbol evidence.
+        coroutineScope {
+          val translations = async { labels() }
+          val scan = nativeScan.invoke(translations::await)
+          val otherLabels = translations.await() ?: return@coroutineScope null
+          when {
+            scan == null -> Result(rows, otherLabels, complete = false)
+            scan.limited -> Result(rows, otherLabels, scan.revisions, complete = false).also { result = it }
+            else -> Result(mapOf(NATIVE to scan.rows), otherLabels, scan.revisions)
+          }
+        } ?: return@withLock null
+      } else {
+        val otherLabels = labels() ?: return@withLock null
+        infer(otherLabels) ?: return@withLock Result(rows, otherLabels, complete = false)
+      }
+      inferred.also { if (it.complete) result = it }
     }
   }
 

@@ -12,6 +12,8 @@ interface RuleCatalog {
 
   suspend fun getReferenceRule(name: String, @LibType type: Int): Rule?
 
+  fun requiresNativeLibValidation(nativeLib: String): Boolean = false
+
   suspend fun getNativeRules(
     names: Collection<String>,
     source: AnalysisSource,

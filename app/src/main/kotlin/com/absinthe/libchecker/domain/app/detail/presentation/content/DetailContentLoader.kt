@@ -8,6 +8,7 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponents
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.model.ComponentSdkDetector
@@ -23,6 +24,7 @@ import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.UiUtils
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -37,14 +39,33 @@ class DetailContentLoader(
   internal val componentGroups = MutableStateFlow<SdkGroupingSource?>(null)
   internal val nativeGroups = MutableStateFlow<SdkGroupingSource?>(null)
 
-  private fun publishNative(items: List<LibStringItemChip>?) {
-    nativeGroups.value = items?.let { SdkGroupingSource(contentResolver.ruleCatalog, mapOf(NATIVE to it)) }
-    contentState.nativeLibItems.value = items
+  private val groupsByAbi = mutableMapOf<Pair<String, Boolean>, SdkGroupingSource>()
+
+  internal var nativeChipsIncomplete = false
+    private set
+
+  internal fun nativeGrouping(
+    source: AnalysisSource,
+    tab: String,
+    items: List<LibStringItemChip>,
+    complete: Boolean,
+    revision: ArtifactRevision?
+  ): SdkGroupingSource {
+    val catalog = contentResolver.ruleCatalog
+    val rows = mapOf(NATIVE to items)
+    if (!complete || revision == null || source is AnalysisSource.Preview || items.none { it.rule != null } || items.all { it.rule != null }) {
+      return SdkGroupingSource(catalog, rows) { labels -> SdkGroupingSource.Result(rows, labels, complete = complete) }
+    }
+    return SdkGroupingSource(catalog, rows, nativeScan = { labels ->
+      contentResolver.inferNativeGroups(source, tab, items, revision, labels)
+    })
   }
+
   private val loadJobsState = DetailLoadJobsState { _, error -> Timber.e(error) }
   val failures = loadJobsState.failures
 
   internal fun refreshRules(scope: CoroutineScope) {
+    groupsByAbi.clear()
     contentState.invalidateNativeRules()
     loadJobsState.refreshRules(scope)
   }
@@ -80,6 +101,7 @@ class DetailContentLoader(
     ) { nativeLibraries ->
       if (nativeLibraries != contentState.nativeLibraries.value) {
         loadJobsState.cancel(DetailLoadJobsState.Key.NATIVE_CHIPS)
+        groupsByAbi.clear()
         contentState.emitNativeLibraries(nativeLibraries)
       }
       if (nativeLibraries.selectedAbiSupports16KbPageSize) {
@@ -96,10 +118,12 @@ class DetailContentLoader(
     val apkPreviewInfo = packageState.apkPreviewInfo
     val source = packageState.analysisSource()
     val sortBySizeMode = isSortBySizeMode()
+    nativeChipsIncomplete = false
     val key = DetailLoadJobsState.Key.NATIVE_CHIPS
     loadJobsState.cancel(key)
     val cached = contentState.cachedNativeLibItems(tab, sortBySizeMode)
-    publishNative(cached)
+    nativeGroups.value = cached?.let { groupsByAbi[tab to sortBySizeMode] }
+    contentState.nativeLibItems.value = cached
     val libraries = contentState.nativeLibraries.value ?: return
     val originals = libraries.itemsByAbi[tab] ?: return
     var resolved = cached
@@ -123,10 +147,14 @@ class DetailContentLoader(
       }
     ) { (items, complete) ->
       resolved = items.takeIf { complete }
+      nativeChipsIncomplete = !complete
+      val grouping = nativeGrouping(source, tab, items, complete, libraries.revision)
       if (complete) {
         contentState.cacheNativeLibItems(tab, sortBySizeMode, items)
+        groupsByAbi[tab to sortBySizeMode] = grouping
       }
-      publishNative(items)
+      nativeGroups.value = grouping
+      contentState.nativeLibItems.value = items
     }
   }
 
@@ -249,7 +277,8 @@ class DetailContentLoader(
       )
       val applicationClass = source.info.applicationInfo?.className
       componentGroups.value = SdkGroupingSource(contentResolver.ruleCatalog, rows) { labels ->
-        if (evidence.complete) ComponentSdkDetector.detect(rows, packageName, evidence.actionsByComponent, applicationClass, labels) else rows
+        val grouped = if (evidence.complete) ComponentSdkDetector.detect(rows, packageName, evidence.actionsByComponent, applicationClass, labels) else rows
+        SdkGroupingSource.Result(grouped, labels)
       }
       if (preview == null) {
         contentState.emitComponents(components) { UiUtils.getRandomColor() }

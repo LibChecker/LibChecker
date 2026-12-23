@@ -215,7 +215,7 @@ object RulesRepository : RuleCatalog, KoinComponent {
   private val CLASS_PATTERNS_SECNEO = setOf("com.secneo.apkwrapper.*".toClassDefType())
   private val CLASS_PATTERNS_FLUTTER = setOf("io.flutter.FlutterInjector".toClassDefType())
 
-  private fun requiresNativeLibValidation(nativeLib: String): Boolean {
+  override fun requiresNativeLibValidation(nativeLib: String): Boolean {
     return nativeLib in NATIVE_ALL
   }
 

@@ -261,7 +261,11 @@ class DetailTabsStateHolder internal constructor(
             return@collectLatest
           }
           val groups = grouping?.value.takeIf { filter.sortMode == MODE_SORT_BY_SDK }
-          val (rows, cacheable) = project(input.orEmpty(), type, filter, groups)
+          val (rows, cacheable) = if (groups != null && type == NATIVE) {
+            analysis.read { project(input.orEmpty(), type, filter, groups) }
+          } else {
+            project(input.orEmpty(), type, filter, groups)
+          }
           val status = when {
             error -> DetailTabUiState.Status.FAILED
             input == null -> DetailTabUiState.Status.LOADING
@@ -305,7 +309,7 @@ class DetailTabsStateHolder internal constructor(
     if (Key.NATIVE_LIBS in loader.failures.value || content.nativeLibraries.value?.complete == false) {
       loader.initSoAnalysisData(scope, features, pkg)
     }
-    if (nativeRowsRequested && Key.NATIVE_CHIPS !in loader.failures.value) return
+    if (nativeRowsRequested && !loader.nativeChipsIncomplete && Key.NATIVE_CHIPS !in loader.failures.value) return
     nativeRowsRequested = true
     val current = state.value
     current.selectedAbi?.takeIf { it in current.abis }?.let { loader.loadSoAnalysisData(scope, pkg, it) }
@@ -318,7 +322,7 @@ class DetailTabsStateHolder internal constructor(
     groups: SdkGroupingSource?
   ): Pair<List<LibStringItemChip>, Boolean> {
     if (input.isEmpty()) return emptyList<LibStringItemChip>() to true
-    return withContext(Dispatchers.Default) {
+    return withContext(groups?.projectionDispatcher ?: Dispatchers.Default) {
       val resolved = groups?.resolve(type, input)
       if (groups != null && resolved == null) {
         // Render the rows without ambiguous merging. The next visit must retry the lookup.
@@ -327,11 +331,14 @@ class DetailTabsStateHolder internal constructor(
       val items = resolved?.rows?.get(type) ?: input
       val labels = resolved?.otherLabels.orEmpty()
       val rows = if (type == NATIVE) {
-        traceSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) { filters.filterAndSort(items, type, filter, labels) }
+        traceSuspendSection(TRACE_DETAIL_NATIVE_SET_ITEMS) {
+          if (resolved != null && filter.query.isEmpty()) resolved.nativeGroups else filters.filterAndSort(items, type, filter, labels)
+        }
       } else {
         filters.filterAndSort(items, type, filter, labels)
       }
-      rows to true
+      // File-backed groups must pass the source revision check on every projection.
+      rows to (resolved?.complete != false && resolved?.revisions.isNullOrEmpty())
     }
   }
 }

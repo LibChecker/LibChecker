@@ -26,6 +26,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
@@ -34,6 +35,11 @@ private const val NATIVE_ACTIVITY_LIB_NAME_METADATA = "android.app.lib_name"
 private const val ZYGOTE_PRELOAD_NATIVE_LIB_PROPERTY = "zygotePreloadNativeLib"
 
 internal class DetailNativeLibraryReader(private val installedAppRepository: InstalledAppRepository) {
+  // Retain only the offsets the normal alignment scan already resolved, scoped to this analysis.
+  private val offsets = ConcurrentHashMap<File, Pair<ArtifactRevision, Map<String, Long>>>()
+
+  fun storedOffsets(file: File, revision: ArtifactRevision): Map<String, Long> = offsets[file]?.takeIf { it.first == revision }?.second.orEmpty()
+
   @Volatile private var nativeMetadataCache: Pair<NativeMetadataCacheKey, NativeMetadata>? = null
 
   fun getNativeLibraries(
@@ -52,9 +58,11 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
       parseElf && specifiedAbi == null && selectedAbiTab != null
     }
     var complete = true
+    var revision: ArtifactRevision? = null
     val itemsByAbi = traceDetailSection(TRACE_DETAIL_SOURCE_LIBS) {
       if (!isApkPreview && apkPreviewInfo == null) {
         val members = source.resolveApks(checkCancelled)
+        revision = members.revision
         complete = members.complete
         NativeLibraryAnalyzer.getSourceLibs(
           packageInfo = packageInfo,
@@ -63,6 +71,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
           parseElfForAbi = parseElfForAbi,
           includeNativeLibsDir = !isApk,
           splitPaths = members.splits,
+          onStoredEntries = { file, entries -> offsets[file] = members.revision to entries },
           onIncomplete = { complete = false },
           checkCancelled = checkCancelled
         ).also { if (!members.revision.isCurrent()) complete = false }
@@ -80,6 +89,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     val selectedAbiItems = itemsByAbi[selectedAbiTab]
     AppDetailNativeLibraries(
       itemsByAbi = itemsByAbi,
+      revision = revision,
       complete = complete,
       selectedAbiSupports16KbPageSize = complete && traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
         selectedAbiItems?.let {
@@ -109,6 +119,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
         specifiedAbi = abi,
         includeNativeLibsDir = source is AnalysisSource.Installed,
         splitPaths = members.splits,
+        onStoredEntries = { file, entries -> offsets[file] = members.revision to entries },
         onIncomplete = onIncomplete,
         checkCancelled = checkCancelled,
         parseElf = true
@@ -218,8 +229,9 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
   )
 }
 
-data class AppDetailNativeLibraries(
+internal data class AppDetailNativeLibraries(
   val itemsByAbi: Map<String, List<LibStringItem>>,
   val selectedAbiSupports16KbPageSize: Boolean,
-  val complete: Boolean
+  val complete: Boolean,
+  val revision: ArtifactRevision? = null
 )
