@@ -170,7 +170,7 @@ class ComponentSdkGroupingTest {
       }
     }
     fun snapshot() = SdkGroupingSource(catalog, rows) { labels ->
-      ComponentSdkDetector.detect(rows, host, emptyMap(), otherLabels = labels)
+      SdkGroupingSource.Result(ComponentSdkDetector.detect(rows, host, emptyMap(), otherLabels = labels), labels)
     }
     val source = snapshot()
     assertNull(source.resolve(SERVICE, emptyList()))

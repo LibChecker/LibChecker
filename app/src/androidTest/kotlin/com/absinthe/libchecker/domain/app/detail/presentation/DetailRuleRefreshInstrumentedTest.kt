@@ -6,18 +6,25 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
+import com.absinthe.libchecker.annotation.ET_DYN
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.Constants.ARMV8
+import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponents
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
+import com.absinthe.libchecker.domain.app.detail.content.NativeSdkScan
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
@@ -28,8 +35,14 @@ import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.utils.elf.ElfInfo
 import com.absinthe.rulesbundle.Rule
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -64,6 +77,108 @@ class DetailRuleRefreshInstrumentedTest {
     }
   }
   private val resolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, koin.get(), koin.get(), catalog)
+
+  @SdkSuppress(minSdkVersion = 31)
+  @Test
+  fun oversizedCompressedLibraryOnlyRemembersTheLimitForThisRevision() = runBlocking {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val file = File("/data/local/tmp/lc-sdk-${UUID.randomUUID()}.apk")
+    val name = "libunknown.so"
+    val path = "lib/$ARMV8_STRING/$name"
+    val size = 4 * 1024 * 1024 + 1
+    val known = "libknown.so"
+    val knownPath = "lib/$ARMV8_STRING/$known"
+    val header = byteArrayOf(127, 69, 76, 70, 2, 1, 1).copyOf(64).apply { this[16] = 3 }
+    val bytes = ByteArrayOutputStream()
+    ZipOutputStream(bytes).use { zip ->
+      zip.putNextEntry(ZipEntry(knownPath))
+      zip.write(header)
+      zip.putNextEntry(ZipEntry(path))
+      zip.write(header.copyOf(size))
+    }
+    try {
+      val (output, input) = automation.executeShellCommandRw("tee ${file.path}")
+      ParcelFileDescriptor.AutoCloseInputStream(output).use { echo ->
+        ParcelFileDescriptor.AutoCloseOutputStream(input).use { bytes.writeTo(it) }
+        assertEquals(bytes.size(), echo.readBytes().size)
+      }
+      ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("chmod 644 ${file.path}")).use { assertEquals(-1, it.read()) }
+      val info = PackageInfo().apply {
+        packageName = "example.owner"
+        applicationInfo = ApplicationInfo().apply { sourceDir = file.path }
+      }
+      val rows = listOf(
+        LibStringItemChip(LibStringItem(name, size.toLong(), path, file.name, ElfInfo(ET_DYN)), null),
+        LibStringItemChip(LibStringItem(known, header.size.toLong(), knownPath, file.name, ElfInfo(ET_DYN)), Rule(known, NATIVE, "Test", 1, null, null, false))
+      )
+      val localCatalog = object : RuleCatalog by catalog {
+        override suspend fun alternateLabels(rules: Set<Rule>) = rules.associateWith { it.label }
+      }
+      val localResolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, koin.get(), koin.get(), localCatalog)
+      val source = AnalysisSource.Archive(info)
+      val revision = source.resolveApks({}).revision
+      val grouping = DetailContentLoader(localResolver, koin.get()).nativeGrouping(source, ARMV8_STRING, rows, true, revision)
+      val first = requireNotNull(grouping.resolve(NATIVE, rows))
+      assertEquals(false, first.complete)
+      assertEquals(rows, first.rows.getValue(NATIVE))
+      assertSame(first, grouping.resolve(NATIVE, rows))
+      ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("touch -t 202001010000 ${file.path}")).use { assertEquals(-1, it.read()) }
+      assertEquals(false, first === grouping.resolve(NATIVE, rows))
+    } finally {
+      ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("rm -f ${file.path}")).use { assertEquals(-1, it.read()) }
+    }
+  }
+
+  @Test fun changedArchiveCannotSupplyEvidenceToOldRows() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val info = PackageInfo().apply {
+      packageName = context.packageName
+      applicationInfo = ApplicationInfo(context.applicationInfo).apply { splitSourceDirs = null }
+    }
+    val source = AnalysisSource.Archive(info)
+    val revision = source.resolveApks({}).revision
+    val rows = listOf("libknown.so", "libunknown.so").mapIndexed { index, name ->
+      val rule = if (index == 0) Rule(name, NATIVE, "SDK", 1, null, null, false) else null
+      LibStringItemChip(LibStringItem(name, 100, "lib/$ARMV8_STRING/$name", File(context.applicationInfo.sourceDir).name, ElfInfo(ET_DYN)), rule)
+    }
+    info.lastUpdateTime++
+    val scan = NativeSdkScan({}) { _, _ -> error("Must not read offsets from the new archive") }
+    assertNull(scan.infer(source, ARMV8_STRING, rows, revision, { error("Must not group stale rows") }, emptySet()))
+  }
+
+  @Test fun nativeRulesRetryWhenTheSamePageIsReopened() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val calls = AtomicInteger()
+    val transient = object : RuleCatalog by catalog {
+      override suspend fun getNativeRules(names: Collection<String>, source: AnalysisSource, onIncomplete: () -> Unit): Map<String, Rule?> {
+        if (calls.incrementAndGet() == 1) {
+          onIncomplete()
+          return emptyMap()
+        }
+        return names.associateWith { Rule(it, NATIVE, "SDK", 1, null, null, false) }
+      }
+    }
+    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive(context.applicationInfo.sourceDir))
+    val loader = DetailContentLoader(DetailContentResolver(context, koin.get(), koin.get(), transient), koin.get())
+    val tabs = DetailTabsStateHolder(session, loader, koin.get(), settings)
+    try {
+      session.packageState.packageInfo = PackageInfo().apply {
+        packageName = context.packageName
+        applicationInfo = ApplicationInfo(context.applicationInfo).apply { splitSourceDirs = null }
+      }
+      session.featureState.emitAbiBundle(AppDetailAbi(ARMV8, listOf(ARMV8)))
+      loader.contentState.emitNativeLibTabs(mapOf(ARMV8_STRING to listOf(LibStringItem("libtest.so", elfInfo = ElfInfo(ET_DYN)))))
+      loader.contentState.permissionsItems.value = emptyList()
+      tabs.bind(context.packageName, listOf(NATIVE), harmony = false)
+      withTimeout(5000) { tabs.state.first { it.selectedAbi == ARMV8_STRING } }
+      suspend fun visit() = withTimeout(5000) { tabs.page(NATIVE, false, tabs.session).first { it.ready } }
+      assertNull(visit().rows.single().rule)
+      assertEquals("SDK", visit().rows.single().rule?.label)
+      assertEquals(2, calls.get())
+    } finally {
+      session.close()
+    }
+  }
 
   @Test fun groupingRetriesAfterReturningToDegradedPage() = runBlocking {
     val session = DetailAnalysisSession(this, 1, null)

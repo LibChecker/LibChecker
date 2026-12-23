@@ -23,6 +23,24 @@ class ArtifactRevisionTest {
   }
 
   @Test
+  fun matchingRevisionTracksOnlyReadableRegularFilesOfExpectedSize() {
+    val library = folder.newFile().apply { writeText("elf") }
+    val wrongSize = folder.newFile()
+    val missing = folder.root.resolve("missing.so")
+    val revision = ArtifactRevision.captureMatching(
+      1L,
+      mapOf(library to 3L, wrongSize to 5L, missing to 0L, folder.root to folder.root.length())
+    )
+    val selected = mutableMapOf<java.io.File, Long>()
+    revision.forEachFile { file, size -> selected[file] = size }
+    assertTrue(selected == mapOf(library to 3L))
+    wrongSize.writeText("other")
+    assertTrue(revision.isCurrent())
+    check(library.delete())
+    assertFalse(revision.isCurrent())
+  }
+
+  @Test
   fun missingOptionalProbeInvalidatesWhenFileAppears() {
     val split = folder.root.resolve("split.apk")
     val before = ArtifactRevision.capture(1L, listOf(split))

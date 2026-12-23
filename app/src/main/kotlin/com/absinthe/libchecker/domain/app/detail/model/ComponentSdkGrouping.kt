@@ -9,7 +9,7 @@ data class SdkGroup(
   val index: Int
 )
 
-enum class SdkEvidence { MULTIPLE_MATCHES, PRIVATE_PROCESS, CUSTOM_ACTION, COMMON_PACKAGE }
+enum class SdkEvidence { MULTIPLE_MATCHES, PRIVATE_PROCESS, CUSTOM_ACTION, COMMON_PACKAGE, ELF_LINK, ELF_FAMILY, ELF_MULTIPLE, ELF_CONSUMERS, ELF_PEERS, ELF_JNI, ELF_WRAPPER, ELF_NAMESPACE, ELF_PRODUCT }
 
 data class SdkSuggestion(val anchor: Rule?, val namespace: String, val evidence: SdkEvidence)
 

@@ -32,10 +32,12 @@ import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.matchComponentRule
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getArchiveSignatures
 import com.absinthe.libchecker.utils.apk.PackageSignatureReader.getSignatures
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getStatefulPermissionsList
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
 import com.absinthe.libchecker.utils.harmony.ApplicationDelegate
@@ -67,7 +69,7 @@ class DetailContentResolver(
 
   internal fun fresh() = DetailContentResolver(context, sizes, installedAppRepository, ruleCatalog)
 
-  fun getNativeLibraries(
+  internal fun getNativeLibraries(
     packageInfo: PackageInfo,
     apkPreviewInfo: ApkPreviewInfo?,
     isApk: Boolean,
@@ -87,6 +89,25 @@ class DetailContentResolver(
     apkPreviewInfo: ApkPreviewInfo?,
     abi: Int
   ) = nativeReader.getNativeLibraries(source, apkPreviewInfo, abi, currentCoroutineContext()::ensureActive)
+
+  internal suspend fun inferNativeGroups(
+    source: AnalysisSource,
+    tab: String,
+    items: List<LibStringItemChip>,
+    revision: ArtifactRevision,
+    labels: suspend () -> Map<Rule, String>?
+  ): NativeSdkScan.Result? = withContext(Dispatchers.IO) {
+    val check = currentCoroutineContext()::ensureActive
+    runCatching {
+      // Do not undo a negative native validation with a weaker ELF-based suggestion.
+      val excluded = items.filter { it.rule == null && ruleCatalog.requiresNativeLibValidation(it.item.name) }
+        .mapTo(mutableSetOf()) { it.item.name }
+      NativeSdkScan(check, nativeReader::storedOffsets).infer(source, tab, items, revision, labels, excluded)
+    }.getOrElseRecoverable {
+      Timber.w(it, "Incomplete SDK evidence for %s", tab)
+      null
+    }
+  }
 
   internal suspend fun buildChipList(
     source: AnalysisSource,

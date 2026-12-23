@@ -262,14 +262,15 @@ object NativeLibraryAnalyzer {
     parseElf: Boolean,
     parseElfForAbi: Int? = null,
     splitPaths: List<String>? = null,
+    onStoredEntries: ((File, Map<String, Long>) -> Unit)? = null,
     onIncomplete: () -> Unit = {},
     checkCancelled: () -> Unit = {}
   ): Map<String, List<LibStringItem>> {
     if (specifiedAbi == ERROR || specifiedAbi == NO_LIBS || specifiedAbi == OVERLAY) return emptyMap()
     val sourceDir = packageInfo.applicationInfo?.sourceDir ?: return emptyMap()
     val file = File(sourceDir)
-    val map = getApkFileLibs(file, specifiedAbi, parseElf, parseElfForAbi, checkCancelled, onIncomplete).toMutableMap()
-    for ((abi, libs) in getSplitLibs(packageInfo, specifiedAbi, parseElf, parseElfForAbi, splitPaths, checkCancelled, onIncomplete)) {
+    val map = getApkFileLibs(file, specifiedAbi, parseElf, parseElfForAbi, checkCancelled, onIncomplete, onStoredEntries).toMutableMap()
+    for ((abi, libs) in getSplitLibs(packageInfo, specifiedAbi, parseElf, parseElfForAbi, splitPaths, checkCancelled, onIncomplete, onStoredEntries)) {
       map.getOrPut(abi) { mutableListOf() }.addAll(libs)
     }
     if (map.isEmpty() && includeNativeLibsDir) {
@@ -301,7 +302,8 @@ object NativeLibraryAnalyzer {
     parseElfForAbi: Int? = null,
     splitPaths: List<String>?,
     checkCancelled: () -> Unit = {},
-    onIncomplete: () -> Unit = {}
+    onIncomplete: () -> Unit = {},
+    onStoredEntries: ((File, Map<String, Long>) -> Unit)? = null
   ): Map<String, MutableList<LibStringItem>> {
     val splitList = splitPaths ?: getSplitsSourceDir(packageInfo)?.asList()
     if (splitList.isNullOrEmpty()) {
@@ -317,7 +319,8 @@ object NativeLibraryAnalyzer {
         parseElf = parseElf,
         parseElfForAbi = parseElfForAbi,
         checkCancelled = checkCancelled,
-        onIncomplete = onIncomplete
+        onIncomplete = onIncomplete,
+        onStoredEntries = onStoredEntries
       )
       for ((key, newList) in splitMap) {
         map.merge(key, newList) { existingList, _ ->
@@ -347,7 +350,8 @@ object NativeLibraryAnalyzer {
     parseElf: Boolean,
     parseElfForAbi: Int? = null,
     checkCancelled: () -> Unit = {},
-    onIncomplete: () -> Unit = {}
+    onIncomplete: () -> Unit = {},
+    onStoredEntries: ((File, Map<String, Long>) -> Unit)? = null
   ): Map<String, MutableList<LibStringItem>> {
     checkCancelled()
     if (file.exists().not() || file.canRead().not()) {
@@ -380,7 +384,7 @@ object NativeLibraryAnalyzer {
           checkCancelled = checkCancelled
         )
         val storedEntryOffsets by lazy {
-          loadStoredEntryOffsets(file, nativeEntries.storedEntryNames, checkCancelled)
+          loadStoredEntryOffsets(file, nativeEntries.storedEntryNames, checkCancelled).also { onStoredEntries?.invoke(file, it) }
         }
         nativeEntries.entries.forEach { entry ->
           checkCancelled()
