@@ -6,6 +6,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.ViewGroup
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.MenuProvider
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -15,7 +16,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.databinding.ActivityChartBinding
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
 import com.absinthe.libchecker.ui.base.BaseActivity
-import com.google.android.material.materialswitch.MaterialSwitch
+import com.absinthe.libchecker.view.app.createCompatibleSwitch
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -25,7 +26,7 @@ class ChartActivity :
 
   override fun inflateBinding(inflater: LayoutInflater) = ActivityChartBinding.inflate(inflater)
   private val viewModel: ChartViewModel by viewModel()
-  private var detailedAbiSwitch: MaterialSwitch? = null
+  private var detailedAbiSwitch: SwitchCompat? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -63,10 +64,13 @@ class ChartActivity :
 
   override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
     menuInflater.inflate(R.menu.abi_chart_menu, menu)
-    val switch = menu.findItem(R.id.action_switch)
-      ?.actionView
-      ?.findViewById<MaterialSwitch>(R.id.switch_abi_chart)
-      ?: return
+    val item = menu.findItem(R.id.action_switch) ?: return
+    val switch = createCompatibleSwitch(binding.toolbar.context).apply {
+      id = R.id.switch_abi_chart
+      setPaddingRelative(0, paddingTop, resources.getDimensionPixelSize(R.dimen.normal_padding), paddingBottom)
+      isVisible = viewModel.detailAbiSwitchVisibility.value
+    }
+    item.actionView = switch
     detailedAbiSwitch = switch
 
     switch.setOnCheckedChangeListener { button, isChecked ->

@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.compat
 
 import android.content.Context
+import android.os.Build
 import android.os.SystemProperties
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.app.SystemServices
@@ -15,9 +16,19 @@ object VersionCompat {
 
   private const val CLASS_NAME_CLIPBOARD_OVERLAY_VIEW = "com.android.systemui.clipboardoverlay.ClipboardOverlayView"
 
+  internal fun shouldForceClipboardToast(
+    brand: String = Build.BRAND,
+    readProperty: (String) -> String? = { runCatching { SystemProperties.get(it) }.getOrNull() }
+  ): Boolean {
+    if (readProperty("ro.oplus.image.system_ext.area") == "domestic") return true
+
+    // MagicOS can retain the SystemUI overlay without displaying it (#2323).
+    return brand.equals("HONOR", ignoreCase = true) &&
+      readProperty("ro.hw.country").equals("cn", ignoreCase = true)
+  }
+
   private val hasClipboardOverlayView: Boolean by lazy {
-    val area = runCatching { SystemProperties.get("ro.oplus.image.system_ext.area") }.getOrNull()
-    if (area == "domestic") return@lazy false
+    if (shouldForceClipboardToast()) return@lazy false
 
     val systemUi = Constants.PackageNames.SYSTEMUI
     val pm = SystemServices.packageManager

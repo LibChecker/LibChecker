@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <item name="switch_abi_chart" type="id" />
   <item name="sort_by_name" type="id" />
   <item name="sort_by_time" type="id" />
   <item name="sort_by_target_version" type="id" />

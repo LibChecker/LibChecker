@@ -10,7 +10,7 @@ import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.view.app.TextColumnRowView
-import com.google.android.material.materialswitch.MaterialSwitch
+import com.absinthe.libchecker.view.app.createCompatibleSwitch
 
 class TrackItemView(context: Context) : TextColumnRowView(context) {
 
@@ -30,7 +30,7 @@ class TrackItemView(context: Context) : TextColumnRowView(context) {
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
   }
-  val switch = MaterialSwitch(context).apply {
+  val switch = createCompatibleSwitch(context).apply {
     id = android.R.id.toggle
     layoutParams = ViewGroup.LayoutParams(
       ViewGroup.LayoutParams.WRAP_CONTENT,
