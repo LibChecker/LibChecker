@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.LibType
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
@@ -110,6 +111,8 @@ internal class LibReferenceAppsViewModel(
   }
 
   suspend fun icon(query: Query): Int = resolveReferenceIcon(query.name, query.type, rules.getReferenceRule(query.name, query.type))
+
+  suspend fun isUnmarkedNativeLibrary(query: Query): Boolean = query.type == NATIVE && rules.getReferenceRule(query.name, query.type) == null
 
   private suspend fun load(query: Query, apps: GetLibReferenceAppsUseCase.Result, inputs: LiveInputs?): State {
     val rows = buildRows(BuildAppListItemViewStatesUseCase.Request(apps.items, settings.appListDisplayOptions))

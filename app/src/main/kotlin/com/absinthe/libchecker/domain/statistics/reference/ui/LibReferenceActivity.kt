@@ -3,9 +3,11 @@ package com.absinthe.libchecker.domain.statistics.reference.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.Menu
 import android.view.MenuItem
 import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -50,6 +52,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
   private var displayed: State.Ready? = null
   internal val displayedAppCount get() = displayed?.apps?.items?.size
   private var actionBarIconJob: Job? = null
+  private var isUnmarkedNativeLibrary = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -88,6 +91,8 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     recordVisit = true
     setIntent(intent)
     replacementExtras = intent.extras
+    // The sheets describe the library this intent replaces.
+    (supportFragmentManager.findFragmentByTag(COMPANIONS_TAG) as? DialogFragment)?.dismissAllowingStateLoss()
     showLoading()
     openReference()?.let(::updateActionBar)
   }
@@ -103,9 +108,22 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     blurContainer?.setBlurEnabled(enabled)
   }
 
+  override fun onCreateOptionsMenu(menu: Menu): Boolean {
+    menuInflater.inflate(R.menu.lib_reference_apps_menu, menu)
+    return super.onCreateOptionsMenu(menu)
+  }
+
+  override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+    menu.findItem(R.id.related_components)?.isVisible = isUnmarkedNativeLibrary && displayed?.apps?.items?.isNotEmpty() == true
+    return super.onPrepareOptionsMenu(menu)
+  }
+
   override fun onOptionsItemSelected(item: MenuItem): Boolean {
     if (item.itemId == android.R.id.home) {
       finish()
+    } else if (item.itemId == R.id.related_components) {
+      showCompanions()
+      return true
     }
     return super.onOptionsItemSelected(item)
   }
@@ -131,9 +149,13 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     }
     actionBarIconJob?.cancel()
     supportActionBar?.setIcon(null)
+    isUnmarkedNativeLibrary = false
+    invalidateOptionsMenu()
     actionBarIconJob = lifecycleScope.launch {
       val icon = AppCompatResources.getDrawable(this@LibReferenceActivity, viewModel.icon(query))
       supportActionBar?.setIcon(icon?.boundedReferenceIcon(24.dp))
+      isUnmarkedNativeLibrary = viewModel.isUnmarkedNativeLibrary(query)
+      invalidateOptionsMenu()
     }
   }
 
@@ -190,6 +212,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     adapter.bind(state.rows, refreshItems = true)
     adapter.setList(state.apps.items)
     binding.vfContainer.displayedChild = LIST_VIEW_INDEX
+    invalidateOptionsMenu()
     if (recordVisit) {
       val query = state.query
       recentVisitsViewModel.record(RecentVisit(query.name, query.type, query.label, query.packages))
@@ -197,8 +220,16 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     }
   }
 
+  private fun showCompanions() {
+    val state = displayed ?: return
+    if (supportFragmentManager.isStateSaved || supportFragmentManager.findFragmentByTag(COMPANIONS_TAG) != null) return
+    NativeLibraryCompanionsBSDFragment.newInstance(state.query.name, state.apps.items.map { it.packageName })
+      .showNow(supportFragmentManager, COMPANIONS_TAG)
+  }
+
   private fun showLoading() {
     displayed = null
+    invalidateOptionsMenu()
     binding.vfContainer.displayedChild = LOADING_VIEW_INDEX
   }
 
@@ -206,6 +237,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     const val ROW_LOCALES = "rowLocales"
     const val RECORD_VISIT = "recordVisit"
     const val REPLACEMENT_EXTRAS = "replacementExtras"
+    const val COMPANIONS_TAG = "companions"
     const val LOADING_VIEW_INDEX = 0
     const val LIST_VIEW_INDEX = 1
   }
