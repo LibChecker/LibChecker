@@ -57,7 +57,11 @@ class CompareSnapshotWithInstalledAppsUseCase(
     onlyPackage: String? = null
   ): Plan = withContext(scanDispatcher) {
     val configuration = readConfiguration()
-    val installed = installedAppRepository.getApplicationMap(true)
+    val installed = if (onlyPackage == null) {
+      installedAppRepository.getApplicationMap(true)
+    } else {
+      installedAppRepository.getFreshApplication(onlyPackage)?.let { mapOf(onlyPackage to it) }.orEmpty()
+    }
     val trackedNames = tracked.mapTo(HashSet()) { it.packageName }
     val candidates = if (onlyPackage == null) previous else previous[onlyPackage]?.let { mapOf(onlyPackage to it) }.orEmpty()
     val baseline = candidates.filter { (name, key) ->

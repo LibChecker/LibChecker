@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.utils.apk
 
+import com.absinthe.libchecker.compat.IZipFile
 import java.io.EOFException
+import java.util.zip.ZipEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -55,6 +57,67 @@ class AppFunctionReaderTest {
     root.end()
     writer.end()
     assertEquals(listOf("runtime.xml", "second.xml", "custom.xml", "legacy.xml"), AppFunctionReader.readAssetNames(writer.toByteArray()))
+  }
+
+  @Test
+  fun globalAssetBudgetStopsAtFirstExcessAndCountsDuplicatesOnce() {
+    var opened = 0
+    fun member(range: IntRange) = object : IZipFile {
+      override fun getZipEntries() = error("No enumeration expected")
+      override fun getEntry(name: String): ZipEntry {
+        assertEquals("AndroidManifest.xml", name)
+        opened++
+        return ZipEntry(name)
+      }
+      override fun getInputStream(entry: ZipEntry) = AxmlWriter().apply {
+        ns("android", ANDROID, 1)
+        val root = child(null, "manifest")
+        val app = root.child(null, "application")
+        app.property("android.app.appfunctions", range.joinToString(",") { "$it.xml" })
+        app.end()
+        root.end()
+        end()
+      }.toByteArray().inputStream()
+      override fun close() = error("Borrowed archive closed")
+    }
+    val scan = AppFunctionReader.Scan({})
+    scan.collect("base", member(1..40))
+    scan.collect("duplicate", member(1..40))
+    scan.collect("limit", member(41..64))
+    scan.collect("excess", member(65..65))
+    scan.collect("ignored", member(66..66))
+    assertEquals(4, opened)
+    assertEquals(emptyList<Any>(), scan.finish(listOf("base", "duplicate", "limit", "excess", "ignored")))
+  }
+
+  @Test
+  fun borrowedMembersKeepDeclaredAssetOrderEvenWhenScannedOutOfOrder() {
+    val lookups = mutableListOf<String>()
+    fun member(asset: String?) = object : IZipFile {
+      override fun getZipEntries() = error("No enumeration expected")
+      override fun getEntry(name: String): ZipEntry? {
+        if (name == "AndroidManifest.xml") return ZipEntry(name)
+        lookups.add(name)
+        return null
+      }
+      override fun getInputStream(entry: ZipEntry) = AxmlWriter().apply {
+        ns("android", ANDROID, 1)
+        val root = child(null, "manifest")
+        val app = root.child(null, "application")
+        if (asset != null) app.property("android.app.appfunctions", asset)
+        app.end()
+        root.end()
+        end()
+      }.toByteArray().inputStream()
+      override fun close() = error("Borrowed archive closed")
+    }
+    val scan = AppFunctionReader.Scan({})
+    val base = member(null)
+    scan.collect("base", base)
+    scan.collect("a", member("a.xml"))
+    scan.collect("z", member("z.xml"))
+    scan.finish(listOf("base", "z", "a"), base)
+    assertEquals(listOf("assets/z.xml", "assets/a.xml"), lookups)
   }
 
   private fun NodeVisitor.property(name: String, asset: String, namespace: String = ANDROID) {

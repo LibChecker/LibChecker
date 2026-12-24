@@ -103,7 +103,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
       val repository = LocalSnapshotRepository(counted)
       val start = SystemClock.elapsedRealtimeNanos()
       val rows = if (optimized) {
-        val keys = repository.getComparisonKeys(1)
+        val keys = requireNotNull(repository.getComparisonKeys(1))
         repository.getComparisonDetails(1, keys.filterKeys { it in candidates }, keys.size)
       } else {
         repository.getSnapshots(1)
@@ -177,14 +177,19 @@ class HistoricalSnapshotComparisonInstrumentedTest {
   private suspend fun compareLive(dao: LCDao, current: Map<String, SnapshotItem>, onlyPackage: String? = null): List<SnapshotDiffItem> {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val inventory = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
-      override fun getApplicationMap(forceUpdate: Boolean) = current.mapValues { (name, item) ->
-        PackageInfo().apply {
-          packageName = name
-          applicationInfo = context.applicationInfo
-          @Suppress("DEPRECATION")
-          versionCode = item.versionCode.toInt()
-          lastUpdateTime = item.lastUpdatedTime
-        }
+      private fun info(item: SnapshotItem) = PackageInfo().apply {
+        packageName = item.packageName
+        applicationInfo = context.applicationInfo
+        @Suppress("DEPRECATION")
+        versionCode = item.versionCode.toInt()
+        lastUpdateTime = item.lastUpdatedTime
+      }
+
+      override fun getFreshApplication(packageName: String) = current[packageName]?.let(::info)
+
+      override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> {
+        check(onlyPackage == null) { "Unexpected full inventory" }
+        return current.mapValues { info(it.value) }
       }
     }
     val factory = object : SnapshotItemFactory {
@@ -267,6 +272,49 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     dao.insertSnapshots(listOf(row("stable", 3), row("stable", 4), row("only.addition", 4)))
     assertTrue(requireNotNull(compare.byTimestamp(3, 4)).single().newInstalled)
     assertTrue(requireNotNull(compare.byTimestamp(4, 3)).single().deleted)
+  }
+
+  @Test
+  fun exactComparisonsReadOnlyTheWinningRowsAndPreserveMissingSides() = withDatabase { dao ->
+    dao.insertSnapshots(
+      listOf(
+        row("absent.now", 1),
+        row("target", 1, 1),
+        row("target", 1, 2),
+        row("target", 2, 3),
+        row("target", 2, 4),
+        row("added", 2)
+      )
+    )
+    dao.insert(TrackItem("target"))
+    val exact = object : LCDao by dao {
+      override suspend fun getComparisonKeys(timestamp: Long) = error("Unexpected full baseline")
+      override suspend fun getSnapshots(timestamp: Long) = error("Unexpected full payload")
+      override suspend fun getTrackItems() = error("Unexpected full tracking list")
+    }
+    val repository = LocalSnapshotRepository(exact)
+    val compare = CompareTrackedSnapshotListsUseCase(repository, compareLists)
+    val live = listOf(row("target", 2, 4), row("added", 2)).associateBy { it.packageName }
+    for (name in listOf("target", "absent.now", "added", "missing")) {
+      val historical = requireNotNull(compare.byTimestamp(1, 2, name))
+      val current = compareLive(exact, live, name)
+      assertEquals(historical, current)
+      when (name) {
+        "target" -> {
+          assertTrue(historical.single().isTrackItem)
+          assertEquals(SnapshotDiffItem.DiffNode(2L, 4L), historical.single().versionCodeDiff)
+        }
+
+        "absent.now" -> assertTrue(historical.single().deleted)
+
+        "added" -> assertTrue(historical.single().newInstalled)
+
+        "missing" -> assertTrue(historical.isEmpty())
+      }
+    }
+    assertNull(compare.byTimestamp(1, 3, "target"))
+    dao.deleteSnapshots(1)
+    assertTrue(compareLive(exact, live, "added").isEmpty())
   }
 
   @Test

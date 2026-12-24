@@ -55,8 +55,8 @@ class ComputeSnapshotContributionsUseCaseTest {
       }
     }
     override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?) = null
-    override suspend fun getComparisonKeys(timestamp: Long) = emptyMap<String, SnapshotComparisonKey>()
-    override suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int) = emptyList<SnapshotItem>()
+    override suspend fun getComparisonKeys(timestamp: Long, onlyPackage: String?) = emptyMap<String, SnapshotComparisonKey>()
+    override suspend fun getComparisonDetails(timestamp: Long, candidates: Map<String, SnapshotComparisonKey>, packageCount: Int?) = emptyList<SnapshotItem>()
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()

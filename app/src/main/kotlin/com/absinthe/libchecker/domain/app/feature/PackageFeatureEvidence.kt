@@ -9,9 +9,11 @@ import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.ResolvedApks
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.COMPOSE_RESOURCES_ASSET_PREFIX
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.confirmComposeResources
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposePayload
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadataDetector.isKotlinModuleMetadataEntry
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
@@ -30,6 +32,8 @@ import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.isPageSizeCompat
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
+import java.util.Collections
+import java.util.zip.ZipEntry
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -67,17 +71,15 @@ internal suspend fun readPackageFeatures(
   }.getOrElseRecoverable { null }
   val evidence = archive?.use { base ->
     readArchiveEvidence(info, members, base, installedAppRepository, previous, includeR8, !installed, context::ensureActive)
-  } ?: PackageFeatureEvidence(info.getNonArchiveFeatures() or previous)
+  } ?: PackageFeatureEvidence(
+    info.getNonArchiveFeatures() or previous,
+    // Independent declarations may still be readable in a split if the base is unavailable.
+    appFunctions = AppFunctionReader.read(info, context::ensureActive)
+  )
   context.ensureActive()
   if (installed && evidence.update != null && members.revision.isCurrent(requireReadable = false)) appListRepository.updateFeatures(listOf(evidence.update))
-  // Independent declarations may still be readable in a split if the base is unavailable.
   context.ensureActive()
-  val functions = if (archive == null) {
-    AppFunctionReader.read(info, context::ensureActive)
-  } else {
-    AppFunctionReader.read(members.files.map(File::getPath), context::ensureActive)
-  }
-  return evidence.copy(appFunctions = functions).also { context.ensureActive() }
+  return evidence
 }
 
 private fun readArchiveEvidence(
@@ -110,13 +112,16 @@ private fun readArchiveEvidence(
     checkCancelled = checkCancelled
   )
   val r8 = linkedSetOf<String>()
-  val fonts = readOptional { BundledFontScanner(packageInfo.packageName, apk.path, base, checkCancelled) }
+  val functions = AppFunctionReader.Scan(checkCancelled)
+  val baseEntries = base.featureEntries(checkCancelled)
+  val fonts = readOptional { BundledFontScanner(packageInfo.packageName, apk.path, baseEntries, checkCancelled) }
   var usage = KotlinComposeUsage()
   var failed = !members.complete
   var hasPayload = false
   // A later split may supply usage for a version in an earlier member.
   val inspectSet = scan && splits.isNotEmpty()
   fun read(file: File, zip: IZipFile) {
+    functions.collect(file.path, zip)
     if (!hasPayload) hasPayload = readOptional { zip.hasComposePayload(checkCancelled) } == true
     if (scan) usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
     if (inspectSet || usage.kotlinDetected || previous and Features.KOTLIN_USED != 0) {
@@ -132,13 +137,14 @@ private fun readArchiveEvidence(
       versions.readCompose(zip)
     }
   }
-  read(apk, base)
+  read(apk, baseEntries)
   for (file in splits) {
     checkCancelled()
     runCatching {
       ZipFileCompat(file).use { split ->
-        read(file, split)
-        readOptional { fonts?.scanSplit(file.path, split) }
+        val entries = split.featureEntries(checkCancelled)
+        read(file, entries)
+        readOptional { fonts?.scanSplit(file.path, entries) }
       }
     }.getOrElseRecoverable { failed = true }
   }
@@ -159,10 +165,39 @@ private fun readArchiveEvidence(
     agp = agp.version,
     r8 = r8,
     fonts = fonts?.entries.orEmpty(),
-    hasComposeResources = hasPayload && !failed && readOptional { packageInfo.confirmComposeResources(base, splits, checkCancelled) } == true,
+    appFunctions = functions.finish(members.files.map(File::getPath), base),
+    hasComposeResources = hasPayload && !failed && readOptional { packageInfo.confirmComposeResources(baseEntries, splits, checkCancelled) } == true,
     isPageSizeCompat = OsUtils.atLeastBaklava() && packageInfo.isPageSizeCompat(base)
   )
 }
+
+// Only the font, Compose and build metadata readers enumerate this borrowed view.
+// Named lookups still see the complete archive. On oversized or unreadable directories
+// let each reader handle its own errors and early exits as it would without the index.
+internal fun IZipFile.featureEntries(checkCancelled: () -> Unit): IZipFile = readOptional {
+  val candidates = mutableListOf<ZipEntry>()
+  var remaining = 1024 * 1024
+  var payloadFound = false
+  for (entry in getZipEntries()) {
+    checkCancelled()
+    if (entry.isDirectory) continue
+    val name = entry.name
+    if (!payloadFound && name.startsWith(COMPOSE_RESOURCES_ASSET_PREFIX)) {
+      payloadFound = true
+    } else if (!BundledFontScanner.isFontName(name) && !name.endsWith(".version") &&
+      !name.isKotlinModuleMetadataEntry() && !name.contains(".dex")
+    ) {
+      continue
+    }
+    remaining -= (name.length + entry.comment.orEmpty().length) * 2 + (entry.extra?.size ?: 0)
+    if (remaining < 0 || candidates.size >= 4096) return this
+    candidates.add(entry)
+  }
+  object : IZipFile by this {
+    override fun getZipEntries() = Collections.enumeration(candidates)
+    override fun close() = Unit
+  }
+} ?: this
 
 private inline fun <T> readOptional(read: () -> T): T? = runCatching {
   read()

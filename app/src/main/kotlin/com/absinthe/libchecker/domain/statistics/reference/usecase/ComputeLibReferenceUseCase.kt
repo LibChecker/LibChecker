@@ -19,6 +19,7 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_BUILD_INDEX
@@ -27,6 +28,7 @@ import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_MATCH
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
 import com.absinthe.libchecker.domain.statistics.reference.traceReferenceComputeTypeName
 import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSection
+import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
@@ -34,6 +36,7 @@ import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.traceSuspendSection
 import java.lang.ref.WeakReference
+import java.util.TreeSet
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -65,18 +68,13 @@ class ComputeLibReferenceUseCase(
     val targets = inventory ?: installedAppRepository.getApplicationList()
     currentCoroutineContext().ensureActive()
     val packageInfoByName = targets.associateByTo(HashMap(targets.size)) { it.packageName }
-    val index = ReferenceIndexBuilder(targets, config, applicationRevision.value)
+    val index = ReferenceIndexBuilder(targets, config, applicationRevision.value, identity = installedAppRepository::installationIdentity)
     val types = getSelectedLibReferenceTypes(config.options)
     if (targets.isEmpty() || types.isEmpty()) {
       return@traceSuspendSection index.build()
     }
     val basePackageInfoCache = HashMap<String, PackageInfo>()
-    val progressTotal = (targets.size * types.size).coerceAtLeast(1)
-    var progressCount = 0
-
-    fun updateProgress(count: Int = progressCount, allowComplete: Boolean = true) {
-      onProgress(toProgressPercent(count, progressTotal, allowComplete))
-    }
+    val progress = Progress(targets.size * types.size, onProgress)
 
     fun getBasePackageInfo(packageName: String): PackageInfo? {
       basePackageInfoCache[packageName]?.let { return it }
@@ -85,7 +83,7 @@ class ComputeLibReferenceUseCase(
           ?.also { basePackageInfoCache[packageName] = it }
     }
 
-    onProgress(0)
+    progress.start()
 
     fun createPackageInfoResolver(@LibType type: Int, checkCancelled: () -> Unit): (String) -> PackageInfo? {
       checkCancelled()
@@ -96,7 +94,7 @@ class ComputeLibReferenceUseCase(
         batchByPackageName[packageName] ?: if (fallbackCache.containsKey(packageName)) {
           fallbackCache[packageName]
         } else {
-          installedAppRepository.getPackageInfo(packageName, flags).also {
+          readReferencePackage(packageInfoByName.getValue(packageName), flags).also {
             fallbackCache[packageName] = it
           }
         }
@@ -114,20 +112,17 @@ class ComputeLibReferenceUseCase(
 
         val applicationInfo = target.applicationInfo
         if (applicationInfo == null) {
-          progressCount++
-          updateProgress()
+          progress.advance()
           continue
         }
         if (!config.showSystemApps && (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) > 0) {
-          progressCount++
-          updateProgress()
+          progress.advance()
           continue
         }
 
         scanOne(index, target, type, getPackageInfo, coroutineContext::ensureActive)
         coroutineContext.ensureActive()
-        progressCount++
-        updateProgress()
+        progress.advance()
       }
       return true
     }
@@ -160,6 +155,16 @@ class ComputeLibReferenceUseCase(
     else -> null
   }
 
+  // Match the batch reader: frozen APK parsing can fail even when the system
+  // still exposes the requested components. Never fall back to the bare inventory row.
+  private fun readReferencePackage(target: PackageInfo, flags: Int): PackageInfo? {
+    val name = target.packageName
+    val resolved = installedAppRepository.getPackageInfo(name, flags)
+    if (resolved != null || target.applicationInfo?.let(FreezeUtils::isAppFrozen) != true) return resolved
+    return installedAppRepository.getPackageInfo(name, flags, resolveFrozenArchiveInfo = false)
+      ?.takeIf { it.sameInstalledVersion(target) }
+  }
+
   private fun scanOne(
     index: ReferenceIndexBuilder,
     target: PackageInfo,
@@ -174,8 +179,8 @@ class ComputeLibReferenceUseCase(
     }, checkCancelled)
   }
 
-  // The installed inventory publishes a new PackageInfo for each replacement. An
-  // identical version code or timestamp is not permission to reuse that package.
+  // Full inventory reads can replace every PackageInfo without changing the
+  // installations. Conversely, a replacement can reuse a cached PackageInfo.
   internal suspend fun refreshIndex(
     existing: ReferenceIndex,
     config: ReferenceConfig,
@@ -192,8 +197,12 @@ class ComputeLibReferenceUseCase(
       pkg.applicationInfo?.let { config.showSystemApps || (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 } == true
     }
     val types = getSelectedLibReferenceTypes(config.options)
-    val index = ReferenceIndexBuilder(targets, config, revision)
-    val changed = targets.filter { existing.sources[it.packageName]?.get() !== it }.mapTo(hashSetOf()) { it.packageName }
+    val index = ReferenceIndexBuilder(targets, config, revision, identity = installedAppRepository::installationIdentity)
+    val changed = hashSetOf<String>()
+    for ((name, token) in index.sources) {
+      val current = token.get()
+      if (current == null || existing.sources[name]?.get() !== current) changed.add(name)
+    }
     val context = currentCoroutineContext()
     if (config.options != existing.config.options || (changed.isNotEmpty() && changed.size == targets.size)) {
       // A new inventory can replace every PackageInfo. Reuse the batched loaders in that case.
@@ -205,17 +214,9 @@ class ComputeLibReferenceUseCase(
       val retry = existing.failures[type].orEmpty()
       targets.filter { it.packageName in changed || it.packageName in retry }
     }
-    val current = index.sources
-    for (entry in existing.snapshotReferences()) {
-      context.ensureActive()
-      val retry = existing.failures[entry.type].orEmpty()
-      for (name in entry.packageNames) {
-        if (name in current && name !in changed && name !in retry) index.addReference(entry.name, name, entry.type)
-      }
-    }
     val total = work.values.sumOf { it.size }
-    var done = 0
-    if (total > 0) onProgress(0)
+    val progress = Progress(total, onProgress)
+    progress.start()
     for ((type, pending) in work) {
       if (pending.isEmpty()) continue
       context.ensureActive()
@@ -229,13 +230,15 @@ class ComputeLibReferenceUseCase(
       for (target in pending) {
         context.ensureActive()
         scanOne(index, target, type, { name ->
-          if (flags == null) target else batch[name] ?: installedAppRepository.getPackageInfo(name, flags)
+          if (flags == null) target else batch[name] ?: readReferencePackage(target, flags)
         }, context::ensureActive)
-        onProgress(toProgressPercent(++done, total, allowComplete = true))
+        progress.advance()
       }
     }
     context.ensureActive()
-    return index.build(existing)
+    // Include removals and packages hidden by the system-app filter.
+    existing.sources.keys.filterTo(changed) { it !in index.sources }
+    return index.merge(existing, changed, context)
   }
 
   @SuppressLint("WrongConstant")
@@ -247,16 +250,11 @@ class ComputeLibReferenceUseCase(
     currentCoroutineContext().ensureActive()
     val references = index.snapshotReferences()
     val refList = mutableListOf<LibReferenceItem>()
-    var progressCount = 0
-
-    fun updateProgress(count: Int = progressCount, allowComplete: Boolean = true) {
-      val size = references.size
-      if (size > 0) {
-        onProgress(toProgressPercent(count, size, allowComplete))
-      }
-    }
-
-    updateProgress()
+    var incomplete = false
+    val onIncomplete = { incomplete = true }
+    index.rulesComplete = true
+    val progress = Progress(references.size, onProgress)
+    progress.start()
 
     for (entry in references) {
       if (!currentCoroutineContext().isActive) {
@@ -267,19 +265,19 @@ class ComputeLibReferenceUseCase(
       val referredList = entry.packageNames
       val type = entry.type
       if (referredList.size >= config.threshold && libName.isNotBlank()) {
-        val item = entry.matched ?: LibReferenceItem(
-          libName,
-          ruleCatalog.getReferenceRule(libName, type),
-          referredList,
-          type
-        ).also { entry.matched = it }
+        val item = entry.matched ?: run {
+          incomplete = false
+          val rule = ruleCatalog.getReferenceRule(libName, type, onIncomplete)
+          val result = LibReferenceItem(libName, rule, referredList, type)
+          if (incomplete) index.rulesComplete = false else entry.matched = result
+          result
+        }
         if (!config.onlyNotMarked || item.rule == null) {
           refList.add(item)
         }
       }
 
-      progressCount++
-      updateProgress()
+      progress.advance()
     }
 
     refList.sortWith(compareByDescending<LibReferenceItem> { it.referredList.size }.thenBy { it.type }.thenBy { it.libName })
@@ -301,14 +299,22 @@ class ComputeLibReferenceUseCase(
     }
   }
 
-  private fun toProgressPercent(count: Int, total: Int, allowComplete: Boolean): Int {
-    if (count <= 0) {
-      return 0
+  private class Progress(private val total: Int, private val publish: (Int) -> Unit) {
+    private var completed = 0
+    private var last = 0
+
+    fun start() {
+      if (total > 0) publish(0)
     }
-    if (count >= total) {
-      return if (allowComplete) 100 else 99
+
+    fun advance() {
+      completed++
+      val percent = if (completed == total) 100 else ((completed * 100L + total - 1) / total).toInt().coerceAtMost(99)
+      if (percent != last) {
+        last = percent
+        publish(percent)
+      }
     }
-    return (((count * 100) + total - 1) / total).coerceAtMost(99)
   }
 
   private fun computeComponentReference(
@@ -455,31 +461,90 @@ class ComputeLibReferenceUseCase(
   internal class ReferenceIndexBuilder(
     targets: List<PackageInfo> = emptyList(),
     private val config: ReferenceConfig = ReferenceConfig(true, 0),
-    private val revision: Long = 0
+    private val revision: Long = 0,
+    identity: (PackageInfo) -> Any = { it }
   ) {
-    private data class ReferenceKey(@LibType val type: Int, val name: String)
-
-    private val references = HashMap<ReferenceKey, MutableSet<String>>()
+    private val references = HashMap<Int, HashMap<String, Set<String>>>()
     private val failures = mutableMapOf<Int, MutableSet<String>>()
 
     // Weak identity tokens never retain full platform batches beyond a scan.
     val sources = targets.asSequence().filter { info ->
       info.applicationInfo?.let { config.showSystemApps || (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 } == true
-    }.associate { it.packageName to WeakReference(it) }
+    }.associate { it.packageName to WeakReference(identity(it)) }
 
     fun retry(name: String, type: Int) {
       failures.getOrPut(type) { hashSetOf() }.add(name)
     }
 
     fun addReference(reference: String, packageName: String, @LibType type: Int) {
-      references.getOrPut(ReferenceKey(type, reference)) { HashSet() }.add(packageName)
+      val byName = references.getOrPut(type) { HashMap() }
+      val packages = byName[reference]
+      if (packages == null) {
+        byName[reference] = setOf(packageName)
+      } else if (packages is TreeSet<String>) {
+        packages.add(packageName)
+      } else if (packageName !in packages) {
+        // The first four members supply the preview. Keep the same order for
+        // full scans and deltas regardless of hash collisions or inventory order.
+        byName[reference] = sortedSetOf(packages.first(), packageName)
+      }
     }
 
-    fun build(previous: ReferenceIndex? = null): ReferenceIndex {
-      val reusable = previous?.snapshotReferences()?.associateBy { ReferenceKey(it.type, it.name) }
-      val entries = references.map { (key, packages) ->
-        reusable?.get(key)?.takeIf { it.packageNames == packages }
-          ?: ReferenceEntry(key.name, if (packages.size == 1) setOf(packages.first()) else packages, key.type)
+    fun build(): ReferenceIndex = finish(ArrayList(references.values.sumOf { it.size }))
+
+    // Keep the delta local to this refresh. No reverse map or previous index is
+    // retained once the new list of entry references has been published.
+    fun merge(previous: ReferenceIndex, replaced: Set<String>, context: CoroutineContext): ReferenceIndex {
+      val old = previous.snapshotReferences()
+      val entries = ArrayList<ReferenceEntry>(old.size)
+      val changes = HashMap<Int, MembershipChanges>()
+      for (entry in old) {
+        context.ensureActive()
+        val delta = changes.getOrPut(entry.type) {
+          val retry = previous.failures[entry.type]
+          MembershipChanges(if (retry == null) replaced else replaced + retry, references[entry.type])
+        }
+        delta.applyTo(entry)?.let(entries::add)
+      }
+      return finish(entries).also { context.ensureActive() }
+    }
+
+    private class MembershipChanges(
+      private val replaced: Set<String>,
+      private val incoming: MutableMap<String, Set<String>>?
+    ) {
+      private val single = replaced.singleOrNull()
+
+      fun applyTo(entry: ReferenceEntry): ReferenceEntry? {
+        if (replaced.isEmpty()) return entry
+        val additions = incoming?.remove(entry.name)
+        val members = entry.packageNames
+        if (single != null) {
+          // A replacement often reports exactly the same references as before.
+          if ((single in members) == (additions != null)) return entry
+        } else if (additions == null && members.none { it in replaced }) {
+          return entry
+        }
+
+        val updated = TreeSet<String>()
+        for (member in members) if (member !in replaced) updated.add(member)
+        for (member in additions.orEmpty()) updated.add(member)
+        if (updated.isEmpty()) return null
+        if (updated == members) return entry
+        val packages = if (updated.size == 1) setOf(updated.first()) else updated
+        return ReferenceEntry(entry.name, packages, entry.type).also {
+          // Rules are keyed by type and name. Catalog invalidation still clears
+          // every match, including a cached miss, before the next match pass.
+          it.matched = entry.matched?.copy(referredList = packages)
+        }
+      }
+    }
+
+    private fun finish(entries: ArrayList<ReferenceEntry>): ReferenceIndex {
+      for ((type, byName) in references) {
+        for ((name, packages) in byName) {
+          entries.add(ReferenceEntry(name, packages, type))
+        }
       }
       return ReferenceIndex(entries, sources, failures, config, revision)
     }
@@ -497,12 +562,15 @@ class ComputeLibReferenceUseCase(
 
   class ReferenceIndex internal constructor(
     private var entries: List<ReferenceEntry>,
-    internal val sources: Map<String, WeakReference<PackageInfo>>,
+    internal val sources: Map<String, WeakReference<Any>>,
     internal val failures: Map<Int, Set<String>>,
     internal val config: ReferenceConfig,
     internal val revision: Long
   ) {
     internal val complete get() = failures.isEmpty()
+
+    // A failed rule lookup needs another match pass, not another package scan.
+    internal var rulesComplete = true
 
     internal fun snapshotReferences() = entries
 

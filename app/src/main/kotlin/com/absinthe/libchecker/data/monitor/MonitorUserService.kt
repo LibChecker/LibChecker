@@ -210,7 +210,7 @@ class MonitorUserService(private val context: Context) :
     // affected service; binder death removes the observer on session exit.
     return activityManager.registerForegroundServiceObserver(object : IForegroundServiceObserver.Stub() {
       override fun onForegroundStateChanged(serviceToken: IBinder?, packageName: String?, userId: Int, isForeground: Boolean) {
-        worker.post(refreshServices)
+        serviceSamples.request()
       }
     })
   }
@@ -233,30 +233,26 @@ class MonitorUserService(private val context: Context) :
     if (active == enabled) return
     active = enabled
     main.post { presentation.setActive(enabled) }
-    worker.removeCallbacks(refreshServices)
+    serviceSamples.stop()
     lastActivity = null
     maps?.foreground(null, 0)
     services.clear()
     if (active) {
       logs.start(owner)
       worker.post(refreshTask)
-      if (canReadServices) worker.post(refreshServices)
+      if (canReadServices) serviceSamples.start()
     } else {
       logs.stop()
     }
   }
 
-  private val refreshServices: Runnable = object : Runnable {
-    override fun run() {
-      if (!active || !canReadServices) return
-      worker.removeCallbacks(this)
-      runCatching { readServices() }.onSuccess {
-        worker.postDelayed(this, SERVICE_SAMPLE_MS)
-      }.onFailure {
-        canReadServices = false
-      }
+  private val serviceSamples = ServiceSamples(
+    post = { task, delay -> worker.postDelayed(task, delay) },
+    remove = { worker.removeCallbacks(it) },
+    sample = {
+      runCatching { readServices() }.onFailure { canReadServices = false }.isSuccess
     }
-  }
+  )
 
   private fun runningTasks(limit: Int): List<RunningTaskInfo> {
     if (!OsUtils.atLeastS()) return tasks.getTasks(limit)
@@ -321,7 +317,6 @@ class MonitorUserService(private val context: Context) :
     const val ACTIVITY_TYPE_HOME = 2
     const val ACTIVITY_TYPE_RECENTS = 3
     const val SERVICE_LIMIT = 512
-    const val SERVICE_SAMPLE_MS = 500L
   }
 }
 

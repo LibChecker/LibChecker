@@ -223,6 +223,13 @@ interface LCDao {
   @Query("SELECT id, packageName, versionCode, lastUpdatedTime, isArchived, packageSize FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id")
   suspend fun getComparisonKeys(timestamp: Long): List<SnapshotComparisonKey>
 
+  // Full comparisons associate rows ordered by ascending id, so the last duplicate wins.
+  @Query("SELECT id, packageName, versionCode, lastUpdatedTime, isArchived, packageSize FROM snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY id DESC LIMIT 1")
+  suspend fun getComparisonKey(timestamp: Long, packageName: String): SnapshotComparisonKey?
+
+  @Query("SELECT EXISTS(SELECT 1 FROM snapshot_table WHERE timeStamp = :timestamp)")
+  suspend fun hasSnapshotRows(timestamp: Long): Boolean
+
   @Query("SELECT * FROM snapshot_table WHERE id IN (:ids) ORDER BY packageName, id")
   suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem>
 
@@ -347,6 +354,9 @@ interface LCDao {
 
   @Delete
   suspend fun delete(item: TrackItem)
+
+  @Query("SELECT * FROM track_table WHERE packageName = :packageName")
+  suspend fun getTrackItem(packageName: String): TrackItem?
 
   @Query("SELECT * from track_table")
   suspend fun getTrackItems(): List<TrackItem>

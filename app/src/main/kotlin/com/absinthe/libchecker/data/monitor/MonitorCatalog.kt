@@ -69,7 +69,7 @@ internal suspend fun monitorSnapshot(context: Context, language: String): Shared
 // Only the pure native companion validation is shared with RulesRepository.
 internal class MonitorCatalog private constructor(input: DataInputStream) : RuleCatalog by RulesRepository {
   private val exact = mutableMapOf<Int, MutableMap<String, Rule>>()
-  private val patterns = mutableMapOf<Int, MutableList<Pair<Pattern, Rule>>>()
+  private val patterns = mutableMapOf<Int, MutableList<Pair<RulePattern, Rule>>>()
 
   init {
     repeat(input.readInt()) {
@@ -80,7 +80,7 @@ internal class MonitorCatalog private constructor(input: DataInputStream) : Rule
       val rule = Rule(name, type, label, IconResMap.getIconRes(icon), null, null, IconResMap.isSingleColorIcon(icon))
       exact.getOrPut(type) { hashMapOf() }[name] = rule
       if (input.readBoolean()) {
-        patterns.getOrPut(type) { mutableListOf() }.add(Pattern.compile(portablePattern(name)) to rule)
+        patterns.getOrPut(type) { mutableListOf() }.add(RulePattern(portablePattern(name)) to rule)
       }
     }
   }
@@ -88,7 +88,7 @@ internal class MonitorCatalog private constructor(input: DataInputStream) : Rule
   override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
     exact[type]?.get(name)?.let { return it }
     if (!regex || name.any { it in "\n\r\u0085\u2028\u2029" }) return null
-    return patterns[type]?.firstOrNull { it.first.matcher(name).matches() }?.second?.copy(libName = name)
+    return patterns[type]?.firstOrNull { it.first.matches(name) }?.second?.copy(libName = name)
   }
 
   companion object {
@@ -118,5 +118,37 @@ internal class MonitorCatalog private constructor(input: DataInputStream) : Rule
         }
       }
     }
+  }
+}
+
+// Only reject impossible matches. Keep the original regex and priority for all candidates.
+internal class RulePattern(expression: String) {
+  private val pattern = Pattern.compile(expression)
+  private val prefix = requiredPrefix(expression)
+
+  fun matches(name: String): Boolean = name.startsWith(prefix) && pattern.matcher(name).matches()
+
+  private fun requiredPrefix(expression: String): String {
+    // Alternatives and inline options can bypass a literal or change case sensitivity.
+    if ('|' in expression || "(?" in expression) return ""
+    val literal = StringBuilder()
+    var i = if (expression.startsWith('^')) 1 else 0
+    while (i < expression.length) {
+      val c = expression[i++]
+      when {
+        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "_-/" -> literal.append(c)
+
+        c == '\\' && expression.getOrNull(i) == '.' -> {
+          literal.append('.')
+          i++
+        }
+
+        else -> {
+          if (c in "?*{" && literal.isNotEmpty()) literal.deleteCharAt(literal.lastIndex)
+          break
+        }
+      }
+    }
+    return literal.toString()
   }
 }

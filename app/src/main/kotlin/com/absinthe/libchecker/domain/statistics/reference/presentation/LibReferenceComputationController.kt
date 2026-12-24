@@ -86,7 +86,8 @@ class LibReferenceComputationController(
     val request = ++generation
     val retained = cachedIndex
     val previous = _libReference.value.takeIf {
-      retained != null && retained.complete && retained.revision == revision && retained.config == referenceConfig && !rulesDirty
+      retained != null && retained.complete && retained.rulesComplete &&
+        retained.revision == revision && retained.config == referenceConfig && !rulesDirty
     }
     updateLoadingState(LibReferenceLoadingState.Preparing)
     _libReference.value = null
@@ -129,12 +130,16 @@ class LibReferenceComputationController(
           publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing()) }
           val refList = traceSuspendSection(TRACE_REFERENCE_MAP_RESULT) {
             val packages = getLibReferenceIconPackagesUseCase.currentPackages()
+            var lastProgress = 0
             items.mapIndexed { position, item ->
               currentCoroutineContext().ensureActive()
               val reference = item.toLibReference(packages)
               currentCoroutineContext().ensureActive()
               val progress = ((position + 1).toLong() * 100 / items.size).toInt()
-              publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing(progress)) }
+              if (progress != lastProgress) {
+                lastProgress = progress
+                publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing(progress)) }
+              }
               reference
             }
           }

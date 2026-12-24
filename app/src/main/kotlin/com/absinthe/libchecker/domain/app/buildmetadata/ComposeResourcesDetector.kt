@@ -11,7 +11,7 @@ import com.absinthe.libchecker.utils.extensions.toClassDefType
 import java.io.File
 
 object ComposeResourcesDetector {
-  private const val COMPOSE_RESOURCES_ASSET_PREFIX = "assets/composeResources/"
+  internal const val COMPOSE_RESOURCES_ASSET_PREFIX = "assets/composeResources/"
 
   private const val COMPOSE_RESOURCES_PROVIDER = "org.jetbrains.compose.resources.AndroidContextProvider"
 
