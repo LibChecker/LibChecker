@@ -892,7 +892,7 @@ class SnapshotComparisonBaselineInstrumentedTest {
         "getComparisonKeys" -> if (args[0] as Long in timeStamps.value) {
           mapOf(previous.packageName to previous.copy(versionCode = restoredVersion ?: (args[0] as Long)).comparisonKey())
         } else {
-          emptyMap<String, Any>()
+          null
         }
 
         "getComparisonDetails" -> {
@@ -912,6 +912,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
           timeStamps.value = timeStamps.value.filterNot { it == args[0] }
           Unit
         }
+
+        "getTrackItem" -> if (tracked && args[0] == packageInfo.packageName) TrackItem(packageInfo.packageName) else null
 
         "getTrackItems" -> if (tracked) listOf(TrackItem(packageInfo.packageName)) else emptyList()
 
@@ -946,6 +948,8 @@ class SnapshotComparisonBaselineInstrumentedTest {
     }
     private val installed = fake<InstalledAppRepository> { method, args ->
       when (method) {
+        "getFreshApplication" -> packageInfo.takeIf { !removed && it.packageName == args[0] }
+
         "getApplicationMap" -> {
           beforeInventory?.invoke()
           if (args[0] == true) fullScans++

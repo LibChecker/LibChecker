@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.statistics.reference.usecase
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.database.RulesRepository
@@ -10,6 +11,8 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +79,35 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
     )
     assertEquals(2, result?.size)
     assertEquals(listOf(0, 50, 100), progress)
+  }
+
+  @Test
+  fun incompleteReferenceRetriesAgainstTheActiveCatalogWhileConfirmedMissesStayCached() = runBlocking {
+    val library = "libflutter.so"
+    val expected = requireNotNull(RulesRepository.getReferenceRule(library, NATIVE))
+    val calls = mutableListOf<String>()
+    val catalog = object : RuleCatalog by RulesRepository {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+        calls.add(name)
+        if (name == library && calls.count { it == library } == 1) {
+          onIncomplete()
+          return null
+        }
+        return RulesRepository.getReferenceRule(name, type, onIncomplete)
+      }
+    }
+    val useCase = ComputeLibReferenceUseCase(RecordingInstalledAppRepository(), catalog)
+    val index = ComputeLibReferenceUseCase.ReferenceIndexBuilder().apply {
+      addReference(library, "test.app", NATIVE)
+      addReference("test.permission.MISSING", "test.app", PERMISSION)
+    }.build()
+    val config = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    suspend fun match() = checkNotNull(useCase.matchRules(index, config) {}).single { it.libName == library }.rule
+    assertEquals(null, match())
+    assertEquals(expected, match())
+    assertEquals(expected, match())
+    assertEquals(2, calls.count { it == library })
+    assertEquals(3, calls.size)
   }
 
   @Test

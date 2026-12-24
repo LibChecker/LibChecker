@@ -1,7 +1,5 @@
 package com.absinthe.libchecker.utils.apk.locale
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.BitSet
 import java.util.Locale
 
@@ -15,11 +13,20 @@ internal object LocaleResourceTable {
     val xml: LocaleConfigIndex = LocaleConfigIndex()
   )
 
-  fun read(bytes: ByteArray, xmlOwner: String?, checkCancelled: () -> Unit = {}): Table = Reader(bytes, xmlOwner, checkCancelled).read()
+  fun read(bytes: ByteArray, xmlOwner: String?, checkCancelled: () -> Unit = {}): Table = read(ResourceTableInput(bytes), xmlOwner, checkCancelled)
+
+  fun read(bytes: ResourceTableInput, xmlOwner: String?, checkCancelled: () -> Unit): Table = Reader(bytes, xmlOwner, checkCancelled).read()
 
   // Read only values explicitly referenced by a locale declaration, never the translated corpus.
   fun readStringValues(
     bytes: ByteArray,
+    ids: Set<Int>,
+    checkCancelled: () -> Unit,
+    onValue: (id: Int, text: String?, alias: Int?) -> Unit
+  ) = readStringValues(ResourceTableInput(bytes), ids, checkCancelled, onValue)
+
+  fun readStringValues(
+    bytes: ResourceTableInput,
     ids: Set<Int>,
     checkCancelled: () -> Unit,
     onValue: (id: Int, text: String?, alias: Int?) -> Unit
@@ -32,17 +39,16 @@ internal object LocaleResourceTable {
     }
   }
 
-  private class Reader(val bytes: ByteArray, val xmlOwner: String?, val checkCancelled: () -> Unit) {
-    private val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+  private class Reader(val bytes: ResourceTableInput, val xmlOwner: String?, val checkCancelled: () -> Unit) {
     private val locales = mutableSetOf<String>()
     private val keys = mutableMapOf<String, MutableMap<ResourceType, BitSet>>()
     private val xml = LocaleConfigIndex()
     private var groups = 0
     private var globalStrings: Chunk? = null
 
-    private fun u8(p: Int) = bytes[p].toInt() and 255
-    private fun u16(p: Int) = data.getShort(p).toInt() and 0xffff
-    private fun int(p: Int) = data.getInt(p)
+    private fun u8(p: Int) = bytes.u8(p)
+    private fun u16(p: Int) = bytes.u16(p)
+    private fun int(p: Int) = bytes.int(p)
 
     private fun chunk(p: Int, limit: Int): Chunk {
       require(p in 0..limit - 8)
@@ -106,6 +112,7 @@ internal object LocaleResourceTable {
         }
       }
       require(packages == int(8))
+      bytes.verifyEnd()
     }
 
     private fun readPackage(pkg: Chunk, visit: (Chunk, Int, ResourceType, String) -> Unit) {
@@ -113,7 +120,7 @@ internal object LocaleResourceTable {
       require(pkg.body - p >= 284)
       val id = int(p + 8)
       require(id in 0..255)
-      val name = String(bytes, p + 12, 256, Charsets.UTF_16LE).substringBefore('\u0000')
+      val name = bytes.string(p + 12, 256, Charsets.UTF_16LE).substringBefore('\u0000')
       val typeOffset = if (pkg.body - p >= 288) int(p + 284) else 0
       require(typeOffset in 0..254)
       val typeStrings = chunk(pkg.at(int(p + 268), 8), pkg.end)
@@ -237,7 +244,7 @@ internal object LocaleResourceTable {
       if (language.isEmpty()) return ""
       val region = unpack(p + 10, '0')
       fun field(offset: Int, length: Int): String = if (offset + length <= size) {
-        String(bytes, p + offset, length, Charsets.US_ASCII).substringBefore('\u0000')
+        bytes.string(p + offset, length, Charsets.US_ASCII).substringBefore('\u0000')
       } else {
         ""
       }
@@ -253,7 +260,7 @@ internal object LocaleResourceTable {
       val a = u8(p)
       val b = u8(p + 1)
       if (a == 0) return ""
-      if (a and 128 == 0) return String(bytes, p, 2, Charsets.US_ASCII)
+      if (a and 128 == 0) return bytes.string(p, 2, Charsets.US_ASCII)
       return charArrayOf(base + (b and 31), base + ((b ushr 5) or ((a and 3) shl 3)), base + ((a ushr 2) and 31)).concatToString()
     }
 
@@ -285,7 +292,7 @@ internal object LocaleResourceTable {
       require(chars in 0..maxChars)
       val length = if (utf8) nextLength() else chars * 2
       require(length <= maxChars * 4 && length <= end - pos - (if (utf8) 1 else 2))
-      return String(bytes, pos, length, if (utf8) Charsets.UTF_8 else Charsets.UTF_16LE)
+      return bytes.string(pos, length, if (utf8) Charsets.UTF_8 else Charsets.UTF_16LE)
     }
   }
 }

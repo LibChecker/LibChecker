@@ -15,6 +15,9 @@ import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
+import com.absinthe.libchecker.data.app.LocalAppDataSource
+import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
+import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
@@ -105,8 +108,56 @@ class NativeLibScanReuseInstrumentedTest {
     }
   }
 
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun directoryChangesWithoutBroadcastKeepNativeIndexEqualToFullScan() = runBlocking {
+    val fixture = ReferenceFixture()
+    try {
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      fixture.writeApk("base.apk", "libbase.so")
+      val target = fixture.info
+      target.applicationInfo!!.apply {
+        flags = ApplicationInfo.FLAG_INSTALLED
+        nativeLibraryDir = fixture.directory
+      }
+      val other = PackageInfo().apply {
+        packageName = context.packageName
+        applicationInfo = ApplicationInfo(context.applicationInfo)
+      }
+      val source = LocalAppDataSource { listOf(target, other) }
+      val installed = LocalInstalledAppRepository(source, LocalPackageChangeObserver(context, source))
+      val useCase = ComputeLibReferenceUseCase(installed, RulesRepository)
+      val config = ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.NATIVE_LIBS)
+      var previous = checkNotNull(useCase.buildIndex(config) {})
+      suspend fun verify(vararg names: String) {
+        val revision = source.applicationRevision.value
+        source.getApplicationMap(forceUpdate = true)
+        assertEquals(revision + 1, source.applicationRevision.value)
+        val next = useCase.refreshIndex(previous, config, revision + 1) {}
+        val full = checkNotNull(useCase.buildIndex(config) {})
+        fun members(index: ComputeLibReferenceUseCase.ReferenceIndex) = index.snapshotReferences().associate {
+          it.name to it.packageNames.toList()
+        }
+        assertEquals(members(full), members(next))
+        assertEquals(full.failures, next.failures)
+        assertEquals(names.toSet(), members(next).filterValues { target.packageName in it }.keys)
+        previous = next
+      }
+      fixture.writeApk("split_feature.apk", "libsplit.so")
+      verify("libbase.so", "libsplit.so")
+      shell("printf sample > ${fixture.directory}/libextracted.so")
+      verify("libextracted.so")
+      shell("rm -f ${fixture.directory}/libextracted.so")
+      verify("libbase.so", "libsplit.so")
+      shell("rm -f ${fixture.directory}/split_feature.apk")
+      verify("libbase.so")
+    } finally {
+      fixture.close()
+    }
+  }
+
   private inner class ReferenceFixture : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
-    private val directory = "/data/local/tmp/lc-frozen-reference-${SystemClock.uptimeMillis()}"
+    val directory = "/data/local/tmp/lc-frozen-reference-${SystemClock.uptimeMillis()}"
     val info = PackageInfo().apply {
       packageName = "test.reference"
       longVersionCode = 1
@@ -160,7 +211,7 @@ class NativeLibScanReuseInstrumentedTest {
     }
 
     fun close() {
-      shell("rm -f $directory/base.apk $directory/split_feature.apk; rmdir $directory")
+      shell("rm -f $directory/base.apk $directory/split_feature.apk $directory/libextracted.so; rmdir $directory")
     }
   }
 

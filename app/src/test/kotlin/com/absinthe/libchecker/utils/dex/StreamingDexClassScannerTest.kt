@@ -144,6 +144,24 @@ class StreamingDexClassScannerTest {
   }
 
   @Test
+  fun stoppingStringProbeStillVisitsLaterClassDefinitionsInTheSameDex() {
+    val dex = createDex(
+      classWithStringConstants(listOf("!before", "tail")),
+      ImmutableClassDef("Lkotlin/Defined;", 1, "Ljava/lang/Object;", null, null, null, null, null),
+      ImmutableClassDef("Lz/Other;", 1, "Ljava/lang/Object;", null, null, null, null, null)
+    )
+    val probe = StreamingDexClassScanner.StringPatterns(listOf("!before", "tail")).Probe(listOf("Lkotlin/*"))
+    val classes = StreamingDexClassScanner.findClasses(
+      dex.inputStream(),
+      listOf("Lkotlin/*", "Lz/*", "Lmissing/*"),
+      strings = probe
+    )
+    assertEquals(listOf("Lkotlin/*", "Lz/*"), classes)
+    assertTrue(probe.stopped)
+    assertEquals(setOf("!before"), probe.matches)
+  }
+
+  @Test
   fun requiresTwoIndependentRuntimeMarkersForKotlinFallback() {
     val singleMarkerDex = createDex(classWithStringConstants(KOTLIN_RUNTIME_MARKERS.take(1)))
     val twoMarkerDex = createDex(classWithStringConstants(KOTLIN_RUNTIME_MARKERS))

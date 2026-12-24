@@ -3,18 +3,161 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.constant.options.LibReferenceOptions
+import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalAppDataSourceInstrumentedTest {
+  @Test
+  fun fullRefreshPublishesFreshFieldsAndRescansOnlyConfirmedChanges() = runBlocking {
+    val names = List(100) { "app.$it" }
+    var packages = names.map(::installed)
+    val source = LocalAppDataSource(readPackage = { name, _ -> packages.single { it.packageName == name } }) { packages }
+    val observer = LocalPackageChangeObserver(InstrumentationRegistry.getInstrumentation().targetContext, source)
+    val local = LocalInstalledAppRepository(source, observer)
+    val reads = mutableListOf<String>()
+    var batches = 0
+    var permission = "old"
+    val repository = object : InstalledAppRepository by local {
+      override fun getInstalledPackages(flags: Int): List<PackageInfo> {
+        batches++
+        return names.map { permissionInfo(it, permission) }
+      }
+
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo {
+        reads += packageName
+        return permissionInfo(packageName, permission)
+      }
+    }
+    val compute = ComputeLibReferenceUseCase(repository, RulesRepository)
+    val config = ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.PERMISSIONS)
+    var index = checkNotNull(compute.buildIndex(config) {})
+    val first = packages.first()
+    val token = source.installationIdentity(first)
+    packages = names.map(::installed).also { it.first().versionName = "fresh" }
+    val refreshed = source.getApplicationMap(true)
+    assertSame(packages.first(), refreshed.getValue("app.0"))
+    assertNotSame(first, refreshed.getValue("app.0"))
+    assertSame(token, source.installationIdentity(packages.first()))
+    assertEquals(0L, source.applicationRevision.value)
+
+    // The package lookup returns the very same instance, even for a replacement.
+    for (value in listOf("replacement", "second")) {
+      permission = value
+      source.updateApplications(listOf(PackageChangeState.Replaced("app.1")))
+      reads.clear()
+      index = compute.refreshIndex(index, config, source.applicationRevision.value) {}
+      assertEquals(listOf("app.1"), reads)
+      assertEquals(1, batches)
+      val entries = index.snapshotReferences().associate { it.name to it.packageNames }
+      assertEquals(mapOf("old" to names.toSet() - "app.1", value to setOf("app.1")), entries)
+    }
+  }
+
+  private fun permissionInfo(name: String, permission: String) = installed(name).apply {
+    requestedPermissions = arrayOf(permission)
+  }
+
+  @Test
+  fun abiChangeAtTheSameVersionRotatesOnlyTheAffectedIdentity() {
+    val field = ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi").apply { isAccessible = true }
+    var abi: String? = android.os.Build.SUPPORTED_ABIS.first()
+    val source = LocalAppDataSource {
+      listOf(installed("target").apply { field.set(applicationInfo, abi) }, installed("other"))
+    }
+    fun token(name: String) = source.installationIdentity(source.getApplicationMap().getValue(name))
+    val first = token("target")
+    val other = token("other")
+    source.getApplicationMap(true)
+    assertSame(first, token("target"))
+    abi = null
+    source.getApplicationMap(true)
+    assertNotSame(first, token("target"))
+    assertSame(other, token("other"))
+    assertEquals(1L, source.applicationRevision.value)
+  }
+
+  @Test
+  fun frozenSystemFallbackAndPreviewMatchAnIndependentRebuild() = runBlocking {
+    val names = listOf("AaAaAa", "AaAaBB", "AaBBAa", "AaBBBB", "BBAaAa").map { "same.sdk.$it" }
+    var packages = names.drop(1).map(::installed)
+    val source = LocalAppDataSource { packages }
+    val observer = LocalPackageChangeObserver(InstrumentationRegistry.getInstrumentation().targetContext, source)
+    val local = LocalInstalledAppRepository(source, observer)
+    val repository = object : InstalledAppRepository by local {
+      override fun getInstalledPackages(flags: Int) = packages.map { permissionInfo(it.packageName, "CAMERA") }
+
+      override fun getPackageInfo(packageName: String, flags: Int, resolveFrozenArchiveInfo: Boolean): PackageInfo? {
+        if (resolveFrozenArchiveInfo) return null
+        return permissionInfo(packageName, "CAMERA")
+      }
+    }
+    val compute = ComputeLibReferenceUseCase(repository, RulesRepository)
+    val config = ComputeLibReferenceUseCase.ReferenceConfig(true, LibReferenceOptions.PERMISSIONS or LibReferenceOptions.PACKAGES)
+    val initial = checkNotNull(compute.buildIndex(config) {})
+    packages = names.map(::installed).also {
+      it[0].applicationInfo!!.enabled = false
+      it[1].applicationInfo!!.enabled = false
+    }
+    source.getApplicationMap(true)
+    val delta = compute.refreshIndex(initial, config, source.applicationRevision.value) {}
+    val full = checkNotNull(compute.buildIndex(config) {})
+    assertTrue(delta.complete)
+    val matching = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    val rows = checkNotNull(compute.matchRules(delta, matching) {})
+    assertEquals(compute.matchRules(full, matching) {}, rows)
+    assertEquals(2, rows.size)
+    for (row in rows) assertEquals(names, row.referredList.toList())
+  }
+
+  @Test
+  fun identityChangesOnMissedUpdatesStateChangesAndReinstallButSurvivesReadFailure() {
+    var pkg = installed("sample")
+    var fail = false
+    val source = LocalAppDataSource(readPackage = { _, _ -> pkg }) {
+      check(!fail)
+      listOf(pkg)
+    }
+    fun identity() = source.installationIdentity(source.getApplicationList().single())
+    val first = identity()
+    fail = true
+    assertThrows(PackageListLoadException::class.java) { source.getApplicationList(true) }
+    assertSame(first, identity())
+    fail = false
+    val stale = pkg
+    pkg = installed("sample").apply { applicationInfo!!.splitSourceDirs = arrayOf("/feature.apk") }
+    source.getApplicationList(true)
+    val split = identity()
+    assertNotSame(first, split)
+    assertNotSame(split, source.installationIdentity(stale))
+    pkg = installed("sample").apply {
+      applicationInfo!!.splitSourceDirs = arrayOf("/feature.apk")
+      applicationInfo!!.enabled = false
+    }
+    source.refreshPackageStates(setOf("sample"))
+    val disabled = identity()
+    assertNotSame(split, disabled)
+    source.updateApplications(listOf(PackageChangeState.Removed("sample")))
+    source.updateApplications(listOf(PackageChangeState.Added("sample")))
+    assertNotSame(disabled, identity())
+  }
+
   @Test
   fun revisionsTrackChangedFullPublicationsAndBroadcastsWithoutInvalidatingIdenticalRefreshes() {
     var packages = listOf(installed("one"), installed("two"))
@@ -259,6 +402,43 @@ class LocalAppDataSourceInstrumentedTest {
       check(!task.isDone && System.nanoTime() < deadline) { "Operation did not overlap the scan" }
       Thread.sleep(1)
     }
+  }
+
+  @Test
+  fun freshApplicationReadsOnlyTheTargetAndNeverPublishesAnExactLookup() {
+    val original = installed("pkg")
+    val fresh = installed("pkg").apply { lastUpdateTime = 123 }
+    var scans = 0
+    var cached = listOf(original)
+    var direct: () -> PackageInfo = { fresh }
+    val source = LocalAppDataSource(
+      readPackage = { name, _ ->
+        assertEquals("pkg", name)
+        direct()
+      },
+      readInstalledPackages = {
+        scans++
+        cached
+      }
+    )
+    val initial = source.getApplicationMap()
+    assertSame(fresh, source.getFreshApplication("pkg"))
+    assertEquals(1, scans)
+    cached = listOf(fresh)
+    direct = { installed("alias") }
+    assertSame(fresh, source.getFreshApplication("pkg"))
+    direct = { installed("pkg").apply { applicationInfo!!.flags = 0 } }
+    assertSame(fresh, source.getFreshApplication("pkg"))
+    direct = { throw SecurityException() }
+    cached = emptyList()
+    assertNull(source.getFreshApplication("pkg"))
+    direct = { throw CancellationException() }
+    assertThrows(CancellationException::class.java) { source.getFreshApplication("pkg") }
+    assertEquals(4, scans)
+    assertSame(initial, source.getApplicationMap())
+    assertEquals(0L, source.applicationRevision.value)
+    val failed = LocalAppDataSource(readPackage = { _, _ -> throw SecurityException() }) { error("No inventory") }
+    assertThrows(PackageListLoadException::class.java) { failed.getFreshApplication("pkg") }
   }
 
   @Test

@@ -40,6 +40,7 @@ internal object StreamingDexClassScanner {
     classPatterns: List<String>,
     hasAny: Boolean = false,
     entrySize: Long? = null,
+    strings: StringPatterns.Probe? = null,
     checkCancelled: () -> Unit = {}
   ): List<String> {
     if (classPatterns.isEmpty()) return emptyList()
@@ -70,7 +71,11 @@ internal object StreamingDexClassScanner {
     val classDefsOffset = header.readIntLe(CLASS_DEFS_OFFSET_OFFSET)
     val dataLimit = resolveDataLimit(header, version, headerSize, fileSize, entrySize)
 
-    if (classDefsSize == 0) return emptyList()
+    if (classDefsSize == 0) {
+      // A DEX without class definitions can still contain runtime strings.
+      if (stringIdsSize != 0) strings?.complete = false
+      return emptyList()
+    }
 
     validateTable(stringIdsSize, stringIdsOffset, UINT_SIZE, headerSize, dataLimit, MAX_STRING_IDS)
     validateTable(typeIdsSize, typeIdsOffset, UINT_SIZE, headerSize, dataLimit, MAX_TYPE_IDS)
@@ -115,22 +120,70 @@ internal object StreamingDexClassScanner {
     checkCancelled()
     Arrays.sort(classDescriptorOffsets)
     checkCancelled()
+    // After resolving type IDs the string table can be reordered in place. Every
+    // class descriptor points into this table, but a referenced type is not a class.
+    if (classDescriptorOffsets.first() < 0) strings?.complete = false
+    var probe = strings?.takeIf { it.complete && !it.stopped }
+    var offsets = if (probe == null) {
+      classDescriptorOffsets
+    } else {
+      Arrays.sort(stringDataOffsets)
+      checkCancelled()
+      stringDataOffsets
+    }
     val matchers = patterns.map(::ClassPattern)
     val descriptor = DescriptorBuffer()
     var previousOffset = -1
-    for (descriptorOffset in classDescriptorOffsets) {
+    var nextClass = 0
+    var offsetIndex = 0
+    while (offsetIndex < offsets.size) {
+      val descriptorOffset = offsets[offsetIndex++]
       if (descriptorOffset == previousOffset) continue
       previousOffset = descriptorOffset
+      if (probe != null && (nextClass == classDescriptorOffsets.size || descriptorOffset != classDescriptorOffsets[nextClass])) {
+        if (!probe.complete) continue
+        if (descriptorOffset < cursor.position || descriptorOffset >= dataLimit) {
+          probe.complete = false
+          continue
+        }
+        // Never consume a class descriptor while inspecting malformed string data.
+        val limit = if (nextClass == classDescriptorOffsets.size) dataLimit else classDescriptorOffsets[nextClass]
+        cursor.setReadLimit(minOf(limit, dataLimit))
+        try {
+          if (descriptorOffset != cursor.position) cursor.skipTo(descriptorOffset)
+          cursor.readUleb128()
+          cursor.readMarker(probe, descriptor)
+        } catch (_: IOException) {
+          probe.complete = false
+        } finally {
+          cursor.setReadLimit(Int.MAX_VALUE)
+        }
+        continue
+      }
       if (descriptorOffset < cursor.position || descriptorOffset >= dataLimit) {
         throw IOException("DEX class descriptor offset is invalid")
       }
-      cursor.skipTo(descriptorOffset)
+      if (descriptorOffset != cursor.position) cursor.skipTo(descriptorOffset)
       cursor.readUleb128()
       cursor.readDescriptor(descriptor)
+      if (probe != null) {
+        if (cursor.position > dataLimit) probe.complete = false
+        probe.accept(descriptor.bytes, 0, descriptor.size)
+        do {
+          nextClass++
+        } while (nextClass < classDescriptorOffsets.size && classDescriptorOffsets[nextClass] == descriptorOffset)
+      }
 
       for (index in matchers.indices) {
         if (!found[index] && matchers[index].matches(descriptor)) {
           found[index] = true
+          if (probe != null && probe.stopAt(patterns[index])) {
+            // Class evidence supersedes the fallback. Continue remaining class
+            // queries from the next descriptor, even across later DEX entries.
+            probe = null
+            offsets = classDescriptorOffsets
+            offsetIndex = nextClass
+          }
         }
       }
       if ((hasAny && found.any { it }) || found.all { it }) {
@@ -139,6 +192,36 @@ internal object StreamingDexClassScanner {
     }
 
     return patterns.filterIndexed { index, _ -> found[index] }
+  }
+
+  /** Compile once, then use a separate probe for each archive. */
+  class StringPatterns(patterns: List<String>) {
+    private val buckets = patterns.map { it to it.toByteArray(StandardCharsets.UTF_8) }.groupBy { it.second.first() }
+
+    inner class Probe(private val stopOnClass: List<String>) {
+      var stopped = false
+        private set
+
+      fun stopAt(pattern: String): Boolean {
+        if (pattern in stopOnClass) stopped = true
+        return stopped
+      }
+
+      val matches = mutableSetOf<String>()
+      var complete = true
+
+      fun accept(bytes: ByteArray, offset: Int, size: Int) {
+        if (size == 0) return
+        val bucket = buckets[bytes[offset]] ?: return
+        for (index in bucket.indices) {
+          val (pattern, expected) = bucket[index]
+          if (size == expected.size && expected.indices.all { bytes[offset + it] == expected[it] }) {
+            matches.add(pattern)
+            return
+          }
+        }
+      }
+    }
   }
 
   /** Finds exact string constants while retaining only the DEX string offset table in memory. */
@@ -401,6 +484,13 @@ internal object StreamingDexClassScanner {
     }
 
     fun readIntLe(): Int {
+      if (readBufferSize - readBufferOffset >= UINT_SIZE) {
+        requireWithinReadLimit(UINT_SIZE)
+        val result = readBuffer.readIntLe(readBufferOffset)
+        position += UINT_SIZE
+        readBufferOffset += UINT_SIZE
+        return result
+      }
       val b0 = readByte()
       val b1 = readByte()
       val b2 = readByte()
@@ -416,6 +506,26 @@ internal object StreamingDexClassScanner {
         if ((current and 0x80) == 0) return result
       }
       throw IOException("Invalid DEX ULEB128 value")
+    }
+
+    // Most strings fit in the current buffer. Compare their encoded bytes in
+    // place, falling back to the shared scratch buffer across a refill.
+    fun readMarker(probe: StringPatterns.Probe, scratch: DescriptorBuffer) {
+      val start = readBufferOffset
+      var end = start
+      while (end < readBufferSize) {
+        if (readBuffer[end].toInt() == 0) {
+          val length = end - start
+          requireWithinReadLimit(length + 1)
+          probe.accept(readBuffer, start, length)
+          position += length + 1
+          readBufferOffset = end + 1
+          return
+        }
+        end++
+      }
+      readDescriptor(scratch)
+      probe.accept(scratch.bytes, 0, scratch.size)
     }
 
     fun readDescriptor(output: DescriptorBuffer) {
@@ -462,9 +572,10 @@ internal object StreamingDexClassScanner {
       if (readBufferOffset == readBufferSize) {
         do {
           checkCancelled()
-          readBufferSize = inputStream.read(readBuffer, 0, minOf(readBuffer.size, readLimit - position))
+          val count = inputStream.read(readBuffer, 0, minOf(readBuffer.size, readLimit - position))
+          if (count < 0) throw IOException("Unexpected end of DEX")
+          readBufferSize = count
         } while (readBufferSize == 0)
-        if (readBufferSize < 0) throw IOException("Unexpected end of DEX")
         readBufferOffset = 0
       }
       val value = readBuffer[readBufferOffset++].toInt() and 0xff

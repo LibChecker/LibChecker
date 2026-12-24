@@ -114,10 +114,21 @@ internal object KotlinComposeEvidenceReader {
       if (wantCompose && compose == null) add(composePattern)
       if (wantKotlin && kotlin == null) addAll(KotlinUsageDetector.KOTLIN_DEX_PATTERNS)
     }
-    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, target != UsageTarget.BOTH, checkCancelled, ::failed, knownEntries)
+    // Share the pass only if the entire archive fits the existing runtime budget.
+    // Unknown sizes, damaged tables and larger archives retain independent reads
+    // so partial class evidence and byte-budget failures keep their original meaning.
+    val probe = if (wantKotlin && kotlin == null) KotlinUsageDetector.runtimeProbe(knownEntries) else null
+    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, target != UsageTarget.BOTH, checkCancelled, ::failed, knownEntries, probe)
     if (composePattern in classes) compose = UsageSource.CLASS
     if (classes.any { it in KotlinUsageDetector.KOTLIN_DEX_PATTERNS }) kotlin = UsageSource.CLASS
-    if (wantKotlin && kotlin == null && KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)) kotlin = UsageSource.RUNTIME
+    if (wantKotlin && kotlin == null) {
+      val runtime = if (probe != null && probe.complete) {
+        KotlinUsageDetector.hasSufficientKotlinRuntimeEvidence(probe.matches)
+      } else {
+        KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)
+      }
+      if (runtime) kotlin = UsageSource.RUNTIME
+    }
     checkCancelled()
     return KotlinComposeUsage(kotlin, compose, failures)
   }

@@ -1,16 +1,13 @@
 package com.absinthe.libchecker.utils.apk.locale
 
 import android.content.pm.PackageInfo
-import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.isMatchingApkSet
 import com.absinthe.libchecker.utils.apk.readApkIdentity
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ManifestReader
-import java.io.EOFException
 import java.util.BitSet
-import java.util.zip.ZipEntry
 
 data class PackagedLanguageCoverage(
   val defaultStringCount: Int,
@@ -87,8 +84,9 @@ internal object PackagedLanguageScanner {
           val entry = zip.getEntry("resources.arsc") ?: return@use
           require(entry.size in 1..minOf(tableBudget, 48L * 1024 * 1024))
           tableBudget -= entry.size
-          val bytes = zip.readSized(entry, checkCancelled)
-          val table = LocaleResourceTable.read(bytes, path.takeIf { configId != null && !xmlIndex.truncated }, checkCancelled)
+          val table = ResourceTableInput.open(zip, entry, checkCancelled).use { input ->
+            LocaleResourceTable.read(input, path.takeIf { configId != null && !xmlIndex.truncated }, checkCancelled)
+          }
           result.add(table)
           if (configId != null) admittedTables[path] = entry.size
           xmlIndex.merge(table.xml)
@@ -112,7 +110,7 @@ internal object PackagedLanguageScanner {
                 val entry = requireNotNull(zip.getEntry(target.entryName))
                 require(entry.size in 1..minOf(configBudget, 1024L * 1024))
                 configBudget -= entry.size
-                PackagedLocaleXml.languages(zip.readSized(entry, checkCancelled))
+                PackagedLocaleXml.languages(zip.getInputStream(entry).use { it.readSized(entry.size.toInt(), checkCancelled) })
               }
               if (declared == null || declared.incomplete) result.declarationsIncomplete = true
               if (declared == null) continue
@@ -164,22 +162,24 @@ internal object PackagedLanguageScanner {
           ZipFileCompat(path).use { zip ->
             val entry = requireNotNull(zip.getEntry("resources.arsc"))
             require(entry.size == size)
-            LocaleResourceTable.readStringValues(zip.readSized(entry, checkCancelled), wanted, checkCancelled) { id, text, alias ->
-              found.add(id)
-              if (alias != null) {
-                if (id in supportedIds) {
-                  if (aliases.size < MAX_LANGUAGES || alias in aliases) aliases.add(alias) else result.declarationsIncomplete = true
-                }
-                if (id in defaultLanguageIds) {
-                  if (defaultAliases.size < MAX_LANGUAGES || alias in defaultAliases) defaultAliases.add(alias) else result.declarationsIncomplete = true
-                }
-              } else {
-                val tag = text?.let(::canonicalLanguageTag)
-                if (tag == null) {
-                  result.declarationsIncomplete = true
+            ResourceTableInput.open(zip, entry, checkCancelled).use { input ->
+              LocaleResourceTable.readStringValues(input, wanted, checkCancelled) { id, text, alias ->
+                found.add(id)
+                if (alias != null) {
+                  if (id in supportedIds) {
+                    if (aliases.size < MAX_LANGUAGES || alias in aliases) aliases.add(alias) else result.declarationsIncomplete = true
+                  }
+                  if (id in defaultLanguageIds) {
+                    if (defaultAliases.size < MAX_LANGUAGES || alias in defaultAliases) defaultAliases.add(alias) else result.declarationsIncomplete = true
+                  }
                 } else {
-                  if (id in supportedIds) result.declare(tag)
-                  if (id in defaultLanguageIds) result.declareDefault(tag)
+                  val tag = text?.let(::canonicalLanguageTag)
+                  if (tag == null) {
+                    result.declarationsIncomplete = true
+                  } else {
+                    if (id in supportedIds) result.declare(tag)
+                    if (id in defaultLanguageIds) result.declareDefault(tag)
+                  }
                 }
               }
             }
@@ -197,21 +197,6 @@ internal object PackagedLanguageScanner {
     block()
   }.getOrElseRecoverable { e ->
     null
-  }
-
-  private fun IZipFile.readSized(entry: ZipEntry, checkCancelled: () -> Unit): ByteArray {
-    val bytes = ByteArray(entry.size.toInt())
-    getInputStream(entry).use { input ->
-      var offset = 0
-      while (offset < bytes.size) {
-        checkCancelled()
-        val count = input.read(bytes, offset, minOf(bytes.size - offset, 65536))
-        if (count <= 0) throw EOFException()
-        offset += count
-      }
-      require(input.read() == -1)
-    }
-    return bytes
   }
 }
 

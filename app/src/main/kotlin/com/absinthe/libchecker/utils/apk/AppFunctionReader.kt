@@ -2,6 +2,7 @@ package com.absinthe.libchecker.utils.apk
 
 import android.content.pm.PackageInfo
 import android.util.Xml
+import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
@@ -19,62 +20,89 @@ import pxb.android.axml.NodeVisitor
 
 /** Reads declarations rather than the privileged, device-specific AppFunction registry. */
 internal object AppFunctionReader {
-  fun read(packageInfo: PackageInfo, checkCancelled: () -> Unit = {}): List<AppFunctionInfo> = read(packageInfo.declaredApkPaths(), checkCancelled, packageInfo)
-
-  fun read(paths: List<String>, checkCancelled: () -> Unit, fallback: PackageInfo? = null): List<AppFunctionInfo> {
-    return runCatching {
-      readPaths(paths, checkCancelled, fallback)
-    }.getOrElse { failure ->
-      if (failure !is ScanLimitExceeded) throw failure
-      emptyList()
-    }
-  }
-
-  private fun readPaths(paths: List<String>, checkCancelled: () -> Unit, fallback: PackageInfo?): List<AppFunctionInfo> {
-    val budget = ReadBudget()
-    val declarations = linkedSetOf<String>()
-    val accepted = mutableListOf<String>()
-    val seen = mutableSetOf<String>()
+  fun read(packageInfo: PackageInfo, checkCancelled: () -> Unit = {}): List<AppFunctionInfo> {
+    val paths = packageInfo.declaredApkPaths()
+    val scan = Scan(checkCancelled, packageInfo)
     for (path in paths) {
       checkCancelled()
-      readOptional {
-        ZipFileCompat(path).use { zip ->
-          val manifest = zip.getEntry("AndroidManifest.xml") ?: return@use
+      readOptional { ZipFileCompat(path).use { scan.collect(path, it) } }
+      if (scan.exceeded) return emptyList()
+    }
+    return scan.finish(paths)
+  }
+
+  /** Borrow each open member for declarations. The referenced assets can live in another member. */
+  class Scan(private val checkCancelled: () -> Unit, private val fallback: PackageInfo? = null) {
+    private val budget = ReadBudget()
+    private val declarations = mutableMapOf<String, List<String>>()
+    private val seen = mutableSetOf<String>()
+    private val distinctAssets = hashSetOf<String>()
+    var exceeded = false
+      private set
+
+    fun collect(path: String, zip: IZipFile) {
+      if (exceeded) return
+      checkCancelled()
+      try {
+        readOptional {
+          val manifest = zip.getEntry("AndroidManifest.xml") ?: return@readOptional
           val bytes = zip.getInputStream(manifest).use { budget.read(it, size = manifest.size) }
           if (fallback != null) {
             // Without a readable base we can still recover declarations, but
             // neither the declaration nor its asset may come from another app.
             val identity = ManifestReader.getApkIdentity(bytes)
-            if (identity["package"] != fallback.packageName) return@use
+            if (identity["package"] != fallback.packageName) return@readOptional
             val version = fallback.getVersionCode()
-            if (version != 0L && version != identity.apkVersionCode()) return@use
-            if (!seen.add(identity["split"].orEmpty())) return@use
+            if (version != 0L && version != identity.apkVersionCode()) return@readOptional
+            if (!seen.add(identity["split"].orEmpty())) return@readOptional
           }
-          accepted += path
-          declarations.addAll(readAssetNames(bytes))
-          checkLimit(declarations.size <= MAX_ASSETS)
+          // A malformed declaration does not prevent this member from supplying assets.
+          declarations[path] = emptyList()
+          val names = readAssetNames(bytes)
+          for (name in names) {
+            distinctAssets.add(name)
+            checkLimit(distinctAssets.size <= MAX_ASSETS)
+          }
+          declarations[path] = names
         }
+      } catch (_: ScanLimitExceeded) {
+        exceeded = true
       }
     }
-    if (declarations.isEmpty()) return emptyList()
-    val functions = linkedMapOf<String, AppFunctionInfo>()
-    for (path in accepted) {
-      checkCancelled()
-      readOptional {
-        ZipFileCompat(path).use { zip ->
-          for (asset in declarations) {
-            readOptional asset@{
-              val entry = zip.getEntry("assets/$asset") ?: return@asset
-              val bytes = zip.getInputStream(entry).use { budget.read(it, MAX_XML_BYTES, entry.size) }
-              val parsed = readFunctions(bytes, functions)
-              functions.clear()
-              parsed.associateByTo(functions) { it.id }
-            }
+
+    // Metadata visits splits in sorted order, but AppFunction overrides follow declaration order.
+    fun finish(paths: List<String>, base: IZipFile? = null): List<AppFunctionInfo> {
+      if (exceeded) return emptyList()
+      val assets = linkedSetOf<String>()
+      for (path in paths) {
+        assets.addAll(declarations[path].orEmpty())
+      }
+      if (assets.isEmpty()) return emptyList()
+      val functions = linkedMapOf<String, AppFunctionInfo>()
+      fun readAssets(zip: IZipFile) {
+        for (asset in assets) {
+          readOptional {
+            val entry = zip.getEntry("assets/$asset") ?: return@readOptional
+            val bytes = zip.getInputStream(entry).use { budget.read(it, MAX_XML_BYTES, entry.size) }
+            val parsed = readFunctions(bytes, functions)
+            functions.clear()
+            parsed.associateByTo(functions) { it.id }
           }
         }
       }
+      try {
+        for (path in paths) {
+          if (path !in declarations) continue
+          checkCancelled()
+          readOptional {
+            if (base != null && path == paths.first()) readAssets(base) else ZipFileCompat(path).use(::readAssets)
+          }
+        }
+      } catch (_: ScanLimitExceeded) {
+        return emptyList()
+      }
+      return functions.values.toList()
     }
-    return functions.values.toList()
   }
 
   internal fun readAssetNames(manifest: ByteArray): List<String> {

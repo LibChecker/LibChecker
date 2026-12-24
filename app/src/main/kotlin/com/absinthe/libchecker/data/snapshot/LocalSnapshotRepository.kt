@@ -121,10 +121,8 @@ class LocalSnapshotRepository(
   }
 
   override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists? {
-    val old = getComparisonKeys(oldTimestamp)
-    if (old.isEmpty()) return null
-    val new = getComparisonKeys(newTimestamp)
-    if (new.isEmpty()) return null
+    val old = getComparisonKeys(oldTimestamp, onlyPackage) ?: return null
+    val new = getComparisonKeys(newTimestamp, onlyPackage) ?: return null
     val budget = RecoveryBudget()
     return SnapshotComparisonLists(
       comparisonDetails(oldTimestamp, old, new, onlyPackage, budget),
@@ -132,7 +130,12 @@ class LocalSnapshotRepository(
     )
   }
 
-  override suspend fun getComparisonKeys(timestamp: Long) = dao.getComparisonKeys(timestamp).associateBy { it.packageName }
+  override suspend fun getComparisonKeys(timestamp: Long, onlyPackage: String?): Map<String, SnapshotComparisonKey>? {
+    if (onlyPackage == null) return dao.getComparisonKeys(timestamp).takeIf { it.isNotEmpty() }?.associateBy { it.packageName }
+    val key = dao.getComparisonKey(timestamp, onlyPackage)
+    if (key != null) return mapOf(onlyPackage to key)
+    return if (dao.hasSnapshotRows(timestamp)) emptyMap() else null
+  }
 
   private suspend fun comparisonDetails(
     timestamp: Long,
@@ -142,23 +145,22 @@ class LocalSnapshotRepository(
     budget: RecoveryBudget
   ): List<SnapshotItem> {
     val candidates = keys.filter { (name, key) ->
-      if (onlyPackage != null && name != onlyPackage) return@filter false
       val peer = other[name]
       peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
     }
-    return loadCandidates(timestamp, candidates, keys.size, budget)
+    return loadCandidates(timestamp, candidates, keys.size.takeIf { onlyPackage == null }, budget)
   }
 
   override suspend fun getComparisonDetails(
     timestamp: Long,
     candidates: Map<String, SnapshotComparisonKey>,
-    packageCount: Int
+    packageCount: Int?
   ) = loadCandidates(timestamp, candidates, packageCount, RecoveryBudget())
 
   private suspend fun loadCandidates(
     timestamp: Long,
     candidates: Map<String, SnapshotComparisonKey>,
-    packageCount: Int,
+    packageCount: Int?,
     budget: RecoveryBudget
   ): List<SnapshotItem> {
     if (candidates.isEmpty()) return emptyList()
@@ -292,6 +294,8 @@ class LocalSnapshotRepository(
     if (names.isEmpty()) return emptyList()
     return dao.getSnapshotDiffs(names)
   }
+
+  override suspend fun getTrackItem(packageName: String) = dao.getTrackItem(packageName)
 
   override suspend fun getTrackItems(): List<TrackItem> {
     return dao.getTrackItems()

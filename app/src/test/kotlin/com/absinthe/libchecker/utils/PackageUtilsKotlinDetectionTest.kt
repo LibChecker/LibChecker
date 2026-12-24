@@ -5,6 +5,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinUsageDetector
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
+import com.absinthe.libchecker.domain.app.buildmetadata.UsageSource
 import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
@@ -12,6 +13,9 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableField
 import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.File
+import java.io.FilterInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -30,15 +34,85 @@ class PackageUtilsKotlinDetectionTest {
 
   @Test
   fun reusesDexEntriesForClassAndRuntimeFallbacks() {
-    val apk = createApk(createDex(KOTLIN_RUNTIME_PAIRS.first().first))
+    val (first, second) = KOTLIN_RUNTIME_PAIRS.first()
+    val apk = createApk(createDex(first, "Lkotlin/OnlyAString;"), createDex(second, type = "Landroidx/compose/Defined;"))
     ZipFileCompat(apk).use { zip ->
       var enumerations = 0
+      val opens = mutableListOf<String>()
       val counting = object : IZipFile by zip {
         override fun getZipEntries() = zip.getZipEntries().also { enumerations++ }
+        override fun getInputStream(entry: ZipEntry) = zip.getInputStream(entry).also { opens.add(entry.name) }
       }
       val usage = KotlinComposeEvidenceReader.readUsage(counting)
       assertTrue(usage.failures.isEmpty())
       assertEquals(1, enumerations)
+      assertEquals(listOf("classes.dex", "classes2.dex"), opens)
+      assertEquals(UsageSource.RUNTIME, usage.kotlin)
+      assertEquals(UsageSource.CLASS, usage.compose)
+    }
+  }
+
+  @Test
+  fun kotlinClassStopsRuntimeReadsButLaterDexCanStillProveCompose() {
+    val tail = "z".repeat(256 * 1024)
+    val apk = createApk(createDex(tail, type = "Lkotlin/Example;"), createDex(tail, type = "Landroidx/compose/Example;"))
+    ZipFileCompat(apk).use { zip ->
+      val reads = mutableMapOf<String, Int>()
+      val counting = object : IZipFile by zip {
+        override fun getInputStream(entry: ZipEntry) = object : FilterInputStream(zip.getInputStream(entry)) {
+          override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also {
+            if (it > 0) reads[entry.name] = reads.getOrDefault(entry.name, 0) + it
+          }
+        }
+      }
+      val usage = KotlinComposeEvidenceReader.readUsage(counting)
+      assertEquals(UsageSource.CLASS, usage.kotlin)
+      assertEquals(UsageSource.CLASS, usage.compose)
+      assertTrue(usage.failures.isEmpty())
+      assertEquals(2, reads.size)
+      assertTrue(reads.toString(), reads.values.all { it < 64 * 1024 })
+    }
+  }
+
+  @Test
+  fun laterClassTakesPrecedenceOverRuntimeAndMalformedDexKeepsIndependentEvidence() {
+    val (first, second) = KOTLIN_RUNTIME_PAIRS.first()
+    val runtime = createDex(first, second)
+    val apk = createApk(runtime, createDex(type = "Lkotlin/Example;"))
+    ZipFileCompat(apk).use {
+      assertEquals(UsageSource.CLASS, KotlinComposeEvidenceReader.readUsage(it).kotlin)
+    }
+    val damaged = createApk(createDex(first), byteArrayOf(1), createDex(second))
+    ZipFileCompat(damaged).use {
+      val usage = KotlinComposeEvidenceReader.readUsage(it)
+      assertEquals(UsageSource.RUNTIME, usage.kotlin)
+      assertEquals(setOf(UsageFailure.READ), usage.failures)
+    }
+  }
+
+  @Test
+  fun malformedUnrelatedStringNeverHidesAClassOrForcesRuntimeEvidence() {
+    val dex = createDex("!broken", type = "Lkotlin/Defined;")
+    val firstString = ByteBuffer.wrap(dex).order(ByteOrder.LITTLE_ENDIAN).getInt(DEX_HEADER_SIZE)
+    assertEquals('!'.code, dex[firstString + 1].toInt())
+    dex.fill(0x80.toByte(), firstString, firstString + 5)
+    ZipFileCompat(createApk(dex)).use {
+      val usage = KotlinComposeEvidenceReader.readUsage(it)
+      assertEquals(UsageSource.CLASS, usage.kotlin)
+      assertTrue(usage.failures.isEmpty())
+    }
+  }
+
+  @Test
+  fun runtimeFallbackAfterLongStringAndEmptyClassTableKeepsMarkers() {
+    val (first, second) = KOTLIN_RUNTIME_PAIRS.first()
+    val noClasses = createDex(first).apply { writeIntLe(0x60, 0) }
+    for (dex in listOf(noClasses, createDex("!".repeat(1024 * 1024 + 1), first))) {
+      ZipFileCompat(createApk(dex, createDex(second))).use {
+        val usage = KotlinComposeEvidenceReader.readUsage(it)
+        assertEquals(UsageSource.RUNTIME, usage.kotlin)
+        assertTrue(usage.failures.isEmpty())
+      }
     }
   }
 
@@ -156,6 +230,7 @@ class PackageUtilsKotlinDetectionTest {
       for (markers in nearMatches) {
         val apk = createApk(createDex(*markers.toTypedArray()))
         assertFalse(markers.toString(), KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
+        ZipFileCompat(apk).use { assertFalse(KotlinComposeEvidenceReader.readUsage(it).kotlinDetected) }
       }
     }
   }

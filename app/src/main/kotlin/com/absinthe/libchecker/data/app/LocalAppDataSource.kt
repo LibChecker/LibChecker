@@ -1,18 +1,24 @@
 package com.absinthe.libchecker.data.app
 
 import android.content.pm.ApplicationInfo
+import android.content.pm.ApplicationInfoHidden
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.compat.PackageManagerCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import com.absinthe.libchecker.domain.app.model.sameInstallation
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
+import dev.rikka.tools.refine.Refine
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
@@ -29,8 +35,75 @@ class LocalAppDataSource(
   private val display = MutableStateFlow(PackageDisplayChange())
   override val displayChanges = display.asStateFlow()
 
-  private class Applications(val byName: Map<String, PackageInfo>, val crossChecked: Boolean = false) {
+  // Compare to what was observed at publication time. Reading both directories
+  // from the old and new PackageInfo now would see the same new files twice.
+  private class Installation(info: PackageInfo) {
+    private val abi = info.primaryAbi()
+    private val splits = info.frozenSplits()
+    private val libraries = info.extractedLibraries()
+
+    fun matches(info: PackageInfo): Boolean = abi == info.primaryAbi() &&
+      splits != null && splits == info.frozenSplits() &&
+      libraries != null && libraries == info.extractedLibraries()
+
+    private fun PackageInfo.primaryAbi(): String? = try {
+      applicationInfo?.let { Refine.unsafeCast<ApplicationInfoHidden>(it).primaryCpuAbi }
+    } catch (_: LinkageError) {
+      null
+    }
+
+    private fun PackageInfo.frozenSplits(): ArtifactRevision? {
+      val app = applicationInfo ?: return EMPTY
+      if (app.sourceDir == null || !FreezeUtils.isAppFrozen(app)) return EMPTY
+      return try {
+        val files = evidenceSplits(installed = true)
+        if (files.isEmpty()) EMPTY else ArtifactRevision.capture(0L, files)
+      } catch (_: SecurityException) {
+        null
+      }
+    }
+
+    // Reference membership depends on extracted file names, not ELF contents.
+    private fun PackageInfo.extractedLibraries(): Set<String>? {
+      val path = applicationInfo?.nativeLibraryDir ?: return emptySet()
+      return try {
+        val dir = File(path)
+        val names = dir.list() ?: return if (dir.exists()) null else emptySet()
+        if (names.isEmpty()) return emptySet()
+        names.filterTo(hashSetOf()) { it.endsWith(".so") && File(dir, it).isFile }
+      } catch (_: SecurityException) {
+        null
+      }
+    }
+
+    private companion object {
+      val EMPTY = ArtifactRevision.capture(0L, emptyList())
+    }
+  }
+
+  private class Applications(
+    val byName: Map<String, PackageInfo>,
+    val identities: Map<String, Installation>,
+    val crossChecked: Boolean = false
+  ) {
     val list = byName.values.toList()
+
+    // A confirmed change must rotate the token even if PackageManager returns
+    // the same cached object for a same-version replacement.
+    fun updated(changes: Map<String, PackageInfo?>): Applications {
+      val packages = byName.toMutableMap()
+      val tokens = HashMap(identities)
+      for ((name, info) in changes) {
+        if (info == null) {
+          packages.remove(name)
+          tokens.remove(name)
+        } else {
+          packages[name] = info
+          tokens[name] = Installation(info)
+        }
+      }
+      return Applications(packages, tokens)
+    }
   }
 
   private class Refresh {
@@ -54,7 +127,23 @@ class LocalAppDataSource(
   private val lookupFlags = packageFlags or PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()
   private val apexPackageSet: Set<String> by lazy { loadApexPackageSet() }
 
+  override fun installationIdentity(info: PackageInfo): Any {
+    val current = published ?: return info
+    // A concurrent publication may already have replaced the caller's list.
+    // Never attribute the new installation's token to stale package data.
+    if (current.byName[info.packageName] !== info) return info
+    return current.identities.getValue(info.packageName)
+  }
+
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> = applications(forceUpdate).list
+
+  override fun getFreshApplication(packageName: String): PackageInfo? = synchronized(writer) {
+    // Use inventory flags, not MATCH_UNINSTALLED_PACKAGES. An OEM may return an
+    // alias, an invisible system APK or no row, so confirm absence by enumeration.
+    val direct = runCatching { readPackage(packageName, packageFlags) }.getOrElseRecoverable { null }
+    direct?.takeIf { it.packageName == packageName && it.isVisiblePackageInfo() }
+      ?: readInventory(emptySet(), nextRefresh).first[packageName]
+  }
 
   override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> = applications(forceUpdate).byName
 
@@ -95,8 +184,8 @@ class LocalAppDataSource(
     }
   }
 
-  private fun publishInstalledApplications(knownPackages: Set<String>, refresh: Refresh) {
-    val refreshed = runCatching {
+  private fun readInventory(knownPackages: Set<String>, refresh: Refresh): Pair<Map<String, PackageInfo>, Boolean> {
+    return runCatching {
       var candidate = visiblePackages()
       // Some devices return just system packages without throwing. Check suspicious
       // losses before exposing them to snapshot capture, comparisons or Room deletes.
@@ -113,27 +202,38 @@ class LocalAppDataSource(
           check(candidate.keys.containsAll(expected)) { "Incomplete installed package enumeration" }
         }
       }
-      Applications(candidate, crossChecked = checkInventory)
+      candidate to checkInventory
     }.getOrElseRecoverable { e ->
       throw PackageListLoadException(e)
     }
+  }
+
+  private fun publishInstalledApplications(knownPackages: Set<String>, refresh: Refresh) {
+    val (refreshed, crossChecked) = readInventory(knownPackages, refresh)
     // The first reader may itself be scanning references. Only invalidate an existing
     // collection, and ignore fresh PackageInfo instances with identical scan inputs.
     val previous = published
     val displayNames = mutableSetOf<String>()
-    var changed = previous != null && previous.byName.size != refreshed.byName.size
-    if (previous != null) {
-      for ((name, info) in refreshed.byName) {
-        val old = previous.byName[name]
-        if (info.sameInstallation(old)) continue
-        changed = true
+    var changed = previous != null && previous.byName.size != refreshed.size
+    val identities = HashMap<String, Installation>(refreshed.size)
+    for ((name, info) in refreshed) {
+      val old = previous?.byName?.get(name)
+      if (old != null && info.sameScanInputs(old) && previous.identities.getValue(name).matches(info)) {
+        identities[name] = previous.identities.getValue(name)
+      } else {
+        identities[name] = Installation(info)
+        if (previous != null) changed = true
         if (old != null && info.sameInstalledVersion(old)) displayNames.add(name)
       }
     }
-    published = refreshed
+    published = Applications(refreshed, identities, crossChecked)
     if (changed) revision.value++
     if (displayNames.isNotEmpty()) display.value = PackageDisplayChange(display.value.revision + 1, displayNames)
   }
+
+  private fun PackageInfo.sameScanInputs(old: PackageInfo): Boolean = sameInstallation(old) &&
+    applicationInfo?.nativeLibraryDir == old.applicationInfo?.nativeLibraryDir &&
+    splitNames.contentEquals(old.splitNames)
 
   private fun visiblePackages(): Map<String, PackageInfo> = loadApplications().filter { it.isVisiblePackageInfo() }.associateBy { it.packageName }
 
@@ -190,12 +290,14 @@ class LocalAppDataSource(
     for (name in names) {
       val old = current.byName[name] ?: continue
       val info = runCatching { readPackage(name, lookupFlags) }.getOrElseRecoverable { continue }
-      if (info.isVisiblePackageInfo() && info.sameInstalledVersion(old) && !info.sameInstallation(old)) {
+      if (info.isVisiblePackageInfo() && info.sameInstalledVersion(old) &&
+        (!info.sameScanInputs(old) || !current.identities.getValue(name).matches(info))
+      ) {
         updates[name] = info
       }
     }
     if (updates.isNotEmpty()) {
-      published = Applications(current.byName + updates)
+      published = current.updated(updates)
       revision.value++
       display.value = PackageDisplayChange(display.value.revision + 1, updates.keys.toSet())
     }
@@ -244,11 +346,7 @@ class LocalAppDataSource(
       }
     }
     if (updates.isEmpty()) return@synchronized emptyList()
-    val applicationMap = current.byName.toMutableMap()
-    for ((name, info) in updates) {
-      if (info == null) applicationMap.remove(name) else applicationMap[name] = info
-    }
-    published = Applications(applicationMap)
+    published = current.updated(updates)
     revision.value++
     changes.filter { it.packageName in updates }
   }
