@@ -15,9 +15,15 @@ internal object UnityFsArchive {
   private const val MAX_TAIL_DATA = 4 * 1024 * 1024
   private const val MAX_BLOCKS = 32_768
 
-  fun readEntryPrefix(input: InputStream, size: Long, entry: String, maxBytes: Int): ArchiveEntryPrefix? = runCatching {
+  fun readEntryPrefix(
+    input: InputStream,
+    size: Long,
+    entry: String,
+    maxBytes: Int,
+    reopen: (() -> InputStream)? = null
+  ): ArchiveEntryPrefix? = runCatching {
     if (maxBytes in 1..MAX_PREFIX) {
-      readDirectoryEntry(DataInputStream(input), size, entry, maxBytes)
+      readDirectoryEntry(DataInputStream(input), size, entry, maxBytes, reopen)
     } else {
       null
     }
@@ -41,7 +47,8 @@ internal object UnityFsArchive {
     input: DataInputStream,
     size: Long,
     target: String,
-    maxBytes: Int
+    maxBytes: Int,
+    reopen: (() -> InputStream)?
   ): ArchiveEntryPrefix? {
     if (input.cString(8) != "UnityFS") return null
     val format = input.readInt()
@@ -57,20 +64,27 @@ internal object UnityFsArchive {
     var position = 34L + player.length + revision.length
     if (format >= 7) position += input.pad(position)
     val tail = flags and 0x80 != 0
-    val dataInput: DataInputStream
+    var dataInput: DataInputStream? = null
     val directory: ByteArray
     val payloadSize: Long
+    var payloadStart = 0L
     if (tail) {
       if (flags and 0x200 != 0) position += input.pad(position)
       payloadSize = size - position - packed
       if (payloadSize !in 1..MAX_TAIL_DATA.toLong()) return null
-      dataInput = DataInputStream(input.bytes(payloadSize.toInt()).inputStream())
+      payloadStart = position
+      if (reopen == null) {
+        dataInput = DataInputStream(input.bytes(payloadSize.toInt()).inputStream())
+      } else {
+        input.discard(payloadSize)
+      }
       directory = decode(input.bytes(packed), unpacked, flags and 63)
     } else {
       directory = decode(input.bytes(packed), unpacked, flags and 63)
       position += packed
       if (flags and 0x200 != 0) position += input.pad(position)
       payloadSize = size - position
+      payloadStart = position
       dataInput = input
     }
     val info = DataInputStream(directory.inputStream())
@@ -98,33 +112,65 @@ internal object UnityFsArchive {
     if (offset < 0) return null
     val prefix = ByteArray(minOf(maxBytes.toLong(), length).toInt())
     if (prefix.isEmpty()) return ArchiveEntryPrefix(prefix, length)
+    val reopened = if (dataInput == null) {
+      DataInputStream(checkNotNull(reopen).invoke()).also {
+        it.discard(payloadStart)
+      }
+    } else {
+      null
+    }
+    val payload = reopened ?: checkNotNull(dataInput)
     var copied = 0
     var packedBeforeTarget = 0L
-    for (block in blocks) {
-      if (offset >= block.size) {
-        packedBeforeTarget += block.packed
-        offset -= block.size
-        continue
+    try {
+      for (block in blocks) {
+        if (offset >= block.size) {
+          packedBeforeTarget += block.packed
+          offset -= block.size
+          continue
+        }
+        if (packedBeforeTarget > 0) {
+          payload.discard(packedBeforeTarget)
+          packedBeforeTarget = 0
+        }
+        val take = minOf(block.size - offset.toInt(), prefix.size - copied)
+        if (block.method == 0) {
+          if (block.size != block.packed) return null
+          payload.discard(offset)
+          payload.readFully(prefix, copied, take)
+        } else {
+          if (block.size > MAX_BLOCK || block.packed > MAX_BLOCK) return null
+          copyCompressed(payload, block, offset.toInt(), take, prefix, copied)
+        }
+        copied += take
+        if (copied == prefix.size) return ArchiveEntryPrefix(prefix, length)
+        offset = 0
       }
-      if (packedBeforeTarget > 0) {
-        dataInput.discard(packedBeforeTarget)
-        packedBeforeTarget = 0
-      }
-      val take = minOf(block.size - offset.toInt(), prefix.size - copied)
-      if (block.method == 0) {
-        if (block.size != block.packed) return null
-        dataInput.discard(offset)
-        dataInput.readFully(prefix, copied, take)
-      } else {
-        if (block.size > MAX_BLOCK || block.packed > MAX_BLOCK) return null
-        val bytes = decode(dataInput.bytes(block.packed), block.size, block.method)
-        bytes.copyInto(prefix, copied, offset.toInt(), offset.toInt() + take)
-      }
-      copied += take
-      if (copied == prefix.size) return ArchiveEntryPrefix(prefix, length)
-      offset = 0
+    } finally {
+      reopened?.close()
     }
     return null
+  }
+
+  private fun copyCompressed(
+    payload: DataInputStream,
+    block: Block,
+    offset: Int,
+    take: Int,
+    target: ByteArray,
+    targetOffset: Int
+  ) {
+    val compressed = BoundedInput(payload, block.packed)
+    val decoder = BlockLZ4CompressorInputStream(compressed)
+    try {
+      decoder.discardDecoded(offset.toLong())
+      decoder.readFully(target, targetOffset, take)
+      decoder.discardDecoded((block.size - offset - take).toLong())
+      require(decoder.read() == -1)
+    } finally {
+      decoder.close()
+      if (compressed.remaining > 0) payload.discard(compressed.remaining.toLong())
+    }
   }
 
   private fun decode(bytes: ByteArray, size: Int, method: Int): ByteArray = when (method) {
@@ -148,15 +194,72 @@ internal object UnityFsArchive {
 
   private fun DataInputStream.bytes(size: Int): ByteArray = ByteArray(size).also(::readFully)
 
+  private fun InputStream.readFully(target: ByteArray, offset: Int, length: Int) {
+    var copied = offset
+    val end = offset + length
+    while (copied < end) {
+      val count = read(target, copied, end - copied)
+      if (count < 0) throw EOFException()
+      copied += count
+    }
+  }
+
+  private fun InputStream.discard(count: Long) {
+    discardBytes(count)
+  }
+
+  private fun InputStream.discardDecoded(count: Long) {
+    if (count <= 0) return
+    val buffer = ByteArray(minOf(8192L, count).toInt())
+    var left = count
+    while (left > 0) {
+      val wanted = minOf(left, buffer.size.toLong()).toInt()
+      readFully(buffer, 0, wanted)
+      left -= wanted
+    }
+  }
+
+  private fun InputStream.discardBytes(count: Long) {
+    var left = count
+    while (left > 0) {
+      val skipped = skip(left)
+      if (skipped > 0) {
+        left -= skipped
+        continue
+      }
+      val value = read()
+      if (value < 0) throw EOFException()
+      left--
+    }
+  }
+
   private fun DataInputStream.pad(position: Long): Long = ((16 - position % 16) % 16).also { discard(it) }
 
   private fun DataInputStream.discard(count: Long) {
-    var left = count
-    val buffer = ByteArray(minOf(8192L, left).toInt())
-    while (left > 0) {
-      val n = minOf(left, buffer.size.toLong()).toInt()
-      readFully(buffer, 0, n)
-      left -= n
+    (this as InputStream).discardBytes(count)
+  }
+
+  private class BoundedInput(
+    private val input: InputStream,
+    private var limit: Int
+  ) : InputStream() {
+    val remaining: Int get() = limit
+
+    override fun read(): Int {
+      if (limit == 0) return -1
+      val value = input.read()
+      if (value >= 0) limit--
+      return value
     }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+      if (length == 0) return 0
+      if (limit == 0) return -1
+      val count = input.read(buffer, offset, minOf(length, limit))
+      if (count > 0) limit -= count
+      return count
+    }
+
+    override fun close() = Unit
   }
 }

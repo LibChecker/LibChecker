@@ -93,7 +93,9 @@ class LibraryInsightProbeEngine(private val openArchive: (File) -> IZipFile = ::
           zip.getInputStream(entry).use { stream ->
             val input = ProbeInputStream(stream, limit, probeContext)
             try {
-              val prefix = readEntryPrefix(input, entry.size, probe.source.container) ?: return@use
+              val prefix = readEntryPrefix(input, entry.size, probe.source.container) {
+                ProbeInputStream(zip.getInputStream(entry), Long.MAX_VALUE, probeContext)
+              } ?: return@use
               for (capture in probe.captures) {
                 val output = values.getOrPut(capture.output, ::linkedSetOf)
                 if (output.size < capture.maxResults) {
@@ -181,10 +183,15 @@ class LibraryInsightProbeEngine(private val openArchive: (File) -> IZipFile = ::
     }
   }
 
-  private fun readEntryPrefix(input: InputStream, size: Long, container: LibraryInsightDefinition.Container?): ArchiveEntryPrefix? {
+  private fun readEntryPrefix(
+    input: InputStream,
+    size: Long,
+    container: LibraryInsightDefinition.Container?,
+    reopen: () -> InputStream = { error("Archive cannot be reopened") }
+  ): ArchiveEntryPrefix? {
     if (container != null) {
       return when (container.format) {
-        "unityfs" -> UnityFsArchive.readEntryPrefix(input, size, container.entry, HEADER_PREFIX_BYTES)
+        "unityfs" -> UnityFsArchive.readEntryPrefix(input, size, container.entry, HEADER_PREFIX_BYTES, reopen)
         else -> null
       }
     }
@@ -334,5 +341,11 @@ private class ProbeInputStream(
     if (consumed >= limit) return -1
     return upstream.read(buffer, offset, minOf(length.toLong(), limit - consumed).toInt())
       .also { if (it > 0) consumed += it }
+  }
+
+  override fun skip(count: Long): Long {
+    context.ensureActive()
+    if (consumed >= limit) return 0
+    return upstream.skip(minOf(count, limit - consumed)).also { if (it > 0) consumed += it }
   }
 }

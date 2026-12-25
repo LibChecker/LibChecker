@@ -14,7 +14,10 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.BatchRuleCatalog
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
+import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
+import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.rulesbundle.Rule
 import kotlinx.coroutines.Job
@@ -206,6 +209,46 @@ class ComputeLibReferenceUseCaseTest {
     )
     index.clear()
     assertTrue(index.snapshotReferences().isEmpty())
+  }
+
+  @Test
+  fun batchRuleMatchingCachesOnlyCompleteRowsAndRetriesTheRest() = runBlocking {
+    val target = target("app.one").apply {
+      requestedPermissions = arrayOf("first", "second", "third")
+    }
+    val requested = mutableListOf<List<ReferenceRuleQuery>>()
+    var failSecond = true
+    val catalog = object : RuleCatalog by EmptyRuleCatalog, BatchRuleCatalog {
+      override suspend fun getReferenceRules(queries: List<ReferenceRuleQuery>): List<ReferenceRuleResult> {
+        requested.add(queries)
+        return queries.map { query ->
+          if (query.name == "second" && failSecond) {
+            ReferenceRuleResult(null, false)
+          } else {
+            ReferenceRuleResult(Rule(query.name, query.type, query.name, 1, null, null, false), true)
+          }
+        }
+      }
+    }
+    val useCase = ComputeLibReferenceUseCase(
+      FakeInstalledAppRepository(listOf(target), loadBatch = { listOf(target) }),
+      catalog
+    )
+    val index = useCase.buildIndex(config(LibReferenceOptions.PERMISSIONS)) {}!!
+    val matching = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    val first = useCase.matchRules(index, matching) {}!!
+    assertFalse(index.rulesComplete)
+    assertEquals(listOf("first", null, "third"), first.map { it.rule?.label })
+    assertEquals(setOf("first", "second", "third"), requested.removeAt(0).map { it.name }.toSet())
+    assertTrue(requested.isEmpty())
+
+    failSecond = false
+    val retried = useCase.matchRules(index, matching) {}!!
+    assertTrue(index.rulesComplete)
+    assertEquals(listOf("first", "second", "third"), retried.map { it.rule?.label })
+    assertEquals(listOf("second"), requested.single().map { it.name })
+    assertEquals(retried, useCase.matchRules(index, matching) {}!!)
+    assertTrue(requested.size == 1)
   }
 
   @Test
