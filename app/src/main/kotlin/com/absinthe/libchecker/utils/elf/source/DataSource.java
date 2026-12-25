@@ -5,17 +5,33 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
-public interface DataSource extends Closeable {
-    void read(ByteBuffer buffer, long offset) throws IOException;
-    void read(long offset, byte[] buf, int length) throws IOException;
-    long readWord(long offset) throws IOException;
-    int readHalf(long offset) throws IOException;
-    long readLong(long offset) throws IOException;
-    int readInt(long offset) throws IOException;
-    short readByte(long offset) throws IOException;
-    String readString(long offset) throws IOException;
-    void position(long offset) throws IOException;
-    ByteOrder getOrder();
-    void setOrder(ByteOrder order);
-}
+/** A single parser owns the source. A returned buffer is valid only until the next read. */
+public abstract class DataSource implements Closeable {
+  protected ByteOrder order = ByteOrder.LITTLE_ENDIAN;
 
+  public final void setOrder(ByteOrder order) {
+    this.order = order;
+  }
+
+  // The caller reads relative to position(), and must stay within the requested record.
+  public abstract ByteBuffer read(long offset, int length) throws IOException;
+
+  public final int readInt(long offset) throws IOException {
+    return read(offset, 4).getInt();
+  }
+
+  public final long readLong(long offset) throws IOException {
+    return read(offset, 8).getLong();
+  }
+
+  public final short readByte(long offset) throws IOException {
+    return (short) (read(offset, 1).get() & 0xff);
+  }
+
+  public final String readString(long offset) throws IOException {
+    StringBuilder result = new StringBuilder();
+    int c;
+    while ((c = readByte(offset++)) != 0) result.append((char) c);
+    return result.toString();
+  }
+}
