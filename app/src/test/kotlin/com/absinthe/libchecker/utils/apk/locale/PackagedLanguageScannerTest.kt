@@ -117,6 +117,22 @@ class PackagedLanguageScannerTest {
   }
 
   @Test
+  fun missingLocaleNameDoesNotReuseItsNeighbors() {
+    val writer = AxmlWriter()
+    writer.ns("android", ANDROID, 1)
+    val root = writer.child(null, "locale-config")
+    for (tag in listOf("de", null, "fr")) {
+      root.child(null, "locale").apply {
+        if (tag != null) attr(ANDROID, "name", android.R.attr.name, null, Res_value.newStringValue(tag))
+        end()
+      }
+    }
+    root.end()
+    writer.end()
+    assertEquals(PackagedLocaleXml.Declarations(setOf("de", "fr"), emptySet(), true), PackagedLocaleXml.languages(writer.toByteArray()))
+  }
+
+  @Test
   fun unsupportedOrConflictingDefaultLocalesLeaveTheRowsUnmerged() {
     val index = LanguageCoverageIndex().apply { declare("en-US") }
     index.declareDefault("fr")

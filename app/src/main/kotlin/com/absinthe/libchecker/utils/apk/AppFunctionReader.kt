@@ -7,16 +7,16 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.extensions.getVersionCode
+import com.absinthe.libchecker.utils.manifest.ANDROID_NS
 import com.absinthe.libchecker.utils.manifest.ManifestReader
+import com.absinthe.libchecker.utils.manifest.node
+import com.absinthe.libchecker.utils.manifest.visitXml
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
 import pxb.android.Res_value
-import pxb.android.axml.AxmlReader
-import pxb.android.axml.AxmlVisitor
-import pxb.android.axml.NodeVisitor
 
 /** Reads declarations rather than the privileged, device-specific AppFunction registry. */
 internal object AppFunctionReader {
@@ -107,19 +107,18 @@ internal object AppFunctionReader {
 
   internal fun readAssetNames(manifest: ByteArray): List<String> {
     val assets = mutableListOf<String>()
-    fun propertyVisitor() = object : NodeVisitor() {
-      var propertyName: String? = null
-      var asset: String? = null
-
-      override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) {
-        if (ns != "http://schemas.android.com/apk/res/android" || value.type != Res_value.TYPE_STRING) return
-        when (name) {
-          "name" -> propertyName = value.toString()
-          "value" -> asset = value.toString()
+    var propertyName: String? = null
+    var asset: String? = null
+    val property = node(
+      onAttr = { ns, name, _, _, value ->
+        if (ns == ANDROID_NS && value.type == Res_value.TYPE_STRING) {
+          when (name) {
+            "name" -> propertyName = value.toString()
+            "value" -> asset = value.toString()
+          }
         }
-      }
-
-      override fun end() {
+      },
+      onEnd = {
         if (propertyName == "android.app.appfunctions" || propertyName == "android.app.appfunctions.v2") {
           asset?.splitToSequence(',')?.map(String::trim)?.filter {
             it.isNotBlank() && !it.startsWith('/') && it.split('/').none { part -> part == ".." }
@@ -128,30 +127,21 @@ internal object AppFunctionReader {
             assets.add(it)
           }
         }
+        propertyName = null
+        asset = null
+      }
+    )
+    val service = node { ns, tag -> if (ns == null && tag == "property") property else null }
+    val app = node { ns, tag ->
+      when {
+        ns != null -> null
+        tag == "property" -> property
+        tag == "service" -> service
+        else -> null
       }
     }
-    AxmlReader(manifest).accept(object : AxmlVisitor() {
-      override fun child(ns: String?, name: String?): NodeVisitor? {
-        if (ns != null || name != "manifest") return null
-        return object : NodeVisitor() {
-          override fun child(ns: String?, name: String?): NodeVisitor? {
-            if (ns != null || name != "application") return null
-            return object : NodeVisitor() {
-              override fun child(ns: String?, name: String?): NodeVisitor? {
-                if (ns != null) return null
-                if (name == "property") return propertyVisitor()
-                if (name != "service") return null
-                return object : NodeVisitor() {
-                  override fun child(ns: String?, name: String?): NodeVisitor? {
-                    return if (ns == null && name == "property") propertyVisitor() else null
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    })
+    val root = node { ns, tag -> if (ns == null && tag == "application") app else null }
+    manifest.visitXml { ns, tag -> if (ns == null && tag == "manifest") root else null }
     return assets.distinct()
   }
 

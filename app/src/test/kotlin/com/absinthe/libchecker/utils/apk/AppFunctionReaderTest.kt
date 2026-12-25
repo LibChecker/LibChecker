@@ -49,6 +49,14 @@ class AppFunctionReaderTest {
     val service = app.child(null, "service")
     service.property("android.app.appfunctions.v2", "custom.xml")
     service.property("android.app.appfunctions", "legacy.xml")
+    service.child(null, "property").apply {
+      attr(ANDROID, "value", android.R.attr.value, null, Res_value.newStringValue("orphan.xml"))
+      end()
+    }
+    service.child(null, "property").apply {
+      attr(ANDROID, "name", android.R.attr.name, null, Res_value.newStringValue("android.app.appfunctions"))
+      end()
+    }
     service.property("other", "unrelated.xml")
     service.property("android.app.appfunctions.v2", "../outside.xml")
     service.property("android.app.appfunctions.v2", "spoof.xml", "urn:other")

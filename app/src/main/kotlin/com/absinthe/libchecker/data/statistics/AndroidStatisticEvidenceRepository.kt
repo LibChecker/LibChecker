@@ -47,7 +47,7 @@ class AndroidStatisticEvidenceRepository(
     LruCache<ArchiveEntryMatchCacheKey, Boolean>(ARCHIVE_ENTRY_CACHE_SIZE)
   private val manifestActionCache = LruCache<ArtifactRevision, Set<String>>(MANIFEST_CACHE_SIZE)
   private val manifestAttributeCache =
-    LruCache<ArtifactRevision, Map<String, Any>>(MANIFEST_CACHE_SIZE)
+    LruCache<ArtifactRevision, Map<String, Any?>>(MANIFEST_CACHE_SIZE)
 
   override fun matchesAll(
     item: LCItem,
@@ -402,11 +402,11 @@ class AndroidStatisticEvidenceRepository(
       .toSet()
   }
 
-  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Map<String, Any> {
+  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Map<String, Any?> {
     checkCancellation()
     val baseApk = File(sourcePaths.first())
     return runCatching {
-      ApplicationReader.getCheckedManifestProperties(baseApk).mapValues { it.value }
+      ApplicationReader.getCheckedManifestProperties(baseApk)
     }.getOrElseRecoverable { error ->
       onIncomplete()
       Timber.w(error, "Unable to scan statistic application manifest attributes from %s", baseApk)
