@@ -72,7 +72,7 @@ internal fun visitSetSnapshotDiff(
   }
 }
 
-internal fun <T : Any> visitKeyedSnapshotDiff(
+internal inline fun <T : Any> visitKeyedSnapshotDiff(
   oldItems: Map<String, T>,
   newItems: Map<String, T>,
   emit: (Int, T?, T?) -> Unit

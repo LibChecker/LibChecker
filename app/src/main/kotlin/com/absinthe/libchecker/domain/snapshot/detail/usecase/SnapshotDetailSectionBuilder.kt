@@ -19,11 +19,8 @@ import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.libchecker.domain.snapshot.SnapshotJsonLists
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitComponentSnapshotDiff
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitKeyedSnapshotDiff
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitNamedSnapshotDiff
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitSetSnapshotDiff
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.SnapshotChangeSink
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitChanges
 import com.absinthe.libchecker.domain.snapshot.detail.model.SNAPSHOT_DETAIL_DIFF_ARROW
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
@@ -94,36 +91,9 @@ class SnapshotDetailSectionBuilder(
   }
 
   internal suspend fun readChanges(item: SnapshotDiffItem): List<SnapshotDetailItem> = withContext(Dispatchers.IO) {
-    val list = mutableListOf<SnapshotDetailItem>()
-
-    SnapshotJsonLists.items.readPair(item.nativeLibsDiff)?.let { (old, new) ->
-      list.addAll(getNativeDiffList(old, new))
-    }
-    addComponentDiffInfoFromJson(list, item.servicesDiff, SERVICE)
-    addComponentDiffInfoFromJson(list, item.activitiesDiff, ACTIVITY)
-    addComponentDiffInfoFromJson(list, item.receiversDiff, RECEIVER)
-    addComponentDiffInfoFromJson(list, item.providersDiff, PROVIDER)
-
-    SnapshotJsonLists.names.readPair(item.permissionsDiff)?.let { (old, new) ->
-      list.addAll(getPermissionsDiffList(old.toSet(), new.toSet()))
-    }
-    SnapshotJsonLists.items.readPair(item.metadataDiff)?.let { (old, new) ->
-      list.addAll(getMetadataDiffList(old, new))
-    }
-    SnapshotJsonLists.dex.readPair(item.dexInfoDiff)?.let { (old, new) ->
-      list.addAll(getDexDiffList(old, new))
-    }
-    val resourceDiffItems = SnapshotJsonLists.resources.readPair(item.resourceInfoDiff)?.let { (old, new) ->
-      getResourceDiffList(old, new)
-    }
-    if (!resourceDiffItems.isNullOrEmpty()) {
-      list.addAll(resourceDiffItems)
-    } else if (resourceDiffItems != null || item.resourceInfoDiff.new == null) {
-      // Size-only legacy payloads have no list pair; an unreadable pair is not size-only.
-      getResourcesDiffItem(item.resourcesSizeDiff)?.let(list::add)
-    }
-
-    list
+    val rows = DetailRows()
+    item.visitChanges(rows)
+    rows.items
   }
 
   private suspend fun MutableMap<String, Rule?>.lookup(item: SnapshotDetailItem): Rule? {
@@ -273,164 +243,64 @@ class SnapshotDetailSectionBuilder(
     }
   }
 
-  private fun addComponentDiffInfoFromJson(
-    list: MutableList<SnapshotDetailItem>,
-    diffNode: SnapshotDiffItem.DiffNode<String>,
-    @LibType libType: Int
-  ) {
-    val (old, new) = SnapshotJsonLists.names.readPair(diffNode) ?: return
-    list.addAll(getComponentsDiffList(old.toSet(), new.toSet(), libType))
-  }
+  private inner class DetailRows : SnapshotChangeSink {
+    val items = mutableListOf<SnapshotDetailItem>()
 
-  private fun getNativeDiffList(
-    oldList: List<LibStringItem>,
-    newList: List<LibStringItem>
-  ): List<SnapshotDetailItem> = buildList {
-    visitNamedSnapshotDiff(oldList, newList, { old, new -> old.size != new.size }) { status, old, new ->
+    override fun named(@LibType type: Int, status: Int, old: LibStringItem?, new: LibStringItem?) {
       val item = old ?: requireNotNull(new)
-      val extra = if (old != null && new != null) {
-        buildString {
-          append("${sizes.format(context, old.size)} $ARROW ${sizes.format(context, new.size)}")
+      val extra = when {
+        type == METADATA && old != null && new != null -> "${old.source.orEmpty()} $ARROW ${new.source.orEmpty()}"
+
+        type == METADATA -> item.source.orEmpty()
+
+        old == null || new == null -> PackageInfoFormatter.sizeToString(context, sizes, item)
+
+        else -> buildString {
+          append("${size(old.size)} $ARROW ${size(new.size)}")
           appendLine()
           append(formatSnapshotSizeChange(context, sizes, new.size - old.size, old.size))
         }
-      } else {
-        PackageInfoFormatter.sizeToString(context, sizes, item)
       }
-      add(SnapshotDetailItem(item.name, item.name, extra, status, NATIVE))
+      items.add(SnapshotDetailItem(item.name, item.name, extra, status, type))
     }
-  }
 
-  private fun getComponentsDiffList(
-    oldSet: Set<String>,
-    newSet: Set<String>,
-    @LibType type: Int
-  ): List<SnapshotDetailItem> = buildList {
-    visitComponentSnapshotDiff(oldSet, newSet) { status, old, new ->
+    override fun component(@LibType type: Int, status: Int, old: String?, new: String?) {
       val name = new ?: requireNotNull(old)
-      add(
-        SnapshotDetailItem(
-          name = name,
-          title = if (status == MOVED) String.format("%s\n$ARROW\n%s", old, new) else name,
-          extra = "",
-          diffType = status,
-          itemType = type,
-          previousName = old.takeIf { status == MOVED }
-        )
-      )
+      val title = if (status == MOVED) "$old\n$ARROW\n$new" else name
+      items.add(SnapshotDetailItem(name, title, "", status, type, old.takeIf { status == MOVED }))
     }
-  }
 
-  private fun getPermissionsDiffList(
-    oldSet: Set<String>,
-    newSet: Set<String>
-  ): List<SnapshotDetailItem> = buildList {
-    visitSetSnapshotDiff(oldSet, newSet) { status, old, new ->
-      val name = new ?: requireNotNull(old)
-      add(SnapshotDetailItem(name, name, "", status, PERMISSION))
-    }
-  }
-
-  private fun getMetadataDiffList(
-    oldList: List<LibStringItem>,
-    newList: List<LibStringItem>
-  ): List<SnapshotDetailItem> = buildList {
-    visitNamedSnapshotDiff(oldList, newList, { old, new -> old.source != new.source }) { status, old, new ->
-      val item = old ?: requireNotNull(new)
-      val extra = if (old != null && new != null) {
-        "${old.source.orEmpty()} $ARROW ${new.source.orEmpty()}"
-      } else {
-        item.source.orEmpty()
-      }
-      add(SnapshotDetailItem(item.name, item.name, extra, status, METADATA))
-    }
-  }
-
-  private fun getDexDiffList(
-    oldList: List<DexEntryInfo>,
-    newList: List<DexEntryInfo>
-  ): List<SnapshotDetailItem> = buildList {
-    val oldByName = oldList.associateBy { it.name }
-    val newByName = newList.associateBy { it.name }
-    val hasSplitSource = (oldByName.keys + newByName.keys).any { it.startsWith("split:") }
-    visitKeyedSnapshotDiff(oldByName, newByName) { status, old, new ->
+    override fun dex(status: Int, old: DexEntryInfo?, new: DexEntryInfo?, split: Boolean) {
       val item = new ?: requireNotNull(old)
       val extra = if (old != null && new != null) {
-        buildDexChangedExtra(
-          oldEntry = old,
-          newEntry = new,
-          contentChangedText = context.getString(R.string.snapshot_content_changed),
-          formatSize = { sizes.format(context, it) },
-          formatClassCount = { count ->
-            context.resources.getQuantityString(
-              R.plurals.snapshot_dex_classes_count,
-              count,
-              NumberFormat.getIntegerInstance().format(count)
-            )
-          },
-          formatSizeDelta = { sizes.format(context, it) }
-        )
+        buildDexChangedExtra(old, new, context.getString(R.string.snapshot_content_changed), ::size, ::classes, ::size)
       } else {
-        buildDexExtra(item)
+        "${size(item.size)}\n${classes(item.classCount)}"
       }
-      add(SnapshotDetailItem(item.name, buildDexDisplayName(item.name, hasSplitSource), extra, status, DEX))
+      items.add(SnapshotDetailItem(item.name, buildDexDisplayName(item.name, split), extra, status, DEX))
     }
-  }
 
-  private fun buildDexExtra(entry: DexEntryInfo): String {
-    return buildString {
-      append(sizes.format(context, entry.size))
-      appendLine()
-      append(
-        context.resources.getQuantityString(
-          R.plurals.snapshot_dex_classes_count,
-          entry.classCount,
-          NumberFormat.getIntegerInstance().format(entry.classCount)
-        )
-      )
-    }
-  }
-
-  private fun getResourceDiffList(
-    oldList: List<ResourceEntryInfo>,
-    newList: List<ResourceEntryInfo>
-  ): List<SnapshotDetailItem> = buildList {
-    val oldByName = oldList.associateBy { it.name }
-    val newByName = newList.associateBy { it.name }
-    val hasSplitSource = (oldByName.keys + newByName.keys).any { it.startsWith("split:") }
-    visitKeyedSnapshotDiff(oldByName, newByName) { status, old, new ->
+    override fun resource(status: Int, old: ResourceEntryInfo?, new: ResourceEntryInfo?, split: Boolean) {
       val item = new ?: requireNotNull(old)
       val extra = if (old != null && new != null) {
-        buildResourceChangedExtra(
-          oldEntry = old,
-          newEntry = new,
-          contentChangedText = context.getString(R.string.snapshot_content_changed),
-          formatSize = { sizes.format(context, it) },
-          formatSizeDelta = { sizes.format(context, it) }
-        )
+        buildResourceChangedExtra(old, new, context.getString(R.string.snapshot_content_changed), ::size, ::size)
       } else {
-        sizes.format(context, item.size)
+        size(item.size)
       }
-      add(SnapshotDetailItem(item.name, buildDexDisplayName(item.name, hasSplitSource), extra, status, DEX))
+      items.add(SnapshotDetailItem(item.name, buildDexDisplayName(item.name, split), extra, status, DEX))
     }
-  }
 
-  private fun getResourcesDiffItem(
-    diffNode: SnapshotDiffItem.DiffNode<Long>
-  ): SnapshotDetailItem? {
-    val newSize = diffNode.new ?: return null
-    if (diffNode.old == newSize) return null
-    return SnapshotDetailItem(
-      name = RESOURCES_ARSC,
-      title = RESOURCES_ARSC,
-      extra = buildSizeChangedExtra(
-        oldSize = diffNode.old,
-        newSize = newSize,
-        formatSize = { sizes.format(context, it) },
-        formatSizeDelta = { sizes.format(context, it) }
-      ),
-      diffType = CHANGED,
-      itemType = DEX
+    override fun resourceSize(old: Long, new: Long) {
+      val extra = buildSizeChangedExtra(old, new, ::size, ::size)
+      items.add(SnapshotDetailItem(RESOURCES_ARSC, RESOURCES_ARSC, extra, CHANGED, DEX))
+    }
+
+    private fun size(bytes: Long) = sizes.format(context, bytes)
+
+    private fun classes(count: Int) = context.resources.getQuantityString(
+      R.plurals.snapshot_dex_classes_count,
+      count,
+      NumberFormat.getIntegerInstance().format(count)
     )
   }
 
