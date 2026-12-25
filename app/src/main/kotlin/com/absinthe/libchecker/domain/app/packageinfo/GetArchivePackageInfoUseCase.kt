@@ -86,7 +86,7 @@ class GetArchivePackageInfoUseCase {
       return null
     }
     val packageName = identity["package"]?.takeIf { it.isNotBlank() } ?: return null
-    val manifestReader = FullManifestReader(bytes, null)
+    val manifestReader = FullManifestReader(bytes)
     val properties = manifestReader.properties
     val isOverlay = properties["overlay"] == true
     // Android's package parser requires a base manifest even when opening just one split.
@@ -285,9 +285,11 @@ private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component
       name = component.name.toPackageClassName(packageName)
       processName = component.process?.toProcessName(packageName) ?: appInfo.processName
       icon = component.icon
-      val manifestEnabled = if (component.enabled == null) true else component.enabled.asBoolean(resources)
+      val enabledValue = component.enabled
+      val exportedValue = component.exported
+      val manifestEnabled = if (enabledValue == null) true else enabledValue.asBoolean(resources)
       val manifestExported = when {
-        component.exported != null -> component.exported.asBoolean(resources)
+        exportedValue != null -> exportedValue.asBoolean(resources)
         this is ProviderInfo -> appInfo.targetSdkVersion.takeIf { it > 0 }?.let { it <= Build.VERSION_CODES.JELLY_BEAN }
         else -> component.hasIntentFilter
       }
@@ -321,8 +323,8 @@ private fun Map<String, FullManifestReader.MetadataValue>?.toMetadataBundle(reso
   if (isNullOrEmpty()) return null
   return Bundle(size).apply {
     for ((name, entry) in this@toMetadataBundle) {
-      val value = entry.value()
-      if (entry.resourceId()) {
+      val value = entry.value
+      if (entry.resourceId) {
         putInt(name, value.data)
         continue
       }
