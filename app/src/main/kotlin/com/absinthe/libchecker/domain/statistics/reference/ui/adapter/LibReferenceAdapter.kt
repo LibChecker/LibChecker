@@ -15,6 +15,7 @@ import com.absinthe.libchecker.domain.statistics.reference.model.MultipleAppsIco
 import com.absinthe.libchecker.domain.statistics.reference.model.canOpenDetail
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.LibReferenceItemView
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.MultipleAppsIconItemView
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 import java.text.NumberFormat
@@ -54,10 +55,7 @@ class LibReferenceAdapter(
       MULTIPLE_APPS_ICON_PROVIDER -> MultipleAppsIconItemView(ContextThemeWrapper(context, R.style.AppListMaterialCard))
       else -> error("Unknown reference view type: $viewType")
     }
-    view.layoutParams = RecyclerView.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    view.layoutParams = fullWidthParams(RecyclerView::LayoutParams)
     return BaseViewHolder(view)
   }
 

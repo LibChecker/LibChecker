@@ -2,7 +2,6 @@ package com.absinthe.libchecker.utils
 
 import android.icu.util.Calendar
 import android.icu.util.ChineseCalendar
-import android.icu.util.GregorianCalendar
 import com.absinthe.libchecker.annotation.AUTUMN
 import com.absinthe.libchecker.annotation.SPRING
 import com.absinthe.libchecker.annotation.SUMMER
@@ -74,41 +73,7 @@ object DateUtils {
     return null
   }
 
-  fun isChristmas(): Boolean {
-    val today = Calendar.getInstance()
-    val month = today.get(Calendar.MONTH)
-    val date = today.get(Calendar.DATE)
-    return month == Calendar.DECEMBER && date == 25
-  }
-
-  fun isChineseNewYearEve(): Boolean {
-    val today = Calendar.getInstance()
-    val gMonth = today.get(Calendar.MONTH)
-    if (gMonth != Calendar.JANUARY && gMonth != Calendar.FEBRUARY) return false
-    val calendar = ChineseCalendar()
-    val date = calendar.get(Calendar.DATE)
-    val month = calendar.get(Calendar.MONTH)
-    val lastDay = calendar.getActualMaximum(Calendar.DATE)
-    return month == Calendar.DECEMBER && date == lastDay
-  }
-
-  fun isChineseNewYear(): Boolean {
-    val today = Calendar.getInstance()
-    val gMonth = today.get(Calendar.MONTH)
-    if (gMonth != Calendar.JANUARY && gMonth != Calendar.FEBRUARY) return false
-    val calendar = ChineseCalendar()
-    val date = calendar.get(Calendar.DATE)
-    val month = calendar.get(Calendar.MONTH)
-    return month == Calendar.JANUARY && date == 1
-  }
-
   private val ZODIAC_LIST = arrayOf("🐒", "🐔", "🐶", "🐷", "🐭", "🐮", "🐯", "🐰", "🐲", "🐍", "🐴", "🐑", "🐒", "🐔", "🐶", "🐷")
-
-  fun getChineseZodiac(): String {
-    val cc = Calendar.getInstance(Locale.CHINA) as GregorianCalendar
-    val animalIndex = cc.get(Calendar.YEAR) % 12
-    return ZODIAC_LIST[animalIndex]
-  }
 
   fun getToday(): String {
     val calendar = Calendar.getInstance()

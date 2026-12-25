@@ -4,13 +4,13 @@ import android.content.Context
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
-import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isGone
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.domain.home.model.HomeToolbarTitleState
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.ToolbarConnectionLoadingView
 import kotlin.math.max
@@ -23,10 +23,7 @@ class HomeToolbarTitleView @JvmOverloads constructor(
   private val loadingGap = 6.dp
 
   private val titleView = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setSingleLine()
     ellipsize = TextUtils.TruncateAt.END
     includeFontPadding = false

@@ -2,12 +2,12 @@ package com.absinthe.libchecker.domain.snapshot.list.ui.view
 
 import android.content.Context
 import android.util.AttributeSet
-import android.view.ContextThemeWrapper
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 
 class SystemPropItemView @JvmOverloads constructor(
   context: Context,
@@ -16,19 +16,13 @@ class SystemPropItemView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs, defStyleAttr) {
 
   val tvTitle =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-      layoutParams = LayoutParams(
-        LayoutParams.WRAP_CONTENT,
-        LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerif).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
   val tvText =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifBlack)).apply {
-      layoutParams = LayoutParams(
-        LayoutParams.WRAP_CONTENT,
-        LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerifBlack).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
     }
 

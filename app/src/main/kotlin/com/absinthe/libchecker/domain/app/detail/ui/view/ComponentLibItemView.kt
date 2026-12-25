@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginEnd
 import com.absinthe.libchecker.R
@@ -15,6 +14,7 @@ import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 
 class ComponentLibItemView(context: Context, titleContext: Context) : RuleChipItemView(context) {
 
@@ -25,10 +25,7 @@ class ComponentLibItemView(context: Context, titleContext: Context) : RuleChipIt
   private val libName =
     AppCompatTextView(titleContext).apply {
       id = android.R.id.title
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginEnd = context.getDimensionPixelSize(R.dimen.normal_padding)
       }
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))

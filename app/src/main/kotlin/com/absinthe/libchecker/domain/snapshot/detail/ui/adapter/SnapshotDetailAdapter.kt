@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.view.LegacySnapshotDeta
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailItemView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailTitleView
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
@@ -104,11 +105,11 @@ class SnapshotDetailAdapter(
     if (childRows.isEmpty()) {
       return false
     }
-    data[position] = row.copy(expanded = !row.expanded)
+    set(position, row.copy(expanded = !row.expanded))
     if (row.expanded) {
       removeAtRange((position + 1)..(position + childRows.size))
     } else {
-      addData(position + 1, childRows)
+      addAll(position + 1, childRows)
     }
     return true
   }
@@ -132,10 +133,7 @@ class SnapshotDetailAdapter(
       VIEW_TYPE_ITEM -> SnapshotDetailItemView(parent.context)
       else -> throw IllegalArgumentException("Unknown viewType: $viewType")
     }.also {
-      it.layoutParams = RecyclerView.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      it.layoutParams = fullWidthParams(RecyclerView::LayoutParams)
     }
     return createBaseViewHolder(itemView)
   }

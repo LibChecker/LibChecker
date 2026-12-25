@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.Features
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -98,17 +97,9 @@ class BuildDetailedKotlinChartDataUseCaseTest {
     assertEquals((75..100).toList(), progress)
   }
 
-  private fun item(name: String, kotlin: Boolean = true, system: Boolean = false) = LCItem(
-    packageName = name,
-    label = name,
-    versionName = "1",
-    versionCode = 1,
-    installedTime = 0,
-    lastUpdatedTime = 0,
+  private fun item(name: String, kotlin: Boolean = true, system: Boolean = false) = chartItem(
+    name,
     isSystem = system,
-    abi = 0,
-    features = if (kotlin) Features.KOTLIN_USED else CURRENT_FEATURE_SCAN,
-    targetApi = 35,
-    variant = 0
+    features = if (kotlin) Features.KOTLIN_USED else CURRENT_FEATURE_SCAN
   )
 }

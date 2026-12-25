@@ -3,12 +3,11 @@ package com.absinthe.libchecker.data.statistics
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDrawableIcon
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleResource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import com.absinthe.libchecker.domain.statistics.chart.model.builtInDefinition
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -144,23 +143,6 @@ class DefaultStatisticCatalogRepositoryTest {
         override suspend fun refreshStatistics(): List<StatisticDefinition>? = refreshedOfficial
       },
       selectionStore = store
-    )
-  }
-
-  private fun builtInDefinition(
-    id: String,
-    titleResource: StatisticTitleResource
-  ): StatisticDefinition {
-    return StatisticDefinition(
-      id = id,
-      revision = 1,
-      source = StatisticSource.BUILTIN,
-      title = StatisticTitleSpec(resource = titleResource),
-      icon = StatisticIconSpec(drawable = StatisticDrawableIcon.ABI),
-      calculation = StatisticCalculationSpec(
-        kind = StatisticCalculationKind.NATIVE,
-        nativeOperator = StatisticNativeOperator.ABI
-      )
     )
   }
 

@@ -14,6 +14,7 @@ import com.absinthe.libchecker.domain.app.detail.model.FeatureItem
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.FeatureAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.ToolbarConnectionLoadingView
 
 class DetailFeatureListController(
@@ -136,10 +137,7 @@ class DetailFeatureListController(
     }
 
     featureListView = RecyclerView(headerContentLayout.context).also {
-      it.layoutParams = ViewGroup.MarginLayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also { lp ->
+      it.layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams).also { lp ->
         lp.topMargin = 4.dp
       }
       it.addSpacingDecoration(4.dp, RecyclerView.HORIZONTAL)

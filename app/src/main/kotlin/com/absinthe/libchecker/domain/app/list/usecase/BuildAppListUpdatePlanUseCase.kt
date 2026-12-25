@@ -5,7 +5,7 @@ import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_BUILD_UPDATE_PLAN
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.stableAppListItemIdForKey
-import com.absinthe.libchecker.domain.app.list.traceAppListSection
+import com.absinthe.libchecker.utils.traceSection
 
 internal class BuildAppListUpdatePlanUseCase {
   operator fun invoke(
@@ -13,7 +13,7 @@ internal class BuildAppListUpdatePlanUseCase {
     appliedRows: AppListRenderState,
     next: AppListUiState.Content,
     handledRevision: Long
-  ): Plan = traceAppListSection(TRACE_APP_LIST_BUILD_UPDATE_PLAN) {
+  ): Plan = traceSection(TRACE_APP_LIST_BUILD_UPDATE_PLAN) {
     val removed = currentItems.indices.filter { currentItems[it].packageName !in next.backingPackageNames }
     val existing = currentItems.mapTo(mutableSetOf()) { it.packageName }
     Plan(

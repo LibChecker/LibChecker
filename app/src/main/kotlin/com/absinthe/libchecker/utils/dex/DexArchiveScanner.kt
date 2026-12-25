@@ -1,27 +1,18 @@
 package com.absinthe.libchecker.utils.dex
 
 import android.content.pm.PackageInfo
-import android.os.Trace
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
+import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 
 object DexArchiveScanner {
   private const val TRACE_FIND_DEX_CLASSES = "LC PackageUtils findDexClasses"
-
-  private inline fun <T> tracePackageUtilsSection(sectionName: String, block: () -> T): T {
-    Trace.beginSection(sectionName)
-    return try {
-      block()
-    } finally {
-      Trace.endSection()
-    }
-  }
 
   /**
    * Check if a package contains a class
@@ -61,7 +52,7 @@ object DexArchiveScanner {
     if (classes.isEmpty()) return emptyList()
     val foundClasses = linkedSetOf<String>()
     val distinctClassCount = classes.toSet().size
-    return tracePackageUtilsSection(TRACE_FIND_DEX_CLASSES) {
+    return traceSection(TRACE_FIND_DEX_CLASSES) {
       runCatching {
         dexEntries(zipFile, knownEntries, checkCancelled)
           .forEach { entry ->

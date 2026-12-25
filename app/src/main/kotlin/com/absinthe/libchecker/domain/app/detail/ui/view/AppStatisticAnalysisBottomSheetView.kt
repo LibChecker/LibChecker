@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,8 +22,10 @@ import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.ui.statistics.summaryTitle
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 
@@ -42,10 +43,7 @@ class AppStatisticAnalysisBottomSheetView(
   }
 
   private val list = BottomSheetRecyclerView(context).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.MATCH_PARENT
-    )
+    layoutParams = matchParentParams(FrameLayout::LayoutParams)
     layoutManager = LinearLayoutManager(context)
     adapter = this@AppStatisticAnalysisBottomSheetView.adapter
     itemAnimator = null
@@ -73,10 +71,7 @@ class AppStatisticAnalysisBottomSheetView(
   }
 
   private val messageContainer = LinearLayout(context).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.MATCH_PARENT
-    )
+    layoutParams = matchParentParams(FrameLayout::LayoutParams)
     orientation = VERTICAL
     gravity = Gravity.CENTER
     setPadding(24.dp, 24.dp, 24.dp, 24.dp)
@@ -189,10 +184,7 @@ private class AppStatisticAnalysisItemView(context: Context) : LinearLayout(cont
   }
 
   init {
-    layoutParams = RecyclerView.LayoutParams(
-      RecyclerView.LayoutParams.MATCH_PARENT,
-      RecyclerView.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(RecyclerView::LayoutParams)
     orientation = HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
     minimumHeight = ITEM_MIN_HEIGHT_DP.dp

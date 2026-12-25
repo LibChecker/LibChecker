@@ -5,25 +5,23 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculatio
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticComparisonOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDetailsSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexMethodReference
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDrawableIcon
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticEvidence
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetsSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestAttributeQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestElement
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateValue
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleResource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import com.absinthe.libchecker.domain.statistics.chart.model.builtInDefinition
+import com.absinthe.libchecker.domain.statistics.chart.model.targetSdkDefinition
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,7 +38,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts an official rule backed by a translated title and SVG`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       details = StatisticDetailsSpec(
         description = translatedTitle("Rule description"),
         referenceUrl = "https://example.com/docs"
@@ -54,7 +52,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `rejects unsafe external rule details`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       details = StatisticDetailsSpec(
         description = StatisticTitleSpec(translations = mapOf("zh-Hans" to "规则介绍")),
         referenceUrl = "javascript:alert(1)"
@@ -69,7 +67,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts a native library predicate`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.flutter",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -90,7 +88,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `rejects incompatible native library predicate`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.flutter",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -112,7 +110,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts composite DEX and manifest evidence without app-specific keys`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.artifact-evidence",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -160,7 +158,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts safe archive entry evidence`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.archive-marker",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -183,7 +181,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts an application manifest Boolean attribute`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.predictive-back-gesture",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -210,7 +208,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `rejects an unsafe application manifest attribute`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.predictive-back-gesture",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -238,7 +236,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `rejects unsafe archive entry evidence`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.archive-marker",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -260,7 +258,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `accepts an ordered facets calculation with generic conditions`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.capabilities",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.FACETS,
@@ -309,7 +307,7 @@ class ValidateStatisticCatalogUseCaseTest {
         value = StatisticPredicateValue(integer = 35)
       )
     )
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.capabilities",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.FACETS,
@@ -330,7 +328,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
   @Test
   fun `rejects unconstrained DEX class evidence`() {
-    val definition = officialDefinition().copy(
+    val definition = targetSdkDefinition().copy(
       id = "official.unconstrained-dex",
       calculation = StatisticCalculationSpec(
         kind = StatisticCalculationKind.PREDICATE,
@@ -377,36 +375,6 @@ class ValidateStatisticCatalogUseCaseTest {
 
     assertTrue(errors.any { it.startsWith("Statistic must have exactly one valid icon source") })
   }
-
-  private fun builtInDefinition() = StatisticDefinition(
-    id = "builtin.abi",
-    revision = 1,
-    source = StatisticSource.BUILTIN,
-    title = StatisticTitleSpec(resource = StatisticTitleResource.ABI),
-    icon = StatisticIconSpec(drawable = StatisticDrawableIcon.ABI),
-    calculation = StatisticCalculationSpec(
-      kind = StatisticCalculationKind.NATIVE,
-      nativeOperator = StatisticNativeOperator.ABI
-    )
-  )
-
-  private fun officialDefinition() = StatisticDefinition(
-    id = "official.target-sdk-35-plus",
-    revision = 1,
-    source = StatisticSource.OFFICIAL,
-    title = StatisticTitleSpec(translations = mapOf("en" to "Target SDK 35+")),
-    icon = StatisticIconSpec(asset = "icons/android-15.svg"),
-    calculation = StatisticCalculationSpec(
-      kind = StatisticCalculationKind.PREDICATE,
-      predicate = StatisticPredicateSpec(
-        evidence = StatisticEvidence.TARGET_SDK,
-        operator = StatisticComparisonOperator.GREATER_THAN_OR_EQUAL,
-        value = StatisticPredicateValue(integer = 35),
-        matchedTitle = StatisticTitleSpec(translations = mapOf("en" to "Target SDK 35 or newer")),
-        unmatchedTitle = StatisticTitleSpec(translations = mapOf("en" to "Target SDK 34 or older"))
-      )
-    )
-  )
 
   private fun translatedTitle(value: String) = StatisticTitleSpec(
     translations = mapOf("en" to value, "zh-Hans" to value)

@@ -9,6 +9,7 @@ import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.stableAppListItemIdForKey
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
@@ -27,10 +28,7 @@ class AppAdapter(
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
     return createBaseViewHolder(
       AppItemView(context, getItemViewStyle(context)).apply {
-        layoutParams = ViewGroup.MarginLayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams)
         if (cardMode == CardMode.DEMO) {
           setSmoothRoundCorner(20.dp)
           strokeColor = context.getColorByAttr(com.google.android.material.R.attr.colorOutlineVariant)

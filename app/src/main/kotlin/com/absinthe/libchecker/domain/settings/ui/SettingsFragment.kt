@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import androidx.core.net.toUri
@@ -28,6 +27,7 @@ import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.ShizukuManager
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libraries.utils.extensions.getBoolean
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
@@ -283,10 +283,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
   private fun showGitHubTokenDialog(preference: Preference) {
     val tokenTextField = GitHubTokenTextFieldView(requireContext()).apply {
-      layoutParams = FrameLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(FrameLayout::LayoutParams)
       token = settingsViewModel.githubApiToken
     }
     val container = FrameLayout(requireContext()).apply {

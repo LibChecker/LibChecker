@@ -6,6 +6,7 @@ import coil3.load
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.track.model.TrackedAppListItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.view.TrackItemView
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
@@ -15,10 +16,7 @@ class TrackAdapter(private val onTrackedChanged: (String, Boolean) -> Unit) : Ba
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
     return createBaseViewHolder(
       TrackItemView(ContextThemeWrapper(context, R.style.AppListMaterialCard)).apply {
-        layoutParams = ViewGroup.MarginLayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).also {
+        layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams).also {
           val margin = context.getDimensionPixelSize(R.dimen.main_card_margin)
           it.setMargins(0, margin, 0, margin)
         }

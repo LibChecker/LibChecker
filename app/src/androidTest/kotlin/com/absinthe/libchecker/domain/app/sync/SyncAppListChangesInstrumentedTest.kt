@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteException
 import androidx.room3.Room
 import androidx.room3.executeSQL
 import androidx.room3.useWriterConnection
+import androidx.test.core.os.Parcelables
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
@@ -47,8 +48,8 @@ class SyncAppListChangesInstrumentedTest {
   @Test
   fun frozenArchiveMetadataAllowsFeatureResultsToReachTheInstalledRow() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val installed = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_META_DATA)
-    installed.applicationInfo = ApplicationInfo(checkNotNull(installed.applicationInfo)).apply { enabled = false }
+    val installed = Parcelables.forceParcel(context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_META_DATA), PackageInfo.CREATOR)
+    checkNotNull(installed.applicationInfo).enabled = false
     // Exercise the same archive fallback as a disabled package, without disabling the test app.
     val resolved = PackageUtils.resolveFrozenPackageInfo(installed, PackageManager.GET_META_DATA)
     assertEquals("Archive fallback lost the install revision", installed.firstInstallTime, resolved.firstInstallTime)
@@ -105,15 +106,14 @@ class SyncAppListChangesInstrumentedTest {
   @Test
   fun pendingRefreshRetriesAnUnavailableArchiveOnTheNextSync() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val info = Parcelables.forceParcel(context.packageManager.getPackageInfo(context.packageName, 0), PackageInfo.CREATOR)
     val name = info.packageName
     val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
     try {
       val rows = LocalAppListRepository(database.lcDao())
       rows.upsertItem(AndroidAppListItemFactory(context).create(info, true).copy(features = Features.KOTLIN_USED))
       val initialize = InitializePendingAppFeaturesUseCase(rows, packages(mapOf(name to info)))
-      val app = ApplicationInfo(checkNotNull(info.applicationInfo))
-      info.applicationInfo = app
+      val app = checkNotNull(info.applicationInfo)
       val source = app.sourceDir
       app.sourceDir = "/missing.apk"
       initialize()
@@ -133,7 +133,7 @@ class SyncAppListChangesInstrumentedTest {
   fun refreshRepairsMissedReinstallAndPackageEventsConverge() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val name = context.packageName
-    val info = context.packageManager.getPackageInfo(name, 0)
+    val info = Parcelables.forceParcel(context.packageManager.getPackageInfo(name, 0), PackageInfo.CREATOR)
     val installed = mutableMapOf(name to info)
     val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
     try {

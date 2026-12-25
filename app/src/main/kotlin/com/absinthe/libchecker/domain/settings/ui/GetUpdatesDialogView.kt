@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Context
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -11,6 +10,7 @@ import com.absinthe.libchecker.domain.settings.model.GetUpdatesDialogState
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesItem
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.google.android.material.button.MaterialButton
 
@@ -20,10 +20,7 @@ class GetUpdatesDialogView(context: Context) : BottomSheetScaffoldView(context) 
   private val adapter = BindOnlyAdapter<GetUpdatesItem, MaterialButton>(
     viewFactory = { context ->
       MaterialButton(context).apply {
-        layoutParams = LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        layoutParams = fullWidthParams(LinearLayout::LayoutParams)
       }
     },
     bindView = { item ->
@@ -34,10 +31,7 @@ class GetUpdatesDialogView(context: Context) : BottomSheetScaffoldView(context) 
   )
 
   private val recyclerView = RecyclerView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     setPadding(16.dp, 0, 16.dp, 16.dp)
     adapter = this@GetUpdatesDialogView.adapter
     layoutManager = LinearLayoutManager(context)

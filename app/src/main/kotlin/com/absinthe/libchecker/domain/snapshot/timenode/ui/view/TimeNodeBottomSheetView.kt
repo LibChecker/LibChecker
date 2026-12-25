@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeHeaderStat
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.EmptyListView
 import rikka.widget.borderview.BorderRecyclerView
@@ -73,10 +74,7 @@ class TimeNodeBottomSheetView(context: Context) : BottomSheetScaffoldView(contex
         }
       }
       stateView = EmptyListView(context).apply {
-        layoutParams = ViewGroup.MarginLayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).also {
+        layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams).also {
           it.bottomMargin = 16.dp
         }
       }

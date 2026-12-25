@@ -3,7 +3,6 @@ package com.chad.library.adapter.base
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
-import androidx.annotation.IdRes
 import androidx.annotation.LayoutRes
 import androidx.recyclerview.widget.AsyncDifferConfig
 import androidx.recyclerview.widget.ConcatAdapter
@@ -20,10 +19,7 @@ abstract class BaseQuickAdapter<T : Any, VH : RecyclerView.ViewHolder>(
 ) : BaseQuickAdapter4<T, VH>(diffCallback?.let { AsyncDifferConfig.Builder(it).build() }),
   HeaderFooterSupport {
 
-  val data: MutableList<T> = AdapterDataList(this)
-
-  private val childClickViewIds = linkedSetOf<Int>()
-  private var legacyChildClickListener: ((BaseQuickAdapter<T, VH>, View, Int) -> Unit)? = null
+  val data: List<T> get() = items
 
   private val headerAdapters = mutableListOf<SingleViewAdapter>()
   private val footerAdapters = mutableListOf<SingleViewAdapter>()
@@ -101,46 +97,8 @@ abstract class BaseQuickAdapter<T : Any, VH : RecyclerView.ViewHolder>(
     submitList(list?.toList().orEmpty())
   }
 
-  fun addData(item: T) {
-    add(item)
-  }
-
-  fun addData(position: Int, item: T) {
-    add(position, item)
-  }
-
-  fun addData(collection: Collection<T>) {
-    addAll(collection)
-  }
-
-  fun addData(position: Int, collection: Collection<T>) {
-    addAll(position, collection)
-  }
-
   fun setDiffNewData(list: Collection<T>?, commitCallback: Runnable? = null) {
     submitList(list?.toList().orEmpty(), commitCallback)
-  }
-
-  fun addChildClickViewIds(@IdRes vararg ids: Int) {
-    ids.forEach { id ->
-      if (childClickViewIds.add(id)) {
-        legacyChildClickListener?.let { listener ->
-          addOnItemChildClickListener(id) { _, view, position -> listener(this, view, position) }
-        }
-      }
-    }
-  }
-
-  fun setOnItemChildClickListener(
-    listener: ((BaseQuickAdapter<T, VH>, View, Int) -> Unit)?
-  ) = apply {
-    legacyChildClickListener = listener
-    childClickViewIds.forEach { id ->
-      removeOnItemChildClickListener(id)
-      listener?.let {
-        addOnItemChildClickListener(id) { _, view, position -> it(this, view, position) }
-      }
-    }
   }
 
   fun addHeaderView(view: View) {
@@ -218,41 +176,6 @@ abstract class BaseQuickAdapter<T : Any, VH : RecyclerView.ViewHolder>(
       syncingHeaderFooter = false
     }
     return concat
-  }
-
-  private class AdapterDataList<T : Any>(
-    private val adapter: BaseQuickAdapter<T, *>
-  ) : AbstractMutableList<T>() {
-    override val size: Int
-      get() = adapter.items.size
-
-    override fun get(index: Int): T = adapter.items[index]
-
-    override fun add(index: Int, element: T) {
-      adapter.add(index, element)
-    }
-
-    override fun addAll(index: Int, elements: Collection<T>): Boolean {
-      if (elements.isEmpty()) return false
-      adapter.addAll(index, elements)
-      return true
-    }
-
-    override fun set(index: Int, element: T): T {
-      val previous = get(index)
-      adapter.set(index, element)
-      return previous
-    }
-
-    override fun removeAt(index: Int): T {
-      val previous = get(index)
-      adapter.removeAt(index)
-      return previous
-    }
-
-    override fun clear() {
-      adapter.submitList(emptyList())
-    }
   }
 
   private class SingleViewAdapter(

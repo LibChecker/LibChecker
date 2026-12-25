@@ -27,13 +27,13 @@ import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_LOAD_
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_MATCH_RULES
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
 import com.absinthe.libchecker.domain.statistics.reference.traceReferenceComputeTypeName
-import com.absinthe.libchecker.domain.statistics.reference.traceReferenceSection
 import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
+import com.absinthe.libchecker.utils.traceSection
 import com.absinthe.libchecker.utils.traceSuspendSection
 import java.lang.ref.WeakReference
 import java.util.TreeSet
@@ -139,7 +139,7 @@ class ComputeLibReferenceUseCase(
     index.build()
   }
 
-  private fun loadBatch(flags: Int, checkCancelled: () -> Unit) = traceReferenceSection(TRACE_REFERENCE_LOAD_BATCH) {
+  private fun loadBatch(flags: Int, checkCancelled: () -> Unit) = traceSection(TRACE_REFERENCE_LOAD_BATCH) {
     val packages = installedAppRepository.getInstalledPackages(flags)
     checkCancelled()
     packages.associateByTo(HashMap(packages.size)) { it.packageName }

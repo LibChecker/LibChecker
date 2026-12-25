@@ -2,11 +2,8 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
-import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import coil3.load
 import coil3.request.crossfade
 import com.absinthe.libchecker.R
@@ -14,9 +11,9 @@ import com.absinthe.libchecker.domain.app.detail.model.DetailInfoItemDisplay
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoTextStyle
 import com.absinthe.libchecker.domain.app.detail.model.ElfDetailBottomSheetState
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
-import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libraries.utils.manager.SystemBarManager
 
@@ -29,16 +26,8 @@ class ELFInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
-  private val title = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+  private val title = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 4.dp
     }
     gravity = Gravity.CENTER
@@ -47,15 +36,7 @@ class ELFInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
 
   private val contentAdapter = BindOnlyAdapter(::DetailInfoItemView, DetailInfoItemView::bind)
 
-  private val contentView = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.WRAP_CONTENT
-    )
-    adapter = contentAdapter
-    addSpacingDecoration(4.dp)
-  }
+  private val contentView = createDetailList(contentAdapter)
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL

@@ -13,9 +13,8 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailDialogAction
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.ELFDetailDialogFragment
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.integrations.ComponentBlocker
 import com.absinthe.libchecker.integrations.anywhere.AnywhereManager
-import com.absinthe.libchecker.integrations.blocker.BlockerManager
-import com.absinthe.libchecker.integrations.monkeyking.MonkeyKingManager
 import com.absinthe.libchecker.integrations.monkeyking.ShareCmpInfo
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
@@ -24,6 +23,7 @@ import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.reverseStrikeThroughAnimation
 import com.absinthe.libchecker.utils.extensions.startStrikeThroughAnimation
 import com.absinthe.libchecker.utils.showToast
+import java.util.EnumMap
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
@@ -35,8 +35,9 @@ class DetailItemLongClickController(
   private val type: Int,
   private val detailItemResolver: DetailItemResolver
 ) {
-  private var integrationMonkeyKingBlockList: List<ShareCmpInfo.Component>? = null
-  private var integrationBlockerList: List<ShareCmpInfo.Component>? = null
+  private val blockedComponents by lazy(LazyThreadSafetyMode.NONE) {
+    EnumMap<ComponentBlocker, List<ShareCmpInfo.Component>>(ComponentBlocker::class.java)
+  }
 
   fun onLongClick(item: LibStringItemChip, position: Int) {
     val context = fragment.requireContext()
@@ -139,85 +140,23 @@ class DetailItemLongClickController(
       return
     }
 
-    addBlockerAction(arrayAdapter, actionMap, actions, position)
-    addMonkeyKingAction(arrayAdapter, actionMap, actions, position)
+    for (blocker in ComponentBlocker.entries) {
+      if (!blocker.supported) continue
+
+      val context = fragment.requireContext()
+      val components = blockedComponents.getOrPut(blocker) { blocker.query(context, actions.packageName) }
+      // MonkeyKing compares the original name for the menu. Both providers expect full names on write.
+      val menuName = blocker.menuName(actions.componentName, actions.fullComponentName)
+      val shouldBlock = components.none { it.name == menuName }
+      arrayAdapter.add(fragment.getString(if (shouldBlock) blocker.blockTitle else blocker.unblockTitle))
+      actionMap[arrayAdapter.count - 1] = {
+        blocker.setBlocked(context, actions.packageName, actions.fullComponentName, type, shouldBlock)
+        val updated = blocker.query(context, actions.packageName)
+        blockedComponents[blocker] = updated
+        animateTvTitle(position, shouldBlock && updated.any { it.name == actions.fullComponentName })
+      }
+    }
     addAnywhereAction(arrayAdapter, actionMap, actions)
-  }
-
-  private fun addBlockerAction(
-    arrayAdapter: ArrayAdapter<String>,
-    actionMap: MutableMap<Int, () -> Unit>,
-    actions: DetailItemLongClickActions,
-    position: Int
-  ) {
-    if (!BlockerManager.isSupportInteraction) {
-      return
-    }
-
-    val context = fragment.requireContext()
-    if (integrationBlockerList == null) {
-      integrationBlockerList = BlockerManager().queryBlockedComponent(context, actions.packageName)
-    }
-    val blockerShouldBlock = integrationBlockerList?.any { it.name == actions.fullComponentName } == false
-    val blockStr = if (blockerShouldBlock) {
-      com.absinthe.libchecker.R.string.integration_blocker_menu_block
-    } else {
-      com.absinthe.libchecker.R.string.integration_blocker_menu_unblock
-    }
-    arrayAdapter.add(fragment.getString(blockStr))
-    actionMap[arrayAdapter.count - 1] = {
-      BlockerManager().apply {
-        addBlockedComponent(
-          context,
-          actions.packageName,
-          actions.componentName,
-          type,
-          blockerShouldBlock
-        )
-        integrationBlockerList = queryBlockedComponent(context, actions.packageName)
-        val shouldTurnToDisable =
-          integrationBlockerList?.any { it.name == actions.fullComponentName } == true && blockerShouldBlock
-        animateTvTitle(position, shouldTurnToDisable)
-      }
-    }
-  }
-
-  private fun addMonkeyKingAction(
-    arrayAdapter: ArrayAdapter<String>,
-    actionMap: MutableMap<Int, () -> Unit>,
-    actions: DetailItemLongClickActions,
-    position: Int
-  ) {
-    if (!MonkeyKingManager.isSupportInteraction) {
-      return
-    }
-
-    val context = fragment.requireContext()
-    if (integrationMonkeyKingBlockList == null) {
-      integrationMonkeyKingBlockList = MonkeyKingManager().queryBlockedComponent(context, actions.packageName)
-    }
-    val monkeyKingShouldBlock = integrationMonkeyKingBlockList?.any { it.name == actions.componentName } == false
-    val actionTitle = if (monkeyKingShouldBlock) {
-      com.absinthe.libchecker.R.string.integration_monkey_king_menu_block
-    } else {
-      com.absinthe.libchecker.R.string.integration_monkey_king_menu_unblock
-    }
-    arrayAdapter.add(fragment.getString(actionTitle))
-    actionMap[arrayAdapter.count - 1] = {
-      MonkeyKingManager().apply {
-        addBlockedComponent(
-          context,
-          actions.packageName,
-          actions.componentName,
-          type,
-          monkeyKingShouldBlock
-        )
-        integrationMonkeyKingBlockList = queryBlockedComponent(context, actions.packageName)
-        val shouldTurnToDisable =
-          integrationMonkeyKingBlockList?.any { it.name == actions.fullComponentName } == true && monkeyKingShouldBlock
-        animateTvTitle(position, shouldTurnToDisable)
-      }
-    }
   }
 
   private fun addAnywhereAction(

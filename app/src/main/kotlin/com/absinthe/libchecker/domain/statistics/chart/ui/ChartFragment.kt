@@ -40,7 +40,9 @@ import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.Chart
 import com.github.mikephil.charting.charts.HorizontalBarChart
@@ -269,10 +271,7 @@ class ChartFragment :
     val colorOnSurface =
       requireContext().getColorByAttr(com.google.android.material.R.attr.colorOnSurface)
     return PieChart(requireContext()).apply {
-      layoutParams = FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.MATCH_PARENT,
-        FrameLayout.LayoutParams.MATCH_PARENT
-      )
+      layoutParams = matchParentParams(FrameLayout::LayoutParams)
       dragDecelerationFrictionCoef = 0.95f
       description.isEnabled = false
       legend.apply {
@@ -299,10 +298,7 @@ class ChartFragment :
       requireContext().getColorByAttr(com.google.android.material.R.attr.colorOnSurface)
     return HorizontalBarChart(requireContext()).apply {
       renderer = AsymmetricBarChartRenderer(this)
-      layoutParams = FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.MATCH_PARENT,
-        FrameLayout.LayoutParams.MATCH_PARENT
-      )
+      layoutParams = matchParentParams(FrameLayout::LayoutParams)
       description.isEnabled = false
       legend.isEnabled = false
       isDragEnabled = true
@@ -351,10 +347,7 @@ class ChartFragment :
     binding.dashboardContainer.removeAllViews()
     if (viewModel.currentStatistic?.dashboard == StatisticDashboard.ANDROID_DISTRIBUTION) {
       val view = MarketDistributionDashboardView(requireContext()).apply {
-        layoutParams = ViewGroup.LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        layoutParams = fullWidthParams(ViewGroup::LayoutParams)
         chip.setOnClickListener {
           context.copyToClipboard(ApiManager.ANDROID_VERSION_DISTRIBUTION_URL)
         }
@@ -368,10 +361,7 @@ class ChartFragment :
       (dataSource as BaseChartDataSource).let {
         it.getChartSourceItems().forEach { (key, value) ->
           val view = ChartDetailItemView(requireContext()).apply {
-            layoutParams = ViewGroup.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT,
-              ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = fullWidthParams(ViewGroup::LayoutParams)
             container.apply {
               if (value.statisticIcon != null) {
                 icon.loadStatisticIcon(

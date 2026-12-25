@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui.view
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
@@ -17,6 +16,7 @@ import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.view.app.WrappingRowLayout
 import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.google.android.material.R as MaterialR
@@ -27,7 +27,7 @@ class LegacySnapshotDetailSectionView(context: Context) : LinearLayout(context) 
     imageTintList = ColorStateList.valueOf(context.getColorByAttr(MaterialR.attr.colorOnSurface))
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
-  private val label = AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
+  private val label = context.styledTextView(R.style.TextView_SansSerif).apply {
     setTextAppearance(context.getResourceIdByAttr(android.R.attr.textAppearanceListItemSmall))
     setTypeface(typeface, Typeface.BOLD)
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))

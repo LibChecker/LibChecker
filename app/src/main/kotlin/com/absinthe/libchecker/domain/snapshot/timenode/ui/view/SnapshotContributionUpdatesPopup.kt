@@ -1,16 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.ui.view
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Outline
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.RippleDrawable
@@ -18,11 +10,8 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
-import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ScrollView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -37,10 +26,10 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
-import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dpToDimension
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
-import com.absinthe.libchecker.view.drawable.setG2Shape
+import com.absinthe.libchecker.view.app.BalloonPopupWindow
+import com.absinthe.libchecker.view.app.BalloonView
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -52,29 +41,18 @@ class SnapshotContributionUpdatesPopup(
   private val dayContribution: DayContribution,
   private val packageIconSources: Map<String, SnapshotPackageIconSource>,
   private val onItemClick: (SnapshotUpdatedAppItem) -> Unit
-) : PopupWindow(host.context) {
+) : BalloonPopupWindow(host.context, 180L, 120L) {
 
   private val context = host.context
-  private val overlay = FrameLayout(context)
   private val surface = BalloonView(context)
   private val rows = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
     setPadding(0, dp(6), 0, dp(6))
   }
-  private var animator: ValueAnimator? = null
-  private var progress = 0f
-  private var closing = false
+  override var progress = 0f
+    private set
 
   init {
-    contentView = overlay
-    width = ViewGroup.LayoutParams.MATCH_PARENT
-    height = ViewGroup.LayoutParams.MATCH_PARENT
-    isFocusable = true
-    isClippingEnabled = false
-    inputMethodMode = INPUT_METHOD_NOT_NEEDED
-    animationStyle = 0
-    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-
     overlay.addView(surface, FrameLayout.LayoutParams(dp(270), -2))
     surface.addView(
       MaxHeightScrollView(context, dp(320)).apply {
@@ -87,15 +65,6 @@ class SnapshotContributionUpdatesPopup(
     )
 
     surface.isClickable = true
-    overlay.setOnClickListener { dismiss() }
-    overlay.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-      if (oldRight > oldLeft && oldBottom > oldTop &&
-        (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
-      ) {
-        dismissImmediately()
-      }
-    }
-
     populateContent()
     applyProgress(0f)
   }
@@ -239,7 +208,7 @@ class SnapshotContributionUpdatesPopup(
     overlay.doOnLayout {
       if (isShowing && !closing) {
         positionSurface()
-        animateTo(1f, 180L)
+        animateOpen()
       }
     }
   }
@@ -287,47 +256,9 @@ class SnapshotContributionUpdatesPopup(
     }
   }
 
-  override fun dismiss() = close()
-
-  fun close(after: (() -> Unit)? = null) {
-    if (!isShowing || closing) return
-    closing = true
-    animateTo(0f, 120L) {
-      dismissImmediately()
-      after?.invoke()
-    }
-  }
-
-  fun dismissImmediately() {
-    animator?.removeAllListeners()
-    animator?.cancel()
-    animator = null
-    super.dismiss()
-  }
-
-  private fun animateTo(target: Float, durationMs: Long, after: (() -> Unit)? = null) {
-    animator?.removeAllListeners()
-    animator?.cancel()
-    animator = ValueAnimator.ofFloat(progress, target).apply {
-      duration = (durationMs * kotlin.math.abs(target - progress)).roundToInt().toLong().coerceAtLeast(1L)
-      interpolator = PathInterpolator(.2f, 0f, 0f, 1f)
-      addUpdateListener { applyProgress(it.animatedValue as Float) }
-      addListener(object : AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: Animator) {
-          after?.invoke()
-        }
-      })
-      start()
-    }
-  }
-
-  private fun applyProgress(value: Float) {
+  override fun applyProgress(value: Float) {
     progress = value
-    surface.alpha = value
-    surface.scaleX = .96f + .04f * value
-    surface.scaleY = surface.scaleX
-    val offset = dp(8) * (1f - value)
-    surface.translationY = if (surface.tailEdge == Gravity.TOP) -offset else offset
+    surface.applyProgress(value)
     overlay.setBackgroundColor(ColorUtils.setAlphaComponent(Color.BLACK, (60 * value).roundToInt()))
   }
 
@@ -345,91 +276,6 @@ class SnapshotContributionUpdatesPopup(
         else -> MeasureSpec.makeMeasureSpec(minOf(heightSize, maxHeightPx), MeasureSpec.AT_MOST)
       }
       super.onMeasure(widthMeasureSpec, constrainedHeightSpec)
-    }
-  }
-
-  private class BalloonView(context: Context) : FrameLayout(context) {
-    private val path = Path()
-    private val tailTransform = Matrix()
-    private val radius = context.dpToDimension(20f)
-    private val tailHeight = context.dpToDimension(8f)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = context.getColorByAttr(com.google.android.material.R.attr.colorSurfaceContainerHigh)
-    }
-
-    var tailCenter = 0f
-      set(value) {
-        field = value
-        updatePath()
-      }
-
-    var tailEdge = Gravity.BOTTOM
-      set(value) {
-        if (field == value) return
-        field = value
-        setPadding(
-          0,
-          if (value == Gravity.TOP) tailHeight.roundToInt() else 0,
-          0,
-          if (value == Gravity.BOTTOM) tailHeight.roundToInt() else 0
-        )
-        updatePath()
-      }
-
-    init {
-      setWillNotDraw(false)
-      setPadding(0, 0, 0, tailHeight.roundToInt())
-      elevation = context.dpToDimension(12f)
-      outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-          if (OsUtils.atLeastR()) {
-            outline.setPath(path)
-          } else {
-            outline.setRoundRect(
-              0,
-              if (tailEdge == Gravity.TOP) tailHeight.roundToInt() else 0,
-              width,
-              height - if (tailEdge == Gravity.BOTTOM) tailHeight.roundToInt() else 0,
-              radius
-            )
-          }
-        }
-      }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-      updatePath()
-    }
-
-    private fun updatePath() {
-      val h = height.toFloat()
-      val w = width.toFloat()
-      if (w <= 0f || h <= 0f) return
-      if (tailEdge == Gravity.BOTTOM) {
-        path.setG2Shape(0f, 0f, w, h - tailHeight, radius, tailCenter, radius * 1.8f, tailHeight)
-        pivotX = tailCenter.coerceIn(0f, w)
-        pivotY = h
-      } else {
-        path.setG2Shape(0f, 0f, w, h - tailHeight, radius, w - tailCenter, radius * 1.8f, tailHeight)
-        tailTransform.setRotate(180f)
-        tailTransform.postTranslate(w, h)
-        path.transform(tailTransform)
-        pivotX = tailCenter.coerceIn(0f, w)
-        pivotY = 0f
-      }
-      invalidateOutline()
-      invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-      canvas.drawPath(path, paint)
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-      val checkpoint = canvas.save()
-      canvas.clipPath(path)
-      super.dispatchDraw(canvas)
-      canvas.restoreToCount(checkpoint)
     }
   }
 }

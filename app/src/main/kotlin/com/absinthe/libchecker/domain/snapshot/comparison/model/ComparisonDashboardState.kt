@@ -32,13 +32,6 @@ internal data class ComparisonDashboardState(
   val left: ComparisonDashboardSideState,
   val right: ComparisonDashboardSideState
 ) {
-  fun getSide(side: SnapshotComparisonSide): ComparisonDashboardSideState {
-    return when (side) {
-      SnapshotComparisonSide.LEFT -> left
-      SnapshotComparisonSide.RIGHT -> right
-    }
-  }
-
   fun withAppsCountText(
     side: SnapshotComparisonSide,
     appsCountText: String,

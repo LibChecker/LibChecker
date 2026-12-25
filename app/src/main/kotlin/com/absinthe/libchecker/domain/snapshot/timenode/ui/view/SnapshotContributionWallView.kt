@@ -13,7 +13,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Bundle
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
@@ -39,6 +38,7 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributi
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.google.android.material.R as MaterialR
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
@@ -56,9 +56,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
   private var currentSnapshotTimestamp: Long? = null
   private var onDayClickListener: ((DayContribution, Rect) -> Unit)? = null
 
-  private val titleView = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-  ).apply {
+  private val titleView = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
     layoutParams = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     text = context.getString(
@@ -158,11 +156,6 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
       currentSnapshotTimestamp = timestamp
       gridView.animateSnapshotHighlight(timestamp)
     }
-  }
-
-  fun highlightSnapshot(timestamp: Long) {
-    currentSnapshotTimestamp = timestamp
-    gridView.animateSnapshotHighlight(timestamp)
   }
 
   fun setOnDayClickListener(listener: (DayContribution, Rect) -> Unit) {
