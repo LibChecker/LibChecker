@@ -7,7 +7,6 @@ import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import java.io.File
 import java.util.zip.ZipEntry
 
 internal enum class UsageFailure { READ, BUDGET }
@@ -41,7 +40,6 @@ internal object KotlinComposeEvidenceReader {
   ): ComponentVersion? = zip.readComponentVersion(COMPOSE_VERSION_ENTRIES, checkCancelled, onReadFailure)
 
   fun readKotlinMetadata(
-    apk: File,
     zip: IZipFile,
     inferVersion: Boolean = true,
     loadInferenceHints: (() -> KotlinVersionInferenceHints?)? = null,
@@ -51,7 +49,6 @@ internal object KotlinComposeEvidenceReader {
   ): KotlinBuildMetadata {
     return runCatching {
       KotlinBuildMetadataDetector.detect(
-        apk,
         zip,
         inferVersion = inferVersion,
         loadInferenceHints = loadInferenceHints,
@@ -147,14 +144,12 @@ internal class PackageBuildVersions(
     private set
 
   fun readKotlin(
-    apk: File,
     zip: IZipFile,
     inferVersion: Boolean = true,
     onReadFailure: () -> Unit = {},
     onR8Dex: ((DexBackedDexFile) -> Unit)? = null
   ) {
     val next = KotlinComposeEvidenceReader.readKotlinMetadata(
-      apk,
       zip,
       inferVersion = inferVersion && kotlin.kotlinVersionSource != KotlinVersionSource.TOOLING_METADATA,
       loadInferenceHints = { hints },

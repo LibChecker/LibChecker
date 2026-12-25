@@ -2,16 +2,14 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
-import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
+import com.absinthe.libchecker.utils.dex.validDexTable
+import com.absinthe.libchecker.utils.dex.visitBufferedDexFiles
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem
 import com.android.tools.smali.dexlib2.util.DexUtil
 import java.io.DataInputStream
 import java.io.EOFException
-import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -32,7 +30,6 @@ private val kotlinMarker = KOTLIN_METADATA_ANNOTATION.encodeUtf8()
 private val r8Marker = R8_MARKER_PREFIX.encodeUtf8()
 
 internal fun visitBuildMetadataDexFiles(
-  apk: File,
   zip: IZipFile,
   readKotlin: Boolean,
   readR8: Boolean,
@@ -41,27 +38,19 @@ internal fun visitBuildMetadataDexFiles(
   visit: (DexBackedDexFile) -> Unit
 ): Boolean {
   val markers = listOfNotNull(kotlinMarker.takeIf { readKotlin }, r8Marker.takeIf { readR8 })
-  val container = ZipDexContainer2(apk, Opcodes.getDefault(), zip, MAX_BUFFERED_DEX_BYTES, checkCancelled)
   var complete = true
   runCatching {
-    for (name in container.dexEntryNames) {
-      checkCancelled()
-      runCatching {
-        val entry = zip.getEntry(name) ?: continue
-        if (entry.size in (DIRECT_READ_BYTES + 1)..MAX_BUFFERED_DEX_BYTES &&
-          !zip.mayContainMetadata(entry, markers, checkCancelled)
-        ) {
-          continue
-        }
-        sharedDexReadBudget.withEntry(entry.size, checkCancelled) {
-          container.getEntry(name)?.dexFile?.let(visit)
-        }
-      }.getOrElseRecoverable { e ->
+    zip.visitBufferedDexFiles(
+      checkCancelled = checkCancelled,
+      shouldRead = { entry ->
+        entry != null && (entry.size !in (DIRECT_READ_BYTES + 1)..MAX_BUFFERED_DEX_BYTES || zip.mayContainMetadata(entry, markers, checkCancelled))
+      },
+      onFailure = { _, _ ->
         complete = false
         onReadFailure()
       }
-    }
-  }.getOrElseRecoverable { e ->
+    ) { dex, _, _ -> visit(dex) }
+  }.getOrElseRecoverable {
     complete = false
     onReadFailure()
   }
@@ -125,9 +114,7 @@ private fun ByteBuffer.hasValidTables(size: Long): Boolean {
     val field = HeaderItem.STRING_COUNT_OFFSET + index * 8
     val count = getInt(field)
     val offset = getInt(field + 4)
-    if (count == 0 && offset == 0) continue
-    val end = offset + count.toLong() * width
-    if (count <= 0 || offset < HeaderItem.ITEM_SIZE || offset % 4 != 0 || end > size) return false
+    if (!validDexTable(count, offset, width, HeaderItem.ITEM_SIZE, size)) return false
   }
   return true
 }

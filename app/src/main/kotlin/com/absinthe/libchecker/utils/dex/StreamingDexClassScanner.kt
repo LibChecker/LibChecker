@@ -16,23 +16,9 @@ internal object StreamingDexClassScanner {
 
   /** Reads only the header; class definitions do not need to be decoded to count them. */
   fun countClasses(inputStream: InputStream, entrySize: Long, checkCancelled: () -> Unit = {}): Int {
-    val cursor = InputCursor(inputStream, checkCancelled, budget = MAX_HEADER_SIZE)
-    val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
-    val version = baseHeader.readVersion()
-    val headerSize = if (version == DEX_CONTAINER_VERSION) MAX_HEADER_SIZE else DEX_HEADER_SIZE
-    val header = if (headerSize > baseHeader.size) {
-      baseHeader + cursor.readBytes(headerSize - baseHeader.size)
-    } else {
-      baseHeader
-    }
-    validateHeader(header, version, headerSize)
-    val dataLimit = resolveDataLimit(header, version, headerSize, header.readIntLe(FILE_SIZE_OFFSET), entrySize)
-    val count = header.readIntLe(CLASS_DEFS_SIZE_OFFSET)
-    val typeCount = header.readIntLe(TYPE_IDS_SIZE_OFFSET)
-    validateTable(typeCount, header.readIntLe(TYPE_IDS_OFFSET_OFFSET), UINT_SIZE, headerSize, dataLimit, MAX_TYPE_IDS)
-    validateTable(count, header.readIntLe(CLASS_DEFS_OFFSET_OFFSET), CLASS_DEF_ITEM_SIZE, headerSize, dataLimit, MAX_TYPE_IDS)
-    if (count > typeCount) throw IOException("DEX class count exceeds its type count")
-    return count
+    val header = inputStream.readHeader(checkCancelled)
+    val limit = header.checkedLimit(entrySize)
+    return header.checkedClassCount(limit)
   }
 
   fun findClasses(
@@ -47,44 +33,22 @@ internal object StreamingDexClassScanner {
 
     val patterns = classPatterns.distinct()
     val found = BooleanArray(patterns.size)
-    val cursor = InputCursor(inputStream, checkCancelled)
-    val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
-    val version = baseHeader.readVersion()
-    val headerSize = if (version == DEX_CONTAINER_VERSION) {
-      MAX_HEADER_SIZE
-    } else {
-      DEX_HEADER_SIZE
-    }
-    val header = if (headerSize > baseHeader.size) {
-      baseHeader + cursor.readBytes(headerSize - baseHeader.size)
-    } else {
-      baseHeader
-    }
-    validateHeader(header, version, headerSize)
-
-    val fileSize = header.readIntLe(FILE_SIZE_OFFSET)
+    val header = inputStream.readHeader(checkCancelled)
+    val dataLimit = header.checkedLimit(entrySize ?: Long.MAX_VALUE)
     val stringIdsSize = header.readIntLe(STRING_IDS_SIZE_OFFSET)
-    val stringIdsOffset = header.readIntLe(STRING_IDS_OFFSET_OFFSET)
     val typeIdsSize = header.readIntLe(TYPE_IDS_SIZE_OFFSET)
-    val typeIdsOffset = header.readIntLe(TYPE_IDS_OFFSET_OFFSET)
     val classDefsSize = header.readIntLe(CLASS_DEFS_SIZE_OFFSET)
-    val classDefsOffset = header.readIntLe(CLASS_DEFS_OFFSET_OFFSET)
-    val dataLimit = resolveDataLimit(header, version, headerSize, fileSize, entrySize)
-
     if (classDefsSize == 0) {
       // A DEX without class definitions can still contain runtime strings.
       if (stringIdsSize != 0) strings?.complete = false
       return emptyList()
     }
 
-    validateTable(stringIdsSize, stringIdsOffset, UINT_SIZE, headerSize, dataLimit, MAX_STRING_IDS)
-    validateTable(typeIdsSize, typeIdsOffset, UINT_SIZE, headerSize, dataLimit, MAX_TYPE_IDS)
-    validateTable(classDefsSize, classDefsOffset, CLASS_DEF_ITEM_SIZE, headerSize, dataLimit, MAX_TYPE_IDS)
-    if (
-      classDefsSize > typeIdsSize ||
-      stringIdsOffset > typeIdsOffset ||
-      typeIdsOffset > classDefsOffset
-    ) {
+    val stringOffset = header.checkedStringOffset(stringIdsSize, dataLimit)
+    val typeOffset = header.readIntLe(TYPE_IDS_OFFSET_OFFSET)
+    val classOffset = header.readIntLe(CLASS_DEFS_OFFSET_OFFSET)
+    header.checkedClassCount(dataLimit)
+    if (stringOffset > typeOffset || typeOffset > classOffset) {
       throw IOException("DEX identifier tables are invalid")
     }
     val allocationBytes = (
@@ -96,13 +60,11 @@ internal object StreamingDexClassScanner {
       throw IOException("DEX identifier tables exceed the memory budget")
     }
 
-    cursor.skipTo(stringIdsOffset)
-    val stringDataOffsets = IntArray(stringIdsSize) { cursor.readIntLe() }
+    val cursor = InputCursor(inputStream, checkCancelled, header.size)
+    val stringDataOffsets = cursor.readOffsets(stringOffset, stringIdsSize)
+    val typeDescriptorIndexes = cursor.readOffsets(typeOffset, typeIdsSize)
 
-    cursor.skipTo(typeIdsOffset)
-    val typeDescriptorIndexes = IntArray(typeIdsSize) { cursor.readIntLe() }
-
-    cursor.skipTo(classDefsOffset)
+    cursor.skipTo(classOffset)
     val classDescriptorOffsets = IntArray(classDefsSize)
     repeat(classDefsSize) { classIndex ->
       val typeIndex = cursor.readIntLe()
@@ -152,7 +114,8 @@ internal object StreamingDexClassScanner {
         try {
           if (descriptorOffset != cursor.position) cursor.skipTo(descriptorOffset)
           cursor.readUleb128()
-          cursor.readMarker(probe, descriptor)
+          cursor.readDescriptor(descriptor)
+          probe.accept(descriptor.bytes, descriptor.start, descriptor.size)
         } catch (_: IOException) {
           probe.complete = false
         } finally {
@@ -168,7 +131,7 @@ internal object StreamingDexClassScanner {
       cursor.readDescriptor(descriptor)
       if (probe != null) {
         if (cursor.position > dataLimit) probe.complete = false
-        probe.accept(descriptor.bytes, 0, descriptor.size)
+        probe.accept(descriptor.bytes, descriptor.start, descriptor.size)
         do {
           nextClass++
         } while (nextClass < classDescriptorOffsets.size && classDescriptorOffsets[nextClass] == descriptorOffset)
@@ -253,35 +216,16 @@ internal object StreamingDexClassScanner {
     val patterns = stringPatterns.distinct()
     val requiredMatches = stopAfterMatches.coerceIn(1, patterns.size)
     val found = BooleanArray(patterns.size)
-    val cursor = InputCursor(inputStream, checkCancelled, maxScanBytes)
-    val baseHeader = cursor.readBytes(DEX_HEADER_SIZE)
-    val version = baseHeader.readVersion()
-    val headerSize = if (version == DEX_CONTAINER_VERSION) {
-      MAX_HEADER_SIZE
-    } else {
-      DEX_HEADER_SIZE
-    }
-    val header = if (headerSize > baseHeader.size) {
-      baseHeader + cursor.readBytes(headerSize - baseHeader.size)
-    } else {
-      baseHeader
-    }
-    validateHeader(header, version, headerSize)
+    val header = inputStream.readHeader(checkCancelled, maxScanBytes)
+    val dataLimit = header.checkedLimit(entrySize ?: Long.MAX_VALUE)
+    val stringCount = header.readIntLe(STRING_IDS_SIZE_OFFSET)
+    if (stringCount == 0) return StringMatchResult(emptyList(), header.size)
 
-    val fileSize = header.readIntLe(FILE_SIZE_OFFSET)
-    val stringIdsSize = header.readIntLe(STRING_IDS_SIZE_OFFSET)
-    val stringIdsOffset = header.readIntLe(STRING_IDS_OFFSET_OFFSET)
-    val dataLimit = resolveDataLimit(header, version, headerSize, fileSize, entrySize)
-    if (stringIdsSize == 0) return StringMatchResult(emptyList(), cursor.position)
-
-    validateTable(stringIdsSize, stringIdsOffset, UINT_SIZE, headerSize, dataLimit, MAX_STRING_IDS)
-    if (stringIdsSize.toLong() * UINT_SIZE > MAX_INDEX_BYTES) {
-      throw IOException("DEX string identifiers exceed the memory budget")
-    }
+    val stringOffset = header.checkedStringOffset(stringCount, dataLimit)
+    if (stringCount.toLong() * UINT_SIZE > MAX_INDEX_BYTES) throw IOException("DEX string identifiers exceed the memory budget")
+    val cursor = InputCursor(inputStream, checkCancelled, header.size, maxScanBytes)
     cursor.setReadLimit(dataLimit)
-
-    cursor.skipTo(stringIdsOffset)
-    val stringDataOffsets = IntArray(stringIdsSize) { cursor.readIntLe() }
+    val stringDataOffsets = cursor.readOffsets(stringOffset, stringCount)
     checkCancelled()
     Arrays.sort(stringDataOffsets)
     checkCancelled()
@@ -308,91 +252,57 @@ internal object StreamingDexClassScanner {
     return StringMatchResult(patterns.filterIndexed { index, _ -> found[index] }, cursor.consumedBytes)
   }
 
-  private fun validateHeader(header: ByteArray, version: Int, expectedHeaderSize: Int) {
-    if (
-      header.size != expectedHeaderSize ||
-      header[0] != 'd'.code.toByte() ||
-      header[1] != 'e'.code.toByte() ||
-      header[2] != 'x'.code.toByte() ||
-      header[3] != '\n'.code.toByte() ||
-      header[7] != 0.toByte() ||
-      version !in SUPPORTED_DEX_VERSIONS
-    ) {
-      throw IOException("Input is not a supported DEX file")
+  // Read the 041 extension only for containers. Header-only scans never need a cursor or index buffers.
+  private fun InputStream.readHeader(checkCancelled: () -> Unit, budget: Int = Int.MAX_VALUE): ByteArray {
+    checkCancelled()
+    if (budget < DEX_HEADER_SIZE) throw ScanLimitExceeded("DEX scan exceeds its read budget")
+    val base = ByteArray(DEX_HEADER_SIZE)
+    readDexFully(base, checkCancelled)
+    if (base.readIntLe(0) != DEX_MAGIC || base[4] != '0'.code.toByte() || base[7] != 0.toByte()) {
+      throw IOException("Input is not a DEX file")
     }
-    if (header.readIntLe(HEADER_SIZE_OFFSET) != expectedHeaderSize) {
-      throw IOException("Unsupported DEX header size")
-    }
-    if (header.readIntLe(ENDIAN_TAG_OFFSET) != ENDIAN_CONSTANT) {
-      throw IOException("Unsupported DEX byte order")
-    }
+    val tens = base[5].toInt() - '0'.code
+    val units = base[6].toInt() - '0'.code
+    val version = tens * 10 + units
+    if (units !in 0..9 || (version != 35 && version !in 37..DEX_CONTAINER_VERSION)) throw IOException("Input is not a supported DEX file")
+    if (version != DEX_CONTAINER_VERSION) return base
+    if (budget < MAX_HEADER_SIZE) throw ScanLimitExceeded("DEX scan exceeds its read budget")
+    return base.copyOf(MAX_HEADER_SIZE).also { readDexFully(it, checkCancelled, DEX_HEADER_SIZE) }
   }
 
-  private fun resolveDataLimit(
-    header: ByteArray,
-    version: Int,
-    headerSize: Int,
-    fileSize: Int,
-    entrySize: Long?
-  ): Int {
-    if (fileSize < headerSize) {
-      throw IOException("DEX file size is invalid")
-    }
-
-    val dataLimit = if (version == DEX_CONTAINER_VERSION) {
-      val containerSize = header.readIntLe(CONTAINER_SIZE_OFFSET)
-      val headerOffset = header.readIntLe(HEADER_OFFSET_OFFSET)
-      if (headerOffset != 0 || containerSize < headerSize || fileSize > containerSize) {
-        throw IOException("DEX container bounds are invalid")
-      }
+  private fun ByteArray.checkedLimit(entrySize: Long): Int {
+    if (readIntLe(HEADER_SIZE_OFFSET) != size) throw IOException("Unsupported DEX header size")
+    if (readIntLe(ENDIAN_TAG_OFFSET) != ENDIAN_CONSTANT) throw IOException("Unsupported DEX byte order")
+    val fileSize = readIntLe(FILE_SIZE_OFFSET)
+    if (fileSize < size) throw IOException("DEX file size is invalid")
+    val limit = if (size == MAX_HEADER_SIZE) {
+      val containerSize = readIntLe(CONTAINER_SIZE_OFFSET)
+      if (readIntLe(HEADER_OFFSET_OFFSET) != 0 || fileSize > containerSize) throw IOException("DEX container bounds are invalid")
       containerSize
     } else {
       fileSize
     }
-    if (entrySize != null && (entrySize < 0 || dataLimit.toLong() > entrySize)) {
-      throw IOException("DEX size exceeds its archive entry")
-    }
-    return dataLimit
+    if (limit > entrySize) throw IOException("DEX size exceeds its archive entry")
+    return limit
   }
 
-  private fun validateTable(
-    size: Int,
-    offset: Int,
-    itemSize: Int,
-    headerSize: Int,
-    dataLimit: Int,
-    maxItems: Int
-  ) {
-    if (size == 0 && offset == 0) return
-    val tableEnd = offset.toLong() + size.toLong() * itemSize
-    if (
-      size == 0 ||
-      size < 0 ||
-      size > maxItems ||
-      offset < headerSize ||
-      offset % UINT_SIZE != 0 ||
-      tableEnd > dataLimit
+  // Validate only the tables a query uses. A header-only count must not inspect string data.
+  private fun ByteArray.checkedClassCount(limit: Int): Int {
+    val types = readIntLe(TYPE_IDS_SIZE_OFFSET)
+    val count = readIntLe(CLASS_DEFS_SIZE_OFFSET)
+    if (types > MAX_TYPE_IDS || count > types ||
+      !validDexTable(types, readIntLe(TYPE_IDS_OFFSET_OFFSET), UINT_SIZE, size, limit.toLong()) ||
+      !validDexTable(count, readIntLe(CLASS_DEFS_OFFSET_OFFSET), CLASS_DEF_ITEM_SIZE, size, limit.toLong())
     ) {
-      throw IOException("DEX table bounds are invalid")
+      throw IOException("DEX class table bounds are invalid")
     }
+    return count
   }
 
-  private fun ByteArray.readVersion(): Int {
-    if (
-      this[0] != 'd'.code.toByte() ||
-      this[1] != 'e'.code.toByte() ||
-      this[2] != 'x'.code.toByte() ||
-      this[3] != '\n'.code.toByte() ||
-      this[4].toInt() !in '0'.code..'9'.code ||
-      this[5].toInt() !in '0'.code..'9'.code ||
-      this[6].toInt() !in '0'.code..'9'.code ||
-      this[7] != 0.toByte()
-    ) {
-      throw IOException("Input is not a DEX file")
-    }
-    return (this[4] - '0'.code.toByte()) * 100 +
-      (this[5] - '0'.code.toByte()) * 10 +
-      (this[6] - '0'.code.toByte())
+  private fun ByteArray.checkedStringOffset(count: Int, limit: Int): Int {
+    val offset = readIntLe(STRING_IDS_OFFSET_OFFSET)
+    if (count > MAX_STRING_IDS || !validDexTable(count, offset, UINT_SIZE, size, limit.toLong())) throw IOException("DEX string table bounds are invalid")
+    return offset
   }
 
   private fun ByteArray.readIntLe(offset: Int): Int {
@@ -410,31 +320,38 @@ internal object StreamingDexClassScanner {
     fun matches(descriptor: DescriptorBuffer): Boolean {
       // Keep the original UTF-8 decoding behavior for Unicode patterns and malformed input.
       if (!ascii) {
-        val decoded = String(descriptor.bytes, 0, descriptor.size, StandardCharsets.UTF_8)
+        val decoded = String(descriptor.bytes, descriptor.start, descriptor.size, StandardCharsets.UTF_8)
         return if (prefix) decoded.startsWith(text) else decoded == text
       }
       if (descriptor.size < text.length || (!prefix && descriptor.size != text.length)) return false
       for (index in text.indices) {
-        if (descriptor.bytes[index].toInt() != text[index].code) return false
+        if (descriptor.bytes[descriptor.start + index].toInt() != text[index].code) return false
       }
       return true
     }
   }
 
+  // The view is valid only until the next cursor read. Copy only strings spanning buffers.
   private class DescriptorBuffer {
-    var bytes = ByteArray(128)
+    private var scratch = ByteArray(128)
+    var bytes = scratch
+      private set
+    var start = 0
       private set
     var size = 0
       private set
 
-    fun clear() {
-      size = 0
+    fun pointTo(buffer: ByteArray, offset: Int, length: Int) {
+      bytes = buffer
+      start = offset
+      size = length
     }
 
     fun append(value: Int) {
       if (size == MAX_DESCRIPTOR_BYTES) throw IOException("DEX string is too long")
-      if (size == bytes.size) bytes = bytes.copyOf(minOf(bytes.size * 2, MAX_DESCRIPTOR_BYTES))
-      bytes[size++] = value.toByte()
+      if (size == scratch.size) scratch = scratch.copyOf(minOf(scratch.size * 2, MAX_DESCRIPTOR_BYTES))
+      scratch[size++] = value.toByte()
+      bytes = scratch
     }
   }
 
@@ -445,8 +362,8 @@ internal object StreamingDexClassScanner {
 
   internal class ScanLimitExceeded(message: String) : IOException(message)
 
-  private class InputCursor(private val inputStream: InputStream, private val checkCancelled: () -> Unit, private val budget: Int = Int.MAX_VALUE) {
-    var position: Int = 0
+  private class InputCursor(private val inputStream: InputStream, private val checkCancelled: () -> Unit, start: Int, private val budget: Int = Int.MAX_VALUE) {
+    var position: Int = start
       private set
     private var readLimit: Int = budget
     private val readBuffer = ByteArray(budget.coerceIn(1, INPUT_BUFFER_SIZE))
@@ -459,28 +376,9 @@ internal object StreamingDexClassScanner {
       readLimit = minOf(limit, budget)
     }
 
-    fun readBytes(count: Int): ByteArray {
-      checkCancelled()
-      requireWithinReadLimit(count)
-      val result = ByteArray(count)
-      var offset = 0
-      while (offset < result.size) {
-        checkCancelled()
-        val bufferedBytes = (readBufferSize - readBufferOffset).coerceAtMost(result.size - offset)
-        if (bufferedBytes > 0) {
-          readBuffer.copyInto(result, offset, readBufferOffset, readBufferOffset + bufferedBytes)
-          readBufferOffset += bufferedBytes
-          offset += bufferedBytes
-          position += bufferedBytes
-          continue
-        }
-        val read = inputStream.read(result, offset, result.size - offset)
-        if (read < 0) throw IOException("Unexpected end of DEX")
-        if (read == 0) continue
-        offset += read
-        position += read
-      }
-      return result
+    fun readOffsets(offset: Int, count: Int): IntArray {
+      skipTo(offset)
+      return IntArray(count) { readIntLe() }
     }
 
     fun readIntLe(): Int {
@@ -508,28 +406,24 @@ internal object StreamingDexClassScanner {
       throw IOException("Invalid DEX ULEB128 value")
     }
 
-    // Most strings fit in the current buffer. Compare their encoded bytes in
-    // place, falling back to the shared scratch buffer across a refill.
-    fun readMarker(probe: StringPatterns.Probe, scratch: DescriptorBuffer) {
+    // A failed fast path leaves the cursor unchanged for the streaming fallback.
+    private fun consumeBufferedString(): Int {
       val start = readBufferOffset
       var end = start
-      while (end < readBufferSize) {
-        if (readBuffer[end].toInt() == 0) {
-          val length = end - start
-          requireWithinReadLimit(length + 1)
-          probe.accept(readBuffer, start, length)
-          position += length + 1
-          readBufferOffset = end + 1
-          return
-        }
-        end++
-      }
-      readDescriptor(scratch)
-      probe.accept(scratch.bytes, 0, scratch.size)
+      while (end < readBufferSize && readBuffer[end].toInt() != 0) end++
+      if (end == readBufferSize) return -1
+      val length = end - start
+      requireWithinReadLimit(length + 1)
+      position += length + 1
+      readBufferOffset = end + 1
+      return length
     }
 
     fun readDescriptor(output: DescriptorBuffer) {
-      output.clear()
+      val start = readBufferOffset
+      val length = consumeBufferedString()
+      if (length >= 0) return output.pointTo(readBuffer, start, length)
+      output.pointTo(readBuffer, 0, 0)
       while (true) {
         val current = readByte()
         if (current == 0) return
@@ -548,13 +442,14 @@ internal object StreamingDexClassScanner {
       checkCancelled()
       requireWithinReadLimit(count)
       var remaining = count
-      val bufferedBytes = (readBufferSize - readBufferOffset).coerceAtMost(remaining)
-      if (bufferedBytes > 0) {
-        readBufferOffset += bufferedBytes
-        remaining -= bufferedBytes
-        position += bufferedBytes
-      }
       while (remaining > 0) {
+        val buffered = minOf(readBufferSize - readBufferOffset, remaining)
+        if (buffered > 0) {
+          readBufferOffset += buffered
+          remaining -= buffered
+          position += buffered
+          continue
+        }
         checkCancelled()
         val skipped = inputStream.skip(minOf(remaining, INPUT_BUFFER_SIZE).toLong()).coerceAtMost(remaining.toLong()).toInt()
         if (skipped > 0) {
@@ -588,6 +483,20 @@ internal object StreamingDexClassScanner {
       found: BooleanArray,
       candidates: BooleanArray
     ): Int {
+      val start = readBufferOffset
+      val length = consumeBufferedString()
+      if (length >= 0) {
+        var matches = 0
+        for (index in patterns.indices) {
+          val pattern = patterns[index]
+          if (!found[index] && length == pattern.size && pattern.indices.all { readBuffer[start + it] == pattern[it] }) {
+            found[index] = true
+            matches++
+          }
+        }
+        return matches
+      }
+      // Unlike class names, arbitrary constants may be larger than the descriptor budget.
       var activeCandidates = 0
       patterns.indices.forEach { index ->
         candidates[index] = !found[index]
@@ -652,5 +561,11 @@ internal object StreamingDexClassScanner {
   private const val MAX_ULEB128_BYTES = 5
   private const val MAX_DESCRIPTOR_BYTES = 1024 * 1024
   private const val INPUT_BUFFER_SIZE = 8 * 1024
-  private val SUPPORTED_DEX_VERSIONS = setOf(35, 37, 38, 39, 40, 41)
+  private const val DEX_MAGIC = 0x0a786564 // "dex\n" in little-endian order
+}
+
+// Empty tables have no offset. Use Long arithmetic before testing untrusted table extents.
+internal fun validDexTable(count: Int, offset: Int, width: Int, headerSize: Int, limit: Long): Boolean {
+  if (count == 0) return offset == 0
+  return count > 0 && offset >= headerSize && offset % 4 == 0 && offset + count.toLong() * width <= limit
 }
