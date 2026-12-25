@@ -480,12 +480,15 @@ internal class DexClassMatcher(
 
   private val groups = eligible.map { (key, queries) -> Group(key, queries) }.toMutableList()
   private val pending = ArrayList<Candidate>()
-  private val acceptReference = ::accept
+  private val acceptReference: (Reference) -> Boolean = { accept(it) }
+  private val acceptString = IndexedMethodCode.StringOperand { dex, id -> accept(null, dex, id) }
   val complete: Boolean get() = groups.isEmpty()
 
   fun methodCandidates(dex: BoundedDexFile): BooleanArray? {
     val methods = groups.flatMap { group -> group.alternatives.flatMap { it.query.methodReferences } }
       .groupBy { it.definingClass }
+    // A string-only scan needs instruction boundaries but no method operands.
+    if (methods.isEmpty()) return BooleanArray(0)
     return dex.methodCandidates(methods.keys, checkCancellation) { owner, reference ->
       val name = reference.name
       methods.getValue(owner).any { it.name == name && matchesParameterTypes(reference.parameterTypes, it.parameterTypes) }
@@ -552,7 +555,7 @@ internal class DexClassMatcher(
       checkCancellation()
       val code = method.implementation ?: continue
       if (candidates != null && code is IndexedMethodCode) {
-        if (code.visitReferences(candidates, checkCancellation, acceptReference)) return
+        if (code.visitReferences(candidates, checkCancellation, acceptString, acceptReference)) return
         continue
       }
       for ((index, instruction) in code.instructions.withIndex()) {
@@ -568,7 +571,7 @@ internal class DexClassMatcher(
     }
   }
 
-  private fun accept(reference: Reference): Boolean {
+  private fun accept(reference: Reference?, dex: BoundedDexFile? = null, id: Int = -1): Boolean {
     var text: String? = null
     var owner: String? = null
     var name: String? = null
@@ -576,9 +579,11 @@ internal class DexClassMatcher(
     while (i < pending.size) {
       val candidate = pending[i]
       val query = candidate.query
-      if (!candidate.stringFound && reference is StringReference) {
-        val value = text ?: reference.string.also { text = it }
-        candidate.stringFound = value in query.stringConstants
+      if (!candidate.stringFound && (dex != null || reference is StringReference)) {
+        // Resolve actual operands lazily. IDs can be duplicated or out of order in
+        // damaged DEX files, and an unused malformed string must remain unread.
+        if (text == null) text = dex?.stringSection?.get(id) ?: (reference as StringReference).string
+        candidate.stringFound = text in query.stringConstants
       } else if (!candidate.methodFound && reference is MethodReference) {
         val type = owner ?: reference.definingClass.also { owner = it }
         for (j in query.methodReferences.indices) {

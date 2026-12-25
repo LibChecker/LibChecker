@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 
 data class SnapshotUpdateInterval(val timestamp: Long, val fromInclusive: Long, val toInclusive: Long)
 
+data class SnapshotCaptureSource(val summary: SnapshotItem, val sourceId: Long, val hasPayload: Boolean)
+
 interface SnapshotRepository {
   fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?>
 
@@ -36,6 +38,9 @@ interface SnapshotRepository {
   suspend fun getSnapshots(timestamp: Long): List<SnapshotItem>
   suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit)
   suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem>
+  suspend fun getCaptureSources(timestamp: Long): List<SnapshotCaptureSource>
+  suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long)
+  suspend fun snapshotRowCount(timestamp: Long): Int
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem>
   suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
   suspend fun getSnapshotPair(previous: Long?, current: Long, packageName: String): Pair<SnapshotItem?, SnapshotItem?> = previous?.let { getSnapshot(it, packageName) } to getSnapshot(current, packageName)

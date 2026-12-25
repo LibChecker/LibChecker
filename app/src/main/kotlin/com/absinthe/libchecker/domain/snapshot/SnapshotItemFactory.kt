@@ -12,9 +12,12 @@ class SnapshotRead(val item: SnapshotItem, val fields: SnapshotFields? = null, v
   internal val complete get() = requiredFieldsComplete && item.hasCompleteStats()
 }
 
-internal fun SnapshotItem.hasRequiredFields() = (isArchived || abi.toInt() != Constants.ERROR) &&
-  nativeLibs.isNotEmpty() && activities.isNotEmpty() && services.isNotEmpty() && receivers.isNotEmpty() &&
+internal fun SnapshotItem.hasRequiredFields() = hasValidAbi() && hasPayload()
+
+internal fun SnapshotItem.hasPayload() = nativeLibs.isNotEmpty() && activities.isNotEmpty() && services.isNotEmpty() && receivers.isNotEmpty() &&
   providers.isNotEmpty() && permissions.isNotEmpty() && metadata.isNotEmpty()
+
+internal fun SnapshotItem.hasValidAbi() = isArchived || abi.toInt() != Constants.ERROR
 
 internal fun SnapshotItem.hasCompleteStats() = hasDexStats() && hasResourceStats() && dexInfo.isNotEmpty() && resourceInfo.isNotEmpty()
 

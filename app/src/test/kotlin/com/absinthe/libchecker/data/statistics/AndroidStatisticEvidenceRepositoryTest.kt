@@ -22,6 +22,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableArrayPayload
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction31c
 import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
@@ -108,11 +109,11 @@ class AndroidStatisticEvidenceRepositoryTest {
     return DexClasses(listOf(StatisticDexClassQuery(methodReferences = listOf(reference))))
   }
 
-  private fun dexWithCall(): BoundedDexFile {
+  private fun dexWithCall(constant: Instruction = marker): BoundedDexFile {
     val pool = DexPool(Opcodes.getDefault())
     val unused = ImmutableMethodReference("Lapi;", "call", listOf("J"), "V")
     pool.methodSection.intern(unused)
-    val instructions = listOf<Instruction>(marker, ImmutableArrayPayload(2, listOf(0x71, 0)), invoke)
+    val instructions = listOf<Instruction>(constant, ImmutableArrayPayload(2, listOf(0x71, 0)), invoke)
     val code = ImmutableMethodImplementation(1, instructions, null, null)
     val method = ImmutableMethod("Lsample;", "test", null, "V", 9, null, null, code)
     pool.internClass(ImmutableClassDef("Lsample;", 1, "Ljava/lang/Object;", null, null, null, null, listOf(method)))
@@ -142,6 +143,38 @@ class AndroidStatisticEvidenceRepositoryTest {
   }
 
   @Test
+  fun stringOnlyScanReadsBothEncodingsAndRequiresAnActualOperand() {
+    val jumbo = ImmutableInstruction31c(Opcode.CONST_STRING_JUMBO, 0, ImmutableStringReference("marker"))
+    val strings = DexClasses(listOf(stringQuery))
+    val unused = DexClasses(listOf(stringQuery.copy(stringConstants = listOf("call"))))
+    val queries = listOf(unused, strings).associateWith { it.queries }
+    for (constant in listOf(marker, jumbo)) {
+      val dex = dexWithCall(constant)
+      val hits = mutableListOf<DexClasses>()
+      val matcher = DexClassMatcher(queries, {}, { error("Unexpected incomplete read") }, hits::add)
+      matcher.scan(dex.classes.single(), matcher.methodCandidates(dex))
+      assertEquals(listOf(strings), hits)
+    }
+  }
+
+  @Test
+  fun invalidStringOperandOnlyAffectsQueriesThatReadItsValue() {
+    val dex = dexWithCall()
+    val definition = dex.classes.single()
+    val instruction = definition.methods.single().implementation!!.instructions.first() as DexBackedInstruction
+    dex.dataBuffer.buf[instruction.instructionStart + 2] = 127
+    val method = DexClasses(listOf(methodQuery))
+    val hits = mutableListOf<DexClasses>()
+    val methods = DexClassMatcher(mapOf(method to method.queries), {}, { error("Unused string") }, hits::add)
+    methods.scan(definition, methods.methodCandidates(dex))
+    assertEquals(listOf(method), hits)
+    val group = DexClasses(listOf(stringQuery))
+    val strings = DexClassMatcher(mapOf(group to group.queries), {}, {}, hits::add)
+    assertThrows(IndexOutOfBoundsException::class.java) { strings.scan(definition, strings.methodCandidates(dex)) }
+    assertEquals(listOf(method), hits)
+  }
+
+  @Test
   fun malformedUnusedOverloadFallsBackWithoutDiscardingTheRealCall() {
     val dex = dexWithCall()
     val unused = dex.methodSection.indexOfFirst { it.parameterTypes == listOf("J") }
@@ -167,7 +200,7 @@ class AndroidStatisticEvidenceRepositoryTest {
     assertThrows(CancellationException::class.java) {
       dex.methodCandidates(setOf("Lapi;"), { throw CancellationException() }) { _, _ -> true }
     }
-    assertThrows(CancellationException::class.java) { code.visitReferences(ids, { throw CancellationException() }) { false } }
+    assertThrows(CancellationException::class.java) { code.visitReferences(ids, { throw CancellationException() }, { _, _ -> false }) { false } }
     val position = (code.instructions.last() as DexBackedInstruction).instructionStart
     dex.dataBuffer.buf[position + 2] = 127
     // The repository catches this read failure per entry, omits negatives and retries next time.

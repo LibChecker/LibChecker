@@ -6,6 +6,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
@@ -60,6 +61,9 @@ class ComputeSnapshotContributionsUseCaseTest {
     override suspend fun getSnapshots(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun forEachArchivePage(timestamp: Long, consume: (List<SnapshotItem>) -> Unit) = Unit
     override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> = emptyList()
+    override suspend fun getCaptureSources(timestamp: Long) = emptyList<SnapshotCaptureSource>()
+    override suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long) {}
+    override suspend fun snapshotRowCount(timestamp: Long) = 0
     override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> = emptyList()
     override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem? = null
     override suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem? = null

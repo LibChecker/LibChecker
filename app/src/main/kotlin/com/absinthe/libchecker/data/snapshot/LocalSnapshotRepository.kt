@@ -11,6 +11,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
@@ -259,6 +260,16 @@ class LocalSnapshotRepository(
       packageNames.mapNotNull { readSnapshot(timestamp, it, budget) }
     }
   }
+
+  override suspend fun getCaptureSources(timestamp: Long): List<SnapshotCaptureSource> {
+    return dao.getCaptureSummaries(timestamp).map { SnapshotCaptureSource(it.summary.toSnapshotItem(), it.sourceId, it.hasPayload) }
+  }
+
+  override suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long) {
+    dao.copySnapshotRows(previous, sourceIds, timestamp)
+  }
+
+  override suspend fun snapshotRowCount(timestamp: Long): Int = dao.snapshotRowCount(timestamp)
 
   override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> {
     return dao.getSnapshotSummaries(timestamp).map { it.toSnapshotItem() }
