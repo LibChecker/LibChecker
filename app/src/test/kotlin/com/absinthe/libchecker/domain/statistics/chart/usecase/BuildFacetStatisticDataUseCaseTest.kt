@@ -22,7 +22,7 @@ class BuildFacetStatisticDataUseCaseTest {
 
   private val artifactMatches = mutableMapOf<String, Set<StatisticArtifactQuery>>()
   private val batchQueries = mutableListOf<Set<StatisticArtifactQuery>>()
-  private val useCase = BuildFacetStatisticDataUseCase(
+  private val scanner = StatisticAppScanner(
     object : StatisticEvidenceRepository {
       override fun matchesAll(
         source: AnalysisSource,
@@ -47,21 +47,19 @@ class BuildFacetStatisticDataUseCaseTest {
     artifactMatches["multi"] = setOf(voipQuery, securityPasteQuery)
     artifactMatches["fair"] = setOf(fairMemoryManifestQuery)
 
-    val result = useCase(
-      BuildFacetStatisticDataUseCase.Request(
-        items = listOf(chartItem("multi"), chartItem("fair"), chartItem("other")),
-        facets = facets,
-        showSystemApps = true
-      )
+    val result = scanner.facets(
+      items = listOf(chartItem("multi"), chartItem("fair"), chartItem("other")),
+      facets = facets,
+      showSystemApps = true
     )
 
-    assertEquals(listOf("multi", "fair"), result?.matched?.map { it.packageName })
-    assertEquals(listOf("other"), result?.unmatched?.map { it.packageName })
+    assertEquals(listOf("multi", "fair"), result.matched.map { it.packageName })
+    assertEquals(listOf("other"), result.unmatched.map { it.packageName })
     assertEquals(
       listOf("voip-service-kit", "security-paste-view"),
-      result?.matchedFacetIds?.get("multi")
+      result.matchedFacetIds.get("multi")
     )
-    assertEquals(listOf("fair-runtime-memory"), result?.matchedFacetIds?.get("fair"))
+    assertEquals(listOf("fair-runtime-memory"), result.matchedFacetIds.get("fair"))
   }
 
   @Test
@@ -69,13 +67,11 @@ class BuildFacetStatisticDataUseCaseTest {
     val progress = mutableListOf<Int>()
     artifactMatches["two"] = setOf(fairMemoryManifestQuery)
 
-    useCase(
-      BuildFacetStatisticDataUseCase.Request(
-        items = listOf(chartItem("one"), chartItem("two"), chartItem("three")),
-        facets = facets.copy(items = facets.items + facet("shared-voip-evidence", condition(voipQuery))),
-        showSystemApps = true
-      ),
-      progress::add
+    scanner.facets(
+      items = listOf(chartItem("one"), chartItem("two"), chartItem("three")),
+      facets = facets.copy(items = facets.items + facet("shared-voip-evidence", condition(voipQuery))),
+      showSystemApps = true,
+      onProgress = progress::add
     )
 
     assertEquals(
@@ -113,16 +109,14 @@ class BuildFacetStatisticDataUseCaseTest {
       )
     )
 
-    val result = useCase(
-      BuildFacetStatisticDataUseCase.Request(
-        items = listOf(chartItem("matched"), chartItem("other")),
-        facets = archiveFacets,
-        showSystemApps = true
-      )
+    val result = scanner.facets(
+      items = listOf(chartItem("matched"), chartItem("other")),
+      facets = archiveFacets,
+      showSystemApps = true
     )
 
-    assertEquals(listOf("matched"), result?.matched?.map { it.packageName })
-    assertEquals(listOf("other"), result?.unmatched?.map { it.packageName })
+    assertEquals(listOf("matched"), result.matched.map { it.packageName })
+    assertEquals(listOf("other"), result.unmatched.map { it.packageName })
     assertEquals(setOf(archiveQuery), batchQueries.last())
   }
 

@@ -27,20 +27,21 @@ internal class ChartDataRenderer(
     chartHost.addView(chartView)
   }
 
-  fun <T : View> render(
-    newChartView: T,
-    fillChart: suspend (T, (Int) -> Unit) -> Unit,
+  fun <T : View, R> render(
+    prepare: suspend (suspend (Int) -> Unit) -> Pair<T, R>,
     commitChart: (T) -> T = { it },
-    onCommitted: (T) -> Unit
+    onCommitted: (T, R) -> Unit
   ) {
     val generation = ++renderGeneration
     queryJob?.cancel()
     (chartHost.getChildAt(0) as? Chart<*>)?.isLoading = true
     queryJob = scope.launch(Dispatchers.Default) {
-      computationMutex.withLock {
-        fillChart(newChartView) { progress ->
-          if (generation == renderGeneration && progress < LOADING_PROGRESS_MAX) {
-            onLoadingProgressChanged(progress)
+      val (newChartView, result) = computationMutex.withLock {
+        prepare { progress ->
+          withContext(Dispatchers.Main) {
+            if (generation == renderGeneration && progress < LOADING_PROGRESS_MAX) {
+              onLoadingProgressChanged(progress)
+            }
           }
         }
       }
@@ -55,7 +56,7 @@ internal class ChartDataRenderer(
           chartHost.addView(committedChart)
         }
         (committedChart as? Chart<*>)?.isLoading = false
-        onCommitted(committedChart)
+        onCommitted(committedChart, result)
         onLoadingProgressChanged(LOADING_PROGRESS_MAX)
       }
     }

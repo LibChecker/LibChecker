@@ -18,17 +18,16 @@ import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentPieChartBinding
+import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDashboard
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartProgressPlan
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartRenderRequest
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartRenderRequestKey
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
-import com.absinthe.libchecker.domain.statistics.chart.source.BaseChartDataSource
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataSourcePlan
-import com.absinthe.libchecker.domain.statistics.chart.source.IAndroidSDKChart
-import com.absinthe.libchecker.domain.statistics.chart.source.IChartDataSource
+import com.absinthe.libchecker.domain.statistics.chart.presentation.initialProgress
 import com.absinthe.libchecker.domain.statistics.chart.source.IntegerFormatter
-import com.absinthe.libchecker.domain.statistics.chart.source.impl.MarketDistributionChartDataSource
+import com.absinthe.libchecker.domain.statistics.chart.source.showBarData
+import com.absinthe.libchecker.domain.statistics.chart.source.showPieData
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.AsymmetricBarChartRenderer
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.ChartDetailItemView
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.MarketDistributionDashboardView
@@ -52,8 +51,10 @@ import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.highlight.Highlight
 import com.github.mikephil.charting.listener.OnChartValueSelectedListener
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
@@ -64,8 +65,9 @@ class ChartFragment :
   override fun inflateBinding(inflater: LayoutInflater) = FragmentPieChartBinding.inflate(inflater)
 
   internal val viewModel: ChartViewModel by activityViewModel()
-  private lateinit var chartView: ViewGroup
-  private var dataSource: IChartDataSource<*>? = null
+  private lateinit var chartView: Chart<*>
+  private var result: ChartResult? = null
+  private var chartTitle: String? = null
   private var dialog: ClassifyBottomSheetDialogFragment? = null
   private var showClassifyDialogJob: Job? = null
   private lateinit var chartDataRenderer: ChartDataRenderer
@@ -133,7 +135,8 @@ class ChartFragment :
   }
 
   override fun onDestroyView() {
-    (chartView as? Chart<*>)?.stopAnimations()
+    result = null
+    chartView.stopAnimations()
     dashboardVisibilityController.cancel()
     super.onDestroyView()
   }
@@ -171,86 +174,41 @@ class ChartFragment :
   }
 
   private fun renderChart(request: ChartRenderRequest) {
-    context ?: return
-    val plan = viewModel.createChartDataSourcePlan(request)
-    val canContinueLoadingProgress = currentChartRequestKey
-      ?.canContinueLoadingProgress(request.key) == true
-    val shouldResetLoadingProgress = !canContinueLoadingProgress || !viewModel.isChartLoading
+    val context = context ?: return
+    val reset = currentChartRequestKey?.canContinueLoadingProgress(request.key) != true || !viewModel.isChartLoading
     currentChartRequestKey = request.key
-
-    when (plan) {
-      is ChartDataSourcePlan.Pie -> setChartData(::generatePieChartView, plan, request.key, shouldResetLoadingProgress)
-      is ChartDataSourcePlan.Bar -> setChartData(::generateBarChartView, plan, request.key, shouldResetLoadingProgress)
+    viewModel.setLoadingProgress(request.initialProgress, allowDecrease = reset)
+    chartDataRenderer.render(
+      prepare = { progress ->
+        val data = viewModel.charts.compute(context, request, progress)
+        val prepared: Chart<*> = when (data) {
+          is ChartResult.Pie -> withContext(Dispatchers.Main) { generatePieChartView() }.apply { showPieData(data) }
+          is ChartResult.Bar -> withContext(Dispatchers.Main) { generateBarChartView() }.apply { showBarData(data) }
+        }
+        prepared to data
+      },
+      commitChart = { prepared ->
+        val current = chartView
+        when {
+          committedChartRequestKey?.statisticKey != request.key.statisticKey -> prepared
+          current is PieChart && prepared is PieChart -> current.apply { updateFrom(prepared) }
+          current is BarChart && prepared is BarChart -> current.apply { updateFrom(prepared) }
+          else -> prepared
+        }
+      }
+    ) { chart, data ->
+      if (chartView !== chart) chart.animateEntrance()
+      chartView = chart
+      committedChartRequestKey = request.key
+      result = data
+      chartTitle = request.statistic.title.resolve(context)
+      if (data is ChartResult.Distribution) viewModel.setDistributionLastUpdateTime(data.lastUpdateTime)
+      applyDashboardView(data, request.statistic.dashboard)
     }
     Telemetry.recordEvent(
       Constants.Event.CHART,
       mapOf(Telemetry.Param.ITEM_ID to request.statistic.id)
     )
-  }
-
-  private fun setChartData(
-    generateChartView: () -> PieChart,
-    plan: ChartDataSourcePlan.Pie,
-    requestKey: ChartRenderRequestKey,
-    shouldResetLoadingProgress: Boolean
-  ) {
-    val newChartView = generateChartView()
-    viewModel.setLoadingProgress(plan.initialLoadingProgress, allowDecrease = shouldResetLoadingProgress)
-    val source = plan.dataSource
-    chartDataRenderer.render(
-      newChartView = newChartView,
-      fillChart = source::fillChartView,
-      commitChart = { preparedChart ->
-        val currentChart = chartView as? PieChart
-        if (currentChart != null && committedChartRequestKey?.statisticKey == requestKey.statisticKey) {
-          currentChart.apply { updateFrom(preparedChart) }
-        } else {
-          preparedChart
-        }
-      }
-    ) { committedChartView ->
-      if (chartView !== committedChartView) committedChartView.animateEntrance()
-      chartView = committedChartView
-      committedChartRequestKey = requestKey
-      dataSource = source
-      completeChartRender(source)
-    }
-  }
-
-  private fun setChartData(
-    generateChartView: () -> BarChart,
-    plan: ChartDataSourcePlan.Bar,
-    requestKey: ChartRenderRequestKey,
-    shouldResetLoadingProgress: Boolean
-  ) {
-    val newChartView = generateChartView()
-    viewModel.setLoadingProgress(plan.initialLoadingProgress, allowDecrease = shouldResetLoadingProgress)
-    val source = plan.dataSource
-    chartDataRenderer.render(
-      newChartView = newChartView,
-      fillChart = source::fillChartView,
-      commitChart = { preparedChart ->
-        val currentChart = chartView as? BarChart
-        if (currentChart != null && committedChartRequestKey?.statisticKey == requestKey.statisticKey) {
-          currentChart.apply { updateFrom(preparedChart) }
-        } else {
-          preparedChart
-        }
-      }
-    ) { committedChartView ->
-      if (chartView !== committedChartView) committedChartView.animateEntrance()
-      chartView = committedChartView
-      committedChartRequestKey = requestKey
-      dataSource = source
-      completeChartRender(source)
-    }
-  }
-
-  private fun completeChartRender(source: IChartDataSource<*>) {
-    if (source is MarketDistributionChartDataSource) {
-      viewModel.setDistributionLastUpdateTime(source.lastUpdateTime)
-    }
-    applyDashboardView()
   }
 
   override fun onNothingSelected() {
@@ -259,8 +217,8 @@ class ChartFragment :
 
   override fun onValueSelected(e: Entry<*>, h: Highlight) {
     if (dialog != null || showClassifyDialogJob?.isActive == true) return
-    if (dataSource is MarketDistributionChartDataSource) {
-      (chartView as? Chart<*>)?.highlightValue(null)
+    if (result is ChartResult.Distribution) {
+      chartView.highlightValue(null)
       return
     }
 
@@ -343,9 +301,9 @@ class ChartFragment :
     noDataIconColor = ColorUtils.setAlphaComponent(color, 84)
   }
 
-  private fun applyDashboardView() {
+  private fun applyDashboardView(data: ChartResult, dashboard: StatisticDashboard) {
     binding.dashboardContainer.removeAllViews()
-    if (viewModel.currentStatistic?.dashboard == StatisticDashboard.ANDROID_DISTRIBUTION) {
+    if (dashboard == StatisticDashboard.ANDROID_DISTRIBUTION) {
       val view = MarketDistributionDashboardView(requireContext()).apply {
         layoutParams = fullWidthParams(ViewGroup::LayoutParams)
         chip.setOnClickListener {
@@ -357,37 +315,35 @@ class ChartFragment :
         updateContentDescription()
       }
       binding.dashboardContainer.addView(view)
-    } else if (dataSource is BaseChartDataSource && chartView is PieChart) {
-      (dataSource as BaseChartDataSource).let {
-        it.getChartSourceItems().forEach { (key, value) ->
-          val view = ChartDetailItemView(requireContext()).apply {
-            layoutParams = fullWidthParams(ViewGroup::LayoutParams)
-            container.apply {
-              if (value.statisticIcon != null) {
-                icon.loadStatisticIcon(
-                  icon = value.statisticIcon,
-                  selected = false,
-                  grayscale = value.isGrayIcon
-                )
-              } else {
-                icon.load(value.iconRes) {
-                  if (value.isGrayIcon) {
-                    transformations(SaturationTransformation(0f))
-                  }
-                }
-              }
-              labelName.text = it.getLabelByXValue(context, key)
-              // noinspection SetTextI18n
-              count.text = value.data.size.toString()
-              setOnClickListener {
-                if (value.data.isNotEmpty()) {
-                  applyItemSelect(key)
+    } else if (data is ChartResult.Pie) {
+      data.groups.forEachIndexed { key, value ->
+        val view = ChartDetailItemView(requireContext()).apply {
+          layoutParams = fullWidthParams(ViewGroup::LayoutParams)
+          container.apply {
+            if (value.statisticIcon != null) {
+              icon.loadStatisticIcon(
+                icon = value.statisticIcon,
+                selected = false,
+                grayscale = value.isGrayIcon
+              )
+            } else {
+              icon.load(value.iconRes) {
+                if (value.isGrayIcon) {
+                  transformations(SaturationTransformation(0f))
                 }
               }
             }
+            labelName.text = value.label
+            // noinspection SetTextI18n
+            count.text = value.items.size.toString()
+            setOnClickListener {
+              if (value.items.isNotEmpty()) {
+                applyItemSelect(key)
+              }
+            }
           }
-          binding.dashboardContainer.addView(view)
         }
+        binding.dashboardContainer.addView(view)
       }
     }
   }
@@ -397,18 +353,11 @@ class ChartFragment :
       chartView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
-    val source = dataSource ?: return
-    val itemLabel = source.getLabelByXValue(requireContext(), x)
-    val hasAndroidVersionSubtitle = source is IAndroidSDKChart
-    val title = if (!hasAndroidVersionSubtitle) {
-      viewModel.currentStatistic?.title?.resolve(requireContext()) ?: itemLabel
-    } else {
-      itemLabel
-    }
-    val subtitle = itemLabel.takeIf { !hasAndroidVersionSubtitle }
-
-    showClassifyDialogJob = lifecycleScope.launch {
-      val state = viewModel.buildClassifyDialogState(source, x, title, subtitle)
+    val group = result?.groups?.getOrNull(x) ?: return
+    val title = if (group.apiLevel == null) chartTitle ?: group.label else group.label
+    val subtitle = group.label.takeIf { group.apiLevel == null }
+    showClassifyDialogJob = viewLifecycleOwner.lifecycleScope.launch {
+      val state = viewModel.buildClassifyDialogState(group, title, subtitle)
       val hostActivity = activity
       if (!isAdded || hostActivity == null || dialog != null) {
         return@launch
@@ -418,7 +367,7 @@ class ChartFragment :
       dialog = ClassifyBottomSheetDialogFragment().also {
         it.setOnDismiss {
           this@ChartFragment.dialog = null
-          (chartView as? Chart<*>)?.highlightValue(null)
+          chartView.highlightValue(null)
         }
         it.show(
           hostActivity.supportFragmentManager,

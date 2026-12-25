@@ -16,26 +16,21 @@ import com.absinthe.libchecker.data.statistics.OfficialStatisticRemoteSource
 import com.absinthe.libchecker.data.statistics.RemoteStatisticCatalogDataSource
 import com.absinthe.libchecker.data.statistics.SharedPreferencesStatisticSelectionStore
 import com.absinthe.libchecker.data.statistics.StatisticSelectionStore
+import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartPresenter
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
 import com.absinthe.libchecker.domain.statistics.chart.repository.AndroidDistributionRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.ChartSettingsRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataProvider
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataSourceFactory
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildAbiChartDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildAndroidVersionLabelDisplayDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildApiLevelChartDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildDetailedAbiChartDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildDetailedKotlinChartDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildFacetStatisticDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildFeatureFlagChartDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPageSize16KBChartDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPredicateStatisticDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.GetAndroidDistributionUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ObserveChartFeatureInitializationPlansUseCase
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
+import com.absinthe.libchecker.domain.statistics.chart.usecase.StatisticAppScanner
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticSvgUseCase
 import com.absinthe.libchecker.utils.SPUtils
@@ -83,44 +78,25 @@ val statisticsChartModule = module {
     )
   }
 
-  factory { BuildAbiChartDataUseCase() }
   factory { BuildAndroidVersionLabelDisplayDataUseCase() }
-  factory { BuildApiLevelChartDataUseCase(get()) }
-  factory { BuildDetailedAbiChartDataUseCase(androidContext(), get()) }
+  factory { PackageChartGroups(get()) }
+  factory { StatisticAppScanner(get()) }
   single<KotlinVersionRepository> { AndroidKotlinVersionRepository(get()) }
   factory { BuildDetailedKotlinChartDataUseCase(get()) }
-  factory { BuildFeatureFlagChartDataUseCase() }
   factory { BuildPageSize16KBChartDataUseCase(get()) }
-  factory { BuildPredicateStatisticDataUseCase(get()) }
-  factory { BuildFacetStatisticDataUseCase(get()) }
   factory { GetAndroidDistributionUseCase(get()) }
   factory { ObserveChartFeatureInitializationPlansUseCase(get()) }
   factory { ResolveStatisticIconFileUseCase() }
   factory { ValidateStatisticCatalogUseCase() }
   factory { ValidateStatisticSvgUseCase() }
-  factory {
-    ChartDataProvider(
-      buildAppListItemViewStatesUseCase = get(),
-      buildAbiChartDataUseCase = get(),
-      buildApiLevelChartDataUseCase = get(),
-      buildDetailedAbiChartDataUseCase = get(),
-      buildDetailedKotlinChartDataUseCase = get(),
-      buildFeatureFlagChartDataUseCase = get(),
-      buildPageSize16KBChartDataUseCase = get(),
-      buildPredicateStatisticDataUseCase = get(),
-      buildFacetStatisticDataUseCase = get(),
-      getAndroidDistributionUseCase = get(),
-      chartSettingsRepository = get()
-    )
-  }
-  factory { ChartDataSourceFactory(get()) }
+  factory { ChartPresenter(get(), get(), get(), get(), get()) }
 
   viewModel {
     ChartViewModel(
       scans = get(),
       appListRepository = get(),
-      chartDataProvider = get(),
-      chartDataSourceFactory = get(),
+      charts = get(),
+      buildAppListItemViewStates = get(),
       statisticCatalogRepository = get(),
       chartSettingsRepository = get(),
       observeChartFeatureInitializationPlans = get(),
