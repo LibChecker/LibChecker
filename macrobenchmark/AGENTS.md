@@ -7,6 +7,12 @@
 
 ## Device runs
 
+Use the [performance workflow](../performance/README.md) for persistent
+per-scenario comparisons. Import existing Jetpack JSON or legacy
+`complete.json` reports with their original context. The consecutive-run
+script below remains available for ad hoc suite comparisons. Never infer
+the original Git revision or workload from the current checkout.
+
 - Jetpack Macrobenchmark targeted smoke:
   `ANDROID_SERIAL=<serial> ./gradlew :macrobenchmark:connectedFossBenchmarkAndroidTest --no-configuration-cache`
   Add `-Pandroid.testInstrumentationRunnerArguments.class=<BenchmarkClass#method>`
