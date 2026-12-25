@@ -1076,6 +1076,17 @@ class AppDetailIntentInstrumentedTest {
   }
 
   @Test
+  @SdkSuppress(minSdkVersion = 34)
+  fun iconResultsAvoidUriPermissionChecksAndRemainDistinct() {
+    val uri = Uri.parse("content://${instrumentation.targetContext.packageName}.fileprovider/icons/a%20b.png")
+    val result = iconShareResult(uri)
+    assertNull(result.data)
+    assertNull(result.clipData)
+    assertEquals(uri.toString(), result.getStringExtra(EXTRA_ICON_URI))
+    assertFalse(result.filterEquals(iconShareResult(uri.buildUpon().appendPath("other.png").build())))
+  }
+
+  @Test
   fun iconShareRejectsStaleCallbacksAndRepeatedLayerClicks() {
     val shared = mutableListOf<Uri>()
     val monitor = object : Instrumentation.ActivityMonitor() {

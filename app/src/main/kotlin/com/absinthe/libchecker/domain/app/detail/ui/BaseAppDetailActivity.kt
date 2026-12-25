@@ -12,6 +12,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
+import androidx.core.net.toUri
 import androidx.core.os.BundleCompat
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
@@ -404,7 +405,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       super.onActivityResult(requestCode, resultCode, data)
       return
     }
-    val source = data?.data ?: return
+    val source = data?.getStringExtra(EXTRA_ICON_URI)?.toUri() ?: return
     val name = source.lastPathSegment ?: return
     if (requestCode == COPY_ICON_REQUEST) {
       copyToClipboard(ClipData.newUri(contentResolver, name, source))
