@@ -15,82 +15,70 @@
  */
 package com.absinthe.libchecker.utils.elf;
 
-import java.io.IOException;
+import java.nio.ByteBuffer;
 
-public interface Elf {
-    abstract class Header {
-        public static final int ELFCLASS32 = 1; // 32 Bit ELF
-        public static final int ELFCLASS64 = 2; // 64 Bit ELF
-        public static final int ELFDATA2MSB = 2; // Big Endian, 2s complement
+/** Layout of the fields consumed by LibChecker. Offsets are relative to the current record. */
+public final class Elf {
+  private Elf() {}
 
-        public boolean bigEndian;
-        public int type;
-        public long entry;
-        public long phoff;
-        public long shoff;
-        public int phentsize;
-        public int phnum;
-        public int shentsize;
-        public int shnum;
-        public int shstrndx;
+  public static final class Header {
+    public static final int ELFCLASS32 = 1;
+    public static final int ELFCLASS64 = 2;
+    public static final int ELFDATA2MSB = 2;
 
-        abstract public SectionHeader getSectionHeader(long index) throws IOException;
-        abstract public ProgramHeader getProgramHeader(long index) throws IOException;
-        abstract public DynamicStructure getDynamicStructure(long baseOffset, int index)
-                throws IOException;
-        abstract public Symbol getSymbol(long offset) throws IOException;
+    final boolean wide;
+    final int type;
+    final long phoff;
+    final long shoff;
+    final int phentsize;
+    final int phnum;
+    final int shentsize;
+    final int shnum;
+
+    Header(ByteBuffer bytes, boolean wide) {
+      this.wide = wide;
+      type = half(bytes, 16);
+      phoff = word(bytes, wide ? 32 : 28);
+      shoff = word(bytes, wide ? 40 : 32);
+      int sizes = wide ? 54 : 42;
+      phentsize = half(bytes, sizes);
+      phnum = half(bytes, sizes + 2);
+      shentsize = half(bytes, sizes + 4);
+      shnum = half(bytes, sizes + 6);
     }
 
-    abstract class ProgramHeader {
-        public static final int PT_LOAD = 1; // Loadable segment
-        public static final int PT_DYNAMIC = 2; // Dynamic linking information
-
-        public long type;
-        public long offset;
-        public long vaddr;
-        public long memsz;
-        public long align;
+    long word(ByteBuffer record, int offset) {
+      return wide ? record.getLong(record.position() + offset) : unsignedInt(record, offset);
     }
+  }
 
-    abstract class SectionHeader {
-        public static final int SHT_SYMTAB = 2; // Symbol table
-        public static final int SHT_DYNSYM = 11; // Dynamic Symbol table
-        public static final int SHN_UNDEF = 0;
+  static int half(ByteBuffer record, int offset) {
+    return record.getShort(record.position() + offset) & 0xffff;
+  }
 
-        public long type;
-        public long offset;
-        public long size;
-        public long entsize;
-        public long link;
-        public long info;
-    }
+  static long unsignedInt(ByteBuffer record, int offset) {
+    return record.getInt(record.position() + offset) & 0xffffffffL;
+  }
 
-    abstract class DynamicStructure {
-        public static final int DT_NULL = 0; // Marks end of structure list
-        public static final int DT_NEEDED = 1; // Needed library
-        public static final int DT_STRTAB = 5; // String table
+  static final class ProgramHeader {
+    static final int PT_LOAD = 1;
+    static final int PT_DYNAMIC = 2;
+  }
 
-        public long tag;
-        public long val; // Union with d_ptr
-    }
+  static final class SectionHeader {
+    static final int SHT_SYMTAB = 2;
+    static final int SHT_DYNSYM = 11;
+    static final int SHN_UNDEF = 0;
+  }
 
-    abstract class Symbol {
-        public static final int STB_GLOBAL = 1;
-        public static final int STT_FUNC = 2;
+  static final class DynamicStructure {
+    static final int DT_NULL = 0;
+    static final int DT_NEEDED = 1;
+    static final int DT_STRTAB = 5;
+  }
 
-        public long name;
-        public long value;
-        public long size;
-        public byte info;
-        public byte other;
-        public int shndx;
-
-        public int getBinding() {
-            return info >> 4;
-        }
-
-        public int getType() {
-            return info & 0x0f;
-        }
-    }
+  static final class Symbol {
+    static final int STB_GLOBAL = 1;
+    static final int STT_FUNC = 2;
+  }
 }
