@@ -6,7 +6,6 @@ import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
-import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,13 +29,13 @@ import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepo
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.base.BaseListControllerFragment
-import com.absinthe.libchecker.ui.base.ListScreenChrome
 import com.absinthe.libchecker.ui.home.AppListHost
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.launchDocument
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.AppItemView
@@ -98,10 +97,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
       }
       it.stateView =
         EmptyListView(context).apply {
-          layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-          )
+          layoutParams = matchParentParams(FrameLayout::LayoutParams)
         }
       it.isStateViewEnable = true
     }
@@ -345,9 +341,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
 
           AppListSyncCoordinator.Effect.Initialized -> restoreListMenu()
 
-          AppListSyncCoordinator.Effect.Idle -> {
-            initializeHarmonyIfNeeded(::initApps)
-          }
+          AppListSyncCoordinator.Effect.Idle -> Unit
         }
       }.launchIn(viewScope)
       displayItemsFlow.onEach { latest ->

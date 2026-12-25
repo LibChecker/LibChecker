@@ -17,7 +17,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
-import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
 import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.node.AbiLabelNode
@@ -44,7 +43,7 @@ class DetailsTitleAccessibilityInstrumentedTest {
       val state = DetailHeaderRenderState(
         renderId = 0,
         title = AppDetailHeaderTitleData("com.example", "Example", "Example", "1.0", false),
-        extraInfo = DetailHeaderExtraInfoState.Android(info)
+        extraInfo = info
       )
       val text = title.extraInfoView
       fun tapOffset(offset: Int, longPress: Boolean = false) {
@@ -85,13 +84,11 @@ class DetailsTitleAccessibilityInstrumentedTest {
         val clipboard = requireNotNull(context.getSystemService(ClipboardManager::class.java))
         assertEquals(expectedCopy, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
-        binder.bind(state.copy(extraInfo = DetailHeaderExtraInfoState.Android(info.copy(hasSplits = false))), null)
+        binder.bind(state.copy(extraInfo = info.copy(hasSplits = false)), null)
         tapOffset(text.text.indexOf("125"))
         assertFalse(text.text.contains("∑"))
         assertEquals(before + 2, opened)
       }
-      binder.bind(state.copy(extraInfo = DetailHeaderExtraInfoState.Harmony("12", "10", "com.example")), null)
-      assertEquals("jointUserId = com.example\nTarget: 12 Min: 10", text.text.toString())
     }
   }
 

@@ -40,14 +40,12 @@ class AppDetailToolbarStateTest {
     val state = AppDetailToolbarState(
       baseActionsReady = true,
       onlineRuleAnalysisVisible = true,
-      harmonyToggleVisible = true,
       compareVisible = true
     )
 
     assertEquals(
       listOf(
         AppDetailToolbarAction.ONLINE_RULE_ANALYSIS,
-        AppDetailToolbarAction.HARMONY_TOGGLE,
         AppDetailToolbarAction.COMPARE
       ),
       state.visibleActions

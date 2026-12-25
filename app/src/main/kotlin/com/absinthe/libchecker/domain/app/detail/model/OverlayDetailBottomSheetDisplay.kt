@@ -24,8 +24,7 @@ data class OverlayDetailExtraInfoDisplay(
 
 sealed interface OverlayTargetPackageDisplay {
   data class RelatedApp(
-    val data: RelatedAppDisplayData,
-    val showHarmonyBadge: Boolean
+    val data: RelatedAppDisplayData
   ) : OverlayTargetPackageDisplay
 
   data class PackageName(

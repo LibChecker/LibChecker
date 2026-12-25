@@ -37,10 +37,6 @@ class AppListSyncCoordinatorTest {
   private val markers = object : AppListInitializationStore {
     override val databaseRevision = MutableStateFlow(0L)
     override var hasInitializedList = false
-    override var needsHarmonyInitialization = false
-    override fun markHarmonyInitialized() {
-      needsHarmonyInitialization = false
-    }
   }
   private var features = 0
   private val requests = mutableListOf<Request>()
@@ -221,18 +217,6 @@ class AppListSyncCoordinatorTest {
     assertFalse(recreated.isFirstLaunch)
     recreated.onPermissionRequired()
     assertTrue(recreated.isFirstLaunch)
-  }
-
-  @Test
-  fun harmonyInitializationRunsOnceAcrossRecreation() {
-    var starts = 0
-    val first = coordinator()
-    first.initializeHarmonyIfNeeded { starts++ }
-    assertEquals(0, starts)
-    markers.needsHarmonyInitialization = true
-    first.initializeHarmonyIfNeeded { starts++ }
-    coordinator().initializeHarmonyIfNeeded { starts++ }
-    assertEquals(1, starts)
   }
 
   @After

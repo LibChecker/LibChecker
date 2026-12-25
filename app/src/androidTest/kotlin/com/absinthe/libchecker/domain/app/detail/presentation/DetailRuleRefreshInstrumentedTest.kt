@@ -169,9 +169,9 @@ class DetailRuleRefreshInstrumentedTest {
       session.featureState.emitAbiBundle(AppDetailAbi(ARMV8, listOf(ARMV8)))
       loader.contentState.emitNativeLibTabs(mapOf(ARMV8_STRING to listOf(LibStringItem("libtest.so", elfInfo = ElfInfo(ET_DYN)))))
       loader.contentState.permissionsItems.value = emptyList()
-      tabs.bind(context.packageName, listOf(NATIVE), harmony = false)
+      tabs.bind(listOf(NATIVE))
       withTimeout(5000) { tabs.state.first { it.selectedAbi == ARMV8_STRING } }
-      suspend fun visit() = withTimeout(5000) { tabs.page(NATIVE, false, tabs.session).first { it.ready } }
+      suspend fun visit() = withTimeout(5000) { tabs.page(NATIVE, tabs.session).first { it.ready } }
       assertNull(visit().rows.single().rule)
       assertEquals("SDK", visit().rows.single().rule?.label)
       assertEquals(2, calls.get())
@@ -200,7 +200,7 @@ class DetailRuleRefreshInstrumentedTest {
     try {
       loader.contentState.componentsMap[SERVICE]!!.value = rows
       loader.componentGroups.value = SdkGroupingSource(transient, mapOf(SERVICE to rows))
-      suspend fun visit() = withTimeout(5000) { tabs.page(SERVICE, false, tabs.session).first { it.ready } }
+      suspend fun visit() = withTimeout(5000) { tabs.page(SERVICE, tabs.session).first { it.ready } }
       assertEquals(rows, visit().rows)
       assertEquals(true, visit().hasGroups)
       assertEquals(true, visit().hasGroups)
@@ -278,7 +278,7 @@ class DetailRuleRefreshInstrumentedTest {
       session.packageState.packageInfo = PackageInfo().apply { packageName = "owner" }
       loader.contentState.emitNativeLibTabs(emptyMap())
       loader.contentState.permissionsItems.value = emptyList()
-      tabs.bind("owner", listOf(SERVICE, ACTIVITY), harmony = false)
+      tabs.bind(listOf(SERVICE, ACTIVITY))
       withTimeout(5000) { tabs.state.first { it.hasStatic == false } }
       tabs.select(ACTIVITY)
       loader.contentState.staticLibItems.value = listOf(LibStringItemChip(LibStringItem("sdk"), null))
@@ -312,7 +312,7 @@ class DetailRuleRefreshInstrumentedTest {
       session.featureState.emitFeature(feature)
       loader.contentState.emitNativeLibTabs(emptyMap())
       loader.contentState.permissionsItems.value = emptyList()
-      tabs.bind(info.packageName, listOf(SERVICE), harmony = false)
+      tabs.bind(listOf(SERVICE))
       val generation = tabs.session
       val services = tabs.content.componentsMap[SERVICE]!!
       suspend fun await(label: String?) = withTimeout(5000) {

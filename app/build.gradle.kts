@@ -201,7 +201,6 @@ dependencies {
   androidTestImplementation(libs.androidX.test.ext.junit)
   androidTestImplementation(libs.androidX.test.runner)
 
-  "marketCompileOnly"(fileTree("ohos"))
   "marketImplementation"(platform(libs.firebase.bom))
   constraints {
     // Sessions 4.0.3 removed the single-process DataStore fallback and crashes at

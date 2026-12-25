@@ -20,7 +20,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.action.IconSource
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderExtraInfo
 import com.absinthe.libchecker.domain.app.detail.header.AppDetailHeaderTitleData
-import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
@@ -122,17 +121,10 @@ class DetailHeaderBinder(
     }
   }
 
-  private fun bindExtraInfo(extraInfo: DetailHeaderExtraInfoState) {
-    val text = when (extraInfo) {
-      DetailHeaderExtraInfoState.Loading,
-      DetailHeaderExtraInfoState.Empty -> ""
-
-      is DetailHeaderExtraInfoState.Android -> formatAndroid(extraInfo.value)
-
-      is DetailHeaderExtraInfoState.Harmony -> formatHarmony(extraInfo)
-    }
+  private fun bindExtraInfo(extraInfo: AppDetailHeaderExtraInfo?) {
+    val text = extraInfo?.let(::formatAndroid) ?: ""
     detailsTitleView.extraInfoView.apply {
-      movementMethod = if (extraInfo is DetailHeaderExtraInfoState.Android && extraInfo.value.hasSplits) {
+      movementMethod = if (extraInfo?.hasSplits == true) {
         LinkMovementMethodCompat.getInstance()
       } else {
         null
@@ -176,14 +168,6 @@ class DetailHeaderBinder(
       appendLabel("Size: ")
       append(extraInfo.sizeInfo)
     }
-  }
-
-  private fun formatHarmony(extraInfo: DetailHeaderExtraInfoState.Harmony): CharSequence = buildSpannedString {
-    extraInfo.jointUserId?.let { append("jointUserId = ").appendLine(it) }
-    appendLabel("Target: ")
-    append(extraInfo.targetVersion)
-    appendLabel(" Min: ")
-    append(extraInfo.minSdkVersion)
   }
 
   private fun SpannableStringBuilder.appendLabel(label: String) {

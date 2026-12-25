@@ -15,7 +15,6 @@ class DetailToolbarController(
 
   private val adapter = AppDetailToolbarAdapter(::onActionClick)
   private var state = AppDetailToolbarState()
-  private var onHarmonyToggle: (() -> Unit)? = null
   private var onCompareClick: (() -> Unit)? = null
 
   init {
@@ -27,16 +26,12 @@ class DetailToolbarController(
   }
 
   fun setupBaseActions(
-    onlineRuleAnalysisVisible: Boolean,
-    showHarmonyToggle: Boolean,
-    onHarmonyToggle: () -> Unit
+    onlineRuleAnalysisVisible: Boolean
   ) {
-    this.onHarmonyToggle = onHarmonyToggle
     updateState {
       it.copy(
         baseActionsReady = true,
-        onlineRuleAnalysisVisible = onlineRuleAnalysisVisible,
-        harmonyToggleVisible = showHarmonyToggle
+        onlineRuleAnalysisVisible = onlineRuleAnalysisVisible
       )
     }
   }
@@ -51,7 +46,6 @@ class DetailToolbarController(
   }
 
   fun reset() {
-    onHarmonyToggle = null
     onCompareClick = null
     bindState(AppDetailToolbarState())
   }
@@ -71,7 +65,6 @@ class DetailToolbarController(
   private fun onActionClick(action: AppDetailToolbarAction) {
     when (action) {
       AppDetailToolbarAction.ONLINE_RULE_ANALYSIS -> onOnlineRuleAnalysisClick()
-      AppDetailToolbarAction.HARMONY_TOGGLE -> onHarmonyToggle?.invoke()
       AppDetailToolbarAction.COMPARE -> onCompareClick?.invoke()
     }
   }
@@ -80,8 +73,6 @@ class DetailToolbarController(
     val (iconRes, label) = when (action) {
       AppDetailToolbarAction.ONLINE_RULE_ANALYSIS ->
         R.drawable.ic_cloud_rules to toolbarView.context.getString(R.string.app_detail_online_rules_action)
-
-      AppDetailToolbarAction.HARMONY_TOGGLE -> R.drawable.ic_harmonyos_logo to toolbarView.context.getString(R.string.ability)
 
       AppDetailToolbarAction.COMPARE -> R.drawable.ic_difference_two_tone to toolbarView.context.getString(R.string.compare_with_current)
     }

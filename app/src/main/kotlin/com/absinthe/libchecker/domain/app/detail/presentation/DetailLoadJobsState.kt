@@ -140,7 +140,6 @@ class DetailLoadJobsState(private val onFailure: (Key, Exception) -> Unit = { _,
     PERMISSIONS,
     DEX,
     SIGNATURES,
-    COMPONENTS,
-    ABILITIES
+    COMPONENTS
   }
 }

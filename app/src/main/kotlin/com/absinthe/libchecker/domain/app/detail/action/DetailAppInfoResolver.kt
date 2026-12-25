@@ -564,7 +564,6 @@ internal fun buildOverlayDetailBottomSheetDisplay(
       sizeInfo = data.extraInfo.sizeInfo
     ),
     target = buildOverlayTargetPackageDisplay(
-      item = data.item,
       targetPackageName = data.targetPackageName,
       targetApp = targetApp
     )
@@ -572,18 +571,12 @@ internal fun buildOverlayDetailBottomSheetDisplay(
 }
 
 internal fun buildOverlayTargetPackageDisplay(
-  item: LCItem,
   targetPackageName: String?,
   targetApp: RelatedAppDisplayData?
 ): OverlayTargetPackageDisplay {
   return when {
     targetPackageName == null -> OverlayTargetPackageDisplay.Empty
-
     targetApp == null -> OverlayTargetPackageDisplay.PackageName(targetPackageName)
-
-    else -> OverlayTargetPackageDisplay.RelatedApp(
-      data = targetApp,
-      showHarmonyBadge = item.variant == Constants.VARIANT_HAP
-    )
+    else -> OverlayTargetPackageDisplay.RelatedApp(targetApp)
   }
 }

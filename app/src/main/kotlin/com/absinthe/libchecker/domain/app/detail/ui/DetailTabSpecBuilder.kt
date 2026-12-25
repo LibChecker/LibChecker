@@ -11,13 +11,11 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.detail.navigation.STATIC_LIBRARY_POSITION
 
 data class DetailTabItem(
   val type: Int,
-  val title: CharSequence,
-  val ability: Boolean = false
+  val title: CharSequence
 )
 
 data class DetailTabSpec(
@@ -45,12 +43,11 @@ data class DetailTabSpec(
 
 class DetailTabSpecBuilder(private val context: Context) {
 
-  fun build(isHarmonyMode: Boolean, isApkPreview: Boolean): DetailTabSpec {
+  fun build(isApkPreview: Boolean): DetailTabSpec {
     val items = buildList {
       add(DetailTabItem(NATIVE, context.getText(R.string.ref_category_native)))
-      val titles = if (isHarmonyMode) abilityTitles else androidTitles
-      titles.forEach { (type, title) ->
-        add(DetailTabItem(type, context.getText(title), ability = isHarmonyMode))
+      androidTitles.forEach { (type, title) ->
+        add(DetailTabItem(type, context.getText(title)))
       }
       if (!isApkPreview) add(DetailTabItem(SIGNATURES, context.getText(R.string.ref_category_signatures)))
     }
@@ -65,13 +62,6 @@ class DetailTabSpecBuilder(private val context: Context) {
       PROVIDER to R.string.ref_category_cp,
       PERMISSION to R.string.ref_category_perm,
       METADATA to R.string.ref_category_metadata
-    )
-
-    val abilityTitles = mapOf(
-      AbilityType.PAGE to R.string.ability_page,
-      AbilityType.SERVICE to R.string.ability_service,
-      AbilityType.WEB to R.string.ability_web,
-      AbilityType.DATA to R.string.ability_data
     )
   }
 }

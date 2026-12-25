@@ -10,16 +10,11 @@ internal class DetailTabActions private constructor(val click: Click, val hold: 
   enum class Hold { MENU, COPY_NAME, COPY_SOURCE }
 
   companion object {
-    fun forTab(type: Int, ability: Boolean) = when {
-      // Harmony ability IDs overlap Android component IDs.
-      ability || type == DEX -> DetailTabActions(Click.NONE, Hold.COPY_NAME)
-
-      type == STATIC -> DetailTabActions(Click.DETAIL, Hold.COPY_NAME)
-
-      type == SIGNATURES -> DetailTabActions(Click.SIGNATURE, Hold.COPY_SOURCE)
-
-      type == METADATA -> DetailTabActions(Click.NONE, Hold.MENU)
-
+    fun forTab(type: Int) = when (type) {
+      DEX -> DetailTabActions(Click.NONE, Hold.COPY_NAME)
+      STATIC -> DetailTabActions(Click.DETAIL, Hold.COPY_NAME)
+      SIGNATURES -> DetailTabActions(Click.SIGNATURE, Hold.COPY_SOURCE)
+      METADATA -> DetailTabActions(Click.NONE, Hold.MENU)
       else -> DetailTabActions(Click.DETAIL, Hold.MENU)
     }
   }

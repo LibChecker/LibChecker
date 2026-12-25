@@ -18,7 +18,7 @@ class AppListItemDisplayTest {
     val viewState = newViewState(
       icon = icon,
       versionInfo = "2.5.5 (2761)",
-      packageBadge = AppListItemViewState.PackageBadge.Frozen
+      showFrozenBadge = true
     )
 
     val display = AppListItemDisplay.create(
@@ -38,7 +38,7 @@ class AppListItemDisplayTest {
       display.identity.contentDescription
     )
     assertEquals("2.5.5 (2761)", display.metadata.versionInfo)
-    assertEquals(AppListItemMetadataDisplay.PackageBadge.Frozen, display.metadata.packageBadge)
+    assertEquals(true, display.metadata.showFrozenBadge)
     assertEquals(listOf("VoIP Service Kit", "Security Paste View"), display.chips)
   }
 
@@ -73,7 +73,7 @@ class AppListItemDisplayTest {
   private fun newViewState(
     icon: AppListItemIconDisplay? = null,
     versionInfo: String = "",
-    packageBadge: AppListItemViewState.PackageBadge? = null
+    showFrozenBadge: Boolean = false
   ): AppListItemViewState {
     return AppListItemViewState(
       icon = icon,
@@ -87,7 +87,7 @@ class AppListItemDisplayTest {
       isAbiBadge64Bit = true,
       showMultiArchBadge = false,
       tintAbiLabels = false,
-      packageBadge = packageBadge
+      showFrozenBadge = showFrozenBadge
     )
   }
 }
