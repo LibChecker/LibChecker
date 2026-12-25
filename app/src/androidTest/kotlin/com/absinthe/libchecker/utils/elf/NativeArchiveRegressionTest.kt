@@ -107,14 +107,14 @@ class NativeArchiveRegressionTest {
     }
     val chart = BuildPageSize16KBChartDataUseCase(repository)
     val item = LCItem(info.packageName, "test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 35, 0)
-    val request = BuildPageSize16KBChartDataUseCase.Request(listOf(item), showSystemApps = true)
-    assertEquals(listOf(item), checkNotNull(chart(request) {}).notSupport16KB)
+    val items = listOf(item)
+    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.notSupport16KB)
     base.writeBytes(valid)
     assertTrue(base.setLastModified(stamp))
-    assertEquals(listOf(item), checkNotNull(chart(request) {}).support16KB)
+    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.support16KB)
     base.writeBytes(apk("legacy.apk", library to elf(true, 4096)).readBytes())
     assertTrue(base.setLastModified(stamp + 2000))
-    assertEquals(listOf(item), checkNotNull(chart(request) {}).notSupport16KB)
+    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.notSupport16KB)
   }
 
   private fun packageInfo(base: File, vararg splits: File) = PackageInfo().apply {

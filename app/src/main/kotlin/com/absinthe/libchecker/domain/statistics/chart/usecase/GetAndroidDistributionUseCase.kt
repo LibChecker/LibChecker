@@ -1,15 +1,16 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.api.bean.AndroidDistribution
+import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.domain.statistics.chart.repository.AndroidDistributionRepository
 
-class GetAndroidDistributionUseCase(
+internal class GetAndroidDistributionUseCase(
   private val androidDistributionRepository: AndroidDistributionRepository
 ) {
 
-  suspend operator fun invoke(): AndroidDistributionChartData? {
-    val distributions = androidDistributionRepository.getDistribution() ?: return null
-    return AndroidDistributionChartData(
+  suspend operator fun invoke(): ChartResult.Distribution {
+    val distributions = androidDistributionRepository.getDistribution().orEmpty()
+    return ChartResult.Distribution(
       distributions = distributions,
       lastUpdateTime = distributions.lastUpdateTime
     )
@@ -23,8 +24,3 @@ class GetAndroidDistributionUseCase(
       ?.removePrefix("Last updated: ")
       .orEmpty()
 }
-
-data class AndroidDistributionChartData(
-  val distributions: List<AndroidDistribution>,
-  val lastUpdateTime: String
-)

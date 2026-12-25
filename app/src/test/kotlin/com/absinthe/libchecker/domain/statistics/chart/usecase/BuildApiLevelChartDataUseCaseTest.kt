@@ -7,6 +7,7 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -61,14 +62,9 @@ class BuildApiLevelChartDataUseCaseTest {
       LCItem("app.cached", "Cached", "1.0", 1L, 0L, 0L, false, 0, 0, 35, 0),
       LCItem("app.fallback", "Fallback", "1.0", 1L, 0L, 0L, false, 0, 0, 34, 0)
     )
-    val result = BuildApiLevelChartDataUseCase(repository)(
-      BuildApiLevelChartDataUseCase.Request(
-        items = items,
-        kind = BuildApiLevelChartDataUseCase.Kind.TargetSdk,
-        showSystemApps = true
-      )
-    )
+    val result = PackageChartGroups(repository)(items, StatisticNativeOperator.TARGET_SDK, showSystemApps = true)
 
+    assertEquals(listOf(34, 35), result.keys.toList())
     assertEquals(1, getPackageInfoCalls)
     assertEquals(listOf("app.fallback"), result[34]?.map { it.packageName })
     assertEquals(listOf("app.cached"), result[35]?.map { it.packageName })

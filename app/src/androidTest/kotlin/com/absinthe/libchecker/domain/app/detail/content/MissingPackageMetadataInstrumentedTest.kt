@@ -4,7 +4,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -24,12 +23,18 @@ import com.absinthe.libchecker.domain.app.detail.action.ExtractNativeLibraryUseC
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildDetailedAbiChartDataUseCase
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.view.app.RingDotsView
+import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
+import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
+import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 import java.io.ByteArrayInputStream
@@ -130,11 +135,9 @@ class MissingPackageMetadataInstrumentedTest {
       val items = listOf("missing", "application", "source").map {
         LCItem(it, it, "1", 1, 0, 0, false, 0, 0, 0, 0)
       }
-      val result = BuildDetailedAbiChartDataUseCase(context, repository)(
-        BuildDetailedAbiChartDataUseCase.Request(items, showSystemApps = true)
-      ) {}
+      val result = PackageChartGroups(repository)(items, StatisticNativeOperator.ABI, showSystemApps = true)
       assertEquals(3, lookups)
-      assertTrue(checkNotNull(result).groups.isEmpty())
+      assertTrue(result.isEmpty())
       assertTrue("Missing paths must not be reported as exceptions: $errors", errors.isEmpty())
     } finally {
       Timber.uproot(tree)
@@ -144,9 +147,17 @@ class MissingPackageMetadataInstrumentedTest {
   @Test
   fun truncatedDexEntrySkipsCorruptedDexWithoutReportingErrorAndContinuesScanning() = runBlocking {
     val corruptedApk = File(context.cacheDir, "truncated-dex-test.apk")
+    val descriptor = "Lsample/SecondEntry;"
+    val validDex = MemoryDataStore().also {
+      val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
+      DexPool.writeTo(it, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
+    }.data
     ZipOutputStream(corruptedApk.outputStream()).use { zip ->
       zip.putNextEntry(ZipEntry("classes.dex"))
       zip.write(byteArrayOf(0x64, 0x65, 0x78))
+      zip.closeEntry()
+      zip.putNextEntry(ZipEntry("classes2.dex"))
+      zip.write(validDex)
       zip.closeEntry()
     }
     val errors = mutableListOf<Throwable>()
@@ -159,7 +170,7 @@ class MissingPackageMetadataInstrumentedTest {
           StatisticDexClassQuery(
             name = StatisticStringPattern(
               operator = StatisticStringOperator.EQUAL,
-              value = "Lcom/absinthe/libchecker/data/statistics/AndroidStatisticEvidenceRepository;"
+              value = descriptor
             )
           )
         )
@@ -168,7 +179,6 @@ class MissingPackageMetadataInstrumentedTest {
         packageName = context.packageName
         applicationInfo = ApplicationInfo().apply {
           sourceDir = corruptedApk.absolutePath
-          splitSourceDirs = arrayOf(context.applicationInfo.sourceDir)
         }
       }
       val matched = repository.matchesAll(AnalysisSource.Archive(packageInfo), setOf(query))

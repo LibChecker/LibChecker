@@ -8,7 +8,6 @@ import android.view.MenuItem
 import android.view.ViewGroup
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.view.MenuProvider
-import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -26,7 +25,7 @@ class ChartActivity :
 
   override fun inflateBinding(inflater: LayoutInflater) = ActivityChartBinding.inflate(inflater)
   private val viewModel: ChartViewModel by viewModel()
-  private var detailedAbiSwitch: SwitchCompat? = null
+  private var detailItem: MenuItem? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -38,7 +37,7 @@ class ChartActivity :
     lifecycleScope.launch {
       lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
         viewModel.detailAbiSwitchVisibility.collect {
-          detailedAbiSwitch?.isVisible = it
+          detailItem?.isVisible = it
         }
       }
     }
@@ -68,10 +67,11 @@ class ChartActivity :
     val switch = createCompatibleSwitch(binding.toolbar.context).apply {
       id = R.id.switch_abi_chart
       setPaddingRelative(0, paddingTop, resources.getDimensionPixelSize(R.dimen.normal_padding), paddingBottom)
-      isVisible = viewModel.detailAbiSwitchVisibility.value
     }
+    // Toolbar can reset the action view's visibility when rebuilding the menu.
+    item.isVisible = viewModel.detailAbiSwitchVisibility.value
     item.actionView = switch
-    detailedAbiSwitch = switch
+    detailItem = item
 
     switch.setOnCheckedChangeListener { button, isChecked ->
       viewModel.setDetailAbiSwitch(isChecked)
@@ -84,7 +84,7 @@ class ChartActivity :
   override fun onMenuItemSelected(menuItem: MenuItem) = false
 
   private fun syncDetailedAbiSwitch(isDetailedAbiChart: Boolean) {
-    detailedAbiSwitch?.let {
+    (detailItem?.actionView as? SwitchCompat)?.let {
       if (it.isChecked != isDetailedAbiChart) {
         it.isChecked = isDetailedAbiChart
       }

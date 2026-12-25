@@ -14,6 +14,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_VALUE_TO_INSTRUCTION_SET_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -29,19 +30,16 @@ class BuildPageSize16KBChartDataUseCase(
   private val alignmentCache = ConcurrentHashMap<PageSize16KBCacheKey, Alignment>()
 
   suspend operator fun invoke(
-    request: Request,
+    items: List<LCItem>,
+    showSystemApps: Boolean,
     onProgress: suspend (Int) -> Unit
-  ): PageSize16KBChartData? {
-    val targets = if (request.showSystemApps) {
-      request.items
-    } else {
-      request.items.filter { !it.isSystem }
-    }
+  ): PageSize16KBChartData {
+    val targets = items.chartTargets(showSystemApps)
     val support16KB = mutableListOf<LCItem>()
     val notSupport16KB = mutableListOf<LCItem>()
     val noNativeLibs = mutableListOf<LCItem>()
     val coroutineContext = currentCoroutineContext()
-    val applicationMap = runCatching { installedAppRepository.getApplicationMap() }.getOrDefault(emptyMap())
+    val applicationMap = runCatching { installedAppRepository.getApplicationMap() }.getOrElseRecoverable { emptyMap() }
     val itemCount = targets.size
     var progress = 0
 
@@ -83,11 +81,6 @@ class BuildPageSize16KBChartDataUseCase(
       noNativeLibs = noNativeLibs
     )
   }
-
-  data class Request(
-    val items: List<LCItem>,
-    val showSystemApps: Boolean
-  )
 
   private fun is16KBAligned(packageInfo: PackageInfo, abi: Int, checkCancellation: () -> Unit): Boolean {
     val sourceDir = packageInfo.applicationInfo?.sourceDir ?: return false
