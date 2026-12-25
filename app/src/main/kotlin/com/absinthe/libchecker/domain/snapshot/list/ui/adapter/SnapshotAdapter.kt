@@ -7,6 +7,7 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderStat
 import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffItemIdFor
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.ui.adapter.HighlightAdapter
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.app.AppChangeCardView
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
@@ -32,10 +33,7 @@ class SnapshotAdapter(
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
     return createBaseViewHolder(
       AppChangeCardView(context).also {
-        it.layoutParams = ViewGroup.MarginLayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        it.layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams)
       }
     )
   }

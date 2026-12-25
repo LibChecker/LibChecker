@@ -14,10 +14,10 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuLayoutItem
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotMenuLayoutItems
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.AppChangeCardView
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
@@ -35,23 +35,12 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
   private val adapter = SnapshotMenuAdapter()
 
   private val optionsLayout = WrappingRowLayout(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
   }
 
-  private val list = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
-    adapter = this@SnapshotMenuBSDView.adapter
-    isNestedScrollingEnabled = true
-  }
+  private val list = createMenuList(adapter)
 
   init {
     val padding = 16.dp
@@ -110,10 +99,7 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
       return BaseViewHolder(
         LinearLayout(context).apply {
-          layoutParams = LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          )
+          layoutParams = fullWidthParams(::LayoutParams)
           orientation = VERTICAL
         }
       )
@@ -143,10 +129,7 @@ class SnapshotMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
       removeAllViews()
       return AppChangeCardView(context).apply {
         setPlaceholderIconDrawable(AppIconPlaceholder.newDrawable(context))
-        layoutParams = LayoutParams(
-          LayoutParams.MATCH_PARENT,
-          LayoutParams.WRAP_CONTENT
-        ).also {
+        layoutParams = fullWidthParams(::LayoutParams).also {
           it.topMargin = 8.dp
         }
       }.also(::addView)

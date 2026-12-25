@@ -9,6 +9,7 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.TextColumnRowView
 import com.absinthe.libchecker.view.app.createCompatibleSwitch
 
@@ -32,10 +33,7 @@ class TrackItemView(context: Context) : TextColumnRowView(context) {
   }
   val switch = createCompatibleSwitch(context).apply {
     id = android.R.id.toggle
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     background = null
   }
 

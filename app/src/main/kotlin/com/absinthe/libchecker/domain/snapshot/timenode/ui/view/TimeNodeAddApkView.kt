@@ -2,12 +2,12 @@ package com.absinthe.libchecker.domain.snapshot.timenode.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.view.AViewGroup
 import kotlin.math.max
 
@@ -21,12 +21,7 @@ class TimeNodeAddApkView(context: Context) : AViewGroup(context) {
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
-  private val name = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
+  private val name = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
     layoutParams =
       LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     includeFontPadding = false
@@ -43,10 +38,7 @@ class TimeNodeAddApkView(context: Context) : AViewGroup(context) {
   }
 
   override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams {
-    return ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    return fullWidthParams(ViewGroup::LayoutParams)
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

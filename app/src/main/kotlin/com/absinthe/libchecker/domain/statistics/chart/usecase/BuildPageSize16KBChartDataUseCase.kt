@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import android.content.pm.PackageInfo
-import android.os.Trace
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
@@ -15,6 +14,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_VALUE_TO_INSTRUCTION_SET_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
+import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
@@ -299,15 +299,6 @@ class BuildPageSize16KBChartDataUseCase(
         }
       }
       hasNativeLibs
-    }
-  }
-
-  private inline fun <T> traceSection(sectionName: String, block: () -> T): T {
-    Trace.beginSection(sectionName)
-    return try {
-      block()
-    } finally {
-      Trace.endSection()
     }
   }
 

@@ -26,6 +26,7 @@ import com.absinthe.libchecker.domain.snapshot.track.ui.adapter.TrackAdapter
 import com.absinthe.libchecker.domain.snapshot.track.ui.view.TrackItemView
 import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.DotLoadingView
 import com.absinthe.libchecker.view.app.EmptyListView
@@ -126,10 +127,7 @@ class TrackActivity :
       if (!state.isLoading && !isEmptyStateViewReady) {
         adapter.stateView =
           EmptyListView(this@TrackActivity).apply {
-            layoutParams = FrameLayout.LayoutParams(
-              FrameLayout.LayoutParams.MATCH_PARENT,
-              FrameLayout.LayoutParams.MATCH_PARENT
-            ).also {
+            layoutParams = matchParentParams(FrameLayout::LayoutParams).also {
               it.gravity = Gravity.CENTER
             }
           }

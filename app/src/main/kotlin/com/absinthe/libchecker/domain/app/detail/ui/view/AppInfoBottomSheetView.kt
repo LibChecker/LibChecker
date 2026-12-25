@@ -16,6 +16,7 @@ import com.absinthe.libchecker.domain.app.detail.model.settingsAction
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 
@@ -30,10 +31,7 @@ class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
   private val functionsContainer = LinearLayout(context).apply {
     weightSum = ACTION_COLUMN_COUNT.toFloat()
     isBaselineAligned = false
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private val launch = AppInfoItemView(context).apply {
@@ -61,10 +59,7 @@ class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
   }
 
   private val list = BottomSheetRecyclerView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     overScrollMode = OVER_SCROLL_NEVER
     adapter = actionAdapter
     layoutManager = GridLayoutManager(context, ACTION_COLUMN_COUNT)
@@ -72,10 +67,7 @@ class AppInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
   }
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(ViewGroup::LayoutParams)
     setPadding(24.dp, 16.dp, 24.dp, 0)
     header.title.text = context.getString(R.string.further_operation)
     addView(functionsContainer)

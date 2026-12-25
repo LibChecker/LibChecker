@@ -25,6 +25,7 @@ import com.absinthe.libchecker.domain.app.detail.ui.view.AdaptiveIconLayerCardVi
 import com.absinthe.libchecker.domain.app.detail.ui.view.copyDrawable
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 
 internal fun ImageView.setDetailIconLongClick(blurView: View, source: IconSource, loadIcon: () -> Drawable?) {
   if (OsUtils.atLeastT()) {
@@ -75,10 +76,7 @@ private class AdaptiveIconLayerOverlay(
   private var collapseX = 0f
   private var collapseY = 0f
   private val overlay = FrameLayout(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
-    )
+    layoutParams = matchParentParams(ViewGroup::LayoutParams)
     clipChildren = false
     clipToPadding = false
     setBackgroundColor(Color.TRANSPARENT)

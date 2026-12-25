@@ -2,10 +2,8 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.text.buildSpannedString
 import androidx.core.text.italic
 import androidx.core.view.marginLeft
@@ -16,7 +14,9 @@ import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.setOrHighlightText
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.tintHighlightText
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 
 class MultipleAppsIconItemView(context: Context) : FrameLayout(context) {
@@ -47,16 +47,8 @@ class MultipleAppsIconItemView(context: Context) : FrameLayout(context) {
       layoutParams = FrameLayout.LayoutParams(iconSize, iconSize)
     }
 
-    private val labelName = AppCompatTextView(
-      ContextThemeWrapper(
-        context,
-        R.style.TextView_SansSerifMedium
-      )
-    ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+    private val labelName = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 8.dp
         it.marginEnd = 8.dp
       }
@@ -65,11 +57,8 @@ class MultipleAppsIconItemView(context: Context) : FrameLayout(context) {
     }
 
     private val libName =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).also {
+      context.styledTextView(R.style.TextView_SansSerif).apply {
+        layoutParams = wrapContentParams(::LayoutParams).also {
           it.marginStart = 8.dp
           it.marginEnd = 8.dp
         }
@@ -78,11 +67,8 @@ class MultipleAppsIconItemView(context: Context) : FrameLayout(context) {
       }
 
     private val count =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-        layoutParams = ViewGroup.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      context.styledTextView(R.style.TextView_SansSerif).apply {
+        layoutParams = wrapContentParams(ViewGroup::LayoutParams)
         setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceHeadlineMedium))
       }
 

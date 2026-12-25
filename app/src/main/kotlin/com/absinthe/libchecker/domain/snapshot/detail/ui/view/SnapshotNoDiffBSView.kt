@@ -9,15 +9,13 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotNoDiffMod
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotNoDiffRenderState
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotNoDiffTitleIconRenderState
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 
 class SnapshotNoDiffBSView(context: Context) : BottomSheetScaffoldView(context) {
 
   private val title = SnapshotTitleView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private var stubView: View? = null

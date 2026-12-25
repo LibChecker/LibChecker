@@ -15,7 +15,6 @@ import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PARSE_SELECT
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SOURCE_LIBS
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_SUPPORTS_16KB
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
@@ -25,6 +24,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.STRING_ABI_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
+import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -47,7 +47,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     apkPreviewInfo: ApkPreviewInfo?,
     abi: Int,
     checkCancelled: () -> Unit
-  ): AppDetailNativeLibraries = traceDetailSection(TRACE_DETAIL_NATIVE_LIBS) {
+  ): AppDetailNativeLibraries = traceSection(TRACE_DETAIL_NATIVE_LIBS) {
     val packageInfo = source.info
     val isApkPreview = source is AnalysisSource.Preview
     val isApk = source is AnalysisSource.Archive
@@ -59,7 +59,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     }
     var complete = true
     var revision: ArtifactRevision? = null
-    val itemsByAbi = traceDetailSection(TRACE_DETAIL_SOURCE_LIBS) {
+    val itemsByAbi = traceSection(TRACE_DETAIL_SOURCE_LIBS) {
       if (!isApkPreview && apkPreviewInfo == null) {
         val members = source.resolveApks(checkCancelled)
         revision = members.revision
@@ -91,7 +91,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
       itemsByAbi = itemsByAbi,
       revision = revision,
       complete = complete,
-      selectedAbiSupports16KbPageSize = complete && traceDetailSection(TRACE_DETAIL_SUPPORTS_16KB) {
+      selectedAbiSupports16KbPageSize = complete && traceSection(TRACE_DETAIL_SUPPORTS_16KB) {
         selectedAbiItems?.let {
           !isApkPreview && packageInfo.is16KBAligned(libs = it, isApk = isApk)
         } ?: false
@@ -113,7 +113,7 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     if (items.none { it.elfInfo.elfType == ET_NOT_SET }) return items
 
     val abi = STRING_ABI_MAP[tab] ?: return items
-    return traceDetailSection(TRACE_DETAIL_PARSE_SELECTED_ABI) {
+    return traceSection(TRACE_DETAIL_PARSE_SELECTED_ABI) {
       NativeLibraryAnalyzer.getSourceLibs(
         packageInfo = source.info,
         specifiedAbi = abi,
@@ -167,10 +167,10 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     )
     nativeMetadataCache?.takeIf { it.first == cacheKey }?.let { return it.second }
 
-    val activities = traceDetailSection(TRACE_DETAIL_NATIVE_ACTIVITY_NAMES) {
+    val activities = traceSection(TRACE_DETAIL_NATIVE_ACTIVITY_NAMES) {
       getNativeActivityLibNames(source)
     }
-    val preload = traceDetailSection(TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES) {
+    val preload = traceSection(TRACE_DETAIL_PRELOAD_NATIVE_LIB_NAMES) {
       getZygotePreloadNativeLibNames(packageInfo, apkPreviewInfo)
     }
     val metadata = NativeMetadata(activities.orEmpty(), preload.orEmpty())

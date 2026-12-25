@@ -33,6 +33,7 @@ import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applyCondensedTypeface
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
@@ -41,6 +42,7 @@ import com.absinthe.libchecker.utils.extensions.setAlphaForAll
 import com.absinthe.libchecker.utils.extensions.setOrHighlightText
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.utils.extensions.visibleHeight
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.material.card.MaterialCardView
@@ -58,10 +60,7 @@ class AppChangeCardView(
   }
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(ViewGroup::LayoutParams)
     addView(container)
   }
 
@@ -132,10 +131,7 @@ class AppChangeCardView(
     }
 
     val appName = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 8.dp
       }
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceTitleMedium))
@@ -144,10 +140,7 @@ class AppChangeCardView(
     }
 
     val packageName = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmallEmphasized))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       applySingleLineEndEllipsize()
@@ -155,10 +148,7 @@ class AppChangeCardView(
     }
 
     val versionInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       applyCondensedTypeface()
@@ -167,10 +157,7 @@ class AppChangeCardView(
     }
 
     val packageSizeInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       applyCondensedSingleLine()
@@ -183,10 +170,7 @@ class AppChangeCardView(
     private val packageSizeLineBreaker = PackageSizeLineBreaker(packageSizeInfo)
 
     val apisInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       applyCondensedSingleLine()
@@ -194,10 +178,7 @@ class AppChangeCardView(
     }
 
     val abiInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       clipChildren = false
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
@@ -206,10 +187,7 @@ class AppChangeCardView(
     }
 
     val updateTime = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       applyCondensedSingleLine()

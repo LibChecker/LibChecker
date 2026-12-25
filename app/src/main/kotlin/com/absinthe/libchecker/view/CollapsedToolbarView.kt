@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -19,6 +18,7 @@ import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.google.android.material.R as MaterialR
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -39,10 +39,7 @@ class CollapsedToolbarView @JvmOverloads constructor(
   }
 
   private val titleView = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setSingleLine()
     ellipsize = TextUtils.TruncateAt.END
     includeFontPadding = false

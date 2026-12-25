@@ -2,18 +2,19 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.annotation.StringRes
-import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.google.android.material.card.MaterialCardView
 
 open class AppInstallDetailSectionView(
@@ -27,13 +28,8 @@ open class AppInstallDetailSectionView(
   }
 ) : LinearLayout(context) {
 
-  private val titleView = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-  ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+  private val titleView = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -41,10 +37,7 @@ open class AppInstallDetailSectionView(
   }
 
   init {
-    container.layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    container.layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     orientation = VERTICAL

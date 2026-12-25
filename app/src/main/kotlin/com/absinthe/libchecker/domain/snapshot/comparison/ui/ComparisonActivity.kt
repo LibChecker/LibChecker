@@ -50,6 +50,7 @@ import com.absinthe.libchecker.ui.base.LandscapeListLayoutManager
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import com.absinthe.libchecker.utils.showToast
@@ -171,10 +172,7 @@ class ComparisonActivity :
     binding.toolbar.title = getString(R.string.album_item_comparison_title)
 
     dashboardView.apply {
-      layoutParams = ViewGroup.MarginLayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams)
     }
 
     binding.apply {
@@ -204,10 +202,7 @@ class ComparisonActivity :
 
     adapter.apply {
       val emptyView = SnapshotEmptyView(this@ComparisonActivity).apply {
-        layoutParams = FrameLayout.LayoutParams(
-          FrameLayout.LayoutParams.MATCH_PARENT,
-          FrameLayout.LayoutParams.WRAP_CONTENT
-        )
+        layoutParams = fullWidthParams(FrameLayout::LayoutParams)
       }
       stateView = emptyView
       isUseStateViewSize = true

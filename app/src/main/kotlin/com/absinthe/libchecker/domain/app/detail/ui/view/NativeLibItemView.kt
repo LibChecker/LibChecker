@@ -3,9 +3,6 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import android.content.Context
 import android.text.Spanned
 import android.text.SpannedString
-import android.view.ContextThemeWrapper
-import android.view.ViewGroup
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.text.buildSpannedString
 import androidx.core.view.marginEnd
 import com.absinthe.libchecker.R
@@ -14,17 +11,16 @@ import com.absinthe.libchecker.domain.app.detail.model.buildDetailItemDescriptio
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.drawable.CapsuleDrawable
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 
 class NativeLibItemView(context: Context) : RuleChipItemView(context) {
 
   private val libName =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+    context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginEnd = context.getDimensionPixelSize(R.dimen.normal_padding)
       }
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
@@ -33,11 +29,8 @@ class NativeLibItemView(context: Context) : RuleChipItemView(context) {
     }
 
   private val libSize =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerif).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setPadding(0, 1.dp, 0, 1.dp)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))

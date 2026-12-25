@@ -64,6 +64,7 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
@@ -108,10 +109,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     val context = (this.context as? BaseActivity<*>) ?: return
     val dashboard =
       SnapshotDashboardView(ContextThemeWrapper(context, R.style.AlbumMaterialCard)).apply {
-        layoutParams = ViewGroup.MarginLayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).also {
+        layoutParams = fullWidthParams(ViewGroup::MarginLayoutParams).also {
           val horizontalMargin = resources.getDimensionPixelSize(R.dimen.main_list_horizontal_padding)
           it.setMargins(horizontalMargin, 2.dp, horizontalMargin, 2.dp)
         }
@@ -178,10 +176,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
     }
 
     val emptyView = SnapshotEmptyView(context).apply {
-      layoutParams = FrameLayout.LayoutParams(
-        FrameLayout.LayoutParams.MATCH_PARENT,
-        FrameLayout.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(FrameLayout::LayoutParams)
       if (viewModel.selectedSnapshotTimestamp == 0L) {
         text.text = getString(R.string.snapshot_no_snapshot)
       }

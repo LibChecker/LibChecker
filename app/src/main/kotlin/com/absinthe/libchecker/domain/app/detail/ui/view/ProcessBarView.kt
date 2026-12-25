@@ -1,12 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
-import android.view.ContextThemeWrapper
-import android.view.ViewGroup
 import android.view.animation.Animation
 import android.view.animation.ScaleAnimation
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isGone
 import androidx.core.view.marginStart
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -18,8 +15,10 @@ import com.absinthe.libchecker.domain.app.detail.model.ProcessBarRenderState
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.tintTextToPrimary
 import com.absinthe.libchecker.utils.extensions.toColorStateListByColor
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 
 class ProcessBarView(context: Context) : RecyclerView(context) {
@@ -70,16 +69,8 @@ class ProcessBarView(context: Context) : RecyclerView(context) {
       addView(this)
     }
 
-    private val text = AppCompatTextView(
-      ContextThemeWrapper(
-        context,
-        R.style.TextView_SansSerifCondensedMedium
-      )
-    ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+    private val text = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 2.dp
       }
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))

@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.action.AppInstalledTimeDisplayData
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
 
 class AppInstallTimeItemView(context: Context) : AppInstallDetailSectionView(context, R.string.lib_detail_app_installed_time) {
@@ -27,20 +27,14 @@ class AppInstallTimeItemView(context: Context) : AppInstallDetailSectionView(con
     private var lastUpdatedTime: CharSequence = ""
 
     private val firstInstalledView = NativeLibItemView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       isClickable = false
       isLongClickable = false
       bindText(firstInstalledLabel, firstInstalledTime)
     }
 
     private val lastUpdatedView = NativeLibItemView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       isClickable = false
       isLongClickable = false
       bindText(lastUpdatedLabel, lastUpdatedTime)

@@ -1,17 +1,16 @@
 package com.absinthe.libchecker.view.app
 
 import android.content.Context
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 
 /** Centers the illustration and copy in the available area, scrolling only when they cannot fit. */
 open class EmptyStateView(
@@ -20,7 +19,7 @@ open class EmptyStateView(
   @StringRes message: Int
 ) : ScrollView(context) {
 
-  val text = AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
+  val text = context.styledTextView(R.style.TextView_SansSerif).apply {
     layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).also {
       it.topMargin = 16.dp
     }

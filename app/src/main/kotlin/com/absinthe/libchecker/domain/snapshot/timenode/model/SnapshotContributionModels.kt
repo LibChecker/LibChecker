@@ -1,12 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
-import android.graphics.Color
 import com.absinthe.libraries.utils.utils.UiUtils
 import java.time.LocalDate
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 object SnapshotPalette {
 
@@ -51,39 +46,6 @@ object SnapshotPalette {
     val palette = if (isDarkMode) DARK_COLORS else LIGHT_COLORS
     val positiveIndex = Math.floorMod(index, palette.size)
     return palette[positiveIndex]
-  }
-
-  fun oklchToColor(l: Double, c: Double, h: Double): Int {
-    val hRad = Math.toRadians(h)
-    val a = c * cos(hRad)
-    val b = c * sin(hRad)
-
-    val lCone = l + 0.3963377774 * a + 0.2158037573 * b
-    val mCone = l - 0.1055613458 * a - 0.0638541728 * b
-    val sCone = l - 0.0894841775 * a - 1.2914855480 * b
-
-    val l3 = lCone * lCone * lCone
-    val m3 = mCone * mCone * mCone
-    val s3 = sCone * sCone * sCone
-
-    val rLinear = +4.076743529 * l3 - 3.307711591 * m3 + 0.230969929 * s3
-    val gLinear = -1.268438004 * l3 + 2.609757401 * m3 - 0.341319396 * s3
-    val bLinear = -0.004196086 * l3 - 0.703418614 * m3 + 1.707614701 * s3
-
-    fun toSrgb(channel: Double): Int {
-      val clamped = channel.coerceIn(0.0, 1.0)
-      val srgb = if (clamped <= 0.0031308) {
-        12.92 * clamped
-      } else {
-        1.055 * clamped.pow(1.0 / 2.4) - 0.055
-      }
-      return (srgb * 255.0).roundToInt().coerceIn(0, 255)
-    }
-
-    val red = toSrgb(rLinear)
-    val green = toSrgb(gLinear)
-    val blue = toSrgb(bLinear)
-    return Color.rgb(red, green, blue)
   }
 
   private fun isSystemDarkMode(): Boolean = runCatching { UiUtils.isDarkMode() }.getOrDefault(false)

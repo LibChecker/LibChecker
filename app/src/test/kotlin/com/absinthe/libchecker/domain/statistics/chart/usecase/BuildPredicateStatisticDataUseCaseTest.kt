@@ -54,9 +54,9 @@ class BuildPredicateStatisticDataUseCaseTest {
     val result = useCase(
       BuildPredicateStatisticDataUseCase.Request(
         items = listOf(
-          item("modern", targetApi = 35),
-          item("legacy", targetApi = 34),
-          item("system", targetApi = 35, isSystem = true)
+          chartItem("modern", targetApi = 35),
+          chartItem("legacy", targetApi = 34),
+          chartItem("system", targetApi = 35, isSystem = true)
         ),
         predicate = predicate,
         showSystemApps = false
@@ -71,7 +71,7 @@ class BuildPredicateStatisticDataUseCaseTest {
   fun `includes system apps when requested`() = runBlocking {
     val result = useCase(
       BuildPredicateStatisticDataUseCase.Request(
-        items = listOf(item("system", targetApi = 35, isSystem = true)),
+        items = listOf(chartItem("system", targetApi = 35, isSystem = true)),
         predicate = predicate,
         showSystemApps = true
       )
@@ -89,7 +89,7 @@ class BuildPredicateStatisticDataUseCaseTest {
     artifactMatches["native"] = mutableSetOf(StatisticArtifactQuery.NativeLibrary("libnative.so"))
     val result = useCase(
       BuildPredicateStatisticDataUseCase.Request(
-        items = listOf(item("flutter", targetApi = 35), item("native", targetApi = 35)),
+        items = listOf(chartItem("flutter", targetApi = 35), chartItem("native", targetApi = 35)),
         predicate = StatisticPredicateSpec(
           evidence = StatisticEvidence.NATIVE_LIBRARY,
           operator = StatisticComparisonOperator.CONTAINS,
@@ -122,9 +122,9 @@ class BuildPredicateStatisticDataUseCaseTest {
     val result = useCase(
       BuildPredicateStatisticDataUseCase.Request(
         items = listOf(
-          item("dex", targetApi = 35),
-          item("manifest", targetApi = 35),
-          item("other", targetApi = 35)
+          chartItem("dex", targetApi = 35),
+          chartItem("manifest", targetApi = 35),
+          chartItem("other", targetApi = 35)
         ),
         predicate = StatisticPredicateSpec(
           condition = StatisticConditionSpec(
@@ -164,7 +164,7 @@ class BuildPredicateStatisticDataUseCaseTest {
     )
     val result = useCase(
       BuildPredicateStatisticDataUseCase.Request(
-        items = listOf(item("enabled", targetApi = 33), item("disabled", targetApi = 36)),
+        items = listOf(chartItem("enabled", targetApi = 33), chartItem("disabled", targetApi = 36)),
         predicate = StatisticPredicateSpec(
           evidence = StatisticEvidence.MANIFEST_ATTRIBUTE,
           operator = StatisticComparisonOperator.EQUAL,
@@ -184,7 +184,7 @@ class BuildPredicateStatisticDataUseCaseTest {
   fun `a failed read is neither a match nor an established negative`() = runBlocking {
     val query = StatisticArtifactQuery.ArchiveEntries(listOf("assets/marker"))
     artifactMatches["present"] = mutableSetOf(query)
-    val items = listOf("present", "absent", "unreadable").map { item(it, 35) }
+    val items = listOf("present", "absent", "unreadable").map { chartItem(it, 35) }
     val negative = StatisticConditionSpec(
       not = StatisticConditionSpec(
         evidence = StatisticEvidence.ARCHIVE_ENTRY,
@@ -205,9 +205,9 @@ class BuildPredicateStatisticDataUseCaseTest {
     useCase(
       BuildPredicateStatisticDataUseCase.Request(
         items = listOf(
-          item("one", targetApi = 35),
-          item("two", targetApi = 34),
-          item("three", targetApi = 35)
+          chartItem("one", targetApi = 35),
+          chartItem("two", targetApi = 34),
+          chartItem("three", targetApi = 35)
         ),
         predicate = predicate,
         showSystemApps = true
@@ -217,22 +217,4 @@ class BuildPredicateStatisticDataUseCaseTest {
 
     assertEquals(listOf(33, 66, 99), progress)
   }
-
-  private fun item(
-    packageName: String,
-    targetApi: Int,
-    isSystem: Boolean = false
-  ) = LCItem(
-    packageName = packageName,
-    label = packageName,
-    versionName = "1",
-    versionCode = 1,
-    installedTime = 0,
-    lastUpdatedTime = 0,
-    isSystem = isSystem,
-    abi = 0,
-    features = 0,
-    targetApi = targetApi.toShort(),
-    variant = 0
-  )
 }

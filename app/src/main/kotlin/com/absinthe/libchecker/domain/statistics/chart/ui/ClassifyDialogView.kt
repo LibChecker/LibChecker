@@ -13,6 +13,7 @@ import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.EmptyListView
@@ -62,10 +63,7 @@ class ClassifyDialogView(context: Context) : BottomSheetScaffoldView(context) {
   }
 
   private val androidVersionView = AndroidVersionLabelView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     setPadding(0, 4.dp, 0, 4.dp)
   }
 

@@ -49,7 +49,7 @@ class BuildFacetStatisticDataUseCaseTest {
 
     val result = useCase(
       BuildFacetStatisticDataUseCase.Request(
-        items = listOf(item("multi"), item("fair"), item("other")),
+        items = listOf(chartItem("multi"), chartItem("fair"), chartItem("other")),
         facets = facets,
         showSystemApps = true
       )
@@ -71,7 +71,7 @@ class BuildFacetStatisticDataUseCaseTest {
 
     useCase(
       BuildFacetStatisticDataUseCase.Request(
-        items = listOf(item("one"), item("two"), item("three")),
+        items = listOf(chartItem("one"), chartItem("two"), chartItem("three")),
         facets = facets.copy(items = facets.items + facet("shared-voip-evidence", condition(voipQuery))),
         showSystemApps = true
       ),
@@ -115,7 +115,7 @@ class BuildFacetStatisticDataUseCaseTest {
 
     val result = useCase(
       BuildFacetStatisticDataUseCase.Request(
-        items = listOf(item("matched"), item("other")),
+        items = listOf(chartItem("matched"), chartItem("other")),
         facets = archiveFacets,
         showSystemApps = true
       )
@@ -185,19 +185,5 @@ class BuildFacetStatisticDataUseCaseTest {
 
   private fun title(value: String) = StatisticTitleSpec(
     translations = mapOf("en" to value)
-  )
-
-  private fun item(packageName: String) = LCItem(
-    packageName = packageName,
-    label = packageName,
-    versionName = "1",
-    versionCode = 1,
-    installedTime = 0,
-    lastUpdatedTime = 0,
-    isSystem = false,
-    abi = 0,
-    features = 0,
-    targetApi = 35,
-    variant = 0
   )
 }

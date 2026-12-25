@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.utils.apk
 
-import android.os.Trace
+import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.zip.ZipEntry
 import kotlinx.coroutines.CancellationException
@@ -132,15 +132,6 @@ internal object ZipDataOffsetReader {
         if (it is CancellationException) throw it
         Timber.w(it, "Failed to read ZIP data offsets with Commons Compress from ${file.absolutePath}")
       }.getOrDefault(emptyMap())
-    }
-  }
-
-  private inline fun <T> traceSection(sectionName: String, block: () -> T): T {
-    Trace.beginSection(sectionName)
-    return try {
-      block()
-    } finally {
-      Trace.endSection()
     }
   }
 

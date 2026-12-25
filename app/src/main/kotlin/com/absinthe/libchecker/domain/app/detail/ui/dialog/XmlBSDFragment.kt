@@ -5,6 +5,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_TEXT
 import com.absinthe.libchecker.domain.app.detail.ui.view.XmlBottomSheetView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 
 class XmlBSDFragment : BaseBottomSheetViewDialogFragment<XmlBottomSheetView>() {
 
@@ -15,10 +16,7 @@ class XmlBSDFragment : BaseBottomSheetViewDialogFragment<XmlBottomSheetView>() {
   override fun init() {
     maxPeekHeightPercentage = 0.67f
     root.apply {
-      layoutParams = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(ViewGroup::LayoutParams)
       setPadding(24.dp, 16.dp, 24.dp, 0)
       setText(text)
     }

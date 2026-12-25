@@ -18,6 +18,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.presentation.StatisticSelectorPlan
 import com.absinthe.libchecker.domain.statistics.chart.ui.view.ExpandingView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.WrappingRowLayout
 
 internal class StatisticSelectorController(
@@ -94,10 +95,7 @@ internal class StatisticSelectorController(
 
   private fun createView(): ExpandingView {
     return ExpandingView(context).apply {
-      layoutParams = ViewGroup.MarginLayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also { params ->
+      layoutParams = wrapContentParams(ViewGroup::MarginLayoutParams).also { params ->
         params.setMargins(CHIP_MARGIN_DP.dp, CHIP_MARGIN_DP.dp, CHIP_MARGIN_DP.dp, CHIP_MARGIN_DP.dp)
       }
     }

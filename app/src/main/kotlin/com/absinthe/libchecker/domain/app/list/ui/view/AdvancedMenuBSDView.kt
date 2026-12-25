@@ -15,10 +15,10 @@ import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuLayoutItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.model.buildAdvancedMenuLayoutItems
 import com.absinthe.libchecker.ui.adapter.AppAdapter
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.WrappingRowLayout
@@ -34,10 +34,7 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
   private val demoAdapter = AppAdapter(AppAdapter.CardMode.DEMO)
 
   private val demoView = RecyclerView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     overScrollMode = OVER_SCROLL_NEVER
@@ -47,10 +44,7 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
   }
 
   private val sortView = AdvancedMenuSortView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 12.dp
     }
   }
@@ -72,15 +66,8 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     addView(demoView)
   }
 
-  private val list = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
-    adapter = this@AdvancedMenuBSDView.adapter
+  private val list = createMenuList(adapter).apply {
     setPadding(0, 0, 0, 16.dp)
-    isNestedScrollingEnabled = true
     setHasFixedSize(true)
 
     this@AdvancedMenuBSDView.adapter.setList(layoutItems)
@@ -143,10 +130,7 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
 
   private fun createOptionsLayout(): WrappingRowLayout {
     return WrappingRowLayout(context).apply {
-      layoutParams = LayoutParams(
-        LayoutParams.MATCH_PARENT,
-        LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = fullWidthParams(::LayoutParams).also {
         it.topMargin = 8.dp
       }
     }
@@ -174,10 +158,7 @@ class AdvancedMenuBSDView(context: Context) : BottomSheetScaffoldView(context) {
     override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
       return BaseViewHolder(
         LinearLayout(context).apply {
-          layoutParams = LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          )
+          layoutParams = fullWidthParams(::LayoutParams)
           orientation = VERTICAL
         }
       )
