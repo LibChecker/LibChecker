@@ -13,6 +13,7 @@ import com.android.tools.smali.dexlib2.iface.reference.Reference
 import kotlinx.coroutines.CancellationException
 
 // Even a length that fits the entry must not grow a worker's decoder cache to the size of the DEX.
+private const val STRING_SLOTS = 1024
 private const val MAX_DECODED_STRING_LENGTH = 1024 * 1024
 
 /**
@@ -23,6 +24,11 @@ internal class BoundedDexFile(source: DexBackedDexFile) : DexBackedDexFile(sourc
   // The entry is confined to one visitor. A speculative read of unused IDs
   // must not amplify a long string shared by many malformed table entries.
   private var stringLimit = MAX_DECODED_STRING_LENGTH
+
+  // dexlib resolves the same owner, return type and parameter names when enumerating
+  // consecutive methods. Keep only short strings, local to this immutable DEX.
+  private val stringIds = IntArray(STRING_SLOTS) { -1 }
+  private val values = arrayOfNulls<String>(STRING_SLOTS)
   private val checkedStrings = object : OptionalIndexedSection<String>() {
     override val size: Int get() = source.stringSection.size
 
@@ -30,14 +36,38 @@ internal class BoundedDexFile(source: DexBackedDexFile) : DexBackedDexFile(sourc
 
     override fun getOptional(index: Int): String? = if (index == -1) null else get(index)
 
-    override fun get(index: Int): String = requireNotNull(source.readBoundedString(index, stringLimit)) {
-      "DEX string exceeds the decoder limit"
+    override fun get(index: Int): String {
+      val slot = index and (STRING_SLOTS - 1)
+      if (index >= 0 && stringIds[slot] == index) return checkNotNull(values[slot])
+      val value = requireNotNull(source.readBoundedString(index, stringLimit)) {
+        "DEX string exceeds the decoder limit"
+      }
+      if (value.length <= 128) {
+        values[slot] = value
+        stringIds[slot] = index
+      }
+      return value
     }
   }
 
   override fun getStringSection(): OptionalIndexedSection<String> = checkedStrings
 
-  override fun createMethodImplementation(dexFile: DexBackedDexFile, method: DexBackedMethod, codeOffset: Int) = IndexedMethodCode(dexFile, method, codeOffset)
+  // Zero keeps payloads, unusual references and unknown opcodes on dexlib's path.
+  internal val referenceTypes = IntArray(256)
+  internal val widths = IntArray(256) { value ->
+    val opcode = opcodes.getOpcodeByValue(value)
+    if (value == 0 || opcode == null || opcode.format == Format.Format20bc) {
+      0
+    } else {
+      referenceTypes[value] = opcode.referenceType
+      when (opcode.referenceType) {
+        ReferenceType.NONE, ReferenceType.FIELD, ReferenceType.TYPE, ReferenceType.METHOD, ReferenceType.STRING -> opcode.format.size
+        else -> 0
+      }
+    }
+  }
+
+  override fun createMethodImplementation(dexFile: DexBackedDexFile, method: DexBackedMethod, codeOffset: Int) = IndexedMethodCode(this, method, codeOffset)
 
   // Grouped by declaring type in method_ids. Decode each owner once, and only
   // inspect signatures for requested owners. An unreadable *unused* ID must not
@@ -47,7 +77,7 @@ internal class BoundedDexFile(source: DexBackedDexFile) : DexBackedDexFile(sourc
     checkCancellation: () -> Unit,
     matches: (String, MethodReference) -> Boolean
   ): BooleanArray? {
-    if (owners.isEmpty() || methodSection.size !in 0..65536) return null
+    if (owners.isEmpty() || methodSection.size !in 1..65536) return null
     stringLimit = 1024
     return try {
       var previous = -1
@@ -74,38 +104,57 @@ internal class BoundedDexFile(source: DexBackedDexFile) : DexBackedDexFile(sourc
 // instruction boundaries, but only materialize relevant operands. Let dexlib
 // handle variable widths and unusual references, and the caller replay a damaged
 // class in its original query order.
-internal class IndexedMethodCode(dex: DexBackedDexFile, method: DexBackedMethod, offset: Int) : DexBackedMethodImplementation(dex, method, offset) {
-  fun visitReferences(candidates: BooleanArray, checkCancellation: () -> Unit, visit: (Reference) -> Boolean): Boolean {
-    val data = dexFile.dataBuffer
+internal class IndexedMethodCode(private val dex: BoundedDexFile, method: DexBackedMethod, offset: Int) : DexBackedMethodImplementation(dex, method, offset) {
+  fun visitReferences(
+    candidates: BooleanArray,
+    checkCancellation: () -> Unit,
+    strings: StringOperand,
+    visit: (Reference) -> Boolean
+  ): Boolean {
+    val data = dex.dataBuffer
     val start = instructionsStartOffset
     val count = instructionsSize
     require(start >= 0 && count <= (data.buf.size - data.baseOffset - start) / 2)
     val end = start + count * 2
-    val reader = data.readerAt(start)
+    val bytes = data.buf
+    val base = data.baseOffset
+    val widths = dex.widths
+    val types = dex.referenceTypes
+    var offset = start
     var index = 0
-    while (reader.offset < end) {
+    while (offset < end) {
       if (index++ % 64 == 0) checkCancellation()
-      val offset = reader.offset
-      val value = reader.peekUbyte()
-      val opcode = dexFile.opcodes.getOpcodeByValue(if (value == 0) reader.peekUshort() else value)
-      val width = opcode?.format?.size ?: 0
-      if (width > 0 && opcode != null && opcode.format != Format.Format20bc) {
+      val value = bytes[base + offset].toInt() and 255
+      val width = widths[value]
+      if (width > 0) {
         require(width <= end - offset)
-        val skip = when (opcode.referenceType) {
-          ReferenceType.NONE, ReferenceType.FIELD, ReferenceType.TYPE -> true
-          ReferenceType.METHOD -> !candidates[data.readUshort(offset + 2)]
-          else -> false
+        when (types[value]) {
+          ReferenceType.METHOD -> {
+            if (candidates.isNotEmpty()) {
+              val id = data.readUshort(offset + 2)
+              if (candidates[id] && visit(dex.methodSection[id])) return true
+            }
+          }
+
+          ReferenceType.STRING -> {
+            val id = if (width == 4) data.readUshort(offset + 2) else data.readSmallUint(offset + 2)
+            if (strings.visit(dex, id)) return true
+          }
         }
-        if (skip) {
-          reader.moveRelative(width)
-          continue
-        }
+        offset += width
+        continue
       }
-      val instruction = DexBackedInstruction.readFrom(dexFile, reader)
+      val reader = data.readerAt(offset)
+      val instruction = DexBackedInstruction.readFrom(dex, reader)
       require(reader.offset > offset && reader.offset <= end)
       if (instruction is ReferenceInstruction && visit(instruction.reference)) return true
+      offset = reader.offset
     }
     return false
+  }
+
+  fun interface StringOperand {
+    fun visit(dex: BoundedDexFile, id: Int): Boolean
   }
 }
 

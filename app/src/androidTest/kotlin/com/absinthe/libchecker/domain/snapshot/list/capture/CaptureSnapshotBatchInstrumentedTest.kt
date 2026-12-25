@@ -14,6 +14,7 @@ import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
@@ -45,7 +46,7 @@ class CaptureSnapshotBatchInstrumentedTest {
   val temp = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
 
   @Test
-  fun unchangedPackagesReuseCompleteRowsWithOneReadPerBatch() = runBlocking {
+  fun unchangedPackagesReuseCompleteRowsWithOneSummaryRead() = runBlocking {
     captureAndVerify(hasPreviousSnapshot = true)
   }
 
@@ -304,31 +305,44 @@ class CaptureSnapshotBatchInstrumentedTest {
     val packages = packages()
     val oldRows = packages.associate { it.packageName to previous(it) }
     changePackages(packages)
-    val readSizes = mutableListOf<Int>()
-    val writeSizes = mutableListOf<Int>()
-    val saved = mutableListOf<SnapshotItem>()
+    var reads = 0
+    var missingSource = false
     val scannedPackages = mutableListOf<String>()
     val database = Room.inMemoryDatabaseBuilder(context, LCDatabase::class.java).build()
     try {
-      val local = LocalSnapshotRepository(database.lcDao())
-      val repository = object : SnapshotRepository by local {
-        override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> {
-          assertEquals(1L, timestamp)
-          readSizes.add(packageNames.size)
-          return packageNames.map { name ->
-            val row = oldRows.getValue(name)
-            if (summaryFallback && name == packages.first().packageName) {
-              row.copy(nativeLibs = "", services = "", activities = "", receivers = "", providers = "", permissions = "", metadata = "")
+      val dao = database.lcDao()
+      val local = LocalSnapshotRepository(dao)
+      if (previousIsLocal) {
+        dao.insertSnapshots(
+          oldRows.values.reversed().map { row ->
+            if (summaryFallback && row.packageName == packages.first().packageName) {
+              row.copy(id = null, nativeLibs = "")
             } else {
-              row
+              row.copy(id = null)
             }
           }
+        )
+        // The original capture selected the first row even with duplicate names.
+        dao.insert(oldRows.values.first().copy(id = null, label = "Later duplicate"))
+      }
+      val original = dao.getSnapshots(1)
+      val repository = object : SnapshotRepository by local {
+        override suspend fun getCaptureSources(timestamp: Long): List<SnapshotCaptureSource> {
+          assertEquals(1L, timestamp)
+          reads++
+          return local.getCaptureSources(timestamp)
+        }
+
+        override suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long) {
+          local.copySnapshotRows(previous, if (missingSource) sourceIds.map { if (it == 63L) -1L else it } else sourceIds, timestamp)
+        }
+
+        override suspend fun getSnapshots(timestamp: Long, packageNames: List<String>): List<SnapshotItem> {
+          error("Capture should not load full payloads")
         }
 
         override suspend fun insertSnapshots(items: List<SnapshotItem>) {
-          val captured = items.filter { it.timeStamp == 2L }
-          if (captured.isNotEmpty()) writeSizes.add(captured.size)
-          saved.addAll(captured)
+          check(items.none { it.timeStamp == 2L }) { "Unexpected staged copy" }
           local.insertSnapshots(items)
         }
       }
@@ -378,26 +392,35 @@ class CaptureSnapshotBatchInstrumentedTest {
           }
         }
         assertEquals("Interrupted after first staged batch", interrupted.exceptionOrNull()?.message)
-        assertTrue(database.lcDao().getSnapshots().isEmpty())
+        assertEquals(original, dao.getSnapshots(1))
+        assertTrue(dao.getSnapshots(2).isEmpty())
+        missingSource = true
+        val failure = runCatching { useCase(request) {} }.exceptionOrNull()
+        assertEquals("Missing snapshot source row", failure?.message)
+        missingSource = false
+        assertEquals(original, dao.getSnapshots(1))
+        assertTrue(dao.getSnapshots(2).isEmpty())
         assertTrue(database.lcDao().getTimeStamps().isEmpty())
         assertEquals(1L, selection.currentTimestamp)
-        readSizes.clear()
+        reads = 0
       }
       val result = useCase(request) {}
 
-      val expectedBatchSizes = if (previousIsLocal) listOf(50, 50, 1) else emptyList()
-      assertEquals(expectedBatchSizes, readSizes)
+      assertEquals(if (previousIsLocal) 1 else 0, reads)
       val expectedNames = expectedScans.map { packages[it].packageName }
       assertEquals(expectedNames, scannedPackages)
       // Lookups return null to model packages disappearing during capture.
       val reused = packages.map { it.packageName }.filterNot { it in expectedNames }
+      val saved = dao.getSnapshots(2).sortedBy { it.id }
       assertEquals(reused, saved.map { it.packageName })
-      assertEquals(reused.chunked(50).map { it.size }, writeSizes)
+      assertEquals(
+        refresh.forCapture(local.getSnapshotSummaries(2), local.getSnapshotSummaries(1)),
+        local.getTimeStamp(2)?.topApps
+      )
       assertEquals(101, result.processedCount)
       assertEquals(2L, selection.currentTimestamp)
       saved.forEach { row ->
-        assertNull(row.id)
-        assertEquals(oldRows.getValue(row.packageName).copy(id = null, timeStamp = 2), row)
+        assertEquals(oldRows.getValue(row.packageName).copy(id = row.id, timeStamp = 2), row)
       }
     } finally {
       database.close()
