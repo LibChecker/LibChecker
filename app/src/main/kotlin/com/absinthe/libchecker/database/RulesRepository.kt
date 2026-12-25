@@ -14,6 +14,9 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.rules.BatchRuleCatalog
+import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
+import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
@@ -32,7 +35,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import timber.log.Timber
 
-object RulesRepository : RuleCatalog, KoinComponent {
+object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
   private val ruleSettings: RuleSettingsRepository by inject()
 
   private const val MISSING_RULES_TABLE_MESSAGE = "no such table: rules_table"
@@ -140,6 +143,27 @@ object RulesRepository : RuleCatalog, KoinComponent {
     if (type == PERMISSION || type == METADATA) return null
     return withContext(Dispatchers.IO) {
       lookup(name, if (type == ACTION) ACTION_IN_RULES else type, true, ruleSettings.preferredRuleLanguage, onIncomplete)
+    }
+  }
+
+  override suspend fun getReferenceRules(queries: List<ReferenceRuleQuery>): List<ReferenceRuleResult> {
+    if (queries.isEmpty()) return emptyList()
+    return withContext(Dispatchers.IO) {
+      val language = ruleSettings.preferredRuleLanguage
+      queries.map { query ->
+        if (query.type == PERMISSION || query.type == METADATA) {
+          ReferenceRuleResult(null, true)
+        } else {
+          var complete = true
+          val rule = lookup(
+            query.name,
+            if (query.type == ACTION) ACTION_IN_RULES else query.type,
+            true,
+            language
+          ) { complete = false }
+          ReferenceRuleResult(rule, complete)
+        }
+      }
     }
   }
 

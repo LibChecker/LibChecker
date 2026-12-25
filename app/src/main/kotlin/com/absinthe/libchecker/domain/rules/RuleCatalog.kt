@@ -4,6 +4,14 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.rulesbundle.Rule
 
+data class ReferenceRuleQuery(val name: String, @LibType val type: Int)
+
+data class ReferenceRuleResult(val rule: Rule?, val complete: Boolean)
+
+interface BatchRuleCatalog {
+  suspend fun getReferenceRules(queries: List<ReferenceRuleQuery>): List<ReferenceRuleResult>
+}
+
 interface RuleCatalog {
   suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule?
 

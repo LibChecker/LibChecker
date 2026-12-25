@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.insight
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
+import java.util.Random
 import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -14,21 +15,42 @@ class UnityFsArchiveTest {
   fun readsTheRequestedPrefixAndReportsTheOriginalEntrySize() {
     for (method in listOf(0, 2, 3)) {
       for (tail in listOf(false, true)) {
-        val member = ByteArray(256) { it.toByte() }
-        val bundle = archive(method, tail, member)
-        for (limit in listOf(1, 17, 128, 512)) {
-          val result = requireNotNull(read(bundle, "member.bin", limit))
-          assertArrayEquals(member.copyOf(minOf(member.size, limit)), result.bytes)
-          assertEquals(member.size.toLong(), result.size)
+        for (reopen in listOf(false, true)) {
+          val member = ByteArray(256) { it.toByte() }
+          val bundle = archive(method, tail, member)
+          for (limit in listOf(1, 17, 128, 512)) {
+            val result = requireNotNull(read(bundle, "member.bin", limit, reopen))
+            assertArrayEquals(member.copyOf(minOf(member.size, limit)), result.bytes)
+            assertEquals(member.size.toLong(), result.size)
+          }
+          assertNull(read(bundle, "missing", 32, reopen))
+          assertNull(read(bundle.copyOf(bundle.size - 1), "member.bin", 32, reopen))
+          assertNull(read(bundle, "member.bin", 513, reopen))
         }
-        assertNull(read(bundle, "missing", 32))
-        assertNull(read(bundle.copyOf(bundle.size - 1), "member.bin", 32))
-        assertNull(read(bundle, "member.bin", 513))
       }
     }
   }
 
-  private fun read(bytes: ByteArray, entry: String, limit: Int) = UnityFsArchive.readEntryPrefix(bytes.inputStream(), bytes.size.toLong(), entry, limit)
+  @Test
+  fun streamsLargeTailPayloadWithAndWithoutReopening() {
+    val member = ByteArray(1_900_000).also { Random(0x131415).nextBytes(it) }
+    for (method in listOf(0, 3)) {
+      val bundle = archive(method, true, member)
+      for (reopen in listOf(false, true)) {
+        val result = requireNotNull(read(bundle, "member.bin", 512, reopen))
+        assertArrayEquals(member.copyOf(512), result.bytes)
+        assertEquals(member.size.toLong(), result.size)
+      }
+    }
+  }
+
+  private fun read(bytes: ByteArray, entry: String, limit: Int, reopen: Boolean = false) = UnityFsArchive.readEntryPrefix(
+    bytes.inputStream(),
+    bytes.size.toLong(),
+    entry,
+    limit,
+    if (reopen) ({ bytes.inputStream() }) else null
+  )
 
   private fun archive(method: Int, tail: Boolean, member: ByteArray): ByteArray {
     val blocks = listOf(ByteArray(12), ByteArray(7) + member.copyOf(17), member.copyOfRange(17, member.size))
