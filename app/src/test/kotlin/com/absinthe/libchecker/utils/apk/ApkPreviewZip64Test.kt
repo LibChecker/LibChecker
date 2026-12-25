@@ -1,8 +1,14 @@
 package com.absinthe.libchecker.utils.apk
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.charset.Charset
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class ApkPreviewZip64Test {
@@ -21,11 +27,11 @@ class ApkPreviewZip64Test {
       putLong(9_876_543_210L)
       putLong(1_234_567_890L)
     }.array()
-    val result = PreviewZipReader {}.parseZip64Eocd(bytes)
+    val result = bytes.zip64Directory(preview = true)
 
     assertEquals(70_000, result.totalEntries)
-    assertEquals(9_876_543_210L, result.centralDirectorySize)
-    assertEquals(1_234_567_890L, result.centralDirectoryOffset)
+    assertEquals(9_876_543_210L, result.size)
+    assertEquals(1_234_567_890L, result.offset)
   }
 
   @Test
@@ -39,6 +45,42 @@ class ApkPreviewZip64Test {
       putShort(comment.size.toShort())
       put(comment)
     }.array()
-    assertEquals(0, PreviewZipReader {}.findEocdOffset(bytes))
+    assertEquals(0, bytes.endRecord())
+  }
+
+  @Test
+  fun `preview skips unrelated records and decodes only direct ABI libraries`() {
+    for (charset in listOf(Charsets.UTF_8, Charset.forName("Cp437"))) {
+      val output = ByteArrayOutputStream()
+      ZipOutputStream(output, charset).use { zip ->
+        for (name in listOf("ignore", "lib/x86/dir/nested.so", "lib/x86/libcafé.so", "lib/unknown/lib.so", "AndroidManifest.xml")) {
+          zip.putNextEntry(ZipEntry(name))
+          zip.write(name.toByteArray())
+          zip.closeEntry()
+        }
+      }
+      val bytes = output.toByteArray()
+      // A broken first record must not hide a later valid manifest in best-effort preview.
+      val directory = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(bytes.size - 22 + 16)
+      bytes[directory] = 0
+      val result = PreviewZipReader {}.read(bytes.size.toLong(), bytes) { start, length ->
+        bytes.copyOfRange(start.toInt(), (start + length).toInt())
+      }
+      assertArrayEquals("AndroidManifest.xml".toByteArray(), result.manifest)
+      assertEquals(listOf("libcafé.so" to "lib/x86/libcafé.so".toByteArray().size), result.nativeLibs.values.single())
+    }
+  }
+
+  @Test
+  fun `ZIP64 offset never consumes a neighboring extra field`() {
+    val bytes = ByteBuffer.allocate(46 + 4 + 8).order(ByteOrder.LITTLE_ENDIAN).apply {
+      putInt(42, -1)
+      putShort(46, 1)
+      putShort(48, 0)
+      putShort(50, 2)
+      putShort(52, 4)
+    }.array()
+    val location = ZipLocation(bytes, 0, 46, bytes.size)
+    assertFalse(location.hasOffset)
   }
 }
