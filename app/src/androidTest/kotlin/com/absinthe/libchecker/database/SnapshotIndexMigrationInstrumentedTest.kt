@@ -4,7 +4,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteStatement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.lang.reflect.Proxy
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -13,6 +15,35 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotIndexMigrationInstrumentedTest {
+  @Test
+  fun earlyUpgradeChainPreservesInstalledAppBeforeFirstExportedSchema() = runBlocking {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = "early-migration-${UUID.randomUUID()}"
+    try {
+      // Only v12+ has exported schemas. Seed the item columns consumed by the early chain.
+      context.openOrCreateDatabase(name, 0, null).use { database ->
+        database.execSQL(
+          "CREATE TABLE item_table (packageName TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, " +
+            "versionName TEXT NOT NULL, versionCode INTEGER NOT NULL, installedTime INTEGER NOT NULL, " +
+            "lastUpdatedTime INTEGER NOT NULL, isSystem INTEGER NOT NULL, abi INTEGER NOT NULL)"
+        )
+        database.execSQL("INSERT INTO item_table VALUES ('early.app', 'Early', '1', 1, 2, 3, 0, 1)")
+        database.version = 1
+      }
+      val database = LCDatabase.openDatabase(name)
+      try {
+        val item = checkNotNull(database.lcDao().getItem("early.app"))
+        assertEquals("Early", item.label)
+        assertEquals(1L, item.versionCode)
+        assertTrue(database.lcDao().getSnapshots().isEmpty())
+      } finally {
+        database.close()
+      }
+    } finally {
+      context.deleteDatabase(name)
+    }
+  }
+
   @Test
   fun indexMigrationPreservesRowsAndSupportsExactPackageAndTimestampLookup() = runBlocking {
     SQLiteDatabase.create(null).use { database ->
