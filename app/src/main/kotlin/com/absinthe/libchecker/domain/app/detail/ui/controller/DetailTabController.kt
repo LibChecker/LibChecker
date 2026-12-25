@@ -50,7 +50,7 @@ class DetailTabController(
         val page = if (tab.type == NATIVE) {
           NativeAnalysisFragment.newInstance(packageName)
         } else {
-          DetailListFragment.newInstance(packageName, tab.type, tab.ability)
+          DetailListFragment.newInstance(packageName, tab.type)
         }
         return page.also { it.pagerSession = session }
       }

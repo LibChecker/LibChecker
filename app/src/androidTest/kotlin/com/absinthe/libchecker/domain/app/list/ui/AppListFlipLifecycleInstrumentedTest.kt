@@ -55,8 +55,6 @@ class AppListFlipLifecycleInstrumentedTest {
           initialization = object : AppListInitializationStore {
             override val databaseRevision = MutableStateFlow(0L)
             override var hasInitializedList = true
-            override val needsHarmonyInitialization = false
-            override fun markHarmonyInitialized() = error("Unexpected Harmony initialization")
           },
           observeLoading = koin.get()
         )

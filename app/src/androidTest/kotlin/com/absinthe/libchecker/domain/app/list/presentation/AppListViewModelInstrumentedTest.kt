@@ -17,7 +17,6 @@ import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase.Format
-import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
@@ -120,7 +119,7 @@ class AppListViewModelInstrumentedTest {
           assertEquals(SyncAppListChangesUseCase.Result.NoChanges, result)
           val next = render()
           assertEquals(listOf(name), resolved)
-          assertEquals(AppListItemViewState.PackageBadge.Frozen, next.rows.itemViewStates.getValue(name).packageBadge)
+          assertEquals(true, next.rows.itemViewStates.getValue(name).showFrozenBadge)
           val plan = BuildAppListUpdatePlanUseCase()(previous.items, previous.rows, next, 0)
           assertEquals(listOf(position), plan.changedRows)
           assertTrue(plan.replacementPositions.isEmpty())
@@ -134,7 +133,7 @@ class AppListViewModelInstrumentedTest {
           withContext(Dispatchers.IO) { source.getApplicationList(true) }
         }
         val restored = render()
-        assertTrue(restored.rows.itemViewStates.values.none { it.packageBadge != null })
+        assertTrue(restored.rows.itemViewStates.values.none { it.showFrozenBadge })
       }
     }
   }

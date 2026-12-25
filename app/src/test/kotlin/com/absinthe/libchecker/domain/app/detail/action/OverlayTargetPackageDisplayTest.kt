@@ -1,13 +1,10 @@
 package com.absinthe.libchecker.domain.app.detail.action
 
-import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.model.OverlayTargetPackageDisplay
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OverlayTargetPackageDisplayTest {
@@ -16,7 +13,7 @@ class OverlayTargetPackageDisplayTest {
   fun `builds empty target when overlay target is missing`() {
     assertEquals(
       OverlayTargetPackageDisplay.Empty,
-      buildOverlayTargetPackageDisplay(testItem(), targetPackageName = null, targetApp = null)
+      buildOverlayTargetPackageDisplay(targetPackageName = null, targetApp = null)
     )
   }
 
@@ -25,7 +22,6 @@ class OverlayTargetPackageDisplayTest {
     assertEquals(
       OverlayTargetPackageDisplay.PackageName("target.package"),
       buildOverlayTargetPackageDisplay(
-        testItem(),
         targetPackageName = "target.package",
         targetApp = null
       )
@@ -33,23 +29,13 @@ class OverlayTargetPackageDisplayTest {
   }
 
   @Test
-  fun `builds related target and preserves Harmony badge rule`() {
+  fun `uses the resolved app for a related target`() {
     val relatedApp = relatedApp()
     val standard = buildOverlayTargetPackageDisplay(
-      item = testItem(),
       targetPackageName = relatedApp.packageName,
       targetApp = relatedApp
     ) as OverlayTargetPackageDisplay.RelatedApp
-    val harmony = buildOverlayTargetPackageDisplay(
-      item = testItem(variant = Constants.VARIANT_HAP),
-      targetPackageName = relatedApp.packageName,
-      targetApp = relatedApp
-    ) as OverlayTargetPackageDisplay.RelatedApp
-
     assertSame(relatedApp, standard.data)
-    assertFalse(standard.showHarmonyBadge)
-    assertSame(relatedApp, harmony.data)
-    assertTrue(harmony.showHarmonyBadge)
   }
 
   private fun relatedApp(): RelatedAppDisplayData {
@@ -61,15 +47,11 @@ class OverlayTargetPackageDisplayTest {
       label = "Target",
       versionInfo = "1.0 (1)",
       abiInfo = "arm64-v8a",
-      abiBadgeRes = null,
-      isHarmony = false
+      abiBadgeRes = null
     )
   }
 
-  private fun testItem(
-    packageName: String = "overlay.package",
-    variant: Short = 0
-  ): LCItem {
+  private fun testItem(packageName: String): LCItem {
     return LCItem(
       packageName = packageName,
       label = "Overlay",
@@ -81,7 +63,7 @@ class OverlayTargetPackageDisplayTest {
       abi = 0,
       features = 0,
       targetApi = 35,
-      variant = variant
+      variant = 0
     )
   }
 }

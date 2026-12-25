@@ -103,12 +103,6 @@ internal class AppListSyncCoordinator(
     initialization.hasInitializedList = false
   }
 
-  fun initializeHarmonyIfNeeded(start: () -> Unit) {
-    if (!initialization.needsHarmonyInitialization) return
-    start()
-    initialization.markHarmonyInitialized()
-  }
-
   fun reloadApps() {
     if (initializing) return
     initialization.hasInitializedList = false

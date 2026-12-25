@@ -62,7 +62,6 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
   private val adapter get() = checkNotNull(renderer).adapter
   internal var pagerSession: Int? = null
   protected val session by lazy { pagerSession ?: viewModel.tabs.session }
-  protected open val ability = false
   private var longClickController: DetailItemLongClickController? = null
 
   abstract fun getRecyclerView(): RecyclerView
@@ -70,7 +69,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
   override fun init() {
     renderer = DetailTabRenderer(
       list = getRecyclerView(),
-      adapter = LibStringAdapter(type = type, componentPage = !ability && isComponentType(type), onAction = { action ->
+      adapter = LibStringAdapter(type = type, componentPage = isComponentType(type), onAction = { action ->
         when (action) {
           is LibStringAction.SdkClicked -> if (session == viewModel.tabs.session) childFragmentManager.showSdkDetail(action.rule)
           is LibStringAction.MetadataResourceClicked -> onMetadataResourceClick(action.item, action.display)
@@ -91,7 +90,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
       canNavigate = { isResumed && isVisible },
       collapseAppBar = { (activity as? BaseAppDetailActivity)?.collapseAppBar() }
     )
-    val actions = DetailTabActions.forTab(type, ability)
+    val actions = DetailTabActions.forTab(type)
     if (actions.click != Click.NONE) {
       adapter.setOnItemClickListener { _, view, position ->
         if (session != viewModel.tabs.session) return@setOnItemClickListener
@@ -145,7 +144,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
         launch {
           viewModel.tabs.location(type, owner).collect { (request, highlight) -> current.renderLocation(request, highlight) }
         }
-        viewModel.tabs.page(type, ability, owner).collect(current::render)
+        viewModel.tabs.page(type, owner).collect(current::render)
       }
     }
   }

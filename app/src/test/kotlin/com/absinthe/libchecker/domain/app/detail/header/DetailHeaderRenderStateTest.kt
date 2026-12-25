@@ -9,31 +9,25 @@ class DetailHeaderRenderStateTest {
   @Test
   fun matchingRenderIdUpdatesExtraInfoWithoutMutatingOriginalState() {
     val original = renderState(renderId = 7)
-    val extraInfo = DetailHeaderExtraInfoState.Android(
-      AppDetailHeaderExtraInfo(
-        targetSdkInfo = "35",
-        minSdkInfo = "24",
-        compileSdkInfo = "35",
-        sizeInfo = "12 MB",
-        hasSplits = false,
-        sharedUserId = null
-      )
+    val extraInfo = AppDetailHeaderExtraInfo(
+      targetSdkInfo = "35",
+      minSdkInfo = "24",
+      compileSdkInfo = "35",
+      sizeInfo = "12 MB",
+      hasSplits = false,
+      sharedUserId = null
     )
 
     val updated = original.withExtraInfo(renderId = 7, extraInfo = extraInfo)
 
-    assertEquals(DetailHeaderExtraInfoState.Loading, original.extraInfo)
+    assertEquals(null, original.extraInfo)
     assertEquals(extraInfo, updated.extraInfo)
   }
 
   @Test
   fun staleRenderIdCannotReplaceCurrentExtraInfo() {
     val current = renderState(renderId = 8)
-    val staleExtraInfo = DetailHeaderExtraInfoState.Harmony(
-      targetVersion = "12",
-      minSdkVersion = "10",
-      jointUserId = "shared"
-    )
+    val staleExtraInfo = AppDetailHeaderExtraInfo("35", "24", "35", "12 MB", false, null)
 
     val unchanged = current.withExtraInfo(renderId = 7, extraInfo = staleExtraInfo)
 

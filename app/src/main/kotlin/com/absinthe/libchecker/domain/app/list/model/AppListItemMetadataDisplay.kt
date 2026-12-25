@@ -11,13 +11,8 @@ data class AppListItemMetadataDisplay(
   val isAbiBadge64Bit: Boolean,
   val showMultiArchBadge: Boolean,
   val tintAbiLabels: Boolean,
-  val packageBadge: PackageBadge?
+  val showFrozenBadge: Boolean
 ) {
-
-  enum class PackageBadge {
-    Harmony,
-    Frozen
-  }
 
   companion object {
     fun create(viewState: AppListItemViewState): AppListItemMetadataDisplay {
@@ -30,11 +25,7 @@ data class AppListItemMetadataDisplay(
         isAbiBadge64Bit = viewState.isAbiBadge64Bit,
         showMultiArchBadge = viewState.showMultiArchBadge,
         tintAbiLabels = viewState.tintAbiLabels,
-        packageBadge = when (viewState.packageBadge) {
-          AppListItemViewState.PackageBadge.Harmony -> PackageBadge.Harmony
-          AppListItemViewState.PackageBadge.Frozen -> PackageBadge.Frozen
-          null -> null
-        }
+        showFrozenBadge = viewState.showFrozenBadge
       )
     }
   }

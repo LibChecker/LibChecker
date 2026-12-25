@@ -13,12 +13,9 @@ import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ALL
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
-import com.absinthe.libchecker.domain.app.detail.navigation.detailExtra
-import com.absinthe.libchecker.domain.app.detail.navigation.putDetailExtra
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
@@ -33,7 +30,6 @@ import timber.log.Timber
 class AppDetailActivity : BaseAppDetailActivity() {
 
   private var pkgName: String? = null
-  private var extraBean: DetailExtraBean? = null
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private var recordVisit = true
   private var checkOnStart = false
@@ -49,7 +45,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
       isEnabled = referenceHistory.isNotEmpty()
       pendingMember = previous.takeIf { it.memberName != null }
       recordVisit = false
-      replaceDetailIntent(previous.toIntent(this@AppDetailActivity), previous.harmonyMode, pendingMember?.memberParent?.page ?: previous.page)
+      replaceDetailIntent(previous.toIntent(this@AppDetailActivity), pendingMember?.memberParent?.page ?: previous.page)
     }
   }
 
@@ -60,7 +56,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
   internal override fun prepareLaunch(fallback: String?): Boolean {
     if (fallback == null) return intent.discardLegacyExtra()
-    setIntent(AppDetailLocation(fallback, null).toIntent(this))
+    setIntent(AppDetailLocation(fallback).toIntent(this))
     return true
   }
 
@@ -98,18 +94,16 @@ class AppDetailActivity : BaseAppDetailActivity() {
     outState.putBoolean("detail_record_visit", recordVisit)
     outState.putParcelableArrayList(STATE_HISTORY, DetailSavedState.history(referenceHistory))
     // Base saves the active page and member. Only a member still waiting for its parent needs replay.
-    outState.putParcelable(STATE_LOCATION, DetailSavedState.bounded(pendingMember) ?: referenceOriginPackage?.let { AppDetailLocation(it, intent.detailExtra()) })
+    outState.putParcelable(STATE_LOCATION, DetailSavedState.bounded(pendingMember) ?: referenceOriginPackage?.let { AppDetailLocation(it) })
   }
 
   private fun currentLocation(): AppDetailLocation? {
     val name = referenceOriginPackage ?: return null
     return pendingMember ?: AppDetailLocation(
       packageName = name,
-      extra = intent.detailExtra(),
       memberName = bundleMemberName,
       memberParent = bundleParentPosition,
-      page = currentPage(),
-      harmonyMode = isHarmonyMode
+      page = currentPage()
     )
   }
 
@@ -140,7 +134,6 @@ class AppDetailActivity : BaseAppDetailActivity() {
     // sessions use a revision-aware probe instead of a synchronous PM lookup.
     isPackageReady = false
     pkgName = referenceOriginPackage
-    extraBean = intent.detailExtra()
 
     Timber.d("packageName: $pkgName")
     val packageName = pkgName ?: return
@@ -150,7 +143,7 @@ class AppDetailActivity : BaseAppDetailActivity() {
 
   override fun onInstalledReady(info: PackageInfo) {
     val name = pkgName ?: return
-    onPackageInfoAvailable(info, extraBean)
+    onPackageInfoAvailable(info)
     if (recordVisit) {
       recordVisit = false
       recentVisitsViewModel.record(RecentVisit(name))
@@ -240,13 +233,10 @@ private fun Intent.detailPackageName(): String? = getStringExtra(EXTRA_PACKAGE_N
 @Parcelize
 internal data class AppDetailLocation(
   val packageName: String,
-  val extra: DetailExtraBean?,
   val memberName: String? = null,
   val memberParent: BundleParentPosition? = null,
-  val page: DetailPageState? = null,
-  val harmonyMode: Boolean = false
+  val page: DetailPageState? = null
 ) : Parcelable {
   fun toIntent(activity: AppDetailActivity) = Intent(activity, AppDetailActivity::class.java)
     .putExtra(EXTRA_PACKAGE_NAME, packageName)
-    .putDetailExtra(extra)
 }

@@ -34,12 +34,14 @@ import com.absinthe.libchecker.utils.extensions.addStrikeThroughSpan
 import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.isRtl
 import com.absinthe.libchecker.utils.extensions.setOrHighlightText
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
 import com.google.android.material.card.MaterialCardView
@@ -55,10 +57,7 @@ class AppItemView(
 
   private val floatView by lazy {
     AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        LayoutParams.WRAP_CONTENT,
-        LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.gravity = Gravity.CENTER
         it.topMargin = 24.dp
         it.bottomMargin = 24.dp
@@ -128,10 +127,7 @@ class AppItemView(
     }
 
     val appName = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 8.dp
       }
       setTextAppearance(style.titleMediumTextAppearance)
@@ -142,10 +138,7 @@ class AppItemView(
     }
 
     val packageName = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(style.bodyMediumTextAppearance)
       setTextColor(style.onSurfaceVariantColor)
       applySingleLineEndEllipsize()
@@ -153,10 +146,7 @@ class AppItemView(
     }
 
     val versionInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(style.bodySmallTextAppearance)
       setTextColor(style.onSurfaceVariantColor)
       applyCondensedSingleLine()
@@ -164,10 +154,7 @@ class AppItemView(
     }
 
     val abiInfo = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setPadding(0, 0, 0, 2.dp)
       setTextAppearance(style.labelSmallTextAppearance)
       setTextColor(style.onSurfaceVariantColor)
@@ -176,10 +163,7 @@ class AppItemView(
     }
 
     private val labelGroup = PillLabelGroup(context, style).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
       visibility = GONE
       this@AppItemContainerView.addView(this)
@@ -259,7 +243,7 @@ class AppItemView(
     fun setMetadataDisplay(display: AppListItemMetadataDisplay) {
       setVersionInfo(display.versionInfo)
       setAbiDisplay(display)
-      setPackageBadge(display.packageBadge)
+      setBadge(if (display.showFrozenBadge) R.drawable.ic_disabled_package.getDrawable(context) else null)
     }
 
     fun setChips(labels: List<String>) {
@@ -293,14 +277,6 @@ class AppItemView(
       }
     }
 
-    private fun setPackageBadge(packageBadge: AppListItemMetadataDisplay.PackageBadge?) {
-      when (packageBadge) {
-        AppListItemMetadataDisplay.PackageBadge.Harmony -> setBadge(R.drawable.ic_harmony_badge)
-        AppListItemMetadataDisplay.PackageBadge.Frozen -> setBadge(R.drawable.ic_disabled_package)
-        null -> setBadge(null)
-      }
-    }
-
     fun setDetachedAbiBadgeLayoutEnabled(enabled: Boolean) {
       useDetachedAbiBadgeLayout = enabled
     }
@@ -308,10 +284,6 @@ class AppItemView(
     fun setAbiBadges(abiDrawable: Drawable?, multiArchDrawable: Drawable?) {
       abiBadge = setBadgeDrawable(abiBadge, abiDrawable)
       multiArchBadge = setBadgeDrawable(multiArchBadge, multiArchDrawable)
-    }
-
-    fun setBadge(res: Int) {
-      setBadge(res.getDrawable(context))
     }
 
     fun setBadge(drawable: Drawable?) {

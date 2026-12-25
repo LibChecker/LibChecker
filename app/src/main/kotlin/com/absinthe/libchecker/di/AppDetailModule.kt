@@ -16,7 +16,6 @@ import com.absinthe.libchecker.domain.app.detail.action.PrepareAppPackageShareFi
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.feature.BuildAppDetailFeatureItemUseCase
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
-import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinitionValidator
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightProbeEngine
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepository
@@ -61,7 +60,6 @@ val appDetailModule = module {
   factory { DetailItemResolver(androidContext().packageManager, get(), get(), get()) }
   factory { DetailContentResolver(androidContext(), get(), get(), get()) }
   factory { GetAppDetailFeaturesUseCase(get(), get()) }
-  factory { GetHarmonyBundleInfoUseCase(androidContext()) }
   factory { LibraryInsightDefinitionValidator() }
   single { LibraryInsightProbeEngine() }
   factory { ResolveLibraryInsightUseCase(get(), get(), get()) }

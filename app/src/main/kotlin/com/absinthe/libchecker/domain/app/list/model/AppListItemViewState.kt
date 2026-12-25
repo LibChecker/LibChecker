@@ -20,18 +20,13 @@ data class AppListItemViewState(
   val isAbiBadge64Bit: Boolean,
   val showMultiArchBadge: Boolean,
   val tintAbiLabels: Boolean,
-  val packageBadge: PackageBadge?
+  val showFrozenBadge: Boolean
 ) {
 
   internal fun hasSameDisplay(other: AppListItemViewState): Boolean {
     if (icon?.key != other.icon?.key) return false
     // PackageInfo instances can differ for the same rendered icon.
     return if (icon == other.icon) this == other else copy(icon = other.icon) == other
-  }
-
-  enum class PackageBadge {
-    Harmony,
-    Frozen
   }
 
   companion object {
@@ -70,12 +65,7 @@ data class AppListItemViewState(
         isAbiBadge64Bit = NativeLibraryAnalyzer.isAbi64Bit(baseAbi),
         showMultiArchBadge = abi / Constants.MULTI_ARCH == 1,
         tintAbiLabels = (options and AdvancedOptions.TINT_ABI_LABEL) > 0,
-        packageBadge = when {
-          item.packageName == Constants.EXAMPLE_PACKAGE -> null
-          item.variant == Constants.VARIANT_HAP -> PackageBadge.Harmony
-          packageState.isFrozen -> PackageBadge.Frozen
-          else -> null
-        }
+        showFrozenBadge = item.packageName != Constants.EXAMPLE_PACKAGE && packageState.isFrozen
       )
     }
 
@@ -95,7 +85,7 @@ data class AppListItemViewState(
         options = options
       ).copy(
         isPackageMissing = false,
-        packageBadge = null
+        showFrozenBadge = false
       )
     }
 

@@ -18,7 +18,6 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.databinding.FragmentLibComponentBinding
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
@@ -85,24 +84,13 @@ class DetailViewLifecycleInstrumentedTest {
   }
 
   @Test
-  fun harmonyAndAndroidUseDifferentSourcesForOverlappingTypes() {
-    lateinit var ability: DetailListFragment
+  fun previewOmitsSignaturesAndAndroidComponentsShowTheirOwnRows() {
     main {
       val builder = DetailTabSpecBuilder(activity)
-      val harmony = builder.build(isHarmonyMode = true, isApkPreview = false).withStaticLibraryTab("Static")
-      assertTrue(harmony.items.single { it.type == AbilityType.PAGE }.ability)
-      assertTrue(harmony.items.filter { it.type in listOf(NATIVE, STATIC, SIGNATURES) }.none { it.ability })
-      assertTrue(builder.build(isHarmonyMode = false, isApkPreview = true).items.none { it.ability || it.type == SIGNATURES })
-      ability = DetailListFragment.newInstance("", AbilityType.PAGE, ability = true)
-      model.contentState.abilitiesMap[AbilityType.PAGE].value = listOf(item("ability"))
+      val installed = builder.build(isApkPreview = false).withStaticLibraryTab("Static")
+      assertTrue(installed.types.containsAll(listOf(NATIVE, STATIC, SIGNATURES, SERVICE)))
+      assertTrue(SIGNATURES !in builder.build(isApkPreview = true).types)
       model.contentState.componentsMap[SERVICE].value = listOf(item("android"))
-      manager.beginTransaction().add(android.R.id.content, ability).commitNow()
-    }
-    await { ability.rows().singleOrNull()?.item?.name == "ability" && ability.getRecyclerView().findViewHolderForAdapterPosition(0) != null }
-    main {
-      val row = checkNotNull(ability.getRecyclerView().findViewHolderForAdapterPosition(0)).itemView
-      assertTrue(!row.hasOnClickListeners() && row.isLongClickable)
-      manager.beginTransaction().remove(ability).commitNow()
     }
     val component = DetailListFragment.newInstance("", SERVICE)
     main { manager.beginTransaction().add(android.R.id.content, component).commitNow() }

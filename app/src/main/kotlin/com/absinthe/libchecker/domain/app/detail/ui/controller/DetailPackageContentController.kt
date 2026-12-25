@@ -22,15 +22,13 @@ class DetailPackageContentController(
   fun bind(
     packageInfo: PackageInfo,
     packageName: String,
-    isHarmonyMode: Boolean,
     uiGeneration: Int,
     reuse: Boolean = false
   ) {
     val tabSpec = tabSpecBuilder.build(
-      isHarmonyMode = isHarmonyMode,
       isApkPreview = viewModel.isApkPreview
     )
-    viewModel.tabs.bind(packageName, tabSpec.types, isHarmonyMode)
+    viewModel.tabs.bind(tabSpec.types)
     tabController.setup(
       packageName = packageName,
       session = uiGeneration,

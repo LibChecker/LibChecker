@@ -9,13 +9,12 @@ class InstallMarkerStoreTest {
   @Test
   fun readsInstallationMarkersWrittenByEarlierVersions() {
     val entries = mapOf(
-      "FIRST_LAUNCH" to "1570000000000,1570000000001",
-      "HARMONY_FIRST_INIT" to 1570000000002L
+      "FIRST_LAUNCH" to "1570000000000,1570000000001"
     )
 
     assertTrue(Marker.APP_LIST_INITIALIZED.isMarkedIn(entries))
-    assertTrue(Marker.HARMONY_INITIALIZED.isMarkedIn(entries))
-    assertFalse(Marker.HARMONY_INITIALIZED.isMarkedIn(mapOf("HARMONY_FIRST_INIT" to "")))
+    assertTrue(Marker.APP_LIST_INITIALIZED.isMarkedIn(mapOf("FIRST_LAUNCH" to 1570000000002L)))
+    assertFalse(Marker.APP_LIST_INITIALIZED.isMarkedIn(mapOf("FIRST_LAUNCH" to "")))
     assertTrue(Marker.APP_LIST_INITIALIZED.isMarkedIn(mapOf("FIRST_LAUNCH" to "1570000000004")))
     assertFalse(Marker.APP_LIST_INITIALIZED.isMarkedIn(entries - "FIRST_LAUNCH"))
   }

@@ -4,7 +4,6 @@ import android.text.SpannableString
 import android.text.style.ImageSpan
 import androidx.core.view.isVisible
 import coil3.load
-import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.related.RelatedAppDisplayData
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.view.app.AppItemView
@@ -16,7 +15,6 @@ class RelatedAppItemBinder {
     appItemView: AppItemView,
     title: CharSequence,
     data: RelatedAppDisplayData,
-    showHarmonyBadge: Boolean = data.isHarmony,
     onClick: () -> Unit
   ) {
     appItemView.container.also {
@@ -26,11 +24,7 @@ class RelatedAppItemBinder {
       it.versionInfo.text = data.versionInfo
       it.abiInfo.text = buildAbiInfo(appItemView, data)
       it.abiInfo.isVisible = true
-      if (showHarmonyBadge) {
-        it.setBadge(R.drawable.ic_harmony_badge)
-      } else {
-        it.setBadge(null)
-      }
+      it.setBadge(null)
     }
 
     appItemView.setItemContentDescription(

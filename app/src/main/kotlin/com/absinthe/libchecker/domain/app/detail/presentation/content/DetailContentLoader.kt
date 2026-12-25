@@ -20,11 +20,11 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailLoadJobsStat
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_INIT_USE_CASE
-import com.absinthe.libchecker.domain.app.detail.trace.traceDetailSection
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
+import com.absinthe.libchecker.utils.traceSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -90,7 +90,7 @@ class DetailContentLoader(
       load = {
         val abiBundle = featureState.abiBundleStateFlow.value
           ?: featureState.abiBundleStateFlow.filterNotNull().first()
-        traceDetailSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
+        traceSection(TRACE_DETAIL_NATIVE_INIT_USE_CASE) {
           contentResolver.getNativeLibraries(
             source = source,
             apkPreviewInfo = apkPreviewInfo,
@@ -286,19 +286,6 @@ class DetailContentLoader(
         contentState.emitComponentItems(components)
       }
     }
-  }
-
-  fun initAbilities(
-    scope: CoroutineScope,
-    packageName: String
-  ) {
-    loadJobsState.launchIfNeeded(
-      key = DetailLoadJobsState.Key.ABILITIES,
-      scope = scope,
-      hasData = contentState.abilitiesMap.valueAt(0).value != null,
-      load = { contentResolver.getAbilityChips(packageName) },
-      publish = contentState::emitAbilities
-    )
   }
 
   private fun isSortBySizeMode(): Boolean {

@@ -3,7 +3,6 @@ package com.absinthe.libchecker.data
 import android.content.Context
 import androidx.core.content.edit
 import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
-import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -12,8 +11,7 @@ class InstallMarkerStore(context: Context) : AppListInitializationStore {
   private val preferences = context.getSharedPreferences("PersistedMapTagLastSeenMap", Context.MODE_PRIVATE)
 
   enum class Marker(internal val key: String) {
-    APP_LIST_INITIALIZED("FIRST_LAUNCH"),
-    HARMONY_INITIALIZED("HARMONY_FIRST_INIT");
+    APP_LIST_INITIALIZED("FIRST_LAUNCH");
 
     internal fun isMarkedIn(entries: Map<String, *>): Boolean = when (val value = entries[key]) {
       is Long -> true
@@ -37,11 +35,6 @@ class InstallMarkerStore(context: Context) : AppListInitializationStore {
     set(value) {
       if (value) mark(Marker.APP_LIST_INITIALIZED) else clear(Marker.APP_LIST_INITIALIZED)
     }
-
-  override val needsHarmonyInitialization: Boolean
-    get() = HarmonyOsUtil.isHarmonyOs() && !isMarked(Marker.HARMONY_INITIALIZED)
-
-  override fun markHarmonyInitialized() = mark(Marker.HARMONY_INITIALIZED)
 
   fun isMarked(marker: Marker): Boolean = marker.isMarkedIn(preferences.all)
 

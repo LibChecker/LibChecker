@@ -60,7 +60,7 @@ internal data class DebugRoute(
       if (tab == null) return item == null && open == null
       if (category?.detail != true) return false
       if (open == null) return true
-      return open == "info" && item != null && DetailTabActions.forTab(category.type, false).click == DetailTabActions.Click.DETAIL
+      return open == "info" && item != null && DetailTabActions.forTab(category.type).click == DetailTabActions.Click.DETAIL
     }
     if (pkg != null || open != null) return false
     if (page == "reference") return category?.option != null && category != Category.Package && category != Category.Uid && item != null

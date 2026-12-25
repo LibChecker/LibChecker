@@ -145,7 +145,7 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   `CURRENT_FEATURE_SCAN` is a persistence marker. When changing detection
   policy, account for historical masks and restored databases in app-list sync.
 - Package analysis must keep working for installed apps, APK, split APK, APKS,
-  XAPK, HAP, missing icons/labels, corrupted archives, and OEM/API differences.
+  XAPK, missing icons/labels, corrupted archives, and OEM/API differences.
   For Kotlin and Compose evidence, visit the base first, then validated splits
   in stable path order. Imported archives use only declared members. Prefer
   stronger Kotlin version sources and keep the first match at equal strength.
