@@ -287,6 +287,71 @@ class StreamingDexClassScannerTest {
   }
 
   @Test
+  fun shortReadsAndZeroSkipKeepBufferedDescriptorsAndStringsInOrder() {
+    val descriptor = "Lsample/" + "x".repeat(8192) + "类;"
+    val dex = createDex41(descriptor)
+    fun source() = object : ByteArrayInputStream(dex) {
+      override fun read(buffer: ByteArray, offset: Int, length: Int) = super.read(buffer, offset, minOf(length, 13))
+      var skips = 0
+      override fun skip(n: Long) = if (skips++ % 2 == 0) 0L else super.skip(n)
+    }
+    val probe = StreamingDexClassScanner.StringPatterns(listOf(descriptor)).Probe(emptyList())
+    assertEquals(listOf("Lsample/*"), StreamingDexClassScanner.findClasses(source(), listOf("Lsample/*"), strings = probe))
+    assertEquals(setOf(descriptor), probe.matches)
+    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStrings(source(), listOf("missing", descriptor)))
+  }
+
+  @Test
+  fun stringBudgetIncludesExtendedHeaderAndTerminator() {
+    val descriptor = "Lsample/Boundary;"
+    val dex = createDex41(descriptor)
+    for (budget in listOf(DEX_HEADER_SIZE - 1, DEX_HEADER_SIZE, DEX_CONTAINER_HEADER_SIZE - 1, dex.lastIndex)) {
+      val stream = CountingInputStream(dex.inputStream())
+      assertThrows(StreamingDexClassScanner.ScanLimitExceeded::class.java) {
+        StreamingDexClassScanner.findStringMatches(stream, listOf(descriptor), maxScanBytes = budget)
+      }
+      assertTrue(stream.bytesRead <= budget)
+    }
+    val result = StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf(descriptor), maxScanBytes = dex.size)
+    assertEquals(listOf(descriptor), result.matches)
+    assertEquals(dex.size, result.bytesRead)
+  }
+
+  @Test
+  fun unusedTablesDoNotInvalidateIndependentQueries() {
+    val descriptor = "Lsample/Only;"
+    val dex = createDex41(descriptor)
+    dex.writeIntLe(TYPE_IDS_OFFSET_OFFSET, Int.MAX_VALUE)
+    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStrings(dex.inputStream(), listOf(descriptor)))
+    assertThrows(IOException::class.java) { StreamingDexClassScanner.countClasses(dex.inputStream(), dex.size.toLong()) }
+    val other = createDex41(descriptor)
+    other.writeIntLe(STRING_IDS_SIZE_OFFSET, Int.MAX_VALUE)
+    assertEquals(1, StreamingDexClassScanner.countClasses(other.inputStream(), other.size.toLong()))
+    assertThrows(IOException::class.java) { StreamingDexClassScanner.findClasses(other.inputStream(), listOf(descriptor)) }
+  }
+
+  @Test
+  fun headerReadersRejectUnknownVersionsAndInvalidContainerBounds() {
+    val valid = createDex41("Lsample/Container;")
+    val invalid = listOf(
+      valid.copyOf().apply { this[0] = 0 },
+      valid.copyOf().apply { this[4] = '1'.code.toByte() },
+      valid.copyOf().apply { "03;".toByteArray().copyInto(this, 4) },
+      valid.copyOf().apply { this[6] = '2'.code.toByte() },
+      valid.copyOf().apply { writeIntLe(ENDIAN_TAG_OFFSET, 0) },
+      valid.copyOf().apply { writeIntLe(HEADER_OFFSET_OFFSET, 1) },
+      valid.copyOf().apply { writeIntLe(CONTAINER_SIZE_OFFSET, size - 1) },
+      valid.copyOf().apply { writeIntLe(CONTAINER_SIZE_OFFSET, size + 1) }
+    )
+    for (dex in invalid) {
+      val size = dex.size.toLong()
+      assertThrows(IOException::class.java) { StreamingDexClassScanner.countClasses(dex.inputStream(), size) }
+      assertThrows(IOException::class.java) { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf("*"), entrySize = size) }
+      assertThrows(IOException::class.java) { StreamingDexClassScanner.findStrings(dex.inputStream(), listOf("missing"), entrySize = size) }
+    }
+  }
+
+  @Test
   fun rejectsHeaderSizeBeyondArchiveEntryBeforeReadingTables() {
     val dex = createTruncatedDex()
     val input = CountingInputStream(ByteArrayInputStream(dex))

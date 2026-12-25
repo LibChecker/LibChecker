@@ -21,14 +21,11 @@ import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.dex.BoundedDexFile
 import com.absinthe.libchecker.utils.dex.IndexedMethodCode
-import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.dex.openDexArchive
-import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
+import com.absinthe.libchecker.utils.dex.visitBufferedDexFiles
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
-import com.android.tools.smali.dexlib2.Opcodes
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -364,25 +361,18 @@ class AndroidStatisticEvidenceRepository(
       }
       runCatching {
         openDex(sourceFile).use { zip ->
-          val container = ZipDexContainer2(sourceFile, Opcodes.getDefault(), zip, MAX_BUFFERED_DEX_BYTES, checkCancellation)
-          val entries = container.dexEntryNames
-          for ((entryIndex, name) in entries.withIndex()) {
-            checkCancellation()
-            if (unmatchedGroups.isEmpty()) break
-            runCatching {
-              val entry = checkNotNull(zip.getEntry(name))
-              // dexlib keeps the underlying byte array alive while visiting classes.
-              sharedDexReadBudget.withEntry(entry.size, checkCancellation) {
-                val dexFile = BoundedDexFile(checkNotNull(container.getEntry(name)).dexFile)
-                scanEntry(dexFile) { index, count ->
-                  reportProgress(fileIndex, entryIndex, entries.size, index, count)
-                }
-              }
-            }.getOrElseRecoverable { error ->
+          zip.visitBufferedDexFiles(
+            checkCancelled = checkCancellation,
+            shouldStop = unmatchedGroups::isEmpty,
+            onFailure = { name, error ->
               onIncomplete()
               Timber.w(error, "Unable to scan statistic DEX entry %s from %s", name, sourceFile)
+            },
+            onEntryFinished = { index, count -> reportProgress(fileIndex, index, count, 0, 1) }
+          ) { dex, entryIndex, entryCount ->
+            scanEntry(BoundedDexFile(dex)) { index, count ->
+              reportProgress(fileIndex, entryIndex, entryCount, index, count)
             }
-            reportProgress(fileIndex, entryIndex, entries.size, 0, 1)
           }
         }
       }.getOrElseRecoverable { error ->

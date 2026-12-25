@@ -126,12 +126,12 @@ private fun readArchiveEvidence(
     if (scan) usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
     if (inspectSet || usage.kotlinDetected || previous and Features.KOTLIN_USED != 0) {
       if (includeR8) {
-        versions.readKotlin(file, zip, onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) })
+        versions.readKotlin(zip, onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) })
       } else {
-        versions.readKotlin(file, zip)
+        versions.readKotlin(zip)
       }
     } else if (includeR8) {
-      readOptional { r8.addAll(R8BuildMetadataDetector.detect(file, zip, checkCancelled = checkCancelled)) }
+      readOptional { r8.addAll(R8BuildMetadataDetector.detect(zip, checkCancelled = checkCancelled)) }
     }
     if (inspectSet || usage.composeDetected || previous and Features.JETPACK_COMPOSE != 0) {
       versions.readCompose(zip)

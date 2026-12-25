@@ -6,7 +6,7 @@ import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
+import com.absinthe.libchecker.utils.dex.bufferedDexNames
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Collections
@@ -54,7 +54,9 @@ class FeatureEntriesTest {
       assertTrue(view.hasComposePayload {})
       assertEquals("9.1", view.readAgpVersion().version)
       assertEquals("assets/composeResources/font/Book.TtF", BundledFontScanner("pkg", file.path, view) {}.entries.single().entryName)
-      assertEquals(ZipDexContainer2(file, null, zip).dexEntryNames, ZipDexContainer2(file, null, view).dexEntryNames)
+      val expected = listOf("classes2.dex", "nested/classes3.dex", "classes.dex")
+      assertEquals(expected, zip.bufferedDexNames {})
+      assertEquals(expected, view.bufferedDexNames {})
       assertEquals(1, enumerations)
       view.close()
       assertEquals("9.1", zip.readAgpVersion().version)
