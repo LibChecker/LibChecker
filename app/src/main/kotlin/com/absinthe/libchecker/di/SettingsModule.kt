@@ -21,6 +21,7 @@ import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepos
 import com.absinthe.libchecker.domain.settings.repository.MonitorIntroPreferences
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val settingsModule = module {
@@ -50,10 +51,5 @@ val settingsModule = module {
 
   viewModel { ExportAppsViewModel(get()) }
 
-  viewModel {
-    SettingsViewModel(
-      settingsWorkflow = get(),
-      credentials = get()
-    )
-  }
+  viewModelOf(::SettingsViewModel)
 }

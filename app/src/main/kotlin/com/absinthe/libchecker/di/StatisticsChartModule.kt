@@ -36,7 +36,7 @@ import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatistic
 import com.absinthe.libchecker.utils.SPUtils
 import java.io.File
 import org.koin.android.ext.koin.androidContext
-import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val statisticsChartModule = module {
@@ -91,16 +91,5 @@ val statisticsChartModule = module {
   factory { ValidateStatisticSvgUseCase() }
   factory { ChartPresenter(get(), get(), get(), get(), get()) }
 
-  viewModel {
-    ChartViewModel(
-      scans = get(),
-      appListRepository = get(),
-      charts = get(),
-      buildAppListItemViewStates = get(),
-      statisticCatalogRepository = get(),
-      chartSettingsRepository = get(),
-      observeChartFeatureInitializationPlans = get(),
-      buildAndroidVersionLabelDisplayData = get()
-    )
-  }
+  viewModelOf(::ChartViewModel)
 }
