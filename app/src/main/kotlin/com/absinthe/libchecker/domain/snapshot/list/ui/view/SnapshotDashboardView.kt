@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui.view
 
 import android.content.Context
+import android.graphics.Rect
+import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatImageView
@@ -22,6 +24,7 @@ import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.isRtl
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
@@ -92,6 +95,14 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
         layoutParams = wrapContentParams(::LayoutParams)
         setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
       }
+
+    private val timestampViews = listOf<View>(
+      tvSnapshotTimestampTitle,
+      tvSnapshotTimestampText,
+      arrow,
+      tvSnapshotAppsCountTitle,
+      tvSnapshotAppsCountText
+    )
 
     private val systemPropAdapter =
       BindOnlyAdapter<SnapshotSystemPropDisplayData, SystemPropItemView>(
@@ -170,32 +181,21 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
       )
     }
 
+    private val indicators = listOf(addedIndicator, removedIndicator, changedIndicator, movedIndicator)
+    private val widestIndicator get() = indicators.maxBy { it.measuredWidth }
+
     init {
       background = null
-      addView(tvSnapshotTimestampTitle)
-      addView(tvSnapshotTimestampText)
-      addView(arrow)
-      addView(tvSnapshotAppsCountTitle)
-      addView(tvSnapshotAppsCountText)
+      timestampViews.forEach { addView(it) }
       addView(propsRecyclerView)
-      addView(addedIndicator)
-      addView(removedIndicator)
-      addView(changedIndicator)
-      addView(movedIndicator)
+      indicators.forEach { addView(it) }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
       super.onMeasure(widthMeasureSpec, heightMeasureSpec)
       children.forEach { it.autoMeasure() }
       val indicatorsHeight = addedIndicator.measuredHeight * 4
-      val indicatorsWidth = maxOf(
-        addedIndicator.measuredWidth,
-        removedIndicator.measuredWidth,
-        changedIndicator.measuredWidth,
-        movedIndicator.measuredWidth
-      )
-
-      val textWidth = measuredWidth - paddingStart - paddingEnd - indicatorsWidth
+      val textWidth = measuredWidth - paddingStart - paddingEnd - widestIndicator.measuredWidth
       if (tvSnapshotTimestampTitle.measuredWidth > textWidth) {
         tvSnapshotTimestampTitle.measure(
           textWidth.toExactlyMeasureSpec(),
@@ -241,6 +241,15 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
       removedIndicator.layout(paddingEnd, addedIndicator.bottom, fromRight = true)
       changedIndicator.layout(paddingEnd, removedIndicator.bottom, fromRight = true)
       movedIndicator.layout(paddingEnd, changedIndicator.bottom, fromRight = true)
+
+      val bounds = Rect()
+      timestampViews.forEach { bounds.union(it.left, it.top, it.right, it.bottom) }
+      if (isRtl()) {
+        bounds.left = maxOf(bounds.left, widestIndicator.right)
+      } else {
+        bounds.right = minOf(bounds.right, widestIndicator.left)
+      }
+      touchDelegate = TouchDelegate(bounds, tvSnapshotTimestampText)
     }
   }
 }
