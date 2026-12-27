@@ -10,7 +10,8 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.hasCompleteStats
-import com.absinthe.libchecker.domain.snapshot.hasRequiredFields
+import com.absinthe.libchecker.domain.snapshot.hasPayload
+import com.absinthe.libchecker.domain.snapshot.hasValidAbi
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
@@ -68,23 +69,24 @@ class CaptureInstalledSnapshotUseCase(
       installedAppRepository.refreshApplicationMap(request.appList.mapTo(hashSetOf()) { it.packageName })
     }
     val currentSnapshotTimestamp = snapshotSelection.getCurrentTimestamp()
+    val sources = if (currentSnapshotTimestamp > 0L && currentSnapshotTimestamp == previousLocalTimestamp) {
+      snapshotRepository.getCaptureSources(currentSnapshotTimestamp)
+    } else {
+      emptyList()
+    }
+    // Match the first row by ID even when a package occurs more than once.
+    val previousByPackage = sources.asReversed().associateBy { it.summary.packageName }
+    val copies = mutableMapOf<Int, Long>()
+    var firstBatch = emptyList<SnapshotItem>()
     var count = 0
     var lastProgress = 0
 
     for (packages in request.appList.chunked(BATCH_SIZE)) {
       currentCoroutineContext().ensureActive()
-      val previousByPackage = if (currentSnapshotTimestamp == 0L || currentSnapshotTimestamp != previousLocalTimestamp) {
-        emptyMap()
-      } else {
-        snapshotRepository.getSnapshots(
-          currentSnapshotTimestamp,
-          packages.map { it.packageName }.distinct()
-        ).asReversed().associateBy { it.packageName }
-      }
       val rows = packages.map { packageInfo ->
         currentCoroutineContext().ensureActive()
         val row = runCatching {
-          previousByPackage[packageInfo.packageName]?.takeIf { it.isReusableForCapture(packageInfo) }
+          previousByPackage[packageInfo.packageName]?.takeIf { it.summary.isReusableForCapture(packageInfo, it.hasPayload) }?.summary
             ?: readPackage(packageInfo)?.item
         }.getOrElseRecoverable { failure ->
           Timber.w(failure, "Rechecking failed snapshot input")
@@ -101,15 +103,32 @@ class CaptureInstalledSnapshotUseCase(
       }
 
       // Resolve gaps before staging this batch to keep the original package order.
-      val complete = rows.mapIndexedNotNull { index, row ->
+      val fresh = rows.mapIndexedNotNull { index, row ->
         currentCoroutineContext().ensureActive()
         val item = row ?: retryPackage(packages[index].packageName, refreshed)?.item ?: return@mapIndexedNotNull null
-        item.copy(id = null, timeStamp = timestamp)
+        val source = previousByPackage[item.packageName]
+        if (item === source?.summary) {
+          copies[summaries.size] = source.sourceId
+          summaries.add(item.copy(id = null, timeStamp = timestamp))
+          return@mapIndexedNotNull null
+        }
+        // Match the projection used when rebuilding representative apps.
+        val fresh = item.copy(id = null, timeStamp = timestamp)
+        summaries.add(fresh.copy(nativeLibs = "", services = "", activities = "", receivers = "", providers = "", permissions = "", metadata = ""))
+        fresh
       }
-      stage.append(complete)
-      // Match the summary projection used when rebuilding representative apps.
-      complete.mapTo(summaries) {
-        it.copy(nativeLibs = "", services = "", activities = "", receivers = "", providers = "", permissions = "", metadata = "")
+      // On a full capture the first batch can be inserted before reading the
+      // stage. Bound only the extra strings omitted from the retained summaries.
+      if (sources.isEmpty() && count == packages.size) {
+        var remaining = MAX_RETAINED_CHARS.toLong()
+        firstBatch = fresh.takeWhile {
+          remaining -= it.nativeLibs.length.toLong() + it.services.length + it.activities.length +
+            it.receivers.length + it.providers.length + it.permissions.length + it.metadata.length
+          remaining >= 0
+        }
+        if (firstBatch.size < fresh.size) stage.append(fresh.subList(firstBatch.size, fresh.size))
+      } else if (fresh.isNotEmpty()) {
+        stage.append(fresh)
       }
     }
 
@@ -117,14 +136,27 @@ class CaptureInstalledSnapshotUseCase(
     check(summaries.isNotEmpty() || (request.dropPrevious == null && threshold <= 0)) {
       "Refusing to replace snapshot history with an empty scan"
     }
-    val topApps = refreshSnapshotRepresentativeApps.forCapture(summaries.sortedBy { it.packageName }, currentSnapshotTimestamp)
+    val previous = when {
+      currentSnapshotTimestamp <= 0L -> emptyList()
+      currentSnapshotTimestamp == previousLocalTimestamp -> sources.map { it.summary }
+      else -> snapshotRepository.getSnapshotSummaries(currentSnapshotTimestamp)
+    }
+    val topApps = refreshSnapshotRepresentativeApps.forCapture(summaries.sortedBy { it.packageName }, previous)
     val node = TimeStampItem(timestamp, topApps, request.systemProps.toJson())
     SnapshotDiffCache.mutateInputs {
       var readyToCommit = false
       runCatching {
         snapshotRepository.publish(snapshotSelection) {
           check(!snapshotRepository.containsSnapshotTimestamp(timestamp)) { "Snapshot timestamp already exists" }
-          stage.publish(BATCH_SIZE, snapshotRepository::insertSnapshots)
+          if (copies.isEmpty()) {
+            if (firstBatch.isNotEmpty()) {
+              snapshotRepository.insertSnapshots(firstBatch)
+              firstBatch = emptyList()
+            }
+            stage.publish(BATCH_SIZE, snapshotRepository::insertSnapshots)
+          } else {
+            publishRows(stage, copies, currentSnapshotTimestamp, timestamp, summaries.size)
+          }
           snapshotRepository.insertTimeStamp(node)
           if (
             currentSnapshotTimestamp > 0L &&
@@ -155,6 +187,51 @@ class CaptureInstalledSnapshotUseCase(
       processedCount = count,
       total = total
     )
+  }
+
+  // Row IDs encode capture order. Interleave copies with the staged rows while
+  // SnapshotWrites pins the source and the publication transaction can roll back.
+  private suspend fun publishRows(
+    stage: SnapshotCaptureStage,
+    copies: Map<Int, Long>,
+    previous: Long,
+    timestamp: Long,
+    expected: Int
+  ) {
+    var position = 0
+    suspend fun copyPending() {
+      while (position in copies) {
+        currentCoroutineContext().ensureActive()
+        // ORDER BY id reproduces the input only for strictly increasing runs.
+        // Start another statement on every reorder or repeated package.
+        val ids = ArrayList<Long>(BATCH_SIZE)
+        while (ids.size < BATCH_SIZE) {
+          val id = copies[position] ?: break
+          if (ids.isNotEmpty() && id <= ids.last()) break
+          ids.add(id)
+          position++
+        }
+        snapshotRepository.copySnapshotRows(previous, ids, timestamp)
+      }
+    }
+    stage.publish(BATCH_SIZE) { batch ->
+      var start = 0
+      while (start < batch.size) {
+        copyPending()
+        var end = start
+        do {
+          end++
+          position++
+        } while (end < batch.size && position !in copies)
+        snapshotRepository.insertSnapshots(batch.subList(start, end))
+        start = end
+      }
+    }
+    copyPending()
+    check(position == expected) { "Incomplete staged snapshot" }
+    if (copies.isNotEmpty()) {
+      check(snapshotRepository.snapshotRowCount(timestamp) == expected) { "Missing snapshot source row" }
+    }
   }
 
   private suspend fun retryPackage(name: String, refreshed: Map<String, PackageInfo>): SnapshotRead? {
@@ -199,11 +276,12 @@ class CaptureInstalledSnapshotUseCase(
 
   private companion object {
     const val BATCH_SIZE = 50
+    const val MAX_RETAINED_CHARS = 512 * 1024
   }
 }
 
-internal fun SnapshotItem.isReusableForCapture(packageInfo: PackageInfo): Boolean {
-  return hasRequiredFields() && (isArchived || hasCompleteStats()) &&
+internal fun SnapshotItem.isReusableForCapture(packageInfo: PackageInfo, payloadPresent: Boolean = hasPayload()): Boolean {
+  return payloadPresent && hasValidAbi() && (isArchived || hasCompleteStats()) &&
     versionCode == packageInfo.getVersionCode() &&
     isArchived == packageInfo.isArchivedPackage() &&
     installedTime == packageInfo.firstInstallTime &&

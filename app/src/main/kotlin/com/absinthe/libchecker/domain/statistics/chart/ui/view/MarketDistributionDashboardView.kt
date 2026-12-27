@@ -2,14 +2,14 @@ package com.absinthe.libchecker.domain.statistics.chart.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginEnd
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.google.android.material.chip.Chip
 
@@ -25,11 +25,8 @@ class MarketDistributionDashboardView(context: Context) : AViewGroup(context) {
   }
 
   val title =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+    context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginEnd = context.getDimensionPixelSize(R.dimen.normal_padding)
       }
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
@@ -39,11 +36,8 @@ class MarketDistributionDashboardView(context: Context) : AViewGroup(context) {
     }
 
   val subtitle =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifCondensed)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerifCondensed).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       addView(this)
     }

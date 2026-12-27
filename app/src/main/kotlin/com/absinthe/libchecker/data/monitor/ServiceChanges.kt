@@ -38,3 +38,55 @@ internal class ServiceChanges<T> {
     return changes
   }
 }
+
+internal const val SERVICE_SAMPLE_MS = 500L
+
+// Binder can deliver a burst of callbacks for one transition. Keep one immediate
+// request, including when it arrives during a sample. Start/stop run on the worker.
+internal class ServiceSamples(
+  private val post: (Runnable, Long) -> Unit,
+  private val remove: (Runnable) -> Unit,
+  private val sample: () -> Boolean
+) : Runnable {
+  private var enabled = false
+  private var immediate = false
+
+  @Synchronized
+  fun start() {
+    enabled = true
+    request()
+  }
+
+  @Synchronized
+  fun stop() {
+    enabled = false
+    immediate = false
+    remove(this)
+  }
+
+  @Synchronized
+  fun request() {
+    if (!enabled || immediate) return
+    // Leave the timer in place until the first runnable starts. The worker
+    // cancels its sibling once, outside the Binder callback.
+    immediate = true
+    post(this, 0)
+  }
+
+  override fun run() {
+    synchronized(this) {
+      if (!enabled) return
+      // A timer may already have been dequeued when a callback arrived.
+      if (immediate) remove(this)
+      immediate = false
+    }
+    val success = sample()
+    synchronized(this) {
+      if (!success) {
+        stop()
+      } else if (enabled && !immediate) {
+        post(this, SERVICE_SAMPLE_MS)
+      }
+    }
+  }
+}

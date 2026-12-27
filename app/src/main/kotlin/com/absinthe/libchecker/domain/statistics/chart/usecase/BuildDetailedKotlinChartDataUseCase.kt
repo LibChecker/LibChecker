@@ -17,7 +17,7 @@ class BuildDetailedKotlinChartDataUseCase(
     showSystemApps: Boolean,
     onProgress: suspend (Int) -> Unit
   ): List<KotlinVersionChartGroup> = withContext(Dispatchers.IO) {
-    val targets = items.filter { showSystemApps || !it.isSystem }
+    val targets = items.chartTargets(showSystemApps)
     val versions = arrayOfNulls<String>(targets.size)
     val scans = mutableListOf<Int>()
     targets.forEachIndexed { index, item ->

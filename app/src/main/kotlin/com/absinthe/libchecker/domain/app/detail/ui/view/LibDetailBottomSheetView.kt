@@ -12,7 +12,6 @@ import android.transition.Fade
 import android.transition.TransitionManager
 import android.transition.TransitionSet
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -35,11 +34,13 @@ import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetS
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailContentDisplay
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDisplay
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
-import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.RuleLoadingView
@@ -61,16 +62,8 @@ class LibDetailBottomSheetView(
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
-  private val title = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
-    layoutParams = ViewGroup.MarginLayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+  private val title = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(ViewGroup::MarginLayoutParams).also {
       it.topMargin = 4.dp
     }
     gravity = Gravity.CENTER
@@ -109,10 +102,7 @@ class LibDetailBottomSheetView(
   }
 
   private val notFoundView = NotFoundView(context).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.MATCH_PARENT
-    ).also {
+    layoutParams = matchParentParams(FrameLayout::LayoutParams).also {
       it.gravity = Gravity.CENTER
     }
   }
@@ -121,10 +111,7 @@ class LibDetailBottomSheetView(
   private var suppressLocaleSelected = false
 
   private val tabLayout = TabLayout(context).apply {
-    layoutParams = TableLayout.LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(TableLayout::LayoutParams)
     tabMode = TabLayout.MODE_SCROLLABLE
     setBackgroundColor(Color.TRANSPARENT)
     addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
@@ -144,15 +131,7 @@ class LibDetailBottomSheetView(
     addHeaderView(tabLayout)
   }
 
-  private val contentView = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.WRAP_CONTENT
-    )
-    adapter = contentAdapter
-    addSpacingDecoration(4.dp)
-  }
+  private val contentView = createDetailList(contentAdapter)
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL
@@ -427,19 +406,13 @@ class LibDetailBottomSheetView(
     }
 
     private val notFoundText = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       text = context.getString(R.string.not_found)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodyMedium))
     }
 
     private val createNewIssueText = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       text = context.getString(R.string.create_an_issue)
       setLinkTextColor(context.getColorByAttr(androidx.appcompat.R.attr.colorPrimary))
       gravity = Gravity.CENTER_VERTICAL

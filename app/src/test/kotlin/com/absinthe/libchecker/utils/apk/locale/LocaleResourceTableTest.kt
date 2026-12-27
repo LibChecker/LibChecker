@@ -1,11 +1,17 @@
 package com.absinthe.libchecker.utils.apk.locale
 
+import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.compat.ZipFileCompat
+import java.io.EOFException
+import java.io.FilterInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.BitSet
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -16,6 +22,102 @@ import org.junit.rules.TemporaryFolder
 
 class LocaleResourceTableTest {
   @get:Rule val temporary = TemporaryFolder()
+
+  @Test
+  fun largeStoredTableSkipsUnusedStringsAndResolvesAliasesFromTheSameArchive() {
+    val name = "default-language"
+    val original = temporary.newFile("original.apk")
+    checkNotNull(javaClass.getResourceAsStream("/packaged-languages/$name.zip")).use { input ->
+      original.outputStream().use { input.copyTo(it) }
+    }
+    val padded = temporary.newFile("padded.apk")
+    ZipFileCompat(original).use { source ->
+      ZipOutputStream(padded.outputStream()).use { zip ->
+        for (entry in source.getZipEntries()) {
+          val bytes = source.getInputStream(entry).use { it.readBytes() }
+          if (entry.name == "resources.arsc") {
+            // Extend only the global string pool. Package-relative offsets stay
+            // unchanged and the package name now straddles a 64 KiB page.
+            val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val pkg = 12 + header.getInt(16)
+            val padding = 1024 * 1024 - 24 - pkg
+            header.putInt(4, bytes.size + padding)
+            header.putInt(16, header.getInt(16) + padding)
+            val table = bytes.copyOf(pkg) + ByteArray(padding) + bytes.copyOfRange(pkg, bytes.size)
+            zip.putNextEntry(
+              ZipEntry(entry.name).apply {
+                method = ZipEntry.STORED
+                size = table.size.toLong()
+                crc = CRC32().apply { update(table) }.value
+              }
+            )
+            zip.write(table)
+          } else {
+            zip.putNextEntry(ZipEntry(entry.name))
+            zip.write(bytes)
+          }
+          zip.closeEntry()
+        }
+      }
+    }
+    val owner = "test.packaged.languages"
+    val expected = PackagedLanguageScanner.scanPaths(owner, original.path, emptyList())
+    assertEquals("en-US", expected.defaultLanguageTag)
+    assertEquals(expected, PackagedLanguageScanner.scanPaths(owner, padded.path, emptyList()))
+    ZipFileCompat(padded).use { zip ->
+      var read = 0
+      val counted = object : IZipFile by zip {
+        override fun getInputStream(entry: ZipEntry) = object : FilterInputStream(zip.getInputStream(entry)) {
+          override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also {
+            if (it > 0) read += it
+          }
+        }
+      }
+      ResourceTableInput.open(counted, requireNotNull(zip.getEntry("resources.arsc"))) {}.use {
+        val parsed = LocaleResourceTable.read(it, padded.path) {}
+        assertTrue(parsed.locales.contains("fr"))
+      }
+      assertTrue("Read $read bytes", read in 1..256 * 1024)
+    }
+  }
+
+  @Test
+  fun pageEdgesAndRepeatedRewindsMatchDenseReadsAndTruncationIsNotSkipped() {
+    val page = 65536
+    val bytes = ByteArray(page * 12 + 5) { (it * 3 + it / page).toByte() }
+    val entry = ZipEntry("resources.arsc").apply {
+      method = ZipEntry.STORED
+      size = bytes.size.toLong()
+    }
+    val zip = object : IZipFile {
+      override fun getInputStream(entry: ZipEntry) = bytes.inputStream()
+      override fun getEntry(name: String) = entry
+      override fun getZipEntries() = error("No enumeration expected")
+      override fun close() = error("Borrowed ZIP closed")
+    }
+    val expected = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    ResourceTableInput.open(zip, entry) {}.use { input ->
+      repeat(12) {
+        for (i in 12 downTo 1) {
+          val p = i * page - 1
+          assertEquals(expected.getInt(p), input.int(p))
+          assertEquals(expected.getShort(p).toInt() and 65535, input.u16(p))
+          assertEquals(String(bytes, p, 6, Charsets.UTF_16LE), input.string(p, 6, Charsets.UTF_16LE))
+        }
+      }
+      input.verifyEnd()
+    }
+    assertThrows(CancellationException::class.java) {
+      ResourceTableInput.open(zip, entry) { throw CancellationException() }.use { it.int(page * 5) }
+    }
+    entry.size++
+    assertThrows(EOFException::class.java) {
+      ResourceTableInput.open(zip, entry) {}.use {
+        it.int(0)
+        it.verifyEnd()
+      }
+    }
+  }
 
   @Test
   fun scannerFollowsBaseAliasIntoOnlyTheValidatedSplitThatOwnsTheCompiledXml() {

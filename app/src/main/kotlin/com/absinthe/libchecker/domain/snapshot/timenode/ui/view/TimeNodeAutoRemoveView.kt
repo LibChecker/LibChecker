@@ -2,8 +2,9 @@ package com.absinthe.libchecker.domain.snapshot.timenode.ui.view
 
 import android.content.Context
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.CheckableChipView
 
@@ -14,10 +15,7 @@ class TimeNodeAutoRemoveView(context: Context) : AViewGroup(context) {
   private var onCheckedChange: (Boolean) -> Unit = {}
 
   private val chip = CheckableChipView(context).also {
-    it.layoutParams = MarginLayoutParams(
-      FrameLayout.LayoutParams.WRAP_CONTENT,
-      FrameLayout.LayoutParams.WRAP_CONTENT
-    ).also { lp ->
+    it.layoutParams = wrapContentParams(::MarginLayoutParams).also { lp ->
       lp.setMargins(4.dp, 4.dp, 4.dp, 4.dp)
     }
   }
@@ -57,10 +55,7 @@ class TimeNodeAutoRemoveView(context: Context) : AViewGroup(context) {
   }
 
   override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams {
-    return ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    return fullWidthParams(ViewGroup::LayoutParams)
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

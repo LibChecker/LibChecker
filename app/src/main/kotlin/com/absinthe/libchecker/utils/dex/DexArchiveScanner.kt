@@ -1,27 +1,18 @@
 package com.absinthe.libchecker.utils.dex
 
 import android.content.pm.PackageInfo
-import android.os.Trace
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
+import com.absinthe.libchecker.utils.traceSection
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 
 object DexArchiveScanner {
   private const val TRACE_FIND_DEX_CLASSES = "LC PackageUtils findDexClasses"
-
-  private inline fun <T> tracePackageUtilsSection(sectionName: String, block: () -> T): T {
-    Trace.beginSection(sectionName)
-    return try {
-      block()
-    } finally {
-      Trace.endSection()
-    }
-  }
 
   /**
    * Check if a package contains a class
@@ -55,12 +46,13 @@ object DexArchiveScanner {
     hasAny: Boolean,
     checkCancelled: () -> Unit,
     onFailure: ((Exception) -> Unit)?,
-    knownEntries: List<ZipEntry>? = null
+    knownEntries: List<ZipEntry>? = null,
+    strings: StreamingDexClassScanner.StringPatterns.Probe? = null
   ): List<String> {
     if (classes.isEmpty()) return emptyList()
     val foundClasses = linkedSetOf<String>()
     val distinctClassCount = classes.toSet().size
-    return tracePackageUtilsSection(TRACE_FIND_DEX_CLASSES) {
+    return traceSection(TRACE_FIND_DEX_CLASSES) {
       runCatching {
         dexEntries(zipFile, knownEntries, checkCancelled)
           .forEach { entry ->
@@ -71,6 +63,7 @@ object DexArchiveScanner {
                 foundClasses += StreamingDexClassScanner.findClasses(
                   inputStream = inputStream,
                   classPatterns = remainingClasses,
+                  strings = strings?.takeIf { it.complete },
                   hasAny = hasAny,
                   entrySize = entry.size.takeIf { it >= 0 },
                   checkCancelled = checkCancelled
@@ -79,6 +72,7 @@ object DexArchiveScanner {
             }.getOrElse { e ->
               if (e !is Exception) throw e
               if (e is java.util.concurrent.CancellationException || onFailure == null) throw e
+              strings?.complete = false
               onFailure(e)
             }
             if ((hasAny && foundClasses.isNotEmpty()) || foundClasses.size == distinctClassCount) {
@@ -90,6 +84,7 @@ object DexArchiveScanner {
         if (it is java.util.concurrent.CancellationException) throw it
         if (onFailure == null) return@getOrElse emptyList()
         if (it !is Exception) throw it
+        strings?.complete = false
         onFailure(it)
         foundClasses.toList()
       }

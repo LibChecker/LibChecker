@@ -28,10 +28,9 @@ internal suspend fun readExportBuildFeatures(
     val splits = packageInfo.evidenceSplits(installed = true)
     val versions = PackageBuildVersions(loadHints, checkCancelled)
     var usage = KotlinComposeUsage()
-    fun read(file: File, zip: IZipFile) {
+    fun read(zip: IZipFile) {
       usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
       versions.readKotlin(
-        file,
         zip,
         inferVersion = usage.kotlinDetected || splits.isNotEmpty(),
         onReadFailure = { issues.missing.add("Kotlin metadata") }
@@ -39,8 +38,8 @@ internal suspend fun readExportBuildFeatures(
       versions.readCompose(zip) { issues.missing.add("Compose version") }
     }
     ZipFileCompat(apk).use { zip ->
-      read(apk, zip)
-      packageInfo.visitEvidenceSplits(zip, splits, checkCancelled, { issues.missing.add("split APK") }, visit = ::read)
+      read(zip)
+      packageInfo.visitEvidenceSplits(zip, splits, checkCancelled, { issues.missing.add("split APK") }) { _, split -> read(split) }
       if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
       if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
       val kotlin = versions.kotlin

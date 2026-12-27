@@ -10,9 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
-import com.absinthe.libchecker.domain.app.detail.navigation.detailExtra
 import com.absinthe.libchecker.domain.app.detail.ui.controller.DetailTabController
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.tabs.TabLayout
@@ -31,7 +29,7 @@ class DetailSavedStateInstrumentedTest {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val launch = Intent(context, AppDetailActivity::class.java)
       .putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
-      .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(1))
+      .putExtra("EXTRA_DETAIL_BEAN", AppDetailLocation("legacy"))
     ActivityScenario.launch<AppDetailActivity>(launch).use { scenario ->
       scenario.onActivity { host ->
         assertEquals(context.packageName, host.referenceOriginPackage)
@@ -44,7 +42,7 @@ class DetailSavedStateInstrumentedTest {
     val parcel = Parcel.obtain()
     return try {
       Intent().putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)
-        .putExtra("EXTRA_DETAIL_BEAN", DetailExtraBean(1))
+        .putExtra("EXTRA_DETAIL_BEAN", AppDetailLocation("legacy"))
         .writeToParcel(parcel, 0)
       parcel.setDataPosition(0)
       Intent.CREATOR.createFromParcel(parcel).apply {
@@ -62,7 +60,7 @@ class DetailSavedStateInstrumentedTest {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val source = context.packageName
     assertThrows(BadParcelableException::class.java) {
-      oldIntent(source).getParcelableExtra<DetailExtraBean>("EXTRA_DETAIL_BEAN")
+      oldIntent(source).getParcelableExtra<AppDetailLocation>("EXTRA_DETAIL_BEAN")
     }
     val launch = Intent(context, AppDetailActivity::class.java).putExtra(Intent.EXTRA_PACKAGE_NAME, source)
     ActivityScenario.launch<AppDetailActivity>(launch).use { scenario ->
@@ -78,7 +76,7 @@ class DetailSavedStateInstrumentedTest {
           assertTrue(host.prepareLaunch(source))
           assertEquals(source, host.referenceOriginPackage)
           assertTrue(!host.intent.hasExtra("EXTRA_DETAIL_BEAN"))
-          assertNull(host.intent.detailExtra())
+          assertTrue(!host.intent.hasExtra("detail_variant"))
         }
       }
     }
@@ -90,8 +88,7 @@ class DetailSavedStateInstrumentedTest {
     val launch = Intent(context, AppDetailActivity::class.java).putExtra(Intent.EXTRA_PACKAGE_NAME, context.packageName)
     ActivityScenario.launch<AppDetailActivity>(launch).use { scenario ->
       scenario.onActivity { host ->
-        val extra = DetailExtraBean(3)
-        val historyIntent = AppDetailLocation(host.packageName, extra).toIntent(host)
+        val historyIntent = AppDetailLocation(host.packageName).toIntent(host)
         val parcel = Parcel.obtain()
         try {
           historyIntent.writeToParcel(parcel, 0)
@@ -101,7 +98,8 @@ class DetailSavedStateInstrumentedTest {
           assertTrue(!restored.hasExtra("EXTRA_DETAIL_BEAN"))
           assertTrue(!restored.hasExtra("detail_features"))
           restored.putExtra("detail_features", Int.MAX_VALUE)
-          assertEquals(extra, restored.detailExtra())
+          assertEquals(host.packageName, restored.getStringExtra(Intent.EXTRA_PACKAGE_NAME))
+          assertTrue(!restored.hasExtra("detail_variant"))
         } finally {
           parcel.recycle()
         }
@@ -126,7 +124,7 @@ class DetailSavedStateInstrumentedTest {
   @Test
   fun largeHistoryKeepsNewestLocationsInBackOrderWithinParcelBudget() {
     val page = DetailPageState("source", DetailTabNavigation().locate(STATIC, "界".repeat(16000)))
-    val entries = List(32) { AppDetailLocation("app$it", null, page = page) }
+    val entries = List(32) { AppDetailLocation("app$it", page = page) }
     val saved = DetailSavedState.history(entries)
     assertTrue(saved.size in 1 until entries.size)
     assertEquals(entries.takeLast(saved.size), saved)
@@ -143,7 +141,7 @@ class DetailSavedStateInstrumentedTest {
     }
     val large = page.copy(navigation = DetailTabNavigation().locate(STATIC, "x".repeat(100000)))
     assertNull(DetailSavedState.bounded(large))
-    assertTrue(DetailSavedState.history(listOf(AppDetailLocation("app", null, page = large))).isEmpty())
+    assertTrue(DetailSavedState.history(listOf(AppDetailLocation("app", page = large))).isEmpty())
   }
 
   @Test

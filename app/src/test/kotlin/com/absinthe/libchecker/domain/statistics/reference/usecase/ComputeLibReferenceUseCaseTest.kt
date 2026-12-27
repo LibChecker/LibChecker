@@ -15,6 +15,8 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.rulesbundle.Rule
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -243,6 +245,44 @@ class ComputeLibReferenceUseCaseTest {
   }
 
   @Test
+  fun newInventoryInstancesKeepUnchangedReferencesAcrossMultipleRevisions() = runBlocking {
+    val apps = MutableList(60) { target("example.$it").apply { requestedPermissions = arrayOf("old") } }
+    val tokens = apps.associate { it.packageName to Any() }.toMutableMap()
+    val reads = mutableListOf<String>()
+    var batches = 0
+    val source = FakeInstalledAppRepository(apps, {
+      batches++
+      apps
+    }) { name, _, _ ->
+      reads.add(name)
+      apps.first { it.packageName == name }
+    }
+    val repository = object : InstalledAppRepository by source {
+      override fun installationIdentity(info: PackageInfo) = tokens.getValue(info.packageName)
+    }
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
+    val config = config(LibReferenceOptions.PERMISSIONS)
+    val original = checkNotNull(useCase.buildIndex(config) {})
+    for (i in apps.indices) {
+      apps[i] = target("example.$i").apply { requestedPermissions = arrayOf("old") }
+    }
+    for (i in listOf(1, 3)) {
+      tokens["example.$i"] = Any()
+      apps[i].requestedPermissions = arrayOf("new")
+      source.applicationRevision.value++
+    }
+    apps.removeAt(5)
+    source.applicationRevision.value++
+    val refreshed = useCase.refreshIndex(original, config, source.applicationRevision.value) {}
+    assertEquals(1, batches)
+    assertEquals(listOf("example.1", "example.3"), reads)
+    val match = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    val full = checkNotNull(useCase.buildIndex(config) {})
+    assertEquals(useCase.matchRules(full, match) {}, useCase.matchRules(refreshed, match) {})
+    assertEquals(60, original.snapshotReferences().single().packageNames.size)
+  }
+
+  @Test
   fun deltaMatchesFullIndexAfterAReplacementRetryAndRemoval() = runBlocking {
     val apps = MutableList(1000) { i ->
       target("org.app$i").apply { requestedPermissions = arrayOf("permission.$i") }
@@ -284,6 +324,134 @@ class ComputeLibReferenceUseCaseTest {
     val actual = checkNotNull(useCase.matchRules(removed, match) {})
     assertEquals(999, actual.size)
     assertEquals(useCase.matchRules(expected, match) {}, actual)
+  }
+
+  @Test
+  fun membershipChangesReuseRulesWithoutChangingOldRowsOrKeepingStaleMatches() = runBlocking {
+    val apps = mutableListOf(target("hit.sdk.a"), target("miss.sdk.a"), target("stable.sdk.a"))
+    val lookups = mutableListOf<String>()
+    var updated = false
+    val catalog = object : RuleCatalog by EmptyRuleCatalog {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+        lookups.add(name)
+        if (name != "hit.sdk" && !updated) return null
+        return Rule(name, type, if (updated) "New" else "Old", 42, null, null, false)
+      }
+    }
+    val repository = FakeInstalledAppRepository(apps)
+    val useCase = ComputeLibReferenceUseCase(repository, catalog)
+    val config = config(LibReferenceOptions.PACKAGES)
+    val matching = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    val original = checkNotNull(useCase.buildIndex(config) {})
+    val before = checkNotNull(useCase.matchRules(original, matching) {})
+    assertEquals(3, lookups.size)
+    apps.add(target("hit.sdk.b"))
+    apps.add(target("miss.sdk.b"))
+    repository.applicationRevision.value++
+    val delta = useCase.refreshIndex(original, config, 1) {}
+    val after = checkNotNull(useCase.matchRules(delta, matching) {})
+    assertEquals(3, lookups.size)
+    assertEquals(listOf(2, 2, 1), after.map { it.referredList.size })
+    assertTrue(before.all { it.referredList.size == 1 })
+    assertTrue(before.last() === after.last())
+    assertEquals(listOf("Old", null, null), after.map { it.rule?.label })
+    updated = true
+    delta.invalidateRules()
+    val fresh = checkNotNull(useCase.matchRules(delta, matching) {})
+    assertTrue(fresh.all { it.rule?.label == "New" })
+    assertEquals(6, lookups.size)
+  }
+
+  @Test
+  fun frozenArchiveFailureRetainsSystemEvidenceOnDeltaAndFullRead() = runBlocking {
+    val apps = mutableListOf(target("same.one"), target("same.two"))
+    val calls = mutableListOf<Boolean>()
+    var available = true
+    fun systemInfo() = target("same.one").apply {
+      requestedPermissions = arrayOf("CAMERA")
+      services = arrayOf(ServiceInfo().apply { name = "other.Service" })
+    }
+    val repository = FakeInstalledAppRepository(apps, { listOf(systemInfo(), apps.last()) }) { _, _, resolve ->
+      calls.add(resolve)
+      if (resolve || !available) null else systemInfo()
+    }
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
+    val config = config(LibReferenceOptions.PERMISSIONS or LibReferenceOptions.SERVICES)
+    val original = checkNotNull(useCase.buildIndex(config) {})
+    apps[0] = target("same.one").apply { applicationInfo!!.enabled = false }
+    repository.applicationRevision.value++
+    val delta = useCase.refreshIndex(original, config, 1) {}
+    assertTrue(delta.complete)
+    assertEquals(listOf(true, false, true, false), calls)
+    val full = checkNotNull(useCase.buildIndex(config) {})
+    val matching = ComputeLibReferenceUseCase.MatchConfig(1, false)
+    assertEquals(useCase.matchRules(full, matching) {}, useCase.matchRules(delta, matching) {})
+    assertEquals(2, delta.snapshotReferences().size)
+    available = false
+    apps[0] = target("same.one").apply { applicationInfo!!.enabled = false }
+    repository.applicationRevision.value++
+    val failed = useCase.refreshIndex(delta, config, 2) {}
+    assertFalse(failed.complete)
+    assertEquals(setOf(SERVICE, PERMISSION), failed.failures.keys)
+    available = true
+    val repaired = useCase.refreshIndex(failed, config, 2) {}
+    assertTrue(repaired.complete)
+    assertEquals(useCase.matchRules(full, matching) {}, useCase.matchRules(repaired, matching) {})
+  }
+
+  @Test
+  fun collidingNamesChooseTheSamePreviewAfterInsertionRemovalAndReordering() = runBlocking {
+    val names = listOf("AaAaAa", "AaAaBB", "AaBBAa", "AaBBBB", "BBAaAa").map { "same.sdk.$it" }
+    assertEquals(1, names.map { it.hashCode() }.distinct().size)
+    val apps = names.drop(1).map { target(it) }.toMutableList()
+    val repository = FakeInstalledAppRepository(apps)
+    val icons = GetLibReferenceIconPackagesUseCase(repository)
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
+    val config = config(LibReferenceOptions.PACKAGES)
+    var index = checkNotNull(useCase.buildIndex(config) {})
+    fun preview(current: ComputeLibReferenceUseCase.ReferenceIndex) = icons(
+      current.snapshotReferences().single().packageNames,
+      repository.getApplicationMap()
+    ).map { it.packageName }
+    apps.add(0, target(names.first()))
+    repeat(3) { step ->
+      if (step == 1) apps.reverse()
+      if (step == 2) apps.removeAt(0)
+      val revision = ++repository.applicationRevision.value
+      index = useCase.refreshIndex(index, config, revision) {}
+      val rebuilt = checkNotNull(useCase.buildIndex(config) {})
+      assertEquals(preview(rebuilt), preview(index))
+      assertEquals(names.take(4), preview(index))
+    }
+  }
+
+  @Test
+  fun mixedDeltaPreservesPreviewOrderAndCancelledChangesLeaveOldMembershipIntact() = runBlocking {
+    val apps = MutableList(20) { target("same.sdk.$it") }
+    val repository = FakeInstalledAppRepository(apps)
+    val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
+    val config = config(LibReferenceOptions.PACKAGES)
+    val original = checkNotNull(useCase.buildIndex(config) {})
+    val previous = original.snapshotReferences().single().packageNames.toList()
+    val removed = apps.removeAt(4).packageName
+    val additions = listOf("same.sdk.BB", "same.sdk.Aa", "new.sdk.BB", "new.sdk.Aa")
+    apps.addAll(additions.map { target(it) })
+    repository.applicationRevision.value++
+    val cancelled = launch {
+      val job = coroutineContext[Job]!!
+      useCase.refreshIndex(original, config, 1) { if (it == 100) job.cancel() }
+      error("Cancelled scan published a result")
+    }
+    cancelled.join()
+    assertTrue(cancelled.isCancelled)
+    val delta = useCase.refreshIndex(original, config, 1) {}
+    val expected = HashSet<String>()
+    for (name in previous) if (name != removed) expected.add(name)
+    for (name in additions.take(2)) expected.add(name)
+    val entries = delta.snapshotReferences().associateBy { it.name }
+    assertEquals(expected.sorted(), entries.getValue("same.sdk").packageNames.toList())
+    assertEquals(additions.takeLast(2).sorted(), entries.getValue("new.sdk").packageNames.toList())
+    assertEquals(previous, original.snapshotReferences().single().packageNames.toList())
   }
 
   @Test
@@ -353,9 +521,41 @@ class ComputeLibReferenceUseCaseTest {
     assertEquals(1, batches)
   }
 
+  @Test
+  fun progressIsDistinctAcrossLargeScansAndMatching() = runBlocking {
+    val targets = List(301) { target("pkg$it.app") }
+    val useCase = ComputeLibReferenceUseCase(FakeInstalledAppRepository(targets), EmptyRuleCatalog)
+    val scanning = mutableListOf<Int>()
+    val matching = mutableListOf<Int>()
+    val index = checkNotNull(useCase.buildIndex(config(LibReferenceOptions.PACKAGES), scanning::add))
+    val rows = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(1, false), matching::add)
+
+    assertEquals(targets.size, rows?.size)
+    assertEquals((0..100).toList(), scanning)
+    assertEquals(scanning, matching)
+  }
+
+  @Test
+  fun repeatedMembersKeepTypeAndPreviewOrderWhenPromoted() {
+    val packages = List(24) { "app.$it" }
+    val builder = ComputeLibReferenceUseCase.ReferenceIndexBuilder()
+    builder.addReference("shared", packages.first(), ACTIVITY)
+    val expected = HashSet<String>()
+    for (name in packages) {
+      expected.add(name)
+      repeat(2) { builder.addReference("shared", name, SERVICE) }
+    }
+    val entries = builder.build().snapshotReferences().associateBy { it.type }
+    assertEquals(setOf(packages.first()), entries.getValue(ACTIVITY).packageNames)
+    assertEquals(expected.sorted(), entries.getValue(SERVICE).packageNames.toList())
+  }
+
   private fun target(name: String, system: Boolean = false) = PackageInfo().apply {
     packageName = name
-    applicationInfo = ApplicationInfo().apply { flags = if (system) ApplicationInfo.FLAG_SYSTEM else 0 }
+    applicationInfo = ApplicationInfo().apply {
+      enabled = true
+      flags = if (system) ApplicationInfo.FLAG_SYSTEM else 0
+    }
   }
 
   private fun config(options: Int, showSystem: Boolean = true) = ComputeLibReferenceUseCase.ReferenceConfig(showSystem, options)

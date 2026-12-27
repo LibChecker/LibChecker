@@ -101,6 +101,13 @@ class AppFunctionQueriesTest {
       when (method) {
         "getApplicationRevision" -> revision
 
+        "installationIdentity" -> args[0]
+
+        "getFreshApplication" -> {
+          val name = args[0] as String
+          checkNotNull(liveRows)[name]?.let { packageInfo(name, it.item.label) }
+        }
+
         "getApplicationMap" -> {
           checkNotNull(liveRows).mapValues { (name, read) -> packageInfo(name, read.item.label) }
         }
@@ -181,9 +188,9 @@ class AppFunctionQueriesTest {
         return local.getComparisonCandidates(oldTimestamp, newTimestamp, onlyPackage)
       }
 
-      override suspend fun getComparisonKeys(timestamp: Long) = run {
+      override suspend fun getComparisonKeys(timestamp: Long, onlyPackage: String?) = run {
         beforeRead(timestamp)
-        local.getComparisonKeys(timestamp)
+        local.getComparisonKeys(timestamp, onlyPackage)
       }
     }
     val compareItems = CompareSnapshotItemsUseCase()

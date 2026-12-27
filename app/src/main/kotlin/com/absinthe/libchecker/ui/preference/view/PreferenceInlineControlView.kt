@@ -10,6 +10,7 @@ import android.widget.TextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.ui.preference.model.PreferenceInlineControl
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.google.android.material.slider.Slider
 
 class PreferenceInlineControlView @JvmOverloads constructor(
@@ -134,10 +135,7 @@ class PreferenceInlineControlView @JvmOverloads constructor(
       addView(slider)
       addView(
         valueView,
-        LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
+        wrapContentParams(LinearLayout::LayoutParams).apply {
           marginStart = 12.dp
         }
       )

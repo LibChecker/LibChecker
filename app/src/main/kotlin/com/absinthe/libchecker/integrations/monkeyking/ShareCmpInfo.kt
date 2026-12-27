@@ -14,12 +14,15 @@ data class ShareCmpInfo(
 ) {
 
   companion object {
-    internal fun componentType(@LibType type: Int): String = when (type) {
-      ACTIVITY -> TYPE_ACTIVITY
-      SERVICE -> TYPE_SERVICE
-      RECEIVER -> TYPE_RECEIVER
-      PROVIDER -> TYPE_PROVIDER
-      else -> throw IllegalStateException("wrong type")
+    internal fun change(pkg: String, fullName: String, @LibType type: Int, block: Boolean): ShareCmpInfo {
+      val componentType = when (type) {
+        ACTIVITY -> "activity"
+        SERVICE -> "service"
+        RECEIVER -> "receiver"
+        PROVIDER -> "provider"
+        else -> throw IllegalStateException("wrong type")
+      }
+      return ShareCmpInfo(pkg, listOf(Component(componentType, fullName, block)))
     }
   }
 

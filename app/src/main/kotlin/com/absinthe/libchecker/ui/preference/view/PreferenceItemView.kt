@@ -14,6 +14,7 @@ import android.view.ViewStub
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.absinthe.libchecker.R
@@ -260,12 +261,17 @@ class PreferenceItemView @JvmOverloads constructor(
       return
     }
 
-    badge = BadgeDrawable.create(context).apply {
+    val updateBadge = BadgeDrawable.create(context).apply {
       backgroundColor = context.getColorByAttr(androidx.appcompat.R.attr.colorError)
       badgeGravity = BadgeDrawable.TOP_END
       clearNumber()
-    }.also {
-      BadgeUtils.attachBadgeDrawable(it, icon, iconFrame)
+    }
+    badge = updateBadge
+    icon.doOnLayout {
+      // The row may have been rebound while waiting for the icon's bounds.
+      if (badge === updateBadge) {
+        BadgeUtils.attachBadgeDrawable(updateBadge, icon, iconFrame)
+      }
     }
   }
 

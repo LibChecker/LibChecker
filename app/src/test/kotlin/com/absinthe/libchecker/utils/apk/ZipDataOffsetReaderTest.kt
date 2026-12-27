@@ -3,6 +3,8 @@ package com.absinthe.libchecker.utils.apk
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -80,6 +82,83 @@ class ZipDataOffsetReaderTest {
   }
 
   @Test
+  fun `signature scan resolves ZIP64 directory size even when its offset fits in ZIP32`() {
+    val apk = temporaryFolder.newFile("signature.apk")
+    for (classicOffset in listOf(true, false)) {
+      apk.writeBytes(createZip64Archive("META-INF/CERT.RSA", byteArrayOf(), classicOffset))
+      assertEquals(listOf("V1"), ApkSignatureSchemeDetector.detect(apk))
+    }
+  }
+
+  @Test
+  fun `a ZIP64 record cannot overlap its locator`() {
+    val bytes = createZip64Archive("META-INF/CERT.RSA", byteArrayOf())
+    val locator = bytes.size - ZipEntry.ENDHDR - 20
+    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putLong(locator + 8, locator.toLong())
+    val apk = temporaryFolder.newFile("bad-locator.apk").apply { writeBytes(bytes) }
+    assertEquals(emptyList<String>(), ApkSignatureSchemeDetector.detect(apk))
+    assertEquals(emptyMap<String, Long>(), ZipDataOffsetReader.readFromCentralDirectory(apk, setOf("META-INF/CERT.RSA")))
+  }
+
+  @Test
+  fun `preview fetches the ZIP64 record only when outside the supplied tail`() {
+    val content = "manifest".toByteArray()
+    val bytes = createZip64Archive("AndroidManifest.xml", content)
+    for (tailSize in listOf(bytes.size, 42)) {
+      val lengths = mutableListOf<Long>()
+      val result = PreviewZipReader {}.read(bytes.size.toLong(), bytes.copyOfRange(bytes.size - tailSize, bytes.size)) { start, length ->
+        lengths.add(length)
+        bytes.copyOfRange(start.toInt(), (start + length).toInt())
+      }
+      assertArrayEquals(content, result.manifest)
+      val directory = 46L + "AndroidManifest.xml".length + 12
+      val expected = listOf(directory, 30L, content.size.toLong())
+      assertEquals(if (tailSize == bytes.size) expected else listOf(56L) + expected, lengths)
+    }
+  }
+
+  @Test
+  fun `local seeks do not disturb a record spanning a directory window`() {
+    val apk = temporaryFolder.newFile("windows.apk")
+    val names = listOf("lib/x86/first.so", "unused", "unused2", "lib/x86/last.so", "META-INF/key.rSa")
+    ZipOutputStream(apk.outputStream()).use { zip ->
+      names.forEachIndexed { index, name ->
+        zip.putNextEntry(
+          ZipEntry(name).apply {
+            comment = "x".repeat(60_000)
+            method = ZipEntry.STORED
+            size = 1
+            crc = CRC32().apply { update(index) }.value
+          }
+        )
+        zip.write(index)
+        zip.closeEntry()
+      }
+    }
+    val offsets = ZipDataOffsetReader.readFromCentralDirectory(apk, setOf(names[0], names[3]))
+    assertEntryContent(apk, offsets.getValue(names[0]), byteArrayOf(0))
+    assertEntryContent(apk, offsets.getValue(names[3]), byteArrayOf(3))
+    assertEquals(listOf("first.so", "last.so"), ZipDataOffsetReader.storedLibraries(apk).values.toList())
+    assertEquals(listOf("V1"), ApkSignatureSchemeDetector.detect(apk))
+  }
+
+  @Test
+  fun `an overstated directory length does not discard a complete requested entry`() {
+    val archive = temporaryFolder.newFile("short.zip")
+    val name = "lib/x86/lib库.so"
+    ZipOutputStream(archive.outputStream()).use { zip ->
+      zip.putNextEntry(ZipEntry(name))
+      zip.write(1)
+      zip.closeEntry()
+    }
+    val bytes = archive.readBytes()
+    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(bytes.size - ZipEntry.ENDHDR + ZipEntry.ENDSIZ, 8192)
+    archive.writeBytes(bytes)
+    val offset = ZipDataOffsetReader.readFromCentralDirectory(archive, setOf(name)).getValue(name)
+    assertEquals(ZipEntry.LOCHDR.toLong() + name.toByteArray().size, offset)
+  }
+
+  @Test
   fun `falls back to Commons for Unicode extra field names`() {
     val entryName = "lib/arm64-v8a/lib库.so"
     val content = "unicode-entry".toByteArray()
@@ -115,7 +194,7 @@ class ZipDataOffsetReaderTest {
     assertArrayEquals(expected, actual)
   }
 
-  private fun createZip64Archive(entryName: String, content: ByteArray): ByteArray {
+  private fun createZip64Archive(entryName: String, content: ByteArray, classicOffset: Boolean = false): ByteArray {
     val name = entryName.toByteArray()
     val output = ByteArrayOutputStream()
 
@@ -181,7 +260,7 @@ class ZipDataOffsetReaderTest {
     output.writeUInt16(UINT16_MAX)
     output.writeUInt16(UINT16_MAX)
     output.writeUInt32(UINT32_MAX)
-    output.writeUInt32(UINT32_MAX)
+    output.writeUInt32(if (classicOffset) centralDirectoryOffset else UINT32_MAX)
     output.writeUInt16(0)
     return output.toByteArray()
   }

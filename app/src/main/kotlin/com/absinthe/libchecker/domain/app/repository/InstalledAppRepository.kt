@@ -14,9 +14,16 @@ interface InstalledAppRepository {
   val applicationRevision: StateFlow<Long>
   val packageChanges: SharedFlow<List<PackageChangeState>>
 
+  // Compare by identity. Sources without stable installation tokens fall back to
+  // the supplied instance, which consumers must not retain strongly.
+  fun installationIdentity(info: PackageInfo): Any = info
+
   fun getApplicationList(forceUpdate: Boolean = false): List<PackageInfo>
 
   fun getInstalledPackages(flags: Int): List<PackageInfo>
+
+  // A null result means absence was confirmed; failed reads must propagate.
+  fun getFreshApplication(packageName: String): PackageInfo? = getApplicationMap(forceUpdate = true)[packageName]
 
   fun getApplicationMap(forceUpdate: Boolean = false): Map<String, PackageInfo>
 

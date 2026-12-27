@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.TextUtils
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -25,8 +24,10 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightContent
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightField
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 
@@ -36,10 +37,7 @@ class LibraryExtraInfoCardView(
 ) : MaterialCardView(context) {
 
   private val content = LinearLayout(context).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(FrameLayout::LayoutParams)
     minimumHeight = 48.dp
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_VERTICAL
@@ -59,26 +57,17 @@ class LibraryExtraInfoCardView(
     setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
   }
   private val summaryContainer = LinearLayout(context).apply {
-    layoutParams = LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(LinearLayout::LayoutParams)
     orientation = LinearLayout.VERTICAL
   }
   private val detailsContainer = LinearLayout(context).apply {
-    layoutParams = LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(LinearLayout::LayoutParams)
     orientation = LinearLayout.VERTICAL
     setPadding(0, 8.dp, 0, 0)
     isVisible = false
   }
   private val expandText = AppCompatTextView(context).apply {
-    layoutParams = LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(LinearLayout::LayoutParams).also {
       it.topMargin = 6.dp
     }
     gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -277,18 +266,12 @@ class LibraryExtraInfoCardView(
 
   private fun createPrimaryField(field: LibraryInsightField): View {
     return LinearLayout(context).apply {
-      layoutParams = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(LinearLayout::LayoutParams)
       gravity = Gravity.CENTER_HORIZONTAL
       orientation = LinearLayout.VERTICAL
       addView(
         AppCompatTextView(context).apply {
-          layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          )
+          layoutParams = fullWidthParams(LinearLayout::LayoutParams)
           gravity = Gravity.CENTER
           includeFontPadding = false
           setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelSmall))
@@ -297,13 +280,8 @@ class LibraryExtraInfoCardView(
         }
       )
       addView(
-        AppCompatTextView(
-          ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-        ).apply {
-          layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          ).also {
+        context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+          layoutParams = fullWidthParams(LinearLayout::LayoutParams).also {
             it.topMargin = 4.dp
           }
           gravity = Gravity.CENTER
@@ -332,10 +310,7 @@ class LibraryExtraInfoCardView(
 
   private fun createFieldRow(field: LibraryInsightField, technical: Boolean): View {
     val row = LinearLayout(context).apply {
-      layoutParams = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(LinearLayout::LayoutParams)
       orientation = LinearLayout.HORIZONTAL
       gravity = if (technical) Gravity.TOP else Gravity.CENTER_VERTICAL
     }
@@ -350,9 +325,7 @@ class LibraryExtraInfoCardView(
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       text = field.label
     }
-    val value = AppCompatTextView(
-      ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-    ).apply {
+    val value = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
       layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, VALUE_WEIGHT)
       gravity = Gravity.END
       includeFontPadding = false

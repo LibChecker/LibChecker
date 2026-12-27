@@ -111,8 +111,8 @@ class DetailTabsStateHolder internal constructor(
     filters.reset(restored)
   }
 
-  fun bind(packageName: String, types: List<Int>, harmony: Boolean) {
-    // A recreated host attaches its views to the running analysis. Mode changes call reset first.
+  fun bind(types: List<Int>) {
+    // A recreated host attaches its views to the running analysis.
     if (observations?.isActive == true) return
     mutableState.update { it.copy(types = types, navigation = it.navigation.resolve(types, staticPending = true)) }
     // Snapshot the revision before starting any reads. The first asynchronous emission
@@ -120,11 +120,9 @@ class DetailTabsStateHolder internal constructor(
     var revision = RuleRevision(ruleSettings.preferredRuleLanguage, ruleSettings.activeRuleVersion.value)
     observations = scope.launch {
       // Start the shared read on selection, without waiting for the pager to resume the view.
-      if (!harmony) {
-        launch {
-          state.first { it.selectedType?.let(::isComponentType) == true }
-          ensureLoaded(Key.COMPONENTS)
-        }
+      launch {
+        state.first { it.selectedType?.let(::isComponentType) == true }
+        ensureLoaded(Key.COMPONENTS)
       }
       launch {
         ruleSettings.ruleChanges.collect { current ->
@@ -158,7 +156,7 @@ class DetailTabsStateHolder internal constructor(
       }
       // Permissions are already loaded for the header. Prepare their first projection before the pager lays out.
       if (PERMISSION in types) {
-        launch { page(PERMISSION, ability = false, owner = session).first { it.status != DetailTabUiState.Status.LOADING } }
+        launch { page(PERMISSION, owner = session).first { it.status != DetailTabUiState.Status.LOADING } }
       }
       launch {
         content.permissionsItems.filterNotNull().collect { items ->
@@ -169,7 +167,6 @@ class DetailTabsStateHolder internal constructor(
       }
     }
     loader.probeStatic(scope, pkg)
-    if (harmony) loader.initAbilities(scope, packageName)
     // Both ELF alignment and Live Update feed the header even when another page opens first.
     loader.initSoAnalysisData(scope, features, pkg)
     loader.initPermissionData(scope, features, pkg)
@@ -211,12 +208,10 @@ class DetailTabsStateHolder internal constructor(
   internal fun initialPermissionPage(): DetailTabUiState? = pages[Key.PERMISSIONS to PERMISSION]?.takeIf { it.isCurrent() }
 
   // Only resumed pages keep collecting. Cache at most one projection per page in this session.
-  fun page(type: Int, ability: Boolean, owner: Int): Flow<DetailTabUiState> {
+  fun page(type: Int, owner: Int): Flow<DetailTabUiState> {
     val loader = this.loader
     val content = loader.contentState
-    // Harmony abilities reuse Android component type numbers.
     val (key, items) = when {
-      ability -> Key.ABILITIES to content.abilitiesMap[type]
       type == NATIVE -> Key.NATIVE_LIBS to content.nativeLibItems
       type == STATIC -> Key.STATIC_LIBS to content.staticLibItems
       type == METADATA -> Key.METADATA to content.metaDataItems
@@ -301,7 +296,7 @@ class DetailTabsStateHolder internal constructor(
       Key.DEX -> loader.initDexData(scope, pkg)
       Key.SIGNATURES -> loader.initSignatures(scope, pkg)
       Key.COMPONENTS -> loader.initComponentsData(scope, pkg)
-      else -> Unit // Static, permissions and Harmony are session loads.
+      else -> Unit // Static and permissions are session loads.
     }
   }
 

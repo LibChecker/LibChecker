@@ -2,11 +2,9 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.text.buildSpannedString
 import androidx.core.view.marginTop
 import coil3.load
@@ -14,6 +12,9 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoItemDisplay
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoTextStyle
 import com.absinthe.libchecker.domain.app.detail.model.PermissionDetailBottomSheetState
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.IHeaderView
 import com.absinthe.libraries.utils.manager.SystemBarManager
@@ -36,16 +37,8 @@ class PermissionInfoBottomSheetView(context: Context) :
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
-  private val title = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+  private val title = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 4.dp
     }
     gravity = Gravity.CENTER
@@ -53,10 +46,7 @@ class PermissionInfoBottomSheetView(context: Context) :
   }
 
   private val permissionContentView = PermissionContentView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   init {
@@ -138,17 +128,11 @@ class PermissionInfoBottomSheetView(context: Context) :
   private class PermissionContentView(context: Context) : AViewGroup(context) {
 
     private val label = DetailInfoItemView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
     }
 
     private val description = DetailInfoItemView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
     }
 
     private val marginVertical = 8.dp

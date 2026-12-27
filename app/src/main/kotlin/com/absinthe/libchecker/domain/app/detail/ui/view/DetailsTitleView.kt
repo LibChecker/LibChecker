@@ -7,7 +7,6 @@ import android.text.Spannable
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.appcompat.widget.AppCompatTextView
@@ -22,6 +21,7 @@ import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AlwaysMarqueeTextView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
@@ -40,10 +40,7 @@ class DetailsTitleView(
   }
 
   val appNameView = AlwaysMarqueeTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.marginStart = context.getDimensionPixelSize(R.dimen.normal_padding)
     }
     setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceTitleMedium))
@@ -52,10 +49,7 @@ class DetailsTitleView(
   }
 
   val packageNameView = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodyMedium))
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
     applySingleLineEndEllipsize()
@@ -63,10 +57,7 @@ class DetailsTitleView(
   }
 
   val versionInfoView = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
     applyCondensedSingleLine()
@@ -81,10 +72,7 @@ class DetailsTitleView(
   )
 
   val extraInfoView: AppCompatTextView = ExtraInfoTextView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
     setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
     typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
@@ -142,10 +130,7 @@ class DetailsTitleView(
   }
 
   private val abiLabelsLayout = WrappingRowLayout(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 4.dp
     }
     overScrollMode = OVER_SCROLL_NEVER

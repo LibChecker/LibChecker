@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.chart.source
 
+import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.github.mikephil.charting.charts.PieChart
 import com.github.mikephil.charting.data.PieData
@@ -10,11 +11,8 @@ import com.github.mikephil.charting.utils.MPPointF
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal suspend fun PieChart.showPieData(
-  entries: List<PieEntry<*>>,
-  colors: List<Int>,
-  drawEntryLabels: Boolean = true
-) {
+internal suspend fun PieChart.showPieData(result: ChartResult.Pie) {
+  val entries = result.groups.map { PieEntry(it.items.size.toFloat(), it.legend) }
   val colorOnSurface = context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface)
   // Keep zero-sized categories for selection indices, but an all-zero pie is an empty result.
   val visibleEntries = entries.takeIf { values -> values.any { it.y > 0f } }.orEmpty()
@@ -27,7 +25,7 @@ internal suspend fun PieChart.showPieData(
     yValuePosition = PieDataSet.ValuePosition.OUTSIDE_SLICE
     valueLinePart2Length = 0.15f
     valueLineColor = colorOnSurface
-    this.colors = colors
+    colors = result.colors
   }
   val pieData = PieData(dataSet).apply {
     setValueFormatter(PercentFormatter())
@@ -35,7 +33,7 @@ internal suspend fun PieChart.showPieData(
     setValueTextColor(colorOnSurface)
   }
   withContext(Dispatchers.Main) {
-    isDrawEntryLabelsEnabled = drawEntryLabels
+    isDrawEntryLabelsEnabled = result.drawEntryLabels
     data = pieData
     entryLabelColor = colorOnSurface
     highlightValues(emptyList())

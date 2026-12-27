@@ -92,7 +92,7 @@ fun PackageInfo.getStatefulPermissionsList(): List<Pair<String, Boolean>> {
   val hidden by unsafeLazy {
     val sourceDir = applicationInfo?.sourceDir ?: return@unsafeLazy emptyMap<String, Int>()
     HiddenPermissionsReader.getHiddenPermissions(File(sourceDir)).filter { (_, v) ->
-      OsUtils.higherThan(v as Int)
+      OsUtils.higherThan(v)
     }
   }
 

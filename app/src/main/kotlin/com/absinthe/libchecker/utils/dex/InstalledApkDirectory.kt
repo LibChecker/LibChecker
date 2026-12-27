@@ -1,6 +1,11 @@
 package com.absinthe.libchecker.utils.dex
 
 import androidx.core.util.Pools
+import com.absinthe.libchecker.utils.apk.ZipDirectory
+import com.absinthe.libchecker.utils.apk.bytesAt
+import com.absinthe.libchecker.utils.apk.directoryAt
+import com.absinthe.libchecker.utils.apk.localDataOffset
+import com.absinthe.libchecker.utils.apk.matchesAscii
 import com.absinthe.libchecker.utils.apk.readUInt16Le
 import com.absinthe.libchecker.utils.apk.readUInt32Le
 import java.io.IOException
@@ -37,16 +42,14 @@ internal object InstalledApkDirectory {
   private fun read(file: RandomAccessFile, source: String, remainingDexEntries: Int, nativeBudget: Int): Stats? {
     val end = file.length() - ZipEntry.ENDHDR
     if (end < 0) return null
-    val footer = ByteArray(ZipEntry.ENDHDR)
-    file.seek(end)
-    file.readFully(footer)
+    val footer = file.bytesAt(end, ZipEntry.ENDHDR)
     if (footer.readUInt32Le(0) != ZipEntry.ENDSIG) return null
-    val count = footer.readUInt16Le(ZipEntry.ENDTOT)
-    val size = footer.readUInt32Le(ZipEntry.ENDSIZ)
-    val offset = footer.readUInt32Le(ZipEntry.ENDOFF)
+    val directory = footer.directoryAt(0)
+    val count = directory.totalEntries
+    val size = directory.size
     // ZIP64, spanning, comments and nonstandard directory layouts use ZipFileCompat.
     if (footer.readUInt32Le(4) != 0L || count == 0xffff || footer.readUInt16Le(ZipEntry.ENDSUB) != count ||
-      footer.readUInt16Le(ZipEntry.ENDCOM) != 0 || offset + size != end
+      footer.readUInt16Le(ZipEntry.ENDCOM) != 0 || directory.offset + size != end
     ) {
       return null
     }
@@ -55,7 +58,7 @@ internal object InstalledApkDirectory {
     if (size > Int.MAX_VALUE - ZipEntry.ENDHDR || size < count.toLong() * ZipEntry.CENHDR) return null
     val window = windows.acquire() ?: ByteArray(WINDOW_SIZE)
     return try {
-      readEntries(file, source, remainingDexEntries, offset, end, count, window, nativeBudget)
+      readEntries(file, source, remainingDexEntries, directory, window, nativeBudget)
     } finally {
       windows.release(window)
     }
@@ -65,87 +68,60 @@ internal object InstalledApkDirectory {
     file: RandomAccessFile,
     source: String,
     remainingDexEntries: Int,
-    offset: Long,
-    end: Long,
-    count: Int,
+    directory: ZipDirectory,
     window: ByteArray,
     nativeBudget: Int
   ): Stats? {
+    val offset = directory.offset
+    val count = directory.totalEntries
     // A hash collision also falls back. This needs no retained filenames and never accepts
     // a duplicate that the platform ZIP reader might reject or resolve differently.
     val seenNames = IntArray(Integer.highestOneBit((count - 1).coerceAtLeast(1)) * 4)
     val dex = mutableListOf<DexEntryInfo>()
     var libs: MutableList<ZipEntry>? = mutableListOf()
     var resource: ResourceEntryInfo? = null
-    var windowStart = -1L
-    var windowEnd = -1L
-    var cursor = offset
-    fun windowIndex(length: Int): Int {
-      if (length > window.size || cursor + length > end) return -1
-      if (cursor < windowStart || cursor + length > windowEnd) {
-        file.seek(cursor)
-        val read = minOf(end - cursor, window.size.toLong()).toInt()
-        file.readFully(window, 0, read)
-        windowStart = cursor
-        windowEnd = cursor + read
-      }
-      return (cursor - windowStart).toInt()
-    }
-    repeat(count) {
-      val header = windowIndex(ZipEntry.CENHDR)
-      if (header < 0 || window.readUInt32Le(header) != ZipEntry.CENSIG) return null
-      val method = window.readUInt16Le(header + ZipEntry.CENHOW)
+    val visited = directory.walk(window, file, maxRecords = count) { record, nameStart, nameEnd, extraEnd ->
+      val method = window.readUInt16Le(record + ZipEntry.CENHOW)
       if ((method != ZipEntry.STORED && method != ZipEntry.DEFLATED) ||
-        window.readUInt16Le(header + ZipEntry.CENFLG) and 0x080e.inv() != 0 || window.readUInt16Le(header + ZipEntry.CENDSK) != 0
+        window.readUInt16Le(record + ZipEntry.CENFLG) and 0x080e.inv() != 0 || window.readUInt16Le(record + ZipEntry.CENDSK) != 0
       ) {
         return null
       }
-      val nameSize = window.readUInt16Le(header + ZipEntry.CENNAM)
-      val extraSize = window.readUInt16Le(header + ZipEntry.CENEXT)
-      if (window.readUInt16Le(header + ZipEntry.CENCOM) != 0 || window.readUInt32Le(header + ZipEntry.CENLEN) == 0xffffffffL ||
-        window.readUInt32Le(header + ZipEntry.CENOFF) + ZipEntry.LOCHDR + window.readUInt32Le(header + ZipEntry.CENSIZ) > offset
+      val nameSize = nameEnd - nameStart
+      val bytes = window.readUInt32Le(record + ZipEntry.CENLEN)
+      if (nameSize == 0 || window.readUInt16Le(record + ZipEntry.CENCOM) != 0 || bytes == 0xffffffffL ||
+        window.readUInt32Le(record + ZipEntry.CENOFF) + ZipEntry.LOCHDR + window.readUInt32Le(record + ZipEntry.CENSIZ) > offset
       ) {
         return null
       }
-      val recordSize = ZipEntry.CENHDR + nameSize + extraSize
-      val next = cursor + recordSize
-      if (nameSize == 0 || next > end) return null
-      val record = windowIndex(recordSize)
-      if (record < 0) return null
-      val nameStart = record + ZipEntry.CENHDR
-      val nameEnd = nameStart + nameSize
-      if (!window.hasOnlyPaddingFields(nameEnd, nameEnd + extraSize)) return null
+      if (nameEnd != extraEnd && !window.hasOnlyPaddingFields(nameEnd, extraEnd)) return null
+      val first = window[nameStart].toInt()
       // ZipFile.getEntry may match a directory after appending '/'. Preserve that
       // behaviour for ambiguous resource-table names via the original reader.
-      if (nameSize == "resources.arsc/".length && window.matchesAscii(nameStart, "resources.arsc/")) return null
+      if (first == 'r'.code && nameSize == "resources.arsc/".length && window.matchesAscii(nameStart, "resources.arsc/")) return null
       if (!seenNames.recordPlainName(window, nameStart, nameEnd)) return null
       when {
-        nameSize >= 11 && window.matchesAscii(nameStart, "classes") && window.matchesAscii(nameEnd - 4, ".dex") -> {
+        first == 'c'.code && nameSize >= 11 && window.matchesAscii(nameStart, "classes") && window.matchesAscii(nameEnd - 4, ".dex") -> {
           val name = window.decodeToString(nameStart, nameEnd)
           if (DexArchiveScanner.isDexEntryName(name)) {
-            val bytes = window.readUInt32Le(record + ZipEntry.CENLEN)
             if (dex.size >= remainingDexEntries || bytes > DexStatsCollector.MAX_DEX_ENTRY_SIZE) return null
             val classes = readClassCount(file, window, record, name, bytes, offset) ?: return null
             dex.add(DexEntryInfo("$source/$name", bytes, classes, window.readUInt32Le(record + ZipEntry.CENCRC)))
           }
         }
 
-        nameSize == "resources.arsc".length && window.matchesAscii(nameStart, "resources.arsc") -> {
-          val bytes = window.readUInt32Le(record + ZipEntry.CENLEN)
+        first == 'r'.code && nameSize == "resources.arsc".length && window.matchesAscii(nameStart, "resources.arsc") -> {
           if (resource != null || bytes > DexStatsCollector.MAX_RESOURCES_SIZE) return null
           resource = ResourceEntryInfo("$source/resources.arsc", bytes, window.readUInt32Le(record + ZipEntry.CENCRC))
         }
 
-        nameSize >= 7 && window.matchesAscii(nameStart, "lib/") && window.matchesAscii(nameEnd - 3, ".so") -> {
-          val bytes = window.readUInt32Le(record + ZipEntry.CENLEN)
-          if (bytes == 0xffffffffL) return null
+        first == 'l'.code && nameSize >= 7 && window.matchesAscii(nameStart, "lib/") && window.matchesAscii(nameEnd - 3, ".so") -> {
           if (libs?.size == nativeBudget) libs = null
           libs?.add(ZipEntry(window.decodeToString(nameStart, nameEnd)).apply { this.size = bytes })
         }
       }
-      cursor = next
     }
-    if (cursor != end || dex.distinctBy { it.name }.size != dex.size) return null
+    if (visited != count || dex.distinctBy { it.name }.size != dex.size) return null
     return Stats(dex, listOfNotNull(resource), libs)
   }
 
@@ -188,11 +164,6 @@ internal object InstalledApkDirectory {
     return false
   }
 
-  private fun ByteArray.matchesAscii(offset: Int, value: String): Boolean {
-    for (i in value.indices) if (this[offset + i].toInt() != value[i].code) return false
-    return true
-  }
-
   private fun readClassCount(file: RandomAccessFile, central: ByteArray, record: Int, name: String, size: Long, directoryOffset: Long): Int? {
     val offset = central.readUInt32Le(record + ZipEntry.CENOFF)
     val compressed = central.readUInt32Le(record + ZipEntry.CENSIZ)
@@ -202,9 +173,7 @@ internal object InstalledApkDirectory {
     ) {
       return null
     }
-    val local = ByteArray(ZipEntry.LOCHDR)
-    file.seek(offset)
-    file.readFully(local)
+    val local = file.bytesAt(offset, ZipEntry.LOCHDR)
     if (local.readUInt32Le(0) != ZipEntry.LOCSIG ||
       local.readUInt16Le(ZipEntry.LOCFLG) != central.readUInt16Le(record + ZipEntry.CENFLG) ||
       local.readUInt16Le(ZipEntry.LOCHOW) != method || local.readUInt16Le(ZipEntry.LOCNAM) != name.length
@@ -214,7 +183,7 @@ internal object InstalledApkDirectory {
     val localName = ByteArray(name.length)
     file.readFully(localName)
     if (!localName.matchesAscii(0, name)) return null
-    val data = offset + ZipEntry.LOCHDR + name.length + local.readUInt16Le(ZipEntry.LOCEXT)
+    val data = local.localDataOffset(offset)
     if (data + compressed > directoryOffset || (method == ZipEntry.STORED && compressed != size)) return null
 
     // Most DEX headers fit within the first compressed kilobyte. Longer prefixes fall back

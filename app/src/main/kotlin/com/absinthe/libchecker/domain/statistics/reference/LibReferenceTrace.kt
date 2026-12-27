@@ -38,15 +38,6 @@ internal fun traceReferenceComputeTypeName(@LibType type: Int): String {
   return "LC Reference compute $typeName"
 }
 
-internal inline fun <T> traceReferenceSection(sectionName: String, block: () -> T): T {
-  Trace.beginSection(sectionName)
-  return try {
-    block()
-  } finally {
-    Trace.endSection()
-  }
-}
-
 internal fun beginReferenceAsyncSection(sectionName: String, cookie: Int) {
   if (OsUtils.atLeastQ()) {
     Trace.beginAsyncSection(sectionName, cookie)

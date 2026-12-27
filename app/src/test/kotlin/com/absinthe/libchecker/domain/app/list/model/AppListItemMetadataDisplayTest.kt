@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.model
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +21,7 @@ class AppListItemMetadataDisplayTest {
       isAbiBadge64Bit = true,
       showMultiArchBadge = true,
       tintAbiLabels = true,
-      packageBadge = AppListItemViewState.PackageBadge.Harmony
+      showFrozenBadge = true
     )
 
     val display = AppListItemMetadataDisplay.create(viewState)
@@ -35,26 +34,27 @@ class AppListItemMetadataDisplayTest {
     assertTrue(display.isAbiBadge64Bit)
     assertTrue(display.showMultiArchBadge)
     assertTrue(display.tintAbiLabels)
-    assertEquals(AppListItemMetadataDisplay.PackageBadge.Harmony, display.packageBadge)
+    assertEquals(true, display.showFrozenBadge)
   }
 
   @Test
   fun mapsFrozenAndMissingPackageBadge() {
     assertEquals(
-      AppListItemMetadataDisplay.PackageBadge.Frozen,
+      true,
       AppListItemMetadataDisplay.create(
-        newViewState(packageBadge = AppListItemViewState.PackageBadge.Frozen)
-      ).packageBadge
+        newViewState(showFrozenBadge = true)
+      ).showFrozenBadge
     )
-    assertNull(
+    assertEquals(
+      false,
       AppListItemMetadataDisplay.create(
-        newViewState(packageBadge = null)
-      ).packageBadge
+        newViewState(showFrozenBadge = false)
+      ).showFrozenBadge
     )
   }
 
   private fun newViewState(
-    packageBadge: AppListItemViewState.PackageBadge?
+    showFrozenBadge: Boolean
   ): AppListItemViewState {
     return AppListItemViewState(
       icon = null,
@@ -68,7 +68,7 @@ class AppListItemMetadataDisplayTest {
       isAbiBadge64Bit = false,
       showMultiArchBadge = false,
       tintAbiLabels = false,
-      packageBadge = packageBadge
+      showFrozenBadge = showFrozenBadge
     )
   }
 }

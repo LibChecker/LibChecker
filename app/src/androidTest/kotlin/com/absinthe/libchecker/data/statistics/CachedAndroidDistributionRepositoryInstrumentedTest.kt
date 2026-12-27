@@ -10,7 +10,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.bean.AndroidDistribution
 import com.absinthe.libchecker.api.request.AndroidDistributionRequest
 import com.absinthe.libchecker.constant.Constants
-import com.absinthe.libchecker.domain.statistics.chart.source.impl.MarketDistributionChartDataSource
+import com.absinthe.libchecker.domain.statistics.chart.source.showBarData
 import com.absinthe.libchecker.domain.statistics.chart.usecase.GetAndroidDistributionUseCase
 import com.github.mikephil.charting.charts.BarChart
 import java.io.File
@@ -69,16 +69,16 @@ class CachedAndroidDistributionRepositoryInstrumentedTest {
     AtomicFile(file).startWrite().use { it.write("[".encodeToByteArray()) }
 
     val offline = repository { throw IOException("offline") }
-    val source = MarketDistributionChartDataSource(emptyList(), GetAndroidDistributionUseCase(offline)::invoke)
+    val distribution = GetAndroidDistributionUseCase(offline)()
     withContext(Dispatchers.Main) {
       val chart = BarChart(ContextThemeWrapper(target, R.style.AppTheme))
-      source.fillChartView(chart) {}
+      chart.showBarData(distribution)
       val data = requireNotNull(chart.data)
       assertEquals(1, data.entryCount)
       assertEquals(published.single().distributionPercentage.toFloat(), data.yMax, 0f)
     }
-    assertEquals(published, source.distribution)
-    assertEquals("2025-01-01", source.lastUpdateTime)
+    assertEquals(published, distribution.distributions)
+    assertEquals("2025-01-01", distribution.lastUpdateTime)
     assertEquals(1L, preferences.getLong(timestampKey, 0))
     assertEquals(published, repository { emptyList() }.getDistribution())
     assertEquals(1L, preferences.getLong(timestampKey, 0))

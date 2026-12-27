@@ -3,16 +3,16 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import android.content.Context
 import android.text.TextUtils
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
-import android.view.ViewGroup
-import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.dex.DexOptimizationReader.DexFileOptimizationInfo
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.google.android.material.card.MaterialCardView
 
@@ -33,20 +33,14 @@ class AppDexoptItemView(context: Context) : AppInstallDetailSectionView(context,
       context,
       context.getString(R.string.lib_detail_app_dexopt_status)
     ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     private val reasonCard = DexoptValueCardView(
       context,
       context.getString(R.string.lib_detail_app_dexopt_reason)
     ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     init {
@@ -113,10 +107,7 @@ class AppDexoptItemView(context: Context) : AppInstallDetailSectionView(context,
   ) : MaterialCardView(context) {
 
     private val contentView = ContentView(context, label).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
     }
 
     init {
@@ -137,13 +128,8 @@ class AppDexoptItemView(context: Context) : AppInstallDetailSectionView(context,
 
     private class ContentView(context: Context, label: String) : AViewGroup(context) {
 
-      val labelView = AppCompatTextView(
-        ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-      ).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      val labelView = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+        layoutParams = wrapContentParams(::LayoutParams)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
         maxLines = 1
@@ -151,13 +137,8 @@ class AppDexoptItemView(context: Context) : AppInstallDetailSectionView(context,
         text = label
       }
 
-      val valueView = AppCompatTextView(
-        ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-      ).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      val valueView = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+        layoutParams = wrapContentParams(::LayoutParams)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
         maxLines = 2

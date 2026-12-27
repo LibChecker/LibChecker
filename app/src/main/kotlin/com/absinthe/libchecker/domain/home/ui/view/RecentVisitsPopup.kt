@@ -1,16 +1,11 @@
 package com.absinthe.libchecker.domain.home.ui.view
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
-import android.graphics.Matrix
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
@@ -18,7 +13,6 @@ import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
-import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.DragEvent
@@ -27,12 +21,10 @@ import android.view.HapticFeedbackConstants
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ScrollView
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.ViewCompat
@@ -49,6 +41,8 @@ import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.activity
 import com.absinthe.libchecker.utils.extensions.dpToDimension
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.view.app.BalloonPopupWindow
+import com.absinthe.libchecker.view.app.BalloonView
 import com.absinthe.libchecker.view.app.FLOATING_NAV_CORNER_SMOOTHING
 import com.absinthe.libchecker.view.app.FloatingNavigationBar
 import com.absinthe.libchecker.view.drawable.setG2Shape
@@ -64,21 +58,19 @@ class RecentVisitsPopup(
   private val onItemClick: (RecentVisitItem) -> Unit,
   private val onPin: (RecentVisitItem) -> Unit,
   private val onRemove: (RecentVisitItem) -> Unit
-) : PopupWindow(host.context) {
+) : BalloonPopupWindow(host.context, 200L, 150L) {
   private val context = host.context
   private val sideNavigation = navigation is NavigationRailView
-  private val overlay = FrameLayout(context)
   private val backdrop = BackdropView()
   private val surface = BalloonView(context)
   private val rows = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
     setPadding(0, dp(8), 0, dp(8))
   }
-  private var animator: ValueAnimator? = null
   private var resizeAnimator: ValueAnimator? = null
   private val surfaceBounds = Rect()
-  private var progress = 0f
-  private var closing = false
+  override var progress = 0f
+    private set
   private var items: RecentVisitGroup? = null
   private var draggedItem: RecentVisitItem? = null
   private var draggingRecent = false
@@ -96,15 +88,6 @@ class RecentVisitsPopup(
   private val sectionBounds = Rect()
 
   init {
-    contentView = overlay
-    width = ViewGroup.LayoutParams.MATCH_PARENT
-    height = ViewGroup.LayoutParams.MATCH_PARENT
-    isFocusable = true
-    // The host is edge-to-edge; default popup clipping cuts the blur off at system bars.
-    isClippingEnabled = false
-    inputMethodMode = INPUT_METHOD_NOT_NEEDED
-    animationStyle = 0
-    setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
     overlay.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
     overlay.addView(surface, FrameLayout.LayoutParams(dp(264), -2))
     surface.addView(
@@ -115,7 +98,6 @@ class RecentVisitsPopup(
       },
       FrameLayout.LayoutParams(-1, -2)
     )
-    overlay.setOnClickListener { dismiss() }
     overlay.setOnDragListener { _, event ->
       when (event.action) {
         DragEvent.ACTION_DRAG_STARTED ->
@@ -147,13 +129,6 @@ class RecentVisitsPopup(
         else -> true
       }
     }
-    overlay.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-      if (oldRight > oldLeft && oldBottom > oldTop &&
-        (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop)
-      ) {
-        dismissImmediately()
-      }
-    }
     surface.isClickable = true
     ViewCompat.setAccessibilityPaneTitle(
       surface,
@@ -173,7 +148,7 @@ class RecentVisitsPopup(
         dragPreview?.moveTo(dragOrigin.x - location[0], dragOrigin.y - location[1])
         positionSurface()
         dragPreview?.start()
-        animateTo(1f, 200L)
+        animateOpen()
         // Let the first window traversal submit its draw before PixelCopy occupies
         // RenderThread; otherwise that draw synchronously waits behind the copy.
         overlay.post {
@@ -476,23 +451,7 @@ class RecentVisitsPopup(
     }
   }
 
-  override fun dismiss() = close()
-
-  private fun close(after: (() -> Unit)? = null) {
-    if (!isShowing || closing) return
-    closing = true
-    animateTo(0f, 150L) {
-      dismissImmediately()
-      after?.invoke()
-    }
-  }
-
-  fun dismissImmediately() {
-    clearEffects()
-    super.dismiss()
-  }
-
-  private fun clearEffects() {
+  override fun clearEffects() {
     resizeAnimator?.cancel()
     resizeAnimator = null
     val cancel = cancelDrag
@@ -509,41 +468,14 @@ class RecentVisitsPopup(
     dropAnimator = null
     dropHovered = false
     surface.dropHighlight = 0f
-    animator?.removeAllListeners()
-    animator?.cancel()
-    animator = null
+    super.clearEffects()
     applyProgress(0f)
     backdrop.release()
   }
 
-  private fun animateTo(target: Float, durationMs: Long, after: (() -> Unit)? = null) {
-    animator?.removeAllListeners()
-    animator?.cancel()
-    animator = ValueAnimator.ofFloat(progress, target).apply {
-      duration = (durationMs * kotlin.math.abs(target - progress)).roundToInt().toLong().coerceAtLeast(1L)
-      interpolator = PathInterpolator(.2f, 0f, 0f, 1f)
-      addUpdateListener { applyProgress(it.animatedValue as Float) }
-      addListener(object : AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: Animator) {
-          after?.invoke()
-        }
-      })
-      start()
-    }
-  }
-
-  private fun applyProgress(value: Float) {
+  override fun applyProgress(value: Float) {
     progress = value
-    surface.alpha = value
-    surface.scaleX = .96f + .04f * value
-    surface.scaleY = surface.scaleX
-    val offset = dp(8) * (1f - value)
-    surface.translationX = when (surface.tailEdge) {
-      Gravity.LEFT -> -offset
-      Gravity.RIGHT -> offset
-      else -> 0f
-    }
-    surface.translationY = if (sideNavigation) 0f else offset
+    surface.applyProgress(value)
     backdrop.setProgress(value)
   }
 
@@ -707,93 +639,6 @@ class RecentVisitsPopup(
       blurLayers.forEach { it.setImageDrawable(null) }
       removeAllViews()
       blurLayers = emptyList()
-    }
-  }
-
-  private class BalloonView(context: Context) : FrameLayout(context) {
-    private val path = Path()
-    private val tailTransform = Matrix()
-    private val radius = context.dpToDimension(20f)
-    private val tailHeight = context.dpToDimension(8f)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = context.getColorByAttr(com.google.android.material.R.attr.colorSurfaceContainerHigh)
-    }
-    private val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = context.getColorByAttr(androidx.appcompat.R.attr.colorPrimary)
-      alpha = 0
-    }
-    var dropHighlight = 0f
-      set(value) {
-        field = value
-        dropPaint.alpha = (20f * value).roundToInt()
-        invalidate()
-      }
-    var tailCenter = 0f
-      set(value) {
-        field = value
-        updatePath()
-      }
-    var tailEdge = Gravity.BOTTOM
-      set(value) {
-        if (field == value) return
-        field = value
-        setPadding(
-          if (value == Gravity.LEFT) tailHeight.roundToInt() else 0,
-          0,
-          if (value == Gravity.RIGHT) tailHeight.roundToInt() else 0,
-          if (value == Gravity.BOTTOM) tailHeight.roundToInt() else 0
-        )
-        updatePath()
-      }
-
-    init {
-      setWillNotDraw(false)
-      setPadding(0, 0, 0, tailHeight.roundToInt())
-      elevation = context.dpToDimension(12f)
-      outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-          if (OsUtils.atLeastR()) {
-            outline.setPath(path)
-          } else {
-            outline.setRoundRect(paddingLeft, 0, width - paddingRight, height - paddingBottom, radius)
-          }
-        }
-      }
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-      updatePath()
-    }
-
-    private fun updatePath() {
-      if (tailEdge == Gravity.BOTTOM) {
-        path.setG2Shape(0f, 0f, width.toFloat(), height - tailHeight, radius, tailCenter, radius * 1.8f, tailHeight)
-        pivotX = tailCenter.coerceIn(0f, width.toFloat())
-        pivotY = height.toFloat()
-      } else {
-        // Rotate the existing continuous curve rather than drawing a separate side pointer.
-        val left = tailEdge == Gravity.LEFT
-        path.setG2Shape(0f, 0f, height.toFloat(), width - tailHeight, radius, if (left) tailCenter else height - tailCenter, radius * 1.8f, tailHeight)
-        tailTransform.setRotate(if (left) 90f else -90f)
-        tailTransform.postTranslate(if (left) width.toFloat() else 0f, if (left) 0f else height.toFloat())
-        path.transform(tailTransform)
-        pivotX = if (left) 0f else width.toFloat()
-        pivotY = tailCenter.coerceIn(0f, height.toFloat())
-      }
-      invalidateOutline()
-      invalidate()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-      canvas.drawPath(path, paint)
-      if (dropPaint.alpha > 0) canvas.drawPath(path, dropPaint)
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-      val checkpoint = canvas.save()
-      canvas.clipPath(path)
-      super.dispatchDraw(canvas)
-      canvas.restoreToCount(checkpoint)
     }
   }
 }

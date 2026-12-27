@@ -22,6 +22,4 @@ dependencies {
   api(libs.google.material)
 
   implementation(libs.timber)
-
-  "marketCompileOnly"(fileTree("../app/ohos"))
 }

@@ -10,7 +10,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.TouchDelegate
 import android.view.View
@@ -35,6 +34,8 @@ import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.google.android.material.R as MaterialR
 
@@ -57,50 +58,30 @@ class SnapshotDetailItemView(context: Context) : AViewGroup(context) {
     addView(this)
   }
 
-  private val statusLabel = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-  ).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+  private val statusLabel = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     addView(this)
   }
 
-  private val title = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-  ).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+  private val title = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     addView(this)
   }
 
-  private val previousPackagePath = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifCondensedMedium)
-  ).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+  private val previousPackagePath = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     isVisible = false
     addView(this)
   }
 
-  private val movedArrow = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-  ).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+  private val movedArrow = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     text = MOVED_ARROW
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -108,13 +89,8 @@ class SnapshotDetailItemView(context: Context) : AViewGroup(context) {
     addView(this)
   }
 
-  private val extra = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifCondensed)
-  ).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+  private val extra = context.styledTextView(R.style.TextView_SansSerifCondensed).apply {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     addView(this)

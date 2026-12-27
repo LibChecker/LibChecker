@@ -11,8 +11,7 @@ class RefreshSnapshotRepresentativeAppsUseCase(
   private val selectRepresentativeApps: SelectSnapshotRepresentativeAppsUseCase
 ) {
 
-  suspend fun forCapture(currentItems: List<SnapshotItem>, previousTimestamp: Long): String {
-    val previous = if (previousTimestamp > 0L) snapshotRepository.getSnapshotSummaries(previousTimestamp) else emptyList()
+  suspend fun forCapture(currentItems: List<SnapshotItem>, previous: List<SnapshotItem>): String {
     return SnapshotRepresentativeApps.encode(selectRepresentativeApps(previous, currentItems, getTrackPackageNames()))
   }
 

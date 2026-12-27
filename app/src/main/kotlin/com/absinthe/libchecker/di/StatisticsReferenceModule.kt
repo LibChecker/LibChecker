@@ -16,6 +16,7 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferen
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetNativeLibraryCompanionsUseCase
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val statisticsReferenceModule = module {
@@ -32,13 +33,5 @@ val statisticsReferenceModule = module {
 
   viewModel { LibReferenceAppsViewModel(get(), get(), get(), get(), get()) }
   viewModel { NativeLibraryCompanionsViewModel(get(), get(), get(), get()) }
-  viewModel {
-    LibReferenceViewModel(
-      savedState = get(),
-      buildLibReferenceDetailDialogRequestUseCase = get(),
-      libReferenceSettingsRepository = get(),
-      libReferenceComputationControllerFactory = get(),
-      ruleSettings = get()
-    )
-  }
+  viewModelOf(::LibReferenceViewModel)
 }

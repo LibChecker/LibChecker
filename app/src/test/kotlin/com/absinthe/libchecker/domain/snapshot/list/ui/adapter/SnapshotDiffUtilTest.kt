@@ -7,6 +7,7 @@ import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
 import com.absinthe.libchecker.domain.snapshot.list.ui.snapshotRowChanges
 import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffItemIdFor
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.snapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,30 +68,5 @@ class SnapshotDiffUtilTest {
     val changes = snapshotRowChanges(state(false), state(true))
     assertEquals(listOf(0), changes.rebind)
     assertEquals(emptyList<Long>(), changes.removals)
-  }
-
-  private fun snapshotDiffItem(dexInfo: String): SnapshotDiffItem {
-    return SnapshotDiffItem(
-      packageName = "com.example",
-      updateTime = 1,
-      labelDiff = SnapshotDiffItem.DiffNode("Example", "Example"),
-      versionNameDiff = SnapshotDiffItem.DiffNode("1", "1"),
-      versionCodeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      abiDiff = SnapshotDiffItem.DiffNode(0, 0),
-      targetApiDiff = SnapshotDiffItem.DiffNode(35, 35),
-      compileSdkDiff = SnapshotDiffItem.DiffNode(35, 35),
-      minSdkDiff = SnapshotDiffItem.DiffNode(24, 24),
-      nativeLibsDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      servicesDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      activitiesDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      receiversDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      providersDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      permissionsDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      metadataDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      packageSizeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      dexInfoDiff = SnapshotDiffItem.DiffNode(dexInfo, dexInfo),
-      resourcesSizeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      changed = 1
-    )
   }
 }

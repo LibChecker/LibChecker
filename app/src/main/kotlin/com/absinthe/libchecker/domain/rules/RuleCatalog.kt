@@ -10,7 +10,8 @@ interface RuleCatalog {
   // Single-language catalogs use the same label. Missing entries indicate an incomplete read.
   suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> = rules.associateWith { it.label }
 
-  suspend fun getReferenceRule(name: String, @LibType type: Int): Rule?
+  // A null result is a cacheable miss only when onIncomplete was not invoked.
+  suspend fun getReferenceRule(name: String, @LibType type: Int, onIncomplete: () -> Unit = {}): Rule?
 
   fun requiresNativeLibValidation(nativeLib: String): Boolean = false
 

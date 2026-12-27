@@ -30,8 +30,15 @@ import kotlinx.coroutines.flow.Flow
 private const val DIFF_PROJECTION = "packageName, lastUpdatedTime, isArchived, inputKey, " +
   "CASE WHEN length(CAST(diffContent AS BLOB)) <= 131072 THEN diffContent ELSE '' END AS diffContent"
 
+// Omit the generated ID and replace the timestamp. Keep the target and source columns identical.
+private const val CAPTURE_COLUMNS = "packageName, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime, " +
+  "isSystem, abi, targetApi, nativeLibs, services, activities, receivers, providers, permissions, metadata, " +
+  "packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable"
+
 // SQLite row IDs are 64-bit even when a legacy SnapshotItem exposes an Int ID.
 data class ArchiveRow(@Embedded val item: SnapshotItem, val archiveId: Long)
+
+data class CaptureSummary(@Embedded val summary: SnapshotSummaryItem, val sourceId: Long, val hasPayload: Boolean)
 
 data class ReferenceAppRow(@Embedded val item: LCItem, val labelSortKey: String, val sourceRowId: Long)
 
@@ -223,6 +230,13 @@ interface LCDao {
   @Query("SELECT id, packageName, versionCode, lastUpdatedTime, isArchived, packageSize FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id")
   suspend fun getComparisonKeys(timestamp: Long): List<SnapshotComparisonKey>
 
+  // Full comparisons associate rows ordered by ascending id, so the last duplicate wins.
+  @Query("SELECT id, packageName, versionCode, lastUpdatedTime, isArchived, packageSize FROM snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY id DESC LIMIT 1")
+  suspend fun getComparisonKey(timestamp: Long, packageName: String): SnapshotComparisonKey?
+
+  @Query("SELECT EXISTS(SELECT 1 FROM snapshot_table WHERE timeStamp = :timestamp)")
+  suspend fun hasSnapshotRows(timestamp: Long): Boolean
+
   @Query("SELECT * FROM snapshot_table WHERE id IN (:ids) ORDER BY packageName, id")
   suspend fun getSnapshotsByIds(ids: List<Long>): List<SnapshotItem>
 
@@ -264,6 +278,28 @@ interface LCDao {
 
   @Query("SELECT id, packageName, timeStamp, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime, isSystem, abi, targetApi, packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion, dexStatsAvailable, resourceStatsAvailable from snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName ASC")
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotSummaryItem>
+
+  // JSON "[]" is a complete result. Only missing payloads require a fresh scan.
+  @Query(
+    """
+    SELECT id, packageName, timeStamp, label, versionName, versionCode, isArchived, installedTime, lastUpdatedTime,
+      isSystem, abi, targetApi, packageSize, compileSdk, minSdk, dexInfo, resourceInfo, resourcesSize, statsVersion,
+      dexStatsAvailable, resourceStatsAvailable, id AS sourceId,
+      (nativeLibs != '' AND services != '' AND activities != '' AND receivers != ''
+       AND providers != '' AND permissions != '' AND metadata != '') AS hasPayload
+    FROM snapshot_table WHERE timeStamp = :timestamp ORDER BY packageName, id
+    """
+  )
+  suspend fun getCaptureSummaries(timestamp: Long): List<CaptureSummary>
+
+  @Query(
+    "INSERT INTO snapshot_table (timeStamp, $CAPTURE_COLUMNS) " +
+      "SELECT :timestamp, $CAPTURE_COLUMNS FROM snapshot_table WHERE timeStamp = :previous AND id IN (:sourceIds) ORDER BY id"
+  )
+  suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long)
+
+  @Query("SELECT COUNT(*) FROM snapshot_table WHERE timeStamp = :timestamp")
+  suspend fun snapshotRowCount(timestamp: Long): Int
 
   @Query("SELECT * from snapshot_table WHERE timeStamp = :timestamp AND packageName = :packageName ORDER BY packageName ASC")
   suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
@@ -347,6 +383,9 @@ interface LCDao {
 
   @Delete
   suspend fun delete(item: TrackItem)
+
+  @Query("SELECT * FROM track_table WHERE packageName = :packageName")
+  suspend fun getTrackItem(packageName: String): TrackItem?
 
   @Query("SELECT * from track_table")
   suspend fun getTrackItems(): List<TrackItem>

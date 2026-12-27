@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.action.IconSource
 import com.absinthe.libchecker.domain.app.detail.action.prepareIconShare
@@ -19,6 +20,7 @@ import com.absinthe.libchecker.domain.app.detail.action.saveSharedIcon
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.view.copyDrawable
 import com.absinthe.libchecker.utils.Toasty
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ import timber.log.Timber
 
 internal const val SAVE_ICON_REQUEST = 0x4921
 internal const val COPY_ICON_REQUEST = 0x4922
+internal const val EXTRA_ICON_URI = "${BuildConfig.APPLICATION_ID}.extra.ICON_URI"
 private const val PNG = "image/png"
 
 internal class DetailIconShare(private val activity: ComponentActivity, private val viewModel: DetailViewModel) {
@@ -79,11 +82,18 @@ private fun ComponentActivity.launchIconChooser(uri: Uri) {
   startActivity(chooser)
 }
 
+// PendingIntentRecord sends activity results with caller UID -1. Keep the icon URI in a
+// private string extra so ActivityCallerState doesn't check URI access for that UID.
+// Extras do not distinguish PendingIntents, so give each callback its own identity.
+@RequiresApi(34)
+internal fun iconShareResult(uri: Uri): Intent = Intent()
+  .setIdentifier(UUID.randomUUID().toString())
+  .putExtra(EXTRA_ICON_URI, uri.toString())
+
 @RequiresApi(34)
 private fun ComponentActivity.iconAction(uri: Uri, requestCode: Int, icon: Int, label: Int): ChooserAction {
-  // Deliver the action to the originating detail instance without navigating again.
   val callback = checkNotNull(
-    createPendingResult(requestCode, Intent().setData(uri), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+    createPendingResult(requestCode, iconShareResult(uri), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
   )
   return ChooserAction.Builder(
     Icon.createWithResource(this, icon),

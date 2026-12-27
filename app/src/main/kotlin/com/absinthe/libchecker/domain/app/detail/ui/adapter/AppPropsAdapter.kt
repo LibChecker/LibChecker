@@ -22,7 +22,7 @@ class AppPropsAdapter(
     data.indexOfFirst { it.key == item.key }
       .takeIf { it >= 0 }
       ?.let { position ->
-        data[position] = item
+        set(position, item)
         notifyItemChanged(position)
       }
   }

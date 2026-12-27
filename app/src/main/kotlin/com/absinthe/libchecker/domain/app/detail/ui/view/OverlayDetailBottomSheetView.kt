@@ -5,9 +5,7 @@ import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.ViewGroup
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.text.buildSpannedString
 import androidx.core.text.inSpans
@@ -21,8 +19,11 @@ import com.absinthe.libchecker.domain.app.detail.model.OverlayDetailExtraInfoDis
 import com.absinthe.libchecker.domain.app.detail.model.OverlayTargetPackageDisplay
 import com.absinthe.libchecker.domain.app.detail.ui.binder.RelatedAppItemBinder
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
 import com.absinthe.libchecker.view.app.AppItemView
@@ -44,19 +45,11 @@ class OverlayDetailBottomSheetView(context: Context) :
   }
 
   private val detailsTitleView = DetailsTitleView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
-  private val targetTitleView = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-  ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+  private val targetTitleView = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     //noinspection SetTextI18n
@@ -65,10 +58,7 @@ class OverlayDetailBottomSheetView(context: Context) :
   }
 
   private val targetPackageView = AppItemView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     strokeWidth = 1.dp
@@ -77,10 +67,7 @@ class OverlayDetailBottomSheetView(context: Context) :
   }
 
   private val moreDetailButton = MaterialButton(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     text = context.getString(R.string.lib_detail_elf_info)
@@ -145,8 +132,7 @@ class OverlayDetailBottomSheetView(context: Context) :
         relatedAppItemBinder.bind(
           appItemView = targetPackageView,
           title = targetTitleView.text,
-          data = target.data,
-          showHarmonyBadge = target.showHarmonyBadge
+          data = target.data
         ) {
           onAction(OverlayDetailAction.OpenApp(target.data.item, forceDetail = false))
         }

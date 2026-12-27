@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.data.snapshot
 
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.snapshotDiffItem
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -114,30 +115,5 @@ class FileSnapshotDetailPayloadRepositoryTest {
       if (failure !is java.io.IOException) throw failure
       // The activity handles failed loads by showing an error and finishing.
     }
-  }
-
-  private fun snapshotDiffItem(dexInfo: String = "[]"): SnapshotDiffItem {
-    return SnapshotDiffItem(
-      packageName = "com.example",
-      updateTime = 1,
-      labelDiff = SnapshotDiffItem.DiffNode("Example", "Example"),
-      versionNameDiff = SnapshotDiffItem.DiffNode("1", "1"),
-      versionCodeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      abiDiff = SnapshotDiffItem.DiffNode(0, 0),
-      targetApiDiff = SnapshotDiffItem.DiffNode(35, 35),
-      compileSdkDiff = SnapshotDiffItem.DiffNode(35, 35),
-      minSdkDiff = SnapshotDiffItem.DiffNode(24, 24),
-      nativeLibsDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      servicesDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      activitiesDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      receiversDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      providersDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      permissionsDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      metadataDiff = SnapshotDiffItem.DiffNode("[]", "[]"),
-      packageSizeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      dexInfoDiff = SnapshotDiffItem.DiffNode(dexInfo, dexInfo),
-      resourcesSizeDiff = SnapshotDiffItem.DiffNode(1, 1),
-      changed = 1
-    )
   }
 }

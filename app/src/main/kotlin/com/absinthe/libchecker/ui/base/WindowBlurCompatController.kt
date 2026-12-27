@@ -18,6 +18,7 @@ import android.widget.ImageView
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.utils.extensions.activity
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import java.util.WeakHashMap
 import java.util.function.Consumer
 import kotlin.math.abs
@@ -303,10 +304,7 @@ internal class WindowBlurCompatController(
                   RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.MIRROR)
                 )
               }
-              layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-              )
+              layoutParams = matchParentParams(ViewGroup::LayoutParams)
               hostView.addView(this)
             }
           }

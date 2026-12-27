@@ -136,9 +136,11 @@ object RulesRepository : RuleCatalog, KoinComponent {
     return stack.contains(MISSING_RULES_TABLE_MESSAGE)
   }
 
-  override suspend fun getReferenceRule(name: String, @LibType type: Int): Rule? {
+  override suspend fun getReferenceRule(name: String, @LibType type: Int, onIncomplete: () -> Unit): Rule? {
     if (type == PERMISSION || type == METADATA) return null
-    return getRule(name, if (type == ACTION) ACTION_IN_RULES else type, true)
+    return withContext(Dispatchers.IO) {
+      lookup(name, if (type == ACTION) ACTION_IN_RULES else type, true, ruleSettings.preferredRuleLanguage, onIncomplete)
+    }
   }
 
   override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
@@ -157,7 +159,7 @@ object RulesRepository : RuleCatalog, KoinComponent {
     labels
   }
 
-  private suspend fun lookup(name: String, @LibType type: Int, regex: Boolean, language: String): Rule? {
+  private suspend fun lookup(name: String, @LibType type: Int, regex: Boolean, language: String, onIncomplete: () -> Unit = {}): Rule? {
     init(LibCheckerApp.app)
     return runCatching {
       LCRules.getRule(name, type, regex, language)
@@ -171,6 +173,7 @@ object RulesRepository : RuleCatalog, KoinComponent {
         if (retryFailure !is SQLiteException) throw retryFailure
         if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure
         Timber.e(retryFailure)
+        onIncomplete()
         null
       }
     }

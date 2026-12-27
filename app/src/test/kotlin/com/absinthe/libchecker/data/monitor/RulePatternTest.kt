@@ -1,0 +1,22 @@
+package com.absinthe.libchecker.data.monitor
+
+import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RulePatternTest {
+  @Test
+  fun prefixCannotExcludeOptionalEscapedOrAlternativeMatches() {
+    val expressions = listOf(
+      "foo|bar", "(?i)Abc", "ab?c", "ab*c", "ab{0,3}c", "a\\.?c", "^a\\.b.*", "abc[0-9]+", "libfoo(.*)\\.so", ".*", "α.*"
+    )
+    val inputs = listOf("", "bar", "abc", "ABC", "ac", "a.c", "a.b", "abc3", "libfoo.so", "αβ")
+    for (expression in expressions) {
+      val expected = Pattern.compile(expression)
+      val actual = RulePattern(expression)
+      for (input in inputs) {
+        assertEquals("$expression / $input", expected.matcher(input).matches(), actual.matches(input))
+      }
+    }
+  }
+}

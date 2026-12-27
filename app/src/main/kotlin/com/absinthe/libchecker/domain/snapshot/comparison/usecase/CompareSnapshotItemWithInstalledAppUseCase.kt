@@ -23,8 +23,9 @@ class CompareSnapshotItemWithInstalledAppUseCase(
     timestamp: Long,
     packageName: String
   ): SnapshotDiffItem? {
-    val installed = installedAppRepository.getApplicationMap(forceUpdate = true)
-    return compare(timestamp, packageName, installed[packageName], trackedPackages())
+    val installed = installedAppRepository.getFreshApplication(packageName)
+    val tracked = if (snapshotRepository.getTrackItem(packageName) == null) emptySet() else setOf(packageName)
+    return compare(timestamp, packageName, installed, tracked)
   }
 
   // Broadcast batches arrive after the cache is updated. Missing keys in the result

@@ -46,10 +46,6 @@ object UiUtils {
     return Color.rgb(r, g, b)
   }
 
-  fun isSoftInputOpen(): Boolean {
-    return SystemServices.inputMethodManager.isActive
-  }
-
   fun createLoadingDialog(context: ContextThemeWrapper): AlertDialog {
     return BaseAlertDialogBuilder(context)
       .setView(

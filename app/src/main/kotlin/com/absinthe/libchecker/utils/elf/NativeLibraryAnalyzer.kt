@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfoHidden
 import android.content.pm.PackageInfo
 import android.os.Build
 import android.os.Process
-import android.os.Trace
 import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
@@ -43,6 +42,7 @@ import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.extensions.isOverlay
 import com.absinthe.libchecker.utils.manifest.ManifestReader
+import com.absinthe.libchecker.utils.traceSection
 import com.absinthe.libraries.utils.manager.TimeRecorder
 import dev.rikka.tools.refine.Refine
 import java.io.File
@@ -375,7 +375,7 @@ object NativeLibraryAnalyzer {
 
     if (ENABLE_GET_APK_FILE_LIBS_LOG) timeRecorder.start()
     runCatching {
-      tracePackageUtilsSection(TRACE_APK_LIBS_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
+      traceSection(TRACE_APK_LIBS_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
         val nativeEntries = collectNativeZipEntries(
           zipFile = zipFile,
           sourceDir = sourceDir,
@@ -398,7 +398,7 @@ object NativeLibraryAnalyzer {
             -1
           }
           val elfInfo = if (shouldParseElf) {
-            tracePackageUtilsSection(TRACE_APK_LIBS_PARSE_ELF) {
+            traceSection(TRACE_APK_LIBS_PARSE_ELF) {
               runCatching {
                 ElfParser(zipFile.getInputStream(entry), checkCancelled).use { parser ->
                   parser.parseHeader()
@@ -466,7 +466,7 @@ object NativeLibraryAnalyzer {
     parseElfSourceDir: String?,
     checkCancelled: () -> Unit
   ): NativeZipEntries {
-    return tracePackageUtilsSection(TRACE_APK_LIBS_MATCH_ENTRIES) {
+    return traceSection(TRACE_APK_LIBS_MATCH_ENTRIES) {
       val entries = mutableListOf<ZipEntry>()
       val storedEntryNames = mutableSetOf<String>()
       val zipEntries = zipFile.getZipEntries()
@@ -498,21 +498,12 @@ object NativeLibraryAnalyzer {
   }
 
   private fun loadStoredEntryOffsets(file: File, entryNames: Set<String>, checkCancelled: () -> Unit): Map<String, Long> {
-    return tracePackageUtilsSection(TRACE_APK_LIBS_DATA_OFFSET) {
+    return traceSection(TRACE_APK_LIBS_DATA_OFFSET) {
       ZipDataOffsetReader.read(file, entryNames, checkCancelled).also { offsets ->
         check(offsets.keys.containsAll(entryNames)) {
           "ZIP data offsets are incomplete for ${file.absolutePath}"
         }
       }
-    }
-  }
-
-  private inline fun <T> tracePackageUtilsSection(sectionName: String, block: () -> T): T {
-    Trace.beginSection(sectionName)
-    return try {
-      block()
-    } finally {
-      Trace.endSection()
     }
   }
 

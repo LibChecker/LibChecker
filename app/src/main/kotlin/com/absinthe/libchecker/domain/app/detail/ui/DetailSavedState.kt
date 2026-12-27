@@ -9,7 +9,7 @@ import timber.log.Timber
 internal object DetailSavedState {
   private const val KEY = "detail_state_format"
   private const val SOURCE = "detail_fallback_source"
-  private const val SCHEMA = 4
+  private const val SCHEMA = 5
   private const val HISTORY_BYTES = 96 * 1024
 
   fun mark(out: Bundle, installation: String, source: String?) {

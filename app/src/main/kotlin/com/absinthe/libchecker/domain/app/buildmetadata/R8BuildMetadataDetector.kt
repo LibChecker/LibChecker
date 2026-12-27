@@ -5,20 +5,18 @@ import com.absinthe.libchecker.utils.dex.readBoundedString
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.squareup.moshi.Moshi
-import java.io.File
 
 internal object R8BuildMetadataDetector {
   private const val MAX_MARKER_LENGTH = 16_384
   private val adapter = Moshi.Builder().build().adapter(Map::class.java)
 
   fun detect(
-    apk: File,
     zip: IZipFile,
     onReadFailure: () -> Unit = {},
     checkCancelled: () -> Unit = {}
   ): List<String> {
     val results = linkedSetOf<String>()
-    visitBuildMetadataDexFiles(apk, zip, readKotlin = false, readR8 = true, checkCancelled, onReadFailure) { dex ->
+    visitBuildMetadataDexFiles(zip, readKotlin = false, readR8 = true, checkCancelled, onReadFailure) { dex ->
       results.addAll(detect(dex, onReadFailure, checkCancelled))
     }
     return results.toList()

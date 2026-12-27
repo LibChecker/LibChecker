@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.sync.FeatureScanCoordinator
+import com.absinthe.libchecker.domain.statistics.chart.model.ChartGroup
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogState
 import com.absinthe.libchecker.domain.statistics.chart.model.LOADING_PROGRESS_MAX
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCatalogEditorState
@@ -13,12 +15,6 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticControl
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.repository.ChartSettingsRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
-import com.absinthe.libchecker.domain.statistics.chart.source.BaseVariableChartDataSource
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataProvider
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataSourceFactory
-import com.absinthe.libchecker.domain.statistics.chart.source.ChartDataSourcePlan
-import com.absinthe.libchecker.domain.statistics.chart.source.IAndroidSDKChart
-import com.absinthe.libchecker.domain.statistics.chart.source.IChartDataSource
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildAndroidVersionLabelDisplayDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ChartFeatureInitializationPlan
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ObserveChartFeatureInitializationPlansUseCase
@@ -40,8 +36,8 @@ import kotlinx.coroutines.launch
 class ChartViewModel internal constructor(
   appListRepository: AppListRepository,
   scans: FeatureScanCoordinator,
-  private val chartDataProvider: ChartDataProvider,
-  private val chartDataSourceFactory: ChartDataSourceFactory,
+  internal val charts: ChartPresenter,
+  private val buildAppListItemViewStates: BuildAppListItemViewStatesUseCase,
   private val statisticCatalogRepository: StatisticCatalogRepository,
   private val chartSettingsRepository: ChartSettingsRepository,
   private val observeChartFeatureInitializationPlans: ObserveChartFeatureInitializationPlansUseCase,
@@ -218,16 +214,6 @@ class ChartViewModel internal constructor(
     )
   }
 
-  internal fun createChartDataSourcePlan(
-    request: ChartRenderRequest
-  ): ChartDataSourcePlan {
-    return chartDataSourceFactory.create(
-      items = request.items,
-      statistic = request.statistic,
-      useDetailedAbiChart = request.key.useDetailedAbiChart
-    )
-  }
-
   private fun editSelection(edit: (MutableList<String>) -> Unit) {
     val available = _statisticCatalogEditorState.value.availableStatistics.ifEmpty { _statisticDefinitions.value }
     // An unavailable official chart still occupies its place in the user's saved selection.
@@ -254,31 +240,18 @@ class ChartViewModel internal constructor(
     return ids.mapNotNull(definitionsById::get)
   }
 
-  suspend fun buildClassifyDialogState(
-    source: IChartDataSource<*>,
-    x: Int,
-    title: String,
-    subtitle: String?
-  ): ClassifyDialogState {
-    val items = source.getListByXValue(x)
+  internal suspend fun buildClassifyDialogState(group: ChartGroup, title: String, subtitle: String?): ClassifyDialogState {
+    val version = group.apiLevel?.let { api -> AndroidVersions.versions.find { it.version == api } }
     return ClassifyDialogState(
       title = title,
       subtitle = subtitle?.takeUnless { it.trim() == title.trim() },
-      items = items,
-      itemViewStates = chartDataProvider.buildAppListItemViewStates(items),
-      itemChips = source.getItemChipsByXValue(x),
-      androidVersion = buildAndroidVersionLabelDisplayData(
-        source.getAndroidVersionNodeByXValue(x)
-      )
+      items = group.items,
+      itemViewStates = buildAppListItemViewStates(
+        BuildAppListItemViewStatesUseCase.Request(group.items, chartSettingsRepository.appListDisplayOptions)
+      ),
+      itemChips = group.itemChips,
+      androidVersion = buildAndroidVersionLabelDisplayData(version)
     )
-  }
-
-  private fun IChartDataSource<*>.getAndroidVersionNodeByXValue(x: Int): AndroidVersions.Node? {
-    if (this !is IAndroidSDKChart) {
-      return null
-    }
-    val version = (this as? BaseVariableChartDataSource<*>)?.getListKeyByXValue(x) ?: return null
-    return AndroidVersions.versions.find { node -> node.version == version }
   }
 
   private companion object {

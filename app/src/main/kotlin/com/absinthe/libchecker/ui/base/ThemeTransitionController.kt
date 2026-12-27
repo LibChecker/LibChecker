@@ -12,6 +12,7 @@ import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import java.lang.ref.WeakReference
 
 object ThemeTransitionController {
@@ -85,10 +86,7 @@ object ThemeTransitionController {
     }
     decorRoot.addView(
       frozenFrameView,
-      ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.MATCH_PARENT
-      )
+      matchParentParams(ViewGroup::LayoutParams)
     )
     captureWindowFrame(activity) { bitmap ->
       if (activity.isFinishing || activity.isDestroyed || requestId != currentRequestId) {

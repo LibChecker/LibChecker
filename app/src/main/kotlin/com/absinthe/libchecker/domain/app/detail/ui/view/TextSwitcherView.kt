@@ -11,6 +11,7 @@ import android.widget.TextView
 import android.widget.ViewSwitcher
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 
 /**
  * <pre>
@@ -31,10 +32,7 @@ class TextSwitcherView :
 
   override fun makeView(): View {
     return TextView(context).apply {
-      layoutParams = LayoutParams(
-        LayoutParams.MATCH_PARENT,
-        LayoutParams.MATCH_PARENT
-      )
+      layoutParams = matchParentParams(::LayoutParams)
       gravity = Gravity.START or Gravity.CENTER
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       setTypeface(null, Typeface.BOLD)

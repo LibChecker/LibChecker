@@ -53,6 +53,7 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
@@ -208,10 +209,7 @@ class SnapshotDetailActivity :
             warning != null -> text.setText(warning)
             entity.otherDetailsIncomplete -> text.setText(R.string.snapshot_no_visible_changes)
           }
-          layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-          )
+          layoutParams = matchParentParams(FrameLayout::LayoutParams)
         }
       }
     adapter.isStateViewEnable = entity.newInstalled || entity.deleted

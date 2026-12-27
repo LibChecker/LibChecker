@@ -45,6 +45,7 @@ import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
 import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.libchecker.utils.Telemetry
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.EmptyListView
@@ -177,10 +178,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
       }
       stateView =
         EmptyListView(context).apply {
-          layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-          )
+          layoutParams = matchParentParams(FrameLayout::LayoutParams)
         }
       isStateViewEnable = true
     }

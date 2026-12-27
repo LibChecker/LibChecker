@@ -42,8 +42,9 @@ object ApiManager {
 
   fun rulesV5Root(repository: String) = rulesRoot(repository).replace("/v4/", "/rules-data/")
 
-  val chartRulesManifestUrl = "${GITHUB_ROOT_URL}chart/cloud/v1/manifest.json"
-  val chartRulesBundleUrl = "${GITHUB_ROOT_URL}chart/cloud/v1/chart.bundle"
+  private const val CHART_ROOT_URL = "${GITHUB_ROOT_URL}chart/cloud/v2/"
+  val chartRulesManifestUrl = "${CHART_ROOT_URL}manifest.json"
+  val chartRulesBundleUrl = "${CHART_ROOT_URL}chart.bundle"
 
   val okHttpClient by unsafeLazy {
     OkHttpClient.Builder()

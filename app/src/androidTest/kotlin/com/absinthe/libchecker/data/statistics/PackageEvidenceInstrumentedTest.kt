@@ -9,13 +9,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.buildmetadata.BaselineDexContainer
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
 import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.android.tools.smali.dexlib2.Opcodes
@@ -105,11 +105,9 @@ class PackageEvidenceInstrumentedTest {
   @Test
   fun scansTwentyDexEntriesWithOneOpenAndStopsAtFirstCompleteMatch() {
     val unshared = DexFixture(20)
-    val legacy = object : ZipDexContainer2(File(InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo.sourceDir), Opcodes.getDefault()) {
-      override fun getZipFile() = unshared.open()
-    }
+    val legacy = BaselineDexContainer(unshared::open)
     for (entry in legacy.dexEntryNames) {
-      assertEquals("Lsample/Found;", checkNotNull(legacy.getEntry(entry)).dexFile.classes.single().type)
+      assertEquals("Lsample/Found;", checkNotNull(legacy.read(entry)).classes.single().type)
     }
     assertEquals(21, unshared.opens)
     assertEquals(unshared.opens, unshared.closes)

@@ -36,7 +36,7 @@ internal class BundledFontScanner(
       if (size == limit) break
       checkCancelled()
       val name = entry.name
-      if (entry.isDirectory || EXTENSIONS.none { name.endsWith(it, ignoreCase = true) } || name in names) continue
+      if (entry.isDirectory || !isFontName(name) || name in names) continue
       runCatching {
         DataInputStream(zip.getInputStream(entry)).use { it.readFully(header) }
       }.getOrElse { failure ->
@@ -50,8 +50,10 @@ internal class BundledFontScanner(
     }
   }
 
-  private companion object {
-    val EXTENSIONS = arrayOf(".ttf", ".otf", ".ttc", ".otc")
-    const val MAX_FACES = 2048
+  companion object {
+    fun isFontName(name: String): Boolean = name.length >= 4 && name[name.length - 4] == '.' && EXTENSIONS.any { name.endsWith(it, ignoreCase = true) }
+
+    private val EXTENSIONS = arrayOf(".ttf", ".otf", ".ttc", ".otc")
+    private const val MAX_FACES = 2048
   }
 }

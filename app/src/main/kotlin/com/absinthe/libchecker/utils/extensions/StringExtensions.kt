@@ -14,7 +14,3 @@ fun String.toClassDefType(): String {
 fun String.maybeResourceId(): Boolean {
   return this.isNotBlank() && this.isDigitsOnly() && this.toLongOrNull() != null
 }
-
-fun String.removeNonDigits(): String {
-  return this.filter { it.isDigit() }
-}

@@ -30,6 +30,7 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.view.app.WrappingRowLayout
@@ -143,10 +144,7 @@ object FeaturesDialog {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
       }
     }.apply {
-      layoutParams = LayoutParams(
-        LayoutParams.MATCH_PARENT,
-        LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       setPadding(spacing, spacing, spacing, spacing)
     }
 
@@ -181,10 +179,7 @@ object FeaturesDialog {
     }
     val scrollView = ScrollView(context).apply {
       isVerticalScrollBarEnabled = false
-      layoutParams = LayoutParams(
-        LayoutParams.MATCH_PARENT,
-        LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       addView(iconGrid)
     }
 

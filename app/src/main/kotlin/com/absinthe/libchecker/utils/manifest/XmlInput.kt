@@ -8,8 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
-import java.util.function.Supplier
 import org.apache.commons.io.IOUtils
+import pxb.android.Res_value
 import pxb.android.axml.AxmlReader
 import pxb.android.axml.AxmlVisitor
 import pxb.android.axml.NodeVisitor
@@ -48,29 +48,46 @@ internal fun readArchiveManifest(apk: File?): ByteArray? = readManifestOrNull {
   }
 }
 
-internal fun visitManifest(bytes: ByteArray?, visitor: Supplier<NodeVisitor>) {
-  if (bytes == null || bytes.size > MAX_MANIFEST_BYTES) return
-  readManifestOrNull {
-    AxmlReader(bytes).accept(object : AxmlVisitor() {
-      override fun child(ns: String?, name: String?): NodeVisitor? = visitor.get()
-    })
-  }
+internal const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
+
+// AxmlReader owns the traversal stack and skips attributes below an unhandled child.
+// Inline handlers keep primitive IDs unboxed and preserve both raw and typed values.
+internal inline fun node(
+  crossinline onAttr: (String?, String?, Int, String?, Res_value) -> Unit = { _, _, _, _, _ -> },
+  crossinline onEnd: () -> Unit = {},
+  crossinline onChild: (String?, String?) -> NodeVisitor? = { _, _ -> null }
+): NodeVisitor = object : NodeVisitor() {
+  override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) = onAttr(ns, name, resourceId, raw, value)
+  override fun end() = onEnd()
+  override fun child(ns: String?, name: String?) = onChild(ns, name)
 }
 
-// Unlike the best-effort display readers, a predicate must not treat an absent
-// or partially parsed manifest as evidence that an attribute is missing.
-internal fun visitCheckedManifest(apk: File, root: NodeVisitor) {
-  val bytes = readArchiveManifest(apk) ?: throw IOException("Cannot read AndroidManifest.xml")
-  validateBinaryXml(bytes)
-  var visitedRoot = false
-  AxmlReader(bytes).accept(object : AxmlVisitor() {
-    override fun child(ns: String?, name: String?): NodeVisitor {
-      require(!visitedRoot && ns == null && name == "manifest") { "Invalid manifest root" }
-      visitedRoot = true
-      return root
-    }
+internal inline fun ByteArray.visitXml(crossinline root: (String?, String?) -> NodeVisitor?) {
+  AxmlReader(this).accept(object : AxmlVisitor() {
+    override fun child(ns: String?, name: String?) = root(ns, name)
   })
-  require(visitedRoot) { "Missing manifest root" }
+}
+
+internal fun ByteArray?.visitManifest(root: () -> NodeVisitor) {
+  if (this == null || size > MAX_MANIFEST_BYTES) return
+  readManifestOrNull { visitXml { _, _ -> root() } }
+}
+
+// Strict reads must propagate malformed input so missing evidence remains unknown.
+internal fun ByteArray.visitCheckedRoot(tag: String, visitor: NodeVisitor, requireRoot: Boolean = true) {
+  validateBinaryXml(this)
+  var seen = false
+  visitXml { ns, name ->
+    require(!seen && ns == null && name == tag) { "Invalid $tag root" }
+    seen = true
+    visitor
+  }
+  require(seen || !requireRoot) { "Missing $tag root" }
+}
+
+internal fun File.visitCheckedManifest(root: NodeVisitor) {
+  val bytes = readArchiveManifest(this) ?: throw IOException("Cannot read AndroidManifest.xml")
+  bytes.visitCheckedRoot("manifest", root)
 }
 
 internal fun renderResourceOrNull(render: Callable<CharSequence>): CharSequence? = runCatching {

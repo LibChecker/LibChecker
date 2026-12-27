@@ -2,11 +2,8 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
-import android.view.ViewGroup
 import android.widget.LinearLayout
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import androidx.core.view.setPadding
 import coil3.load
@@ -19,9 +16,12 @@ import com.absinthe.libchecker.domain.app.detail.ui.binder.RelatedAppItemBinder
 import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.app.AppItemView
 
@@ -33,13 +33,8 @@ class AppInstallSourceItemView(
   private val relatedAppItemBinder = RelatedAppItemBinder()
   private var statusBinding: LayoutInstallSourceStatusBinding? = null
 
-  private val titleView = AppCompatTextView(
-    ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)
-  ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+  private val titleView = context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -47,10 +42,7 @@ class AppInstallSourceItemView(
   }
 
   private val packageView = AppItemView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     setSmoothRoundCorner(12.dp)

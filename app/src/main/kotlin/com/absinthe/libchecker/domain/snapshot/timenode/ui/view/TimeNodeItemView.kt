@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -21,6 +20,8 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNodeIt
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.google.android.material.R as MaterialR
@@ -41,12 +42,7 @@ class TimeNodeItemView(context: Context) : AViewGroup(context) {
     layoutParams = LayoutParams(8.dp, 8.dp)
   }
 
-  private val name = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
+  private val name = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
     layoutParams =
       LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -85,10 +81,7 @@ class TimeNodeItemView(context: Context) : AViewGroup(context) {
   )
 
   private val moreIndicator = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams).also {
       gravity = Gravity.CENTER_VERTICAL
     }
     // noinspection AndroidLintSetTextI18n

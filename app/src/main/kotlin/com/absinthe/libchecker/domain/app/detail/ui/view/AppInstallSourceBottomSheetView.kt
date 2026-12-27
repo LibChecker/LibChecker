@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 
 import android.content.Context
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
@@ -11,6 +10,7 @@ import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceAction
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceBottomSheetDisplay
 import com.absinthe.libchecker.domain.app.detail.model.AppInstallSourceItemDisplay
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 
 class AppInstallSourceBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
@@ -19,34 +19,22 @@ class AppInstallSourceBottomSheetView(context: Context) : BottomSheetScaffoldVie
     context,
     context.getString(R.string.lib_detail_app_install_source_originating_package)
   ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private val installingView = AppInstallSourceItemView(
     context,
     context.getString(R.string.lib_detail_app_install_source_installing_package)
   ).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private val installedTimeView = AppInstallTimeItemView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private val dexoptView = AppDexoptItemView(context).apply {
-    layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
   }
 
   private val contentViews: List<View> = listOf(

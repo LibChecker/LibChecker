@@ -15,6 +15,10 @@
  */
 package com.absinthe.libchecker.utils.elf;
 
+import static com.absinthe.libchecker.annotation.ElfTypeKt.ET_NOT_ELF;
+import static com.absinthe.libchecker.utils.elf.Elf.half;
+import static com.absinthe.libchecker.utils.elf.Elf.unsignedInt;
+
 import com.absinthe.libchecker.utils.elf.source.DataSource;
 import com.absinthe.libchecker.utils.elf.source.FileChannelDataSource;
 import com.absinthe.libchecker.utils.elf.source.InputStreamDataSource;
@@ -32,301 +36,195 @@ import java.util.List;
 
 import timber.log.Timber;
 
-public class ElfParser implements Closeable, Elf {
-  private final DataSource dataSource;
+public final class ElfParser implements Closeable {
+  private final DataSource source;
   private final Runnable checkCancellation;
-  private Elf.Header mHeader;
+  private Elf.Header header;
 
-  public ElfParser(final File file) throws IOException {
+  public ElfParser(File file) throws IOException {
     this(file, () -> {});
   }
 
-  public ElfParser(final File file, Runnable checkCancellation) throws IOException {
+  public ElfParser(File file, Runnable checkCancellation) throws IOException {
     this.checkCancellation = checkCancellation;
     checkCancellation.run();
-    if (file == null || !file.exists()) {
-      throw new IllegalArgumentException("File is null or does not exist");
-    }
-
-    final FileInputStream inputStream = new FileInputStream(file);
-    this.dataSource = new FileChannelDataSource(inputStream.getChannel());
+    if (file == null || !file.exists()) throw new IllegalArgumentException("File is null or does not exist");
+    source = new FileChannelDataSource(new FileInputStream(file).getChannel());
   }
 
-  public ElfParser(final InputStream is) throws IOException {
-    this(is, () -> {});
+  public ElfParser(InputStream input) throws IOException {
+    this(input, () -> {});
   }
 
-  public ElfParser(final InputStream is, Runnable checkCancellation) throws IOException {
+  public ElfParser(InputStream input, Runnable checkCancellation) throws IOException {
     this.checkCancellation = checkCancellation;
-    this.dataSource = new InputStreamDataSource(is, checkCancellation);
-  }
-
-  final Elf.Header cachedHeader() throws IOException {
-    if (mHeader == null) {
-      mHeader = parseHeader();
-    }
-    return mHeader;
-  }
-
-  public int getEType() {
-    return ElfHeaderQueries.readType(this);
-  }
-
-  public int getMinPageSize() {
-    return ElfHeaderQueries.minimumPageSize(this, checkCancellation);
+    source = new InputStreamDataSource(input, checkCancellation);
   }
 
   public Elf.Header parseHeader() throws IOException {
-    if (mHeader != null) {
-      return mHeader;
-    }
-
+    if (header != null) return header;
     checkCancellation.run();
-    dataSource.position(0);
-
-    final int MAGIC = 0x464C457F;
-    dataSource.setOrder(ByteOrder.LITTLE_ENDIAN);
-    long magic = dataSource.readWord(0);
-
-    if (magic != MAGIC) {
-      throw new IOException("Invalid ELF magic");
-    }
-
-    final short elf_class = dataSource.readByte(4);
-    final short elf_byte_order = dataSource.readByte(5);
-
+    source.setOrder(ByteOrder.LITTLE_ENDIAN);
+    if (source.readInt(0) != 0x464c457f) throw new IOException("Invalid ELF magic");
+    int elfClass = source.readByte(4);
+    int encoding = source.readByte(5);
     checkCancellation.run();
-    dataSource.position(0);
-
-    boolean isBigEndian = elf_byte_order == Header.ELFDATA2MSB;
-    dataSource.setOrder(isBigEndian ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
-
-    if (elf_class == Elf.Header.ELFCLASS32) {
-      mHeader = new Elf32Header(isBigEndian, this);
-    } else if (elf_class == Elf.Header.ELFCLASS64) {
-      mHeader = new Elf64Header(isBigEndian, this);
-    } else {
-      throw new IOException("Invalid ELF class: " + elf_class);
+    if (elfClass != Elf.Header.ELFCLASS32 && elfClass != Elf.Header.ELFCLASS64) {
+      throw new IOException("Invalid ELF class: " + elfClass);
     }
+    source.setOrder(encoding == Elf.Header.ELFDATA2MSB ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
+    boolean wide = elfClass == Elf.Header.ELFCLASS64;
+    header = new Elf.Header(source.read(0, wide ? 64 : 52), wide);
+    return header;
+  }
 
-    return mHeader;
+  public int getEType() {
+    try {
+      return parseHeader().type;
+    } catch (IOException e) {
+      Timber.d("IOException: %s", e.getMessage());
+      return ET_NOT_ELF;
+    }
+  }
+
+  // A record is borrowed until the next source read. Consume fields before following offsets.
+  private ByteBuffer program(long index) throws IOException {
+    return source.read(header.phoff + index * header.phentsize, header.wide ? 56 : 32);
+  }
+
+  private ByteBuffer section(long index) throws IOException {
+    return source.read(header.shoff + index * header.shentsize, header.wide ? 64 : 40);
+  }
+
+  public int getMinPageSize() {
+    try {
+      parseHeader();
+    } catch (IOException e) {
+      return 0;
+    }
+    long minimum = Long.MAX_VALUE;
+    for (int i = 0; i < header.phnum; i++) {
+      checkCancellation.run();
+      try {
+        ByteBuffer entry = program(i);
+        if (unsignedInt(entry, 0) == Elf.ProgramHeader.PT_LOAD) {
+          minimum = Math.min(minimum, header.word(entry, header.wide ? 48 : 28));
+        }
+      } catch (IOException ignored) {
+        // A damaged entry does not invalidate alignment evidence from other segments.
+      }
+    }
+    return minimum == Long.MAX_VALUE ? -1 : (int) minimum;
   }
 
   public List<String> parseNeededDependencies() throws IOException {
     checkCancellation.run();
-    dataSource.position(0);
-    final List<String> dependencies = new ArrayList<>();
-    final Elf.Header header = cachedHeader();
-
-    long numProgramHeaderEntries = header.phnum;
-    if (numProgramHeaderEntries == 0xFFFF) {
-      /**
-       * Extended Numbering
-       *
-       * If the real number of program header table entries is larger than
-       * or equal to PN_XNUM(0xffff), it is set to sh_info field of the
-       * section header at index 0, and PN_XNUM is set to e_phnum
-       * field. Otherwise, the section header at index 0 is zero
-       * initialized, if it exists.
-       **/
-      final Elf.SectionHeader sectionHeader = header.getSectionHeader(0);
-      numProgramHeaderEntries = sectionHeader.info;
-    }
-
-    long dynamicSectionOff = 0;
-    for (long i = 0; i < numProgramHeaderEntries; ++i) {
+    parseHeader();
+    // PN_XNUM stores the extended program count in section zero's sh_info.
+    long count = header.phnum == 0xffff ? unsignedInt(section(0), header.wide ? 44 : 28) : header.phnum;
+    long dynamic = 0;
+    for (long i = 0; i < count; i++) {
       checkCancellation.run();
-      final Elf.ProgramHeader programHeader = header.getProgramHeader(i);
-      if (programHeader.type == ProgramHeader.PT_DYNAMIC) {
-        dynamicSectionOff = programHeader.offset;
+      ByteBuffer entry = program(i);
+      if (unsignedInt(entry, 0) == Elf.ProgramHeader.PT_DYNAMIC) {
+        dynamic = header.word(entry, header.wide ? 8 : 4);
         break;
       }
     }
+    if (dynamic == 0) return Collections.emptyList();
 
-    if (dynamicSectionOff == 0) {
-      // No dynamic linking info, nothing to load
-      return Collections.unmodifiableList(dependencies);
-    }
-
-    int i = 0;
-    final List<Long> neededOffsets = new ArrayList<>();
-    long vStringTableOff = 0;
-    boolean stringTableFound = false;
-    Elf.DynamicStructure dynStructure;
-    do {
+    int stride = header.wide ? 16 : 8;
+    long stringAddress = 0;
+    boolean hasStrings = false;
+    List<Long> needed = new ArrayList<>();
+    for (long pos = dynamic; ; pos += stride) {
       checkCancellation.run();
-      dynStructure = header.getDynamicStructure(dynamicSectionOff, i);
-      if (dynStructure.tag == DynamicStructure.DT_NEEDED) {
-        neededOffsets.add(dynStructure.val);
-      } else if (dynStructure.tag == DynamicStructure.DT_STRTAB) {
-        vStringTableOff = dynStructure.val; // d_ptr union
-        stringTableFound = true;
+      ByteBuffer entry = source.read(pos, stride);
+      long tag = header.word(entry, 0);
+      if (tag == Elf.DynamicStructure.DT_NULL) break;
+      if (tag == Elf.DynamicStructure.DT_NEEDED) {
+        needed.add(header.word(entry, stride / 2));
+      } else if (tag == Elf.DynamicStructure.DT_STRTAB) {
+        stringAddress = header.word(entry, stride / 2);
+        hasStrings = true;
       }
-      ++i;
-    } while (dynStructure.tag != DynamicStructure.DT_NULL);
-
-    if (neededOffsets.isEmpty()) {
-      return Collections.unmodifiableList(dependencies);
     }
-
-    if (!stringTableFound) {
+    if (needed.isEmpty()) return Collections.emptyList();
+    if (!hasStrings) {
       Timber.w("String table offset not found while parsing ELF dependencies");
-      return Collections.unmodifiableList(dependencies);
-    }
-
-    // Map to file offset
-    final Long stringTableOff = ElfHeaderQueries.offsetFromVma(
-        header, numProgramHeaderEntries, vStringTableOff, checkCancellation);
-    if (stringTableOff == null) {
-      return Collections.unmodifiableList(dependencies);
-    }
-    for (final Long strOff : neededOffsets) {
-      checkCancellation.run();
-      dependencies.add(dataSource.readString(stringTableOff + strOff));
-    }
-
-    return dependencies;
-  }
-
-  public List<String> parseEntryPoints() throws IOException {
-    long symtabOff = 0;
-    long symtabSize = 0;
-    long symtabEntSize = 0;
-    long strtabOff = 0;
-
-    final Elf.Header header = cachedHeader();
-
-    for (int i = 0; i < header.shnum; ++i) {
-      checkCancellation.run();
-      final Elf.SectionHeader sh = header.getSectionHeader(i);
-      if (sh.type == Elf.SectionHeader.SHT_SYMTAB || sh.type == Elf.SectionHeader.SHT_DYNSYM) {
-        symtabOff = sh.offset;
-        symtabSize = sh.size;
-        symtabEntSize = sh.entsize;
-
-        final Elf.SectionHeader strtabSh = header.getSectionHeader(sh.link);
-        strtabOff = strtabSh.offset;
-        break;
-      }
-    }
-
-    if (symtabOff == 0) {
       return Collections.emptyList();
     }
 
-    final List<String> entryPoints = new ArrayList<>();
-    final long numSymbols = symtabSize / symtabEntSize;
-    for (long i = 0; i < numSymbols; ++i) {
+    // DT_STRTAB is a virtual address. Keep the inclusive memsz range used by the old reader.
+    for (long i = 0; i < count; i++) {
       checkCancellation.run();
-      final Elf.Symbol symbol = header.getSymbol(symtabOff + i * symtabEntSize);
-      if (symbol.getType() == Elf.Symbol.STT_FUNC &&
-        symbol.getBinding() == Elf.Symbol.STB_GLOBAL &&
-        symbol.shndx != Elf.SectionHeader.SHN_UNDEF &&
-        symbol.name != 0) {
-        String symbolName = dataSource.readString(strtabOff + symbol.name);
-        if (symbolName.startsWith("JNI_") || symbolName.startsWith("Java_")) {
-          entryPoints.add(symbolName);
+      ByteBuffer entry = program(i);
+      if (unsignedInt(entry, 0) != Elf.ProgramHeader.PT_LOAD) continue;
+      long address = header.word(entry, header.wide ? 16 : 8);
+      long size = header.word(entry, header.wide ? 40 : 20);
+      if (stringAddress >= address && stringAddress <= address + size) {
+        long base = header.word(entry, header.wide ? 8 : 4) + (stringAddress - address);
+        List<String> names = new ArrayList<>(needed.size());
+        for (long offset : needed) {
+          checkCancellation.run();
+          names.add(source.readString(base + offset));
         }
+        return names;
       }
     }
+    Timber.w("Could not map ELF string table to file offset");
+    return Collections.emptyList();
+  }
 
-    return entryPoints;
+  public List<String> parseEntryPoints() throws IOException {
+    parseHeader();
+    for (int i = 0; i < header.shnum; i++) {
+      checkCancellation.run();
+      ByteBuffer entry = section(i);
+      long type = unsignedInt(entry, 4);
+      if (type != Elf.SectionHeader.SHT_SYMTAB && type != Elf.SectionHeader.SHT_DYNSYM) continue;
+
+      int offsetField = header.wide ? 24 : 16;
+      long symbols = header.word(entry, offsetField);
+      long size = header.word(entry, header.wide ? 32 : 20);
+      long stride = header.word(entry, header.wide ? 56 : 36);
+      // Preserve Section32Header's historical half-word interpretation of sh_link.
+      long link = header.wide ? unsignedInt(entry, 40) : half(entry, 24);
+      long strings = header.word(section(link), offsetField);
+      if (symbols == 0) return Collections.emptyList();
+      return readExports(symbols, size / stride, stride, strings);
+    }
+    return Collections.emptyList();
+  }
+
+  private List<String> readExports(long base, long count, long stride, long strings) throws IOException {
+    List<String> exports = new ArrayList<>();
+    int info = header.wide ? 4 : 12;
+    int recordSize = header.wide ? 24 : 16;
+    for (long i = 0; i < count; i++) {
+      checkCancellation.run();
+      ByteBuffer symbol = source.read(base + i * stride, recordSize);
+      if (symbol.get(symbol.position() + info) != (Elf.Symbol.STB_GLOBAL << 4 | Elf.Symbol.STT_FUNC)
+          || half(symbol, info + 2) == Elf.SectionHeader.SHN_UNDEF) continue;
+      long name = unsignedInt(symbol, 0);
+      if (name == 0) continue;
+      String text = source.readString(strings + name);
+      if (text.startsWith("JNI_") || text.startsWith("Java_")) exports.add(text);
+    }
+    return exports;
   }
 
   public boolean isSymbolTableStripped() throws IOException {
-    final Elf.Header header = cachedHeader();
-
-    for (int i = 0; i < header.shnum; ++i) {
+    parseHeader();
+    for (int i = 0; i < header.shnum; i++) {
       checkCancellation.run();
-      final Elf.SectionHeader sh = header.getSectionHeader(i);
-      if (sh.type == Elf.SectionHeader.SHT_SYMTAB) {
-        return false;
-      }
+      if (unsignedInt(section(i), 4) == Elf.SectionHeader.SHT_SYMTAB) return false;
     }
-
     return true;
-  }
-
-  /**
-   * Reads bytes from the ELF file into the given buffer.
-   *
-   * @param b      The buffer to read bytes into.
-   * @param offset The offset in the ELF file to read bytes from.
-   * @throws IOException If an I/O error occurs.
-   */
-  void read(final ByteBuffer b, final long offset) throws IOException {
-    dataSource.read(b, offset);
-  }
-
-  /**
-   * Reads a string from the ELF file.
-   *
-   * @param offset The offset in the ELF file to read the string from.
-   * @return The read string.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected String readString(long offset) throws IOException {
-    return dataSource.readString(offset);
-  }
-
-  /**
-   * Reads a long value from the ELF file.
-   *
-   * @param offset The offset in the ELF file to read the long value from.
-   * @return The read long value.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected long readLong(final long offset) throws IOException {
-    return dataSource.readLong(offset);
-  }
-
-  /**
-   * Reads a word (32 bits) value from the ELF file.
-   *
-   * @param offset The offset in the ELF file to read the word value from.
-   * @return The read word value.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected long readWord(final long offset) throws IOException {
-    return dataSource.readWord(offset);
-  }
-
-  /**
-   * Reads a half-word (16 bits) value from the ELF file.
-   *
-   * @param offset The offset in the ELF file to read the half-word value from.
-   * @return The read half-word value.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected int readHalf(final long offset) throws IOException {
-    return dataSource.readHalf(offset);
-  }
-
-  /**
-   * Reads a byte value from the ELF file.
-   *
-   * @param offset The offset in the ELF file to read the byte value from.
-   * @return The read byte value.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected short readByte(final long offset) throws IOException {
-    return dataSource.readByte(offset);
-  }
-
-  /**
-   * Reads bytes from the ELF file.
-   *
-   * @param buf    The buffer to read bytes into.
-   * @param offset The offset in the ELF file to read bytes from.
-   * @param length The number of bytes to read.
-   * @throws IOException If an I/O error occurs.
-   */
-  protected void read(long offset, byte[] buf, final int length) throws IOException {
-    dataSource.read(offset, buf, length);
   }
 
   @Override
   public void close() throws IOException {
-    dataSource.close();
+    source.close();
   }
 }

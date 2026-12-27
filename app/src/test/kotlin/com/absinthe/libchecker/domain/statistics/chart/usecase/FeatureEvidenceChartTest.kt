@@ -6,7 +6,6 @@ import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildFeatureFlagChartDataUseCase.Kind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,8 +15,8 @@ class FeatureEvidenceChartTest {
   private val pending = List(1_000) { LCItem("app$it", "app", "1", 1, 0, 0, false, 0, -1, 35, 0) }
 
   @Test fun uninitializedRowsAreNeverMatchesOrVersionScanCandidates() = runBlocking {
-    for (kind in Kind.entries) {
-      val data = requireNotNull(BuildFeatureFlagChartDataUseCase()(BuildFeatureFlagChartDataUseCase.Request(pending, kind, true)))
+    for (kind in listOf(Features.KOTLIN_USED, Features.JETPACK_COMPOSE, Features.SPLIT_APKS)) {
+      val data = featureGroups(pending, kind, true)
       assertTrue(data.matched.isEmpty())
       assertTrue(data.unmatched.isEmpty())
       assertEquals(pending, data.unknown)
@@ -35,9 +34,9 @@ class FeatureEvidenceChartTest {
     val retry = pending[2].copy(features = update.copy(status = FeatureScanStatus.RETRY).storedFlags)
     val complete = pending[3].copy(features = CURRENT_FEATURE_SCAN)
     val rows = listOf(limited, restored, retry, complete)
-    suspend fun groups(kind: Kind) = requireNotNull(BuildFeatureFlagChartDataUseCase()(BuildFeatureFlagChartDataUseCase.Request(rows, kind, true)))
-    assertEquals(FeatureFlagChartData(listOf(limited, retry), listOf(complete), listOf(restored)), groups(Kind.Kotlin))
-    assertEquals(FeatureFlagChartData(listOf(restored), listOf(complete), listOf(limited, retry)), groups(Kind.JetpackCompose))
-    assertEquals(listOf(limited, complete), groups(Kind.AppBundle).unmatched)
+    suspend fun groups(kind: Int) = featureGroups(rows, kind, true)
+    assertEquals(MatchGroups(listOf(limited, retry), listOf(complete), listOf(restored)), groups(Features.KOTLIN_USED))
+    assertEquals(MatchGroups(listOf(restored), listOf(complete), listOf(limited, retry)), groups(Features.JETPACK_COMPOSE))
+    assertEquals(listOf(limited, complete), groups(Features.SPLIT_APKS).unmatched)
   }
 }

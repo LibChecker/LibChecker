@@ -13,6 +13,7 @@ apply within their directory. All commands use the repository root.
 - [build-logic](build-logic/AGENTS.md) — Gradle conventions, SDK and version settings, release builds and R8, including root build changes.
 - [.github](.github/AGENTS.md) — workflows, coverage, managed devices, restore and screenshot tests.
 - [macrobenchmark](macrobenchmark/AGENTS.md) — benchmark scenarios, recording and comparison scripts.
+- [performance](performance/README.md) — persistent local baselines, collectors and comparison reports.
 
 ## Task scope and follow-through
 
@@ -71,6 +72,26 @@ Local verification timing:
   remain unchanged. Avoid repeating full checks for intermediate edits.
 - Report results by suite and API. If a required check is blocked or not run,
   say which and why. Do not describe partial results as a CI pass.
+
+## Performance optimization workflow
+
+- Before changing code, identify affected scenarios with
+  `python3 performance/perf.py list` and query `baseline SCENARIO` using the
+  [same environment and workload](performance/README.md). Check `history SCENARIO`
+  for prior work. Prefer the approved match. Label an unapproved reference
+  explicitly. Reuse compatible measurements across tasks and worktrees.
+- Capture a pre-change run only for missing or invalid scenarios, to resolve
+  drift/noise, or when attribution to this exact change requires a paired
+  comparison. Register repeatable new probes or use the custom import format.
+  Keep fixtures, rules, cache state, build type and device conditions comparable.
+- Record each experiment with `run` or `import`, including original artifacts
+  and input identity. Measure affected scenarios after the change. Check output
+  equivalence separately and report run IDs, revisions, absolute values, deltas
+  and uncertainty. Repeat borderline results with alternating old/new runs.
+- Promote only explicitly accepted results with `promote RUN --scenario SCENARIO`.
+  Preserve other approvals and history. Keep the performance database, installed
+  app inventories, traces and reports outside Git. Existing instrumentation
+  timing, device output and debug APK safeguards apply.
 
 ## Build and device safeguards
 

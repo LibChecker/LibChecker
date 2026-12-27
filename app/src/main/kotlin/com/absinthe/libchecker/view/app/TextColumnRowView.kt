@@ -11,6 +11,7 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.expandChildTouchTarget
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 
 open class TextColumnRowView(context: Context) : LinearLayout(context) {
 
@@ -34,10 +35,7 @@ open class TextColumnRowView(context: Context) : LinearLayout(context) {
     configure: AppCompatTextView.() -> Unit = {}
   ): AppCompatTextView {
     return createTextView(styleRes).apply {
-      layoutParams = LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(LinearLayout::LayoutParams)
       configure()
       textColumn.addView(this)
     }

@@ -6,11 +6,11 @@ import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_APPLICATION_MAP
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_RESOLVE_PACKAGE_STATES
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
-import com.absinthe.libchecker.domain.app.list.traceAppListSection
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.utils.FreezeUtils
+import com.absinthe.libchecker.utils.traceSection
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,7 +21,7 @@ class GetAppListPackageStatesUseCase(
 
   fun createSnapshot(): PackageStateSnapshot {
     return PackageStateSnapshot(
-      applicationMap = traceAppListSection(TRACE_APP_LIST_GET_APPLICATION_MAP) {
+      applicationMap = traceSection(TRACE_APP_LIST_GET_APPLICATION_MAP) {
         runCatching {
           installedAppRepository.getApplicationMap()
         }.getOrElse { failure ->
@@ -40,7 +40,7 @@ class GetAppListPackageStatesUseCase(
       return emptyMap()
     }
     val packages = snapshot ?: createSnapshot()
-    return traceAppListSection(TRACE_APP_LIST_RESOLVE_PACKAGE_STATES) {
+    return traceSection(TRACE_APP_LIST_RESOLVE_PACKAGE_STATES) {
       items.associateBy(
         keySelector = { it.packageName },
         valueTransform = { item ->

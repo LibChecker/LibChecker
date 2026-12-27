@@ -1,11 +1,9 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui.view
 
 import android.content.Context
-import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.children
 import androidx.core.view.marginTop
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -17,6 +15,7 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisp
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.utils.extensions.applyDiffuseElevation
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColor
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
@@ -24,6 +23,8 @@ import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.card.MaterialCardView
@@ -39,10 +40,7 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
   }
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(ViewGroup::LayoutParams)
     setSmoothRoundCorner(cardRadius)
     applyDiffuseElevation()
     setCardBackgroundColor(context.getColorStateListByAttr(com.google.android.material.R.attr.colorSurfaceContainerHigh))
@@ -62,51 +60,36 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
   private inner class SnapshotDashboardContainerView(context: Context) : AViewGroup(context) {
 
     private val tvSnapshotTimestampTitle =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      context.styledTextView(R.style.TextView_SansSerif).apply {
+        layoutParams = wrapContentParams(::LayoutParams)
         text = context.getString(R.string.snapshot_current_timestamp)
       }
 
     private val tvSnapshotTimestampText =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifBlack)).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      context.styledTextView(R.style.TextView_SansSerifBlack).apply {
+        layoutParams = wrapContentParams(::LayoutParams)
         setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
         setBackgroundResource(context.getResourceIdByAttr(android.R.attr.selectableItemBackgroundBorderless))
       }
 
     private val arrow = AppCompatImageView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setImageResource(R.drawable.ic_arrow_drop_down)
       contentDescription = context.getString(R.string.snapshot_current_timestamp)
       setBackgroundResource(context.getResourceIdByAttr(android.R.attr.selectableItemBackgroundBorderless))
     }
 
     private val tvSnapshotAppsCountTitle =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        ).also {
+      context.styledTextView(R.style.TextView_SansSerif).apply {
+        layoutParams = wrapContentParams(::LayoutParams).also {
           it.topMargin = 5.dp
         }
         text = context.getString(R.string.snapshot_apps_count)
       }
 
     private val tvSnapshotAppsCountText =
-      AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifBlack)).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+      context.styledTextView(R.style.TextView_SansSerifBlack).apply {
+        layoutParams = wrapContentParams(::LayoutParams)
         setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
       }
 
@@ -114,10 +97,7 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
       BindOnlyAdapter<SnapshotSystemPropDisplayData, SystemPropItemView>(
         viewFactory = { context ->
           SystemPropItemView(context).apply {
-            layoutParams = ViewGroup.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT,
-              ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            layoutParams = fullWidthParams(ViewGroup::LayoutParams)
           }
         },
         bindView = { item ->
@@ -130,10 +110,7 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
     private val propsRecyclerView = object : RecyclerView(context) {
       override fun onTouchEvent(event: android.view.MotionEvent): Boolean = false
     }.apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(::LayoutParams)
       setHasFixedSize(true)
       isNestedScrollingEnabled = false
       adapter = systemPropAdapter

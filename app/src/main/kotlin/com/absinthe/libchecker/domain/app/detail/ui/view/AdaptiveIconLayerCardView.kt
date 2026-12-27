@@ -36,6 +36,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import kotlin.math.PI
 import kotlin.math.cos
@@ -89,16 +90,10 @@ class AdaptiveIconLayerCardView(
   )
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     clipChildren = false
     clipToPadding = false
-    contentView.layoutParams = LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    contentView.layoutParams = wrapContentParams(::LayoutParams)
     setWillNotDraw(false)
     elevation = CARD_ELEVATION_DP.dp.toFloat()
     outlineProvider = object : ViewOutlineProvider() {

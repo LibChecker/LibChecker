@@ -11,6 +11,7 @@ import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
+import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
@@ -121,10 +122,8 @@ class LocalSnapshotRepository(
   }
 
   override suspend fun getComparisonCandidates(oldTimestamp: Long, newTimestamp: Long, onlyPackage: String?): SnapshotComparisonLists? {
-    val old = getComparisonKeys(oldTimestamp)
-    if (old.isEmpty()) return null
-    val new = getComparisonKeys(newTimestamp)
-    if (new.isEmpty()) return null
+    val old = getComparisonKeys(oldTimestamp, onlyPackage) ?: return null
+    val new = getComparisonKeys(newTimestamp, onlyPackage) ?: return null
     val budget = RecoveryBudget()
     return SnapshotComparisonLists(
       comparisonDetails(oldTimestamp, old, new, onlyPackage, budget),
@@ -132,7 +131,12 @@ class LocalSnapshotRepository(
     )
   }
 
-  override suspend fun getComparisonKeys(timestamp: Long) = dao.getComparisonKeys(timestamp).associateBy { it.packageName }
+  override suspend fun getComparisonKeys(timestamp: Long, onlyPackage: String?): Map<String, SnapshotComparisonKey>? {
+    if (onlyPackage == null) return dao.getComparisonKeys(timestamp).takeIf { it.isNotEmpty() }?.associateBy { it.packageName }
+    val key = dao.getComparisonKey(timestamp, onlyPackage)
+    if (key != null) return mapOf(onlyPackage to key)
+    return if (dao.hasSnapshotRows(timestamp)) emptyMap() else null
+  }
 
   private suspend fun comparisonDetails(
     timestamp: Long,
@@ -142,23 +146,22 @@ class LocalSnapshotRepository(
     budget: RecoveryBudget
   ): List<SnapshotItem> {
     val candidates = keys.filter { (name, key) ->
-      if (onlyPackage != null && name != onlyPackage) return@filter false
       val peer = other[name]
       peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
     }
-    return loadCandidates(timestamp, candidates, keys.size, budget)
+    return loadCandidates(timestamp, candidates, keys.size.takeIf { onlyPackage == null }, budget)
   }
 
   override suspend fun getComparisonDetails(
     timestamp: Long,
     candidates: Map<String, SnapshotComparisonKey>,
-    packageCount: Int
+    packageCount: Int?
   ) = loadCandidates(timestamp, candidates, packageCount, RecoveryBudget())
 
   private suspend fun loadCandidates(
     timestamp: Long,
     candidates: Map<String, SnapshotComparisonKey>,
-    packageCount: Int,
+    packageCount: Int?,
     budget: RecoveryBudget
   ): List<SnapshotItem> {
     if (candidates.isEmpty()) return emptyList()
@@ -258,6 +261,16 @@ class LocalSnapshotRepository(
     }
   }
 
+  override suspend fun getCaptureSources(timestamp: Long): List<SnapshotCaptureSource> {
+    return dao.getCaptureSummaries(timestamp).map { SnapshotCaptureSource(it.summary.toSnapshotItem(), it.sourceId, it.hasPayload) }
+  }
+
+  override suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long) {
+    dao.copySnapshotRows(previous, sourceIds, timestamp)
+  }
+
+  override suspend fun snapshotRowCount(timestamp: Long): Int = dao.snapshotRowCount(timestamp)
+
   override suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem> {
     return dao.getSnapshotSummaries(timestamp).map { it.toSnapshotItem() }
   }
@@ -292,6 +305,8 @@ class LocalSnapshotRepository(
     if (names.isEmpty()) return emptyList()
     return dao.getSnapshotDiffs(names)
   }
+
+  override suspend fun getTrackItem(packageName: String) = dao.getTrackItem(packageName)
 
   override suspend fun getTrackItems(): List<TrackItem> {
     return dao.getTrackItems()

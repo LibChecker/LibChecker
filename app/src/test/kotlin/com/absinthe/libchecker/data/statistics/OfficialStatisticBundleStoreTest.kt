@@ -16,10 +16,10 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestEl
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateValue
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticRemoteManifest
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import com.absinthe.libchecker.domain.statistics.chart.model.targetSdkDefinition
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticSvgUseCase
 import com.absinthe.libchecker.utils.JsonUtil
@@ -368,23 +368,7 @@ class OfficialStatisticBundleStoreTest {
     minimumAppVersionCode = 0
   )
 
-  private fun officialDefinition() = StatisticDefinition(
-    id = "official.target-sdk-35-plus",
-    revision = 1,
-    source = StatisticSource.OFFICIAL,
-    title = StatisticTitleSpec(translations = mapOf("en" to "Target SDK 35+")),
-    icon = StatisticIconSpec(asset = "icons/android-15.svg"),
-    calculation = StatisticCalculationSpec(
-      kind = StatisticCalculationKind.PREDICATE,
-      predicate = StatisticPredicateSpec(
-        evidence = StatisticEvidence.TARGET_SDK,
-        operator = StatisticComparisonOperator.GREATER_THAN_OR_EQUAL,
-        value = StatisticPredicateValue(integer = 35),
-        matchedTitle = StatisticTitleSpec(translations = mapOf("en" to "Modern")),
-        unmatchedTitle = StatisticTitleSpec(translations = mapOf("en" to "Legacy"))
-      )
-    )
-  )
+  private fun officialDefinition() = targetSdkDefinition("Modern", "Legacy")
 
   private companion object {
     const val VALID_SVG = """

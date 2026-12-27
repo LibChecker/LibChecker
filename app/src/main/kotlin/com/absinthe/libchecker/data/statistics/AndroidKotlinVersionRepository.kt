@@ -53,9 +53,9 @@ class AndroidKotlinVersionRepository(
       )
       val failed = { readFailed = true }
       ZipFileCompat(apk).use { zip ->
-        versions.readKotlin(apk, zip, onReadFailure = failed)
-        packageInfo.visitEvidenceSplits(zip, splits, coroutineContext::ensureActive, failed) { file, split ->
-          versions.readKotlin(file, split, onReadFailure = failed)
+        versions.readKotlin(zip, onReadFailure = failed)
+        packageInfo.visitEvidenceSplits(zip, splits, coroutineContext::ensureActive, failed) { _, split ->
+          versions.readKotlin(split, onReadFailure = failed)
         }
       }
       val version = versions.kotlin.kotlinVersion

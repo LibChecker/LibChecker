@@ -12,18 +12,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
+import androidx.core.net.toUri
 import androidx.core.os.BundleCompat
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.databinding.ActivityAppDetailBinding
 import com.absinthe.libchecker.databinding.LayoutBundleUpButtonBinding
-import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailScrollAnchor
 import com.absinthe.libchecker.domain.app.detail.navigation.DetailTabNavigation
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -53,7 +50,6 @@ import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.doOnMainThreadIdle
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
-import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
@@ -79,7 +75,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   }
   protected val viewModel: DetailViewModel by viewModel()
   private val appListSettingsRepository: AppListSettingsRepository by inject()
-  private val getHarmonyBundleInfo: GetHarmonyBundleInfoUseCase by inject()
 
   abstract val apkAnalyticsMode: Boolean
   protected abstract fun loadParentDetail()
@@ -161,8 +156,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       headerBinder = headerBinder,
       viewModel = viewModel,
       coroutineScope = lifecycleScope,
-      isDisplayOptionEnabled = { option -> (appListSettingsRepository.displayOptions and option) > 0 },
-      getHarmonyBundleInfo = getHarmonyBundleInfo
+      isDisplayOptionEnabled = { option -> (appListSettingsRepository.displayOptions and option) > 0 }
     )
   }
   private val tabSpecBuilder by unsafeLazy {
@@ -254,8 +248,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
   protected var loadedApkPath: String? = null
     private set
   private var loadingDialog: AlertDialog? = null
-  protected var isHarmonyMode = false
-    private set
   private var pendingTabState: DetailPageState? = null
 
   internal fun bindFeatureDialog(dialog: AlertDialog) {
@@ -349,7 +341,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
             } else {
               loadedApkPath = viewModel.apkAnalysisPath
               isPackageReady = loadedApkPath != null
-              onPackageInfoAvailable(result.info, null)
+              onPackageInfoAvailable(result.info)
             }
           }
 
@@ -381,7 +373,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
   private fun restoreDetail(savedInstanceState: Bundle?) {
     pendingTabState = if (savedInstanceState == null) initialPage(intent) else BundleCompat.getParcelable(savedInstanceState, STATE_TAB_STATE, DetailPageState::class.java)
-    isHarmonyMode = savedInstanceState?.getBoolean(STATE_HARMONY) == true
     val member = savedInstanceState?.let { BundleCompat.getParcelable(it, STATE_MEMBER, BundleMemberSelection::class.java) }
     reopenBundleSheet = savedInstanceState?.getBoolean(STATE_REOPEN_BUNDLE) == true
     bundleParentPosition = savedInstanceState?.let { BundleCompat.getParcelable(it, STATE_BUNDLE_PARENT, BundleParentPosition::class.java) }
@@ -406,7 +397,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     outState.putParcelable(STATE_MEMBER, selectedMember ?: restoringMember?.selection)
     outState.putBoolean(STATE_REOPEN_BUNDLE, reopenBundleSheet)
     outState.putParcelable(STATE_BUNDLE_PARENT, DetailSavedState.bounded(bundleParentPosition))
-    outState.putBoolean(STATE_HARMONY, isHarmonyMode)
   }
 
   @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -415,7 +405,7 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
       super.onActivityResult(requestCode, resultCode, data)
       return
     }
-    val source = data?.data ?: return
+    val source = data?.getStringExtra(EXTRA_ICON_URI)?.toUri() ?: return
     val name = source.lastPathSegment ?: return
     if (requestCode == COPY_ICON_REQUEST) {
       copyToClipboard(ClipData.newUri(contentResolver, name, source))
@@ -435,9 +425,8 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     replaceDetailIntent(intent)
   }
 
-  internal fun replaceDetailIntent(intent: Intent, harmonyMode: Boolean = false, page: DetailPageState? = initialPage(intent)) {
+  internal fun replaceDetailIntent(intent: Intent, page: DetailPageState? = initialPage(intent)) {
     pendingTabState = page
-    isHarmonyMode = harmonyMode
     setIntent(intent)
     viewModel.discardBundleParent()
     clearBundleMember()
@@ -564,9 +553,8 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     if (isShowingBundleMember) returnToBundle() else finish()
   }
 
-  protected fun onPackageInfoAvailable(packageInfo: PackageInfo, extraBean: DetailExtraBean?, changeMode: Boolean = false) {
-    val reuse = viewModel.rendered && !changeMode
-    val showHarmony = isHarmonyMode && !isShowingBundleMember
+  protected fun onPackageInfoAvailable(packageInfo: PackageInfo) {
+    val reuse = viewModel.rendered
     tabController.reset()
     featureListController.reset()
     toolbarController.reset()
@@ -595,20 +583,13 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
 
     val headerResult = headerController.bind(
       packageInfo = packageInfo,
-      extraBean = extraBean,
-      isHarmonyMode = showHarmony,
       apkAnalyticsMode = apkAnalyticsMode,
       renderId = uiGeneration
     ) ?: return
     val packageName = headerResult.packageName
 
     toolbarController.setupBaseActions(
-      onlineRuleAnalysisVisible = viewModel.onlineStatisticRulesAvailable.value,
-      showHarmonyToggle = extraBean?.variant == Constants.VARIANT_HAP,
-      onHarmonyToggle = {
-        isHarmonyMode = !isHarmonyMode
-        onPackageInfoAvailable(packageInfo, extraBean, changeMode = true)
-      }
+      onlineRuleAnalysisVisible = viewModel.onlineStatisticRulesAvailable.value
     )
     if (apkAnalyticsMode && !viewModel.isApkPreview && !isShowingBundleMember) {
       packageComparisonController.setupIfAvailable(packageName, uiGeneration)
@@ -617,7 +598,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     packageContentController.bind(
       packageInfo = packageInfo,
       packageName = packageName,
-      isHarmonyMode = showHarmony,
       uiGeneration = uiGeneration,
       reuse = reuse
     )
@@ -683,7 +663,6 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
     const val STATE_MEMBER = "detail_bundle_member"
     const val STATE_REOPEN_BUNDLE = "detail_reopen_bundle"
     const val STATE_BUNDLE_PARENT = "detail_bundle_parent_v2"
-    const val STATE_HARMONY = "detail_harmony_mode"
   }
 }
 

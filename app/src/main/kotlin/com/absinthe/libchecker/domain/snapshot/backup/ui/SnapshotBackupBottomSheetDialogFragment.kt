@@ -30,9 +30,11 @@ import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.launchDocument
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.PreferenceActionSheetView
 import kotlinx.coroutines.launch
@@ -350,10 +352,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
       context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceLabelLarge)
 
     return ScrollView(context).apply {
-      layoutParams = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(ViewGroup::LayoutParams)
       addView(
         LinearLayout(context).apply {
           orientation = LinearLayout.VERTICAL
@@ -399,10 +398,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
     return LinearLayout(context).apply {
       gravity = Gravity.CENTER_VERTICAL
       orientation = LinearLayout.HORIZONTAL
-      layoutParams = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = fullWidthParams(LinearLayout::LayoutParams)
       addView(
         AppCompatTextView(context).apply {
           layoutParams = LinearLayout.LayoutParams(
@@ -418,10 +414,7 @@ class SnapshotBackupBottomSheetDialogFragment : BaseBottomSheetViewDialogFragmen
       )
       addView(
         AppCompatTextView(context).apply {
-          layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-          ).also {
+          layoutParams = wrapContentParams(LinearLayout::LayoutParams).also {
             it.marginStart = 16.dp
           }
           gravity = Gravity.END

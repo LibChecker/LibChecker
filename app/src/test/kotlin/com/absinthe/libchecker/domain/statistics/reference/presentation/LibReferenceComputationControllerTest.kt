@@ -128,12 +128,60 @@ class LibReferenceComputationControllerTest {
   }
 
   @Test
+  fun failedLookupsRetryWithoutRescanningOrLosingConfirmedMisses() = runBlocking {
+    val targets = mutableListOf(app("failed.sdk.one"), app("unknown.sdk.one"))
+    var scans = 0
+    val repository = FakeInstalledAppRepository(targets) { scans++ }
+    val lookups = mutableListOf<String>()
+    var failures = 2
+    val catalog = object : RuleCatalog by EmptyRuleCatalog {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+        lookups.add(name)
+        if (name == "unknown.sdk") return null
+        if (failures-- > 0) {
+          onIncomplete()
+          return null
+        }
+        return Rule(name, type, "Recovered", 42, null, null, false)
+      }
+    }
+    val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
+    val controller = LibReferenceComputationController(
+      this,
+      ComputeLibReferenceUseCase(repository, catalog),
+      GetLibReferenceIconPackagesUseCase(repository),
+      GetLibReferenceConfigUseCase(settings),
+      PermissionLabelResolver { null },
+      {}
+    )
+    suspend fun result() = withTimeout(TEST_TIMEOUT_MILLIS) {
+      controller.libReference.filterNotNull().first().rows.single { it.libName == "failed.sdk" }
+    }
+    controller.compute()
+    assertNull(result().rule)
+    controller.match()
+    assertNull(result().rule)
+    assertEquals(2, lookups.count { it == "failed.sdk" })
+    assertEquals(1, scans)
+    targets.add(app("failed.sdk.two"))
+    repository.applicationRevision.value++
+    controller.refreshChangedApplications()
+    val recovered = result()
+    assertEquals("Recovered", recovered.rule?.label)
+    assertEquals(2, recovered.referredList.size)
+    controller.match()
+    assertEquals(recovered, result())
+    assertEquals(3, lookups.count { it == "failed.sdk" })
+    assertEquals(1, lookups.count { it == "unknown.sdk" })
+  }
+
+  @Test
   fun filtersReuseScanAndLazyMatchesUntilRulesOrScanOptionsChange() = runBlocking {
     var scans = 0
     val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"), app("common.sdk.two"), app("rare.sdk.one"))) { scans++ }
     val lookups = mutableListOf<String>()
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
         lookups.add(name)
         return if (name == "common.sdk") Rule(name, type, "SDK", 42, null, null, false) else null
       }
@@ -188,7 +236,7 @@ class LibReferenceComputationControllerTest {
     val release = CountDownLatch(1)
     var lookups = 0
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
         if (++lookups == 1) {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))

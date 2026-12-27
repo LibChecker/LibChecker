@@ -9,6 +9,7 @@ import androidx.appcompat.widget.AppCompatTextView
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 
@@ -22,29 +23,20 @@ class AdvancedMenuSortView(
   private var isListening = false
 
   private val title = AppCompatTextView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setTypeface(null, Typeface.BOLD)
     text = context.getString(R.string.adv_sort_mode)
   }
 
   private val toggleGroup = MaterialButtonToggleGroup(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     isSelectionRequired = true
     isSingleSelection = true
   }
 
   private val group = HorizontalScrollView(context).apply {
     isHorizontalScrollBarEnabled = false
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     addView(toggleGroup)
@@ -84,10 +76,7 @@ class AdvancedMenuSortView(
       ContextThemeWrapper(context, R.style.App_Widget_AdvancedMenuToggle)
     ).apply {
       id = viewId
-      layoutParams = LayoutParams(
-        LayoutParams.WRAP_CONTENT,
-        LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       text = context.getString(titleRes)
     }
     toggleGroup.addView(chip)

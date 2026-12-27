@@ -4,25 +4,21 @@ import android.content.Context
 import android.graphics.Outline
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginStart
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 
 class SnapshotTypeIndicatorView(context: Context) : AViewGroup(context) {
   var enableRoundCorner: Boolean = true
 
   private val text =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifCondensed)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerifCondensed).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       addView(this)
     }

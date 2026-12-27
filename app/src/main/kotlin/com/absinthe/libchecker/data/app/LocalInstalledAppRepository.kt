@@ -24,6 +24,8 @@ class LocalInstalledAppRepository(
   override val applicationRevision = appDataSource.applicationRevision
   override val packageChanges: SharedFlow<List<PackageChangeState>> = packageChangeObserver.packageChanges
 
+  override fun installationIdentity(info: PackageInfo): Any = appDataSource.installationIdentity(info)
+
   override fun getApplicationList(forceUpdate: Boolean): List<PackageInfo> {
     return appDataSource.getApplicationList(forceUpdate)
   }
@@ -46,6 +48,8 @@ class LocalInstalledAppRepository(
       Timber.e(it)
     }.getOrDefault(emptyList())
   }
+
+  override fun getFreshApplication(packageName: String): PackageInfo? = appDataSource.getFreshApplication(packageName)
 
   override fun getApplicationMap(forceUpdate: Boolean): Map<String, PackageInfo> {
     return appDataSource.getApplicationMap(forceUpdate)

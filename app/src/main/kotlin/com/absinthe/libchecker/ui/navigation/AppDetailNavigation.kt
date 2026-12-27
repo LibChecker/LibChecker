@@ -1,15 +1,9 @@
 package com.absinthe.libchecker.ui.navigation
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.view.WindowInsets
-import androidx.activity.result.ActivityResultLauncher
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import com.absinthe.libchecker.R
@@ -19,11 +13,9 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_LC_ITEM
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
-import com.absinthe.libchecker.domain.app.detail.navigation.putDetailExtra
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
@@ -32,7 +24,6 @@ import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LIST
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
-import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.putArguments
 import com.absinthe.rulesbundle.Rule
@@ -55,7 +46,6 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
       .putExtra(EXTRA_PACKAGE_NAME, item.packageName)
       .putExtra(EXTRA_REF_NAME, refName)
       .putExtra(EXTRA_REF_TYPE, refType)
-      .putDetailExtra(DetailExtraBean(item.variant))
     if (this is LibReferenceActivity) {
       this.intent.getStringExtra(EXTRA_REFERENCE_ORIGIN)?.let { intent.putExtra(EXTRA_REFERENCE_ORIGIN, it) }
     }

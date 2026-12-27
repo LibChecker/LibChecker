@@ -7,7 +7,6 @@ import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.toClassDefType
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import java.io.File
 import java.util.zip.ZipEntry
 
 internal enum class UsageFailure { READ, BUDGET }
@@ -41,7 +40,6 @@ internal object KotlinComposeEvidenceReader {
   ): ComponentVersion? = zip.readComponentVersion(COMPOSE_VERSION_ENTRIES, checkCancelled, onReadFailure)
 
   fun readKotlinMetadata(
-    apk: File,
     zip: IZipFile,
     inferVersion: Boolean = true,
     loadInferenceHints: (() -> KotlinVersionInferenceHints?)? = null,
@@ -51,7 +49,6 @@ internal object KotlinComposeEvidenceReader {
   ): KotlinBuildMetadata {
     return runCatching {
       KotlinBuildMetadataDetector.detect(
-        apk,
         zip,
         inferVersion = inferVersion,
         loadInferenceHints = loadInferenceHints,
@@ -114,10 +111,21 @@ internal object KotlinComposeEvidenceReader {
       if (wantCompose && compose == null) add(composePattern)
       if (wantKotlin && kotlin == null) addAll(KotlinUsageDetector.KOTLIN_DEX_PATTERNS)
     }
-    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, target != UsageTarget.BOTH, checkCancelled, ::failed, knownEntries)
+    // Share the pass only if the entire archive fits the existing runtime budget.
+    // Unknown sizes, damaged tables and larger archives retain independent reads
+    // so partial class evidence and byte-budget failures keep their original meaning.
+    val probe = if (wantKotlin && kotlin == null) KotlinUsageDetector.runtimeProbe(knownEntries) else null
+    val classes = DexArchiveScanner.scanDexClasses(zip, patterns, target != UsageTarget.BOTH, checkCancelled, ::failed, knownEntries, probe)
     if (composePattern in classes) compose = UsageSource.CLASS
     if (classes.any { it in KotlinUsageDetector.KOTLIN_DEX_PATTERNS }) kotlin = UsageSource.CLASS
-    if (wantKotlin && kotlin == null && KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)) kotlin = UsageSource.RUNTIME
+    if (wantKotlin && kotlin == null) {
+      val runtime = if (probe != null && probe.complete) {
+        KotlinUsageDetector.hasSufficientKotlinRuntimeEvidence(probe.matches)
+      } else {
+        KotlinUsageDetector.scanRuntime(zip, checkCancelled, knownEntries, ::failed)
+      }
+      if (runtime) kotlin = UsageSource.RUNTIME
+    }
     checkCancelled()
     return KotlinComposeUsage(kotlin, compose, failures)
   }
@@ -136,14 +144,12 @@ internal class PackageBuildVersions(
     private set
 
   fun readKotlin(
-    apk: File,
     zip: IZipFile,
     inferVersion: Boolean = true,
     onReadFailure: () -> Unit = {},
     onR8Dex: ((DexBackedDexFile) -> Unit)? = null
   ) {
     val next = KotlinComposeEvidenceReader.readKotlinMetadata(
-      apk,
       zip,
       inferVersion = inferVersion && kotlin.kotlinVersionSource != KotlinVersionSource.TOOLING_METADATA,
       loadInferenceHints = { hints },

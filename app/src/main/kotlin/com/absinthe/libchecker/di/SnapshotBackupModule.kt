@@ -23,7 +23,7 @@ import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
 import java.io.File
 import org.koin.android.ext.koin.androidContext
-import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val snapshotBackupModule = module {
@@ -59,15 +59,5 @@ val snapshotBackupModule = module {
   }
   factory { RestoreSnapshotArchiveFromUriUseCase(androidContext().contentResolver, get()) }
 
-  viewModel {
-    SnapshotBackupViewModel(
-      backupSnapshotArchiveToUriUseCase = get(),
-      restoreSnapshotArchiveFromUriUseCase = get(),
-      getSnapshotBackupTargetUseCase = get(),
-      buildSnapshotRestorePlanUseCase = get(),
-      createSnapshotDatabaseBackupUseCase = get(),
-      restoreSnapshotDatabaseBackupUseCase = get(),
-      formatSnapshotTimestampUseCase = get()
-    )
-  }
+  viewModelOf(::SnapshotBackupViewModel)
 }

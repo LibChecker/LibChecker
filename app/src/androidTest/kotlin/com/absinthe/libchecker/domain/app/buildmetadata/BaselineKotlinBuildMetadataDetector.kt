@@ -3,15 +3,17 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
-import com.absinthe.libchecker.utils.dex.FastDexFileFactory
+import com.absinthe.libchecker.utils.dex.openDexArchive
 import com.absinthe.libchecker.utils.fromJson
 import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
 import com.android.tools.smali.dexlib2.iface.value.IntEncodedValue
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStreamReader
+import okio.Buffer
 
 // Frozen pre-optimization detector used only for same-build performance comparisons.
 internal object BaselineKotlinBuildMetadataDetector {
@@ -87,10 +89,10 @@ internal object BaselineKotlinBuildMetadataDetector {
 
   private fun readDexMetadataVersions(apk: File): List<ClassMetadataVersion> {
     return runCatching {
-      val container = FastDexFileFactory.loadDexContainer(apk, Opcodes.getDefault())
+      val container = BaselineDexContainer { openDexArchive(apk) }
       buildList {
         container.dexEntryNames.forEach entryLoop@{ entryName ->
-          val dexFile = container.getEntry(entryName)?.dexFile ?: return@entryLoop
+          val dexFile = container.read(entryName) ?: return@entryLoop
           dexFile.classes.forEach classLoop@{ classDef ->
             val metadata = classDef.annotations.firstOrNull { annotation ->
               annotation.type == KOTLIN_METADATA_ANNOTATION
@@ -248,4 +250,33 @@ internal object BaselineKotlinBuildMetadataDetector {
   private const val MIN_DOMINANT_SAMPLE_SIZE = 3
   private const val MIN_DOMINANT_SHARE = 2.0 / 3.0
   private const val MIN_NAMESPACE_DOTS = 2
+}
+
+// Preserve the original reopen-per-entry and unbounded Okio copy only for baseline measurements.
+internal class BaselineDexContainer(private val open: () -> IZipFile) {
+  private val suffix = Regex("""(?<=classes)\d*\.dex$""")
+  private val opcodes = Opcodes.getDefault()
+  val dexEntryNames get() = open().use { zip ->
+    zip.getZipEntries().asSequence().map { it.name }.filter(suffix::containsMatchIn).toList()
+  }
+
+  fun read(name: String): DexBackedDexFile? = open().use { zip ->
+    val entry = zip.getEntry(name) ?: return null
+    zip.getInputStream(entry).use { input ->
+      val output = Buffer()
+      val block = ByteArray(8192)
+      while (true) {
+        val count = input.read(block)
+        if (count < 0) break
+        if (count == 0) {
+          val value = input.read()
+          if (value == -1) break
+          output.writeByte(value)
+        } else {
+          output.write(block, 0, count)
+        }
+      }
+      DexBackedDexFile(opcodes, output.readByteArray())
+    }
+  }
 }

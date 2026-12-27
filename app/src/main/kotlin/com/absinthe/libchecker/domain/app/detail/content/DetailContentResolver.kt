@@ -14,7 +14,6 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.DISABLED
 import com.absinthe.libchecker.domain.app.detail.model.EXPORTED
@@ -40,7 +39,6 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getStatefulPermissionsList
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
-import com.absinthe.libchecker.utils.harmony.ApplicationDelegate
 import com.absinthe.libchecker.utils.traceSuspendSection
 import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.ConcurrentHashMap
@@ -50,8 +48,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import ohos.bundle.AbilityInfo
-import ohos.bundle.IBundleManager
 import timber.log.Timber
 
 private const val NATIVE_ACTIVITY_LABEL = "NativeActivity"
@@ -240,36 +236,6 @@ class DetailContentResolver(
   }
 
   private class RuleBox(val rule: Rule?)
-
-  fun getAbilityChips(packageName: String): Map<Int, List<LibStringItemChip>> {
-    val abilities = ApplicationDelegate(context).iBundleManager?.getBundleInfo(
-      packageName,
-      IBundleManager.GET_BUNDLE_WITH_ABILITIES
-    )?.abilityInfos ?: return emptyMap()
-
-    return mapOf(
-      AbilityType.PAGE to abilities.asSequence().toAbilityChips(AbilityInfo.AbilityType.PAGE),
-      AbilityType.SERVICE to abilities.asSequence().toAbilityChips(AbilityInfo.AbilityType.SERVICE),
-      AbilityType.WEB to abilities.asSequence().toAbilityChips(AbilityInfo.AbilityType.WEB),
-      AbilityType.DATA to abilities.asSequence().toAbilityChips(AbilityInfo.AbilityType.DATA)
-    )
-  }
-
-  private fun Sequence<AbilityInfo>.toAbilityChips(
-    abilityType: AbilityInfo.AbilityType
-  ): List<LibStringItemChip> {
-    return filter { it.type == abilityType }
-      .map { ability ->
-        LibStringItemChip(
-          LibStringItem(
-            name = ability.className,
-            source = DISABLED.takeIf { !ability.enabled }
-          ),
-          null
-        )
-      }
-      .toList()
-  }
 
   internal fun readDex(packageInfo: PackageInfo): Collection<LibStringItem> {
     return runCatching {

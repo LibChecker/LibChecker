@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.settings.ui
 import android.content.Context
 import android.transition.ChangeBounds
 import android.transition.TransitionManager
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -16,7 +15,10 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogAction
 import com.absinthe.libchecker.domain.settings.model.CloudRulesDialogState
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.RuleLoadingView
@@ -42,10 +44,7 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
     onUpdate = { onAction(CloudRulesDialogAction.Update) },
     onRetry = { onAction(CloudRulesDialogAction.Retry) }
   ).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(FrameLayout::LayoutParams)
   }
 
   init {
@@ -65,10 +64,7 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
       context,
       context.getString(R.string.rules_local_repo_version)
     ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     private val arrow = AppCompatImageView(context).apply {
@@ -81,10 +77,7 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
       context,
       context.getString(R.string.rules_remote_repo_version)
     ).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     private val updateButton = MaterialButton(context).apply {
@@ -155,19 +148,11 @@ class CloudRulesDialogView(context: Context) : BottomSheetScaffoldView(context) 
   ) : LinearLayout(context) {
 
     private val version = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceHeadlineLarge))
     }
 
-    private val desc = AppCompatTextView(
-      ContextThemeWrapper(
-        context,
-        R.style.TextView_SansSerifCondensedMedium
-      )
-    ).apply {
+    private val desc = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
       layoutParams = LayoutParams(120.dp, ViewGroup.LayoutParams.WRAP_CONTENT)
       gravity = Gravity.CENTER
       text = description

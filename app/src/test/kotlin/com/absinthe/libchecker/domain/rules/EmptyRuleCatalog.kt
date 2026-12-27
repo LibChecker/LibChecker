@@ -7,7 +7,7 @@ import com.absinthe.rulesbundle.Rule
 internal object EmptyRuleCatalog : RuleCatalog {
   override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? = null
 
-  override suspend fun getReferenceRule(name: String, @LibType type: Int): Rule? = null
+  override suspend fun getReferenceRule(name: String, @LibType type: Int, onIncomplete: () -> Unit): Rule? = null
 
   override suspend fun getNativeRules(
     names: Collection<String>,

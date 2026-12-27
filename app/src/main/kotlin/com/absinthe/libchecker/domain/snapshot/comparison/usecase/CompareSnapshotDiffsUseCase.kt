@@ -50,19 +50,22 @@ class CompareSnapshotDiffsUseCase(
     while (true) {
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
-        val previous = snapshotRepository.getComparisonKeys(previousTimestamp)
-        if (previous.isEmpty() || previousTimestamp == 0L) return@exclusive null
+        if (previousTimestamp == 0L) return@exclusive null
+        val previous = snapshotRepository.getComparisonKeys(previousTimestamp, onlyPackage) ?: return@exclusive null
         // Retrying a stale inventory or configuration must not overtake a newer reader.
         // Exact queries may reuse the cache, but never supersede a full reader or prune its entries.
         if (onlyPackage == null && reader == null) reader = ++latestReader
-        Inputs(SnapshotDiffCache.liveRevision, SnapshotDiffCache.inputRevisions.value, previous, snapshotRepository.getTrackItems())
+        val tracked = if (onlyPackage == null) snapshotRepository.getTrackItems() else listOfNotNull(snapshotRepository.getTrackItem(onlyPackage))
+        Inputs(SnapshotDiffCache.liveRevision, SnapshotDiffCache.inputRevisions.value, previous, tracked)
       } ?: return emptyList()
 
       val plan = compareSnapshotWithInstalledApps.prepare(inputs.previous, inputs.tracked, onlyPackage)
       val details = SnapshotDiffCache.exclusive {
         // A restore can replace even the same timestamp and row IDs during enumeration.
         if (inputs.revision != SnapshotDiffCache.liveRevision) return@exclusive null
-        val previous = snapshotRepository.getComparisonDetails(previousTimestamp, plan.baseline, inputs.previous.size)
+        // An exact selection does not tell us the total size of the baseline.
+        val count = inputs.previous.size.takeIf { onlyPackage == null }
+        val previous = snapshotRepository.getComparisonDetails(previousTimestamp, plan.baseline, count)
         val stored = runCatching { snapshotRepository.getSnapshotDiffs(plan.scanNames) }.getOrElseRecoverable {
           Timber.w(it, "Failed to read snapshot diff cache")
           emptyList()

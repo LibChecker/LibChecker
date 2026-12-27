@@ -13,6 +13,12 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
+import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
+import com.absinthe.libchecker.domain.snapshot.model.ADDED
+import com.absinthe.libchecker.domain.snapshot.model.CHANGED
+import com.absinthe.libchecker.domain.snapshot.model.MOVED
+import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
@@ -35,6 +41,41 @@ import org.junit.Test
 import org.koin.core.context.GlobalContext
 
 class SnapshotComparisonViewModelInstrumentedTest {
+  @Test
+  fun readingDetailsPreservesSummaryAndDistinguishesUnavailableResources() = runBlocking {
+    val compare = GlobalContext.get().get<CompareSnapshotItemsUseCase>()
+    val builder = GlobalContext.get().get<SnapshotDetailSectionBuilder>()
+    val previous = item(1).copy(
+      activities = """["old.Entry"]""",
+      permissions = """["old.permission"]""",
+      statsVersion = SnapshotItem.CURRENT_STATS_VERSION,
+      dexStatsAvailable = true,
+      resourceStatsAvailable = true,
+      resourcesSize = 10
+    )
+    val current = previous.copy(
+      timeStamp = 2,
+      activities = """["new.Entry"]""",
+      permissions = """["new.permission"]""",
+      dexInfo = """[{"name":"split:feature/classes.dex","size":30,"classCount":2,"crc32":4}]""",
+      resourcesSize = 20
+    )
+    for (resourceInfo in listOf("[]", "[null]", """[{"name":"base/resources.arsc","size":20,"crc32":1}]""")) {
+      val diff = checkNotNull(compare(previous, current.copy(resourceInfo = resourceInfo), emptySet()))
+      val saved = diff.copy()
+      val rows = builder.readChanges(diff)
+      val statuses = rows.groupingBy { it.diffType }.eachCount()
+      assertEquals(listOf(diff.added, diff.removed, diff.changed, diff.moved), listOf(ADDED, REMOVED, CHANGED, MOVED).map { statuses[it] ?: 0 })
+      assertEquals("old.Entry", rows.single { it.diffType == MOVED }.previousName)
+      assertEquals("split:feature/classes.dex", rows.single { it.name.endsWith(".dex") }.title)
+      assertEquals(resourceInfo == "[null]", diff.otherDetailsIncomplete)
+      assertEquals(if (resourceInfo == "[null]") 0 else 1, rows.count { it.name.endsWith("resources.arsc") })
+      assertEquals(if (resourceInfo == "[]") 1 else 0, diff.changed)
+      assertEquals(rows, builder.readChanges(diff))
+      assertEquals(saved, diff)
+    }
+  }
+
   @Test
   fun resolvesCacheOffMainOnlyForArchives() = runBlocking {
     val koin = GlobalContext.get()

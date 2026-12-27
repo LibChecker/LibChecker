@@ -8,9 +8,11 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashbo
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardState
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.card.MaterialCardView
@@ -19,20 +21,14 @@ import com.google.android.material.divider.MaterialDivider
 class ComparisonDashboardView(context: Context) : MaterialCardView(context, null, R.style.AlbumMaterialCard) {
 
   private val container = ComparisonDashboardContainerView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(ViewGroup::LayoutParams)
     val padding = context.getDimensionPixelSize(R.dimen.normal_padding)
     setPadding(padding, padding, padding, padding)
     clipToPadding = false
   }
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(ViewGroup::LayoutParams)
     setSmoothRoundCorner(12.dp)
     setCardBackgroundColor(context.getColorStateListByAttr(com.google.android.material.R.attr.colorSurfaceContainerHigh))
     addView(container)
@@ -48,17 +44,11 @@ class ComparisonDashboardView(context: Context) : MaterialCardView(context, null
   private class ComparisonDashboardContainerView(context: Context) : AViewGroup(context) {
 
     private val leftPart = ComparisonDashboardHalfView(context, Gravity.START).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     private val rightPart = ComparisonDashboardHalfView(context, Gravity.END).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(::LayoutParams)
     }
 
     private val divider = MaterialDivider(context).apply {

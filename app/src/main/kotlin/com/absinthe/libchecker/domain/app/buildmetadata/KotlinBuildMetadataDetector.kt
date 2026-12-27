@@ -11,7 +11,6 @@ import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
 import com.android.tools.smali.dexlib2.iface.value.IntEncodedValue
 import java.io.BufferedInputStream
 import java.io.DataInputStream
-import java.io.File
 import java.io.InputStreamReader
 import kotlinx.coroutines.CancellationException
 
@@ -77,7 +76,6 @@ internal enum class KotlinVersionSource {
 internal object KotlinBuildMetadataDetector {
 
   fun detect(
-    apk: File,
     zip: IZipFile,
     inferVersion: Boolean = true,
     inferenceHints: KotlinVersionInferenceHints? = null,
@@ -97,7 +95,7 @@ internal object KotlinBuildMetadataDetector {
       onReadFailure()
       inferenceHints
     }
-    val scopedDexVersions = readDexMetadataVersions(apk, zip, checkCancelled, onReadFailure, needsInference, onR8Dex, hints)
+    val scopedDexVersions = readDexMetadataVersions(zip, checkCancelled, onReadFailure, needsInference, onR8Dex, hints)
     if (!needsInference) return toolingMetadata
     if (scopedDexVersions != null) {
       val version = scopedDexVersions.versions.singleOrNull() ?: return toolingMetadata
@@ -172,7 +170,6 @@ internal object KotlinBuildMetadataDetector {
   }
 
   private fun readDexMetadataVersions(
-    apk: File,
     zip: IZipFile,
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit,
@@ -181,7 +178,7 @@ internal object KotlinBuildMetadataDetector {
     hints: KotlinVersionInferenceHints?
   ): ScopedMetadataVersions? {
     val versions = MetadataVersions(hints)
-    val complete = visitBuildMetadataDexFiles(apk, zip, readKotlin, onR8Dex != null, checkCancelled, onReadFailure) { dexFile ->
+    val complete = visitBuildMetadataDexFiles(zip, readKotlin, onR8Dex != null, checkCancelled, onReadFailure) { dexFile ->
       onR8Dex?.invoke(dexFile)
       if (readKotlin) {
         val reader = ClassMetadataReader()

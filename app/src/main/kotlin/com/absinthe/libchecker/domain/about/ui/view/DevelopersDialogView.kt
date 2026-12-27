@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.about.ui.view
 
 import android.content.Context
 import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.isGone
@@ -16,6 +15,7 @@ import com.absinthe.libchecker.domain.about.model.toDevelopersDialogAction
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.IHeaderView
 import com.absinthe.libchecker.view.app.ToolbarConnectionLoadingView
 import com.absinthe.libraries.utils.view.BottomSheetHeaderView
@@ -25,10 +25,7 @@ class DevelopersDialogView(context: Context) :
   IHeaderView {
 
   private val header = BottomSheetHeaderView(context).apply {
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(FrameLayout::LayoutParams)
     title.text = "Developers"
   }
 
@@ -56,10 +53,7 @@ class DevelopersDialogView(context: Context) :
   private val adapter = BindOnlyAdapter<DeveloperInfo, DeveloperItemView>(
     viewFactory = { context ->
       DeveloperItemView(context).apply {
-        layoutParams = LayoutParams(
-          ViewGroup.LayoutParams.MATCH_PARENT,
-          ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        layoutParams = fullWidthParams(::LayoutParams)
       }
     },
     bindView = { item ->
@@ -70,10 +64,7 @@ class DevelopersDialogView(context: Context) :
   private var loadingRequested = false
 
   private val recyclerView = RecyclerView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     setPadding(16.dp, 0, 16.dp, 16.dp)
     adapter = this@DevelopersDialogView.adapter
     layoutManager = LinearLayoutManager(context)

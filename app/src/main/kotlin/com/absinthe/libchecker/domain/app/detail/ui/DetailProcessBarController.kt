@@ -4,6 +4,7 @@ import android.view.ViewGroup
 import com.absinthe.libchecker.domain.app.detail.model.ProcessBarAction
 import com.absinthe.libchecker.domain.app.detail.model.ProcessBarRenderState
 import com.absinthe.libchecker.domain.app.detail.ui.view.ProcessBarView
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 
 class DetailProcessBarController(
   private val container: ViewGroup,
@@ -27,10 +28,7 @@ class DetailProcessBarController(
       return
     }
     val view = processBarView ?: ProcessBarView(container.context).also {
-      it.layoutParams = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      it.layoutParams = fullWidthParams(ViewGroup::LayoutParams)
       container.addView(it)
       processBarView = it
     }

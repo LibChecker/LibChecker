@@ -50,7 +50,7 @@ class AnalysisMeasurementTest {
       async(Dispatchers.IO) {
         var annotations = 0L
         ZipFileCompat(apk).use { zip ->
-          visitBuildMetadataDexFiles(apk, zip, true, true, {}, { error("Unreadable DEX") }) { dex ->
+          visitBuildMetadataDexFiles(zip, true, true, {}, { error("Unreadable DEX") }) { dex ->
             val size = dex.buffer.buf.size.toLong()
             val current = active.addAndGet(size)
             try {

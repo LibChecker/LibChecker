@@ -12,26 +12,24 @@ import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexMethodReference
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticManifestElement
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
+import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.dex.BoundedDexFile
-import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
-import com.absinthe.libchecker.utils.dex.ZipDexContainer2
+import com.absinthe.libchecker.utils.dex.IndexedMethodCode
 import com.absinthe.libchecker.utils.dex.openDexArchive
-import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
+import com.absinthe.libchecker.utils.dex.visitBufferedDexFiles
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.ApplicationReader
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.Reference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import java.io.File
 import timber.log.Timber
@@ -46,7 +44,7 @@ class AndroidStatisticEvidenceRepository(
     LruCache<ArchiveEntryMatchCacheKey, Boolean>(ARCHIVE_ENTRY_CACHE_SIZE)
   private val manifestActionCache = LruCache<ArtifactRevision, Set<String>>(MANIFEST_CACHE_SIZE)
   private val manifestAttributeCache =
-    LruCache<ArtifactRevision, Map<String, Any>>(MANIFEST_CACHE_SIZE)
+    LruCache<ArtifactRevision, Map<String, Any?>>(MANIFEST_CACHE_SIZE)
 
   override fun matchesAll(
     item: LCItem,
@@ -331,7 +329,7 @@ class AndroidStatisticEvidenceRepository(
       }
     }
 
-    fun scanEntry(dexFile: DexBackedDexFile, progress: (Int, Int) -> Unit) {
+    fun scanEntry(dexFile: BoundedDexFile, progress: (Int, Int) -> Unit) {
       val stringSection = dexFile.stringSection
       val eligibleQueries = unmatchedGroups.associateWith { group ->
         group.queries.filter { query ->
@@ -341,19 +339,17 @@ class AndroidStatisticEvidenceRepository(
         }
       }.filterValues { it.isNotEmpty() }
       if (eligibleQueries.isEmpty()) return
-      var remaining = eligibleQueries.size
+      val matcher = DexClassMatcher(eligibleQueries, checkCancellation, onIncomplete) { group ->
+        results[group] = true
+        unmatchedGroups -= group
+      }
+      val candidates = matcher.methodCandidates(dexFile)
       val classCount = dexFile.classes.size.coerceAtLeast(1)
       for ((classIndex, classDef) in dexFile.classes.withIndex()) {
         if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
-        eligibleQueries.forEach { (group, queries) ->
-          if (group in unmatchedGroups && queries.any { query -> classDef.matches(query, checkCancellation, onIncomplete) }) {
-            results[group] = true
-            unmatchedGroups -= group
-            remaining--
-          }
-        }
+        matcher.scan(classDef, candidates)
         if (classIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) progress(classIndex, classCount)
-        if (remaining == 0) break
+        if (matcher.complete) break
       }
     }
 
@@ -365,25 +361,18 @@ class AndroidStatisticEvidenceRepository(
       }
       runCatching {
         openDex(sourceFile).use { zip ->
-          val container = ZipDexContainer2(sourceFile, Opcodes.getDefault(), zip, MAX_BUFFERED_DEX_BYTES, checkCancellation)
-          val entries = container.dexEntryNames
-          for ((entryIndex, name) in entries.withIndex()) {
-            checkCancellation()
-            if (unmatchedGroups.isEmpty()) break
-            runCatching {
-              val entry = checkNotNull(zip.getEntry(name))
-              // dexlib keeps the underlying byte array alive while visiting classes.
-              sharedDexReadBudget.withEntry(entry.size, checkCancellation) {
-                val dexFile = BoundedDexFile(checkNotNull(container.getEntry(name)).dexFile)
-                scanEntry(dexFile) { index, count ->
-                  reportProgress(fileIndex, entryIndex, entries.size, index, count)
-                }
-              }
-            }.getOrElseRecoverable { error ->
+          zip.visitBufferedDexFiles(
+            checkCancelled = checkCancellation,
+            shouldStop = unmatchedGroups::isEmpty,
+            onFailure = { name, error ->
               onIncomplete()
               Timber.w(error, "Unable to scan statistic DEX entry %s from %s", name, sourceFile)
+            },
+            onEntryFinished = { index, count -> reportProgress(fileIndex, index, count, 0, 1) }
+          ) { dex, entryIndex, entryCount ->
+            scanEntry(BoundedDexFile(dex)) { index, count ->
+              reportProgress(fileIndex, entryIndex, entryCount, index, count)
             }
-            reportProgress(fileIndex, entryIndex, entries.size, 0, 1)
           }
         }
       }.getOrElseRecoverable { error ->
@@ -396,49 +385,6 @@ class AndroidStatisticEvidenceRepository(
     return results
   }
 
-  private fun ClassDef.matches(query: StatisticDexClassQuery, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Boolean {
-    val nameMatches = query.name?.let { pattern ->
-      when (pattern.operator) {
-        StatisticStringOperator.EQUAL -> type == pattern.value
-        StatisticStringOperator.STARTS_WITH -> type.startsWith(pattern.value)
-      }
-    } ?: true
-    if (!nameMatches) return false
-    if (query.stringConstants.isEmpty() && query.methodReferences.isEmpty()) return true
-
-    var stringMatches = query.stringConstants.isEmpty()
-    var methodMatches = query.methodReferences.isEmpty()
-    methods.forEach { method ->
-      checkCancellation()
-      method.implementation?.instructions?.forEachIndexed { instructionIndex, instruction ->
-        if (instructionIndex % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
-        val reference = (instruction as? ReferenceInstruction)?.let {
-          runCatching { it.reference }.getOrElseRecoverable {
-            onIncomplete()
-            null
-          }
-        } ?: return@forEachIndexed
-        when (reference) {
-          is StringReference -> {
-            if (!stringMatches && reference.string in query.stringConstants) stringMatches = true
-          }
-
-          is MethodReference -> {
-            if (!methodMatches && query.methodReferences.any { expected -> reference.matches(expected) }) methodMatches = true
-          }
-        }
-        if (stringMatches && methodMatches) return true
-      }
-    }
-    return false
-  }
-
-  private fun MethodReference.matches(expected: StatisticDexMethodReference): Boolean {
-    return definingClass == expected.definingClass &&
-      name == expected.name &&
-      matchesParameterTypes(parameterTypes, expected.parameterTypes)
-  }
-
   private fun readManifestReceiverActions(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Set<String> {
     return IntentFilterUtils.readComponents(sourcePaths, checkCancellation, onIncomplete, requireProviders = false)
       .filter { it.type == RECEIVER }
@@ -446,11 +392,11 @@ class AndroidStatisticEvidenceRepository(
       .toSet()
   }
 
-  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Map<String, Any> {
+  private fun readApplicationManifestProperties(sourcePaths: List<String>, checkCancellation: () -> Unit, onIncomplete: () -> Unit): Map<String, Any?> {
     checkCancellation()
     val baseApk = File(sourcePaths.first())
     return runCatching {
-      ApplicationReader.getCheckedManifestProperties(baseApk).mapValues { it.value }
+      ApplicationReader.getCheckedManifestProperties(baseApk)
     }.getOrElseRecoverable { error ->
       onIncomplete()
       Timber.w(error, "Unable to scan statistic application manifest attributes from %s", baseApk)
@@ -505,7 +451,164 @@ class AndroidStatisticEvidenceRepository(
     const val ARCHIVE_ENTRY_PROGRESS = 20
     const val MANIFEST_PROGRESS = 30
     const val DEX_PROGRESS = 95
-    const val DEX_PROGRESS_CLASS_INTERVAL = 64
+  }
+}
+
+private const val DEX_PROGRESS_CLASS_INTERVAL = 64
+
+/** One matcher per DEX. Only group hits survive moving to the next class. */
+internal class DexClassMatcher(
+  eligible: Map<StatisticArtifactQuery.DexClasses, List<StatisticDexClassQuery>>,
+  private val checkCancellation: () -> Unit,
+  private val onIncomplete: () -> Unit,
+  private val onMatch: (StatisticArtifactQuery.DexClasses) -> Unit
+) {
+  private class Group(val key: StatisticArtifactQuery.DexClasses, queries: List<StatisticDexClassQuery>) {
+    val alternatives = queries.map { Candidate(it, this) }
+    var matched = false
+  }
+
+  private class Candidate(val query: StatisticDexClassQuery, val group: Group) {
+    var stringFound = false
+    var methodFound = false
+
+    fun reset() {
+      stringFound = query.stringConstants.isEmpty()
+      methodFound = query.methodReferences.isEmpty()
+    }
+  }
+
+  private val groups = eligible.map { (key, queries) -> Group(key, queries) }.toMutableList()
+  private val pending = ArrayList<Candidate>()
+  private val acceptReference: (Reference) -> Boolean = { accept(it) }
+  private val acceptString = IndexedMethodCode.StringOperand { dex, id -> accept(null, dex, id) }
+  val complete: Boolean get() = groups.isEmpty()
+
+  fun methodCandidates(dex: BoundedDexFile): BooleanArray? {
+    val methods = groups.flatMap { group -> group.alternatives.flatMap { it.query.methodReferences } }
+      .groupBy { it.definingClass }
+    // A string-only scan needs instruction boundaries but no method operands.
+    if (methods.isEmpty()) return BooleanArray(0)
+    return dex.methodCandidates(methods.keys, checkCancellation) { owner, reference ->
+      val name = reference.name
+      methods.getValue(owner).any { it.name == name && matchesParameterTypes(reference.parameterTypes, it.parameterTypes) }
+    }
+  }
+
+  fun scan(definition: ClassDef, candidates: BooleanArray? = null) {
+    // A damaged operand can be reached out of order by the joint scan. Replay only
+    // this class in query order so earlier successes and unknowns stay unchanged.
+    runCatching {
+      pending.clear()
+      var descriptor: String? = null
+      for (i in groups.indices) {
+        val group = groups[i]
+        group.matched = false
+        for (j in group.alternatives.indices) {
+          val candidate = group.alternatives[j]
+          val name = candidate.query.name
+          if (name != null) {
+            val type = descriptor ?: definition.type.also { descriptor = it }
+            if (!name.matches(type)) continue
+          }
+          if (prepare(candidate)) break
+        }
+      }
+      if (pending.isNotEmpty()) scanInstructions(definition, candidates)
+    }.getOrElseRecoverable {
+      groups.removeAll { group ->
+        group.matched = false
+        for (candidate in group.alternatives) {
+          if (candidate.query.name?.matches(definition.type) == false) continue
+          pending.clear()
+          if (!prepare(candidate)) scanInstructions(definition, retry = true)
+          if (group.matched) break
+        }
+        if (group.matched) onMatch(group.key)
+        group.matched
+      }
+      return
+    }
+    groups.removeAll { group ->
+      if (group.matched) onMatch(group.key)
+      group.matched
+    }
+  }
+
+  private fun StatisticStringPattern.matches(type: String) = when (operator) {
+    StatisticStringOperator.EQUAL -> type == value
+    StatisticStringOperator.STARTS_WITH -> type.startsWith(value)
+  }
+
+  private fun prepare(candidate: Candidate): Boolean {
+    candidate.reset()
+    if (candidate.stringFound && candidate.methodFound) {
+      candidate.group.matched = true
+      return true
+    }
+    pending.add(candidate)
+    return false
+  }
+
+  private fun scanInstructions(definition: ClassDef, candidates: BooleanArray? = null, retry: Boolean = false) {
+    for (method in definition.methods) {
+      checkCancellation()
+      val code = method.implementation ?: continue
+      if (candidates != null && code is IndexedMethodCode) {
+        if (code.visitReferences(candidates, checkCancellation, acceptString, acceptReference)) return
+        continue
+      }
+      for ((index, instruction) in code.instructions.withIndex()) {
+        if (index % DEX_PROGRESS_CLASS_INTERVAL == 0) checkCancellation()
+        if (instruction !is ReferenceInstruction) continue
+        val reference = runCatching { instruction.reference }.getOrElseRecoverable {
+          if (!retry) throw it
+          onIncomplete()
+          continue
+        }
+        if (accept(reference)) return
+      }
+    }
+  }
+
+  private fun accept(reference: Reference?, dex: BoundedDexFile? = null, id: Int = -1): Boolean {
+    var text: String? = null
+    var owner: String? = null
+    var name: String? = null
+    var i = 0
+    while (i < pending.size) {
+      val candidate = pending[i]
+      val query = candidate.query
+      if (!candidate.stringFound && (dex != null || reference is StringReference)) {
+        // Resolve actual operands lazily. IDs can be duplicated or out of order in
+        // damaged DEX files, and an unused malformed string must remain unread.
+        if (text == null) text = dex?.stringSection?.get(id) ?: (reference as StringReference).string
+        candidate.stringFound = text in query.stringConstants
+      } else if (!candidate.methodFound && reference is MethodReference) {
+        val type = owner ?: reference.definingClass.also { owner = it }
+        for (j in query.methodReferences.indices) {
+          val expected = query.methodReferences[j]
+          if (type != expected.definingClass) continue
+          val methodName = name ?: reference.name.also { name = it }
+          if (methodName == expected.name && matchesParameterTypes(reference.parameterTypes, expected.parameterTypes)) {
+            candidate.methodFound = true
+            break
+          }
+        }
+      }
+      if (candidate.stringFound && candidate.methodFound) {
+        candidate.group.matched = true
+        // Earlier alternatives still need to finish before accepting this hit.
+        // Later alternatives in the same group would have been skipped by any().
+        do {
+          pending.removeAt(i)
+        } while (i < pending.size && pending[i].group === candidate.group)
+        if (pending.isEmpty()) return true
+      } else {
+        i++
+      }
+    }
+    return false
   }
 }
 

@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,11 +25,10 @@ import com.absinthe.libchecker.domain.app.detail.model.XposedInfoTextStyle
 import com.absinthe.libchecker.domain.app.detail.model.XposedScopeAppDisplay
 import com.absinthe.libchecker.domain.app.detail.model.buildDetailItemDescription
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
-import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
@@ -41,25 +39,14 @@ class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(cont
   private val contentAdapter = BindOnlyAdapter(::XposedDetailItemView, XposedDetailItemView::bind)
 
   private val setting = AppInfoItemView(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(::LayoutParams)
     setIcon(R.drawable.ic_settings)
     setIconTintColor(
       context.getColorByAttr(com.google.android.material.R.attr.colorOnSecondaryContainer)
     )
   }
 
-  private val xposedDetailContentView = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = FrameLayout.LayoutParams(
-      FrameLayout.LayoutParams.MATCH_PARENT,
-      FrameLayout.LayoutParams.WRAP_CONTENT
-    )
-    adapter = contentAdapter
-    addSpacingDecoration(4.dp)
-  }
+  private val xposedDetailContentView = createDetailList(contentAdapter)
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL
@@ -94,10 +81,7 @@ class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(cont
     }
 
     private val tip = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 8.dp
       }
       alpha = 0.65f
@@ -105,10 +89,7 @@ class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(cont
     }
 
     private val text = AppCompatTextView(context).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.marginStart = 8.dp
         it.topMargin = 0
       }

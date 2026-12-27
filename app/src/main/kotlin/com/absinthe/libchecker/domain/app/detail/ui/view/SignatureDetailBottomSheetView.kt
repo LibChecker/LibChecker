@@ -9,6 +9,7 @@ import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 
 class SignatureDetailBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
@@ -27,10 +28,7 @@ class SignatureDetailBottomSheetView(context: Context) : BottomSheetScaffoldView
 
   private val list = BottomSheetRecyclerView(context).apply {
     configureVerticalList()
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = 12.dp
     }
     setPadding(16.dp, 0, 16.dp, 0)

@@ -26,8 +26,7 @@ class AppInstallSourceDisplayTest {
       label = "Requester app",
       versionInfo = "1.0 (1)",
       abiInfo = "arm64-v8a",
-      abiBadgeRes = null,
-      isHarmony = false
+      abiBadgeRes = null
     )
     val installedTime = AppInstalledTimeDisplayData("First", "Last")
     val dexoptInfo = DexFileOptimizationInfo(status = "speed", reason = "install")
@@ -169,8 +168,7 @@ class AppInstallSourceDisplayTest {
       label = "Store",
       versionInfo = "1",
       abiInfo = "arm64-v8a",
-      abiBadgeRes = null,
-      isHarmony = false
+      abiBadgeRes = null
     )
     val details = AppInstallSourceDetails(AppInstallSource(null, null, item.packageName), null, null, isPreinstalled = true)
     val display = buildDisplay(details, installingApp = store, requesterAccess = AppInstallSourceRequesterAccess.Unsupported)

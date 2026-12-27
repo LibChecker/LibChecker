@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
 import android.util.TypedValue
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -14,16 +13,18 @@ import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.model.AppInfoActionItem
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.toColorStateList
 import com.absinthe.libchecker.utils.extensions.toColorStateListByColor
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 
 /**
  * <pre>
@@ -35,10 +36,7 @@ class AppInfoItemView(context: Context) : LinearLayout(context) {
 
   init {
     orientation = VERTICAL
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     gravity = Gravity.CENTER_HORIZONTAL
     isClickable = true
     isFocusable = true
@@ -55,16 +53,8 @@ class AppInfoItemView(context: Context) : LinearLayout(context) {
     addView(this)
   }
 
-  private val text = AppCompatTextView(
-    ContextThemeWrapper(
-      context,
-      R.style.TextView_SansSerifCondensedMedium
-    )
-  ).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+  private val text = context.styledTextView(R.style.TextView_SansSerifCondensedMedium).apply {
+    layoutParams = wrapContentParams(::LayoutParams).also {
       it.topMargin = 8.dp
     }
     gravity = Gravity.CENTER_HORIZONTAL

@@ -94,7 +94,7 @@ object KotlinUsageDetector {
     }
   }
 
-  private fun hasSufficientKotlinRuntimeEvidence(markers: Set<String>): Boolean {
+  internal fun hasSufficientKotlinRuntimeEvidence(markers: Set<String>): Boolean {
     return KOTLIN_RUNTIME_STRING_MARKERS.count(markers::contains) >= KOTLIN_RUNTIME_STRING_THRESHOLD ||
       KOTLIN_RUNTIME_STRING_PAIRS.any { (first, second) -> first in markers && second in markers }
   }
@@ -118,4 +118,15 @@ object KotlinUsageDetector {
   )
   private val KOTLIN_RUNTIME_ALL_MARKERS = KOTLIN_RUNTIME_STRING_MARKERS +
     KOTLIN_RUNTIME_STRING_PAIRS.flatMap { (first, second) -> listOf(first, second) }
+  private val runtimePatterns = StreamingDexClassScanner.StringPatterns(KOTLIN_RUNTIME_ALL_MARKERS)
+
+  internal fun runtimeProbe(entries: List<ZipEntry>?): StreamingDexClassScanner.StringPatterns.Probe? {
+    if (entries.isNullOrEmpty()) return null
+    var remaining = MAX_KOTLIN_RUNTIME_SCAN_BYTES.toLong()
+    for (entry in entries) {
+      if (entry.size !in 1..remaining) return null
+      remaining -= entry.size
+    }
+    return runtimePatterns.Probe(stopOnClass = KOTLIN_DEX_PATTERNS)
+  }
 }

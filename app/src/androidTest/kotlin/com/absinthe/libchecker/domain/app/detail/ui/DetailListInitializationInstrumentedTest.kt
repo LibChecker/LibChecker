@@ -11,7 +11,6 @@ import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
-import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
@@ -35,14 +34,11 @@ class DetailListInitializationInstrumentedTest {
     try {
       instrumentation.runOnMainSync {
         val state = ViewModelProvider(activity)[DetailViewModel::class.java].contentState
-        // Missing Harmony groups must resolve to empty, not stay in loading.
-        state.emitAbilities(emptyMap())
         state.signatures.value = AppDetailSignatures(emptyList(), verificationUnavailable = true)
         listOf(state.nativeLibItems, state.staticLibItems, state.metaDataItems, state.permissionsItems, state.dexLibItems, state.componentsMap[ACTIVITY])
           .forEach { it.value = emptyList() }
       }
       listOf(
-        DetailListFragment.newInstance("", AbilityType.PAGE, ability = true) to R.string.empty_list,
         NativeAnalysisFragment.newInstance("") to R.string.empty_list,
         DetailListFragment.newInstance("", STATIC) to R.string.empty_list,
         DetailListFragment.newInstance("", METADATA) to R.string.empty_list,

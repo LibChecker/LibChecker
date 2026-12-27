@@ -20,6 +20,7 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AlwaysMarqueeTextView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
@@ -63,20 +64,14 @@ class SnapshotTitleView(
   }
 
   val appNameView = AlwaysMarqueeTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceTitleMedium))
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))
     addView(this)
   }
 
   val packageNameView = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceBodyMedium))
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurfaceVariant))
     maxLines = 2
@@ -84,10 +79,7 @@ class SnapshotTitleView(
   }
 
   val versionInfoView = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceBodyMedium))
     applyCondensedTypeface()
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurfaceVariant))
@@ -107,10 +99,7 @@ class SnapshotTitleView(
   private val packageSizeLabelView = metricLabel(R.string.snapshot_detail_size_label)
 
   val packageSizeView = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceBodyMedium))
     applyCondensedTypeface()
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))
@@ -122,10 +111,7 @@ class SnapshotTitleView(
   private val apisLabelView = metricLabel(R.string.snapshot_detail_sdk_label)
 
   val apisView = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceBodyMedium))
     applyCondensedTypeface()
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))
@@ -281,10 +267,7 @@ class SnapshotTitleView(
 
   private fun metricLabel(textRes: Int): AppCompatTextView {
     return AppCompatTextView(context).apply {
-      layoutParams = ViewGroup.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+      layoutParams = wrapContentParams(ViewGroup::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceLabelMedium))
       setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurfaceVariant))
       setText(textRes)

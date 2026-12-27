@@ -3,9 +3,6 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import android.content.Context
 import android.graphics.text.LineBreaker
 import android.text.Layout
-import android.view.ContextThemeWrapper
-import android.view.ViewGroup
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import com.absinthe.libchecker.R
@@ -13,26 +10,22 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringStaticItemDispla
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 
 class StaticLibItemView(context: Context) : RuleChipItemView(context) {
 
   private val libName =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerifMedium)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerifMedium).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceTitleSmall))
       addView(this)
     }
 
   private val libDetail =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
+    context.styledTextView(R.style.TextView_SansSerif).apply {
+      layoutParams = wrapContentParams(::LayoutParams)
       setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurfaceVariant))
       if (OsUtils.atLeastQ()) {

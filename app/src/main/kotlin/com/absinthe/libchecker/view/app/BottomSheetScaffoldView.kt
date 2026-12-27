@@ -2,10 +2,14 @@ package com.absinthe.libchecker.view.app
 
 import android.content.Context
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.children
 import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.RecyclerView
+import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
+import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
+import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libraries.utils.view.BottomSheetHeaderView
 
 open class BottomSheetScaffoldView(context: Context) :
@@ -22,6 +26,19 @@ open class BottomSheetScaffoldView(context: Context) :
   }
 
   override fun getHeaderView(): BottomSheetHeaderView = header
+
+  protected fun createMenuList(adapter: RecyclerView.Adapter<*>) = BottomSheetRecyclerView(context).apply {
+    configureVerticalList()
+    layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    this.adapter = adapter
+  }
+
+  protected fun createDetailList(adapter: RecyclerView.Adapter<*>) = BottomSheetRecyclerView(context).apply {
+    configureVerticalList()
+    layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    this.adapter = adapter
+    addSpacingDecoration(4.dp)
+  }
 
   /** Keep the list viewport full width and apply the sheet inset as content padding. */
   protected fun addFullWidthList(list: RecyclerView) {

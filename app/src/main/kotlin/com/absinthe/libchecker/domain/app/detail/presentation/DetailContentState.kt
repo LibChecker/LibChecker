@@ -1,12 +1,10 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
 import android.util.SparseArray
-import androidx.core.util.forEach
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.constant.AbilityType
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponentChips
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailNativeLibraries
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailSignatures
@@ -32,13 +30,6 @@ class DetailContentState {
     put(RECEIVER, MutableStateFlow(null))
     put(PROVIDER, MutableStateFlow(null))
   }
-  val abilitiesMap = SparseArray<MutableStateFlow<List<LibStringItemChip>?>>().apply {
-    put(AbilityType.PAGE, MutableStateFlow(null))
-    put(AbilityType.SERVICE, MutableStateFlow(null))
-    put(AbilityType.WEB, MutableStateFlow(null))
-    put(AbilityType.DATA, MutableStateFlow(null))
-  }
-
   private val processes = MutableStateFlow<Map<String, Int>>(emptyMap())
   val processesMap = processes.asStateFlow()
 
@@ -96,12 +87,6 @@ class DetailContentState {
     componentsMap[ACTIVITY]?.emit(components.activities)
     componentsMap[RECEIVER]?.emit(components.receivers)
     componentsMap[PROVIDER]?.emit(components.providers)
-  }
-
-  fun emitAbilities(abilityChips: Map<Int, List<LibStringItemChip>>) {
-    abilitiesMap.forEach { type, items ->
-      items.value = abilityChips[type].orEmpty()
-    }
   }
 
   private data class NativeChipCacheKey(

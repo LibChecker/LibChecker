@@ -159,7 +159,7 @@ class AppListRenderStateTest {
       isAbiBadge64Bit = true,
       showMultiArchBadge = false,
       tintAbiLabels = false,
-      packageBadge = null
+      showFrozenBadge = false
     )
   }
 }

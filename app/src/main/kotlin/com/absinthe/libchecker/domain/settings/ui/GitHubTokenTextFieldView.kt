@@ -3,10 +3,10 @@ package com.absinthe.libchecker.domain.settings.ui
 import android.content.Context
 import android.text.InputType
 import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -17,20 +17,14 @@ class GitHubTokenTextFieldView(context: Context) : LinearLayout(context) {
     null,
     com.google.android.material.R.attr.textInputOutlinedStyle
   ).apply {
-    layoutParams = LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(LinearLayout::LayoutParams)
     hint = context.getString(R.string.settings_github_token_dialog_hint)
     isSaveEnabled = false
     importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
   }
 
   private val input = TextInputEditText(textInputLayout.context).apply {
-    layoutParams = LinearLayout.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(LinearLayout::LayoutParams)
     setSingleLine()
     inputType = InputType.TYPE_CLASS_TEXT or
       InputType.TYPE_TEXT_VARIATION_PASSWORD or

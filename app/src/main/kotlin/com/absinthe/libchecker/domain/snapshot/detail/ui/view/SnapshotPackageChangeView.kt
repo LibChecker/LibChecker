@@ -1,15 +1,14 @@
 package com.absinthe.libchecker.domain.snapshot.detail.ui.view
 
 import android.content.Context
-import android.view.ContextThemeWrapper
-import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.marginTop
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 
 class SnapshotPackageChangeView(
@@ -27,11 +26,8 @@ class SnapshotPackageChangeView(
   }
 
   private val text =
-    AppCompatTextView(ContextThemeWrapper(context, R.style.TextView_SansSerif)).apply {
-      layoutParams = LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      ).also {
+    context.styledTextView(R.style.TextView_SansSerif).apply {
+      layoutParams = wrapContentParams(::LayoutParams).also {
         it.topMargin = 16.dp
       }
       text = context.getString(message)

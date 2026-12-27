@@ -25,6 +25,7 @@ import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 
@@ -49,10 +50,7 @@ class StatisticCatalogEditorView(context: Context) : BottomSheetScaffoldView(con
   }
 
   init {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT
-    )
+    layoutParams = matchParentParams(ViewGroup::LayoutParams)
     setPadding(0, 16.dp, 0, 0)
     header.title.text = context.getString(R.string.chart_statistics_edit)
     addView(list)

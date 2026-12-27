@@ -23,7 +23,7 @@ class CompareTrackedSnapshotListsUseCase(
       currentCoroutineContext().ensureActive()
       val inputs = SnapshotDiffCache.exclusive {
         val candidates = repository.getComparisonCandidates(oldTimestamp, newTimestamp, onlyPackage) ?: return@exclusive null
-        Inputs(candidates.left, candidates.right, trackedPackages(), SnapshotDiffCache.inputRevisions.value)
+        Inputs(candidates.left, candidates.right, trackedPackages(onlyPackage), SnapshotDiffCache.inputRevisions.value)
       } ?: return null
 
       val rows = compareSnapshotLists(inputs.oldItems, inputs.newItems, inputs.tracked)
@@ -54,5 +54,8 @@ class CompareTrackedSnapshotListsUseCase(
     return compareSnapshotLists(oldItems, newItems, tracked)
   }
 
-  private suspend fun trackedPackages() = repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
+  private suspend fun trackedPackages(onlyPackage: String? = null): Set<String> {
+    if (onlyPackage != null) return if (repository.getTrackItem(onlyPackage) == null) emptySet() else setOf(onlyPackage)
+    return repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
+  }
 }

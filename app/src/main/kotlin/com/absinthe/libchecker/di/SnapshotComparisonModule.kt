@@ -12,7 +12,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.snapshotResourceConfiguration
 import com.absinthe.libchecker.utils.extensions.requireAvailableCacheDir
 import org.koin.android.ext.koin.androidContext
-import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val snapshotComparisonModule = module {
@@ -30,12 +30,5 @@ val snapshotComparisonModule = module {
   single { CompareSnapshotDiffsUseCase(get(), get(), get()) }
   factory { CompareSnapshotItemWithInstalledAppUseCase(androidContext().packageManager, get(), get(), get(), get()) }
 
-  viewModel {
-    SnapshotComparisonViewModel(
-      compareSnapshotDiffs = get(),
-      snapshotRepository = get(),
-      formatSnapshotTimestampUseCase = get(),
-      comparisonWorkflow = get()
-    )
-  }
+  viewModelOf(::SnapshotComparisonViewModel)
 }

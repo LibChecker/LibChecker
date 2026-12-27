@@ -25,9 +25,9 @@ import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLis
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceMenuAction
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceMenuBottomSheetState
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
-import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.setSingleChild
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
@@ -105,19 +105,13 @@ class LibReferenceMenuBSDView(
   private val demoDividerMargin = 8.dp
 
   private val optionsLayout = WrappingRowLayout(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.bottomMargin = 8.dp
     }
   }
 
   private val demoDivider = MaterialDivider(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    ).also {
+    layoutParams = fullWidthParams(::LayoutParams).also {
       it.topMargin = demoDividerMargin
       it.bottomMargin = demoDividerMargin
     }
@@ -128,10 +122,7 @@ class LibReferenceMenuBSDView(
   }
 
   private val optionsContainer = LinearLayout(context).apply {
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = fullWidthParams(::LayoutParams)
     orientation = VERTICAL
     addView(treemapDemo)
     addView(demoDivider)
@@ -141,15 +132,8 @@ class LibReferenceMenuBSDView(
   private val listModeAdapter = ConcatAdapter(demoAdapter, optionsAdapter)
   private val treemapModeAdapter = ConcatAdapter(optionsAdapter)
 
-  private val list = BottomSheetRecyclerView(context).apply {
-    configureVerticalList()
-    layoutParams = LayoutParams(
-      LayoutParams.MATCH_PARENT,
-      LayoutParams.WRAP_CONTENT
-    )
-    adapter = listModeAdapter
+  private val list = createMenuList(listModeAdapter).apply {
     itemAnimator = demoItemAnimator
-    isNestedScrollingEnabled = true
   }
 
   private val displayModeButton = object : AppCompatImageButton(context) {
@@ -758,10 +742,7 @@ class LibReferenceMenuBSDView(
     override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
       return BaseViewHolder(
         LinearLayout(context).apply {
-          layoutParams = LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-          )
+          layoutParams = fullWidthParams(::LayoutParams)
           orientation = VERTICAL
         }
       )

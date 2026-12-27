@@ -4,12 +4,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import androidx.appcompat.app.ActionBar
 import androidx.fragment.app.FragmentActivity
-import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderExtraInfoState
 import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
-import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
-import com.absinthe.libchecker.domain.app.detail.model.DetailExtraBean
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailHeaderBinder
 import com.absinthe.libchecker.utils.Toasty
@@ -31,8 +27,7 @@ class DetailHeaderController(
   private val headerBinder: DetailHeaderBinder,
   private val viewModel: DetailViewModel,
   private val coroutineScope: CoroutineScope,
-  private val isDisplayOptionEnabled: (Int) -> Boolean,
-  private val getHarmonyBundleInfo: GetHarmonyBundleInfoUseCase
+  private val isDisplayOptionEnabled: (Int) -> Boolean
 ) {
   private var state: DetailHeaderRenderState? = null
   private var applicationInfo: ApplicationInfo? = null
@@ -55,8 +50,6 @@ class DetailHeaderController(
 
   fun bind(
     packageInfo: PackageInfo,
-    extraBean: DetailExtraBean?,
-    isHarmonyMode: Boolean,
     apkAnalyticsMode: Boolean,
     renderId: Int
   ): DetailHeaderRenderState? {
@@ -74,7 +67,7 @@ class DetailHeaderController(
         it.isTitleEnabled = false
       }
       headerBinder.bind(renderState, applicationInfo)
-      bindExtraInfo(packageInfo, extraBean, isHarmonyMode, renderState)
+      bindExtraInfo(packageInfo, renderState)
       renderState
     }.getOrElse { e ->
       if (e !is Exception) throw e
@@ -93,17 +86,13 @@ class DetailHeaderController(
 
   private fun bindExtraInfo(
     packageInfo: PackageInfo,
-    extraBean: DetailExtraBean?,
-    isHarmonyMode: Boolean,
     initialState: DetailHeaderRenderState
   ) {
     extraInfoJob = coroutineScope.launch {
       runCatching {
-        val extraInfo = loadExtraInfo(
+        val extraInfo = viewModel.buildAppDetailHeaderExtraInfo(
           packageInfo = packageInfo,
-          extraBean = extraBean,
-          isHarmonyMode = isHarmonyMode,
-          packageName = initialState.packageName
+          showAndroidVersion = isDisplayOptionEnabled(AdvancedOptions.SHOW_ANDROID_VERSION)
         )
         if (viewModel.tabs.session != initialState.renderId) return@launch
         val currentState = state ?: return@launch
@@ -117,33 +106,6 @@ class DetailHeaderController(
         if (viewModel.tabs.session == initialState.renderId) handleBindingError(e)
       }
     }
-  }
-
-  private suspend fun loadExtraInfo(
-    packageInfo: PackageInfo,
-    extraBean: DetailExtraBean?,
-    isHarmonyMode: Boolean,
-    packageName: String
-  ): DetailHeaderExtraInfoState {
-    if (!isHarmonyMode) {
-      return DetailHeaderExtraInfoState.Android(
-        viewModel.buildAppDetailHeaderExtraInfo(
-          packageInfo = packageInfo,
-          showAndroidVersion = isDisplayOptionEnabled(AdvancedOptions.SHOW_ANDROID_VERSION)
-        )
-      )
-    }
-
-    if (extraBean?.variant != Constants.VARIANT_HAP) {
-      return DetailHeaderExtraInfoState.Empty
-    }
-    val bundleInfo = getHarmonyBundleInfo(packageName)
-      ?: return DetailHeaderExtraInfoState.Empty
-    return DetailHeaderExtraInfoState.Harmony(
-      targetVersion = bundleInfo.targetVersion.toString(),
-      minSdkVersion = bundleInfo.minSdkVersion.toString(),
-      jointUserId = bundleInfo.jointUserId?.takeIf(String::isNotEmpty)
-    )
   }
 
   private fun handleBindingError(error: Exception) {

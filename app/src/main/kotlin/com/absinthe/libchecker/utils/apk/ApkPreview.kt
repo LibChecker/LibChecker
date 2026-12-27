@@ -94,9 +94,8 @@ class ApkPreview internal constructor(
     val archive = fetchArchive(metadata)
     checkCancelled()
 
-    @Suppress("UNCHECKED_CAST")
-    val manifestReader = FullManifestReader(archive.manifest, null)
-    val manifestProperties = manifestReader.properties as Map<String, Any?>
+    val manifestReader = FullManifestReader(archive.manifest)
+    val manifestProperties = manifestReader.properties
 
     recorder.end()
     Timber.d("Parsed manifest preview in %s", recorder)
@@ -111,7 +110,7 @@ class ApkPreview internal constructor(
       minSdkVersion = (manifestProperties["minSdkVersion"] as? String)?.toInt() ?: -1,
       packageSize = metadata.contentLength,
       abiSet = archive.nativeLibs.keys.toSet(),
-      appProps = manifestReader.properties.map { it -> it.key to (it.value?.toString() ?: "") }.toMap(),
+      appProps = manifestProperties.mapValues { it.value?.toString().orEmpty() },
       nativeLibs = archive.nativeLibs,
       services = manifestReader.services,
       activities = manifestReader.activities,
@@ -341,7 +340,7 @@ data class ApkPreviewInfo(
   val receivers: List<String>,
   val providers: List<String>,
   val permissions: List<String>,
-  val metadata: Map<String, Any>
+  val metadata: Map<String, Any?>
 )
 
 private class RangeNotSupportedException(message: String) : Exception(message)

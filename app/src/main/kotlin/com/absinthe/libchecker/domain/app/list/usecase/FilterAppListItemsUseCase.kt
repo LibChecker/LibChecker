@@ -5,7 +5,6 @@ import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.extensions.isPreinstalled
-import com.absinthe.libchecker.utils.harmony.HarmonyOsUtil
 
 class FilterAppListItemsUseCase(
   private val installedAppRepository: InstalledAppRepository
@@ -44,10 +43,6 @@ class FilterAppListItemsUseCase(
       filterSequence = filterSequence.filter {
         it.label.contains(request.keyword, ignoreCase = true) ||
           it.packageName.contains(request.keyword, ignoreCase = true)
-      }
-
-      if (HarmonyOsUtil.isHarmonyOs() && request.keyword.contains("Harmony", true)) {
-        filterSequence = filterSequence.filter { it.variant == Constants.VARIANT_HAP }
       }
     }
 

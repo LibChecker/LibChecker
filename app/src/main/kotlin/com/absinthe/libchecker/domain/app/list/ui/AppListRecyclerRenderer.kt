@@ -8,13 +8,13 @@ import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_APPLY_UPDATE_MAIN
 import com.absinthe.libchecker.domain.app.list.presentation.AppListLight
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.presentation.appListLight
-import com.absinthe.libchecker.domain.app.list.traceAppListSection
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.animator.ParticleRemoveItemAnimator
 import com.absinthe.libchecker.ui.animator.positionAtTop
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
+import com.absinthe.libchecker.utils.traceSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -116,7 +116,7 @@ internal class AppListRecyclerRenderer(
         render(next)
         return@launch
       }
-      traceAppListSection(TRACE_APP_LIST_APPLY_UPDATE_MAIN) {
+      traceSection(TRACE_APP_LIST_APPLY_UPDATE_MAIN) {
         val visibility = visibilityVersion
         val light = pendingLight(next, plan.removedPositions)
         animator.prepareParticleRemovals(plan.particleRemovalItemIds)

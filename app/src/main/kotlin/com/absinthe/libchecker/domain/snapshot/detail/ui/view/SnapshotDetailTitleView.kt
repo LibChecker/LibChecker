@@ -28,6 +28,7 @@ import com.absinthe.libchecker.utils.extensions.getColor
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.google.android.material.R as MaterialR
 
@@ -36,10 +37,7 @@ class SnapshotDetailTitleView(context: Context) : AViewGroup(context) {
   private val horizontalLayout = context.buildSnapshotDetailHorizontalLayoutPlan()
 
   private val title = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceTitleMedium))
     setTextColor(context.getColorByAttr(MaterialR.attr.colorOnSurface))
     setTypeface(typeface, Typeface.BOLD)
@@ -48,10 +46,7 @@ class SnapshotDetailTitleView(context: Context) : AViewGroup(context) {
   }
 
   private val counts = AppCompatTextView(context).apply {
-    layoutParams = ViewGroup.LayoutParams(
-      ViewGroup.LayoutParams.WRAP_CONTENT,
-      ViewGroup.LayoutParams.WRAP_CONTENT
-    )
+    layoutParams = wrapContentParams(ViewGroup::LayoutParams)
     setTextAppearance(context.getResourceIdByAttr(MaterialR.attr.textAppearanceLabelLarge))
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     addView(this)

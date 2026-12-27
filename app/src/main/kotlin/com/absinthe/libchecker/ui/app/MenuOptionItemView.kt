@@ -3,6 +3,7 @@ package com.absinthe.libchecker.ui.app
 import android.content.Context
 import android.widget.FrameLayout
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.CheckableChipView
 
 class MenuOptionItemView(
@@ -13,10 +14,7 @@ class MenuOptionItemView(
 ) : FrameLayout(context) {
 
   private val chip = CheckableChipView(context).also {
-    it.layoutParams = MarginLayoutParams(
-      LayoutParams.WRAP_CONTENT,
-      LayoutParams.WRAP_CONTENT
-    ).also { layoutParams ->
+    it.layoutParams = wrapContentParams(::MarginLayoutParams).also { layoutParams ->
       layoutParams.setMargins(startMarginDp.dp, 4.dp, endMarginDp.dp, 4.dp)
     }
   }

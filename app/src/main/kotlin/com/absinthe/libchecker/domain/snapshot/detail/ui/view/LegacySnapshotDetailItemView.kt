@@ -8,12 +8,10 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageView
-import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.R
@@ -24,6 +22,7 @@ import com.absinthe.libchecker.domain.snapshot.model.MOVED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.view.drawable.G2PillDrawable
 import com.google.android.material.R as MaterialR
 import com.google.android.material.chip.Chip
@@ -102,7 +101,7 @@ class LegacySnapshotDetailItemView(context: Context) : LinearLayout(context) {
     chip.setOnClickListener(listener)
   }
 
-  private fun text(size: Float, style: Int) = AppCompatTextView(ContextThemeWrapper(context, style)).apply {
+  private fun text(size: Float, style: Int) = context.styledTextView(style).apply {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     textSize = size
     setTextColor(Color.BLACK)

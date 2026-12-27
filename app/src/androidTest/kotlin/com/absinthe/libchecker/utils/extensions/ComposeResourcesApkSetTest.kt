@@ -492,15 +492,15 @@ class ComposeResourcesApkSetTest {
   }
 
   @Test
-  fun harmonyModuleWithoutAndroidManifestDoesNotMasqueradeAsAnApk() {
+  fun archiveWithoutAndroidManifestDoesNotMasqueradeAsAnApk() {
     val module = zip(
       mapOf(
-        "module.json" to """{"app":{"bundleName":"example.harmony"},"module":{"name":"entry","type":"entry"}}""".toByteArray(),
+        "module.json" to """{"app":{"bundleName":"example.module"},"module":{"name":"entry","type":"entry"}}""".toByteArray(),
         "ets/modules.abc" to byteArrayOf(0),
         "libs/arm64-v8a/libflutter.so" to byteArrayOf(1)
       )
     )
-    assertNull(GetArchivePackageInfoUseCase()(write("entry.hap", module)))
+    assertNull(GetArchivePackageInfoUseCase()(write("entry.zip", module)))
   }
 
   @Test

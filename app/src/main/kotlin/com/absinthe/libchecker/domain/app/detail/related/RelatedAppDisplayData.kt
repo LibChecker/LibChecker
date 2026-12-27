@@ -42,8 +42,7 @@ internal suspend fun buildRelatedAppDisplayData(
         )
       )
     },
-    abiBadgeRes = abiBadgeRes,
-    isHarmony = item.variant == Constants.VARIANT_HAP
+    abiBadgeRes = abiBadgeRes
   )
 }
 
@@ -54,6 +53,5 @@ data class RelatedAppDisplayData(
   val label: String,
   val versionInfo: String,
   val abiInfo: String,
-  @DrawableRes val abiBadgeRes: Int?,
-  val isHarmony: Boolean
+  @DrawableRes val abiBadgeRes: Int?
 )

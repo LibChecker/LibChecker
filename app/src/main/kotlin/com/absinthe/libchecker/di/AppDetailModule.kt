@@ -16,7 +16,6 @@ import com.absinthe.libchecker.domain.app.detail.action.PrepareAppPackageShareFi
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.feature.BuildAppDetailFeatureItemUseCase
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
-import com.absinthe.libchecker.domain.app.detail.header.GetHarmonyBundleInfoUseCase
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinitionValidator
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightProbeEngine
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepository
@@ -42,7 +41,9 @@ import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import java.io.File
 import okhttp3.Cache
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.viewModel
+import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val appDetailModule = module {
@@ -61,7 +62,6 @@ val appDetailModule = module {
   factory { DetailItemResolver(androidContext().packageManager, get(), get(), get()) }
   factory { DetailContentResolver(androidContext(), get(), get(), get()) }
   factory { GetAppDetailFeaturesUseCase(get(), get()) }
-  factory { GetHarmonyBundleInfoUseCase(androidContext()) }
   factory { LibraryInsightDefinitionValidator() }
   single { LibraryInsightProbeEngine() }
   factory { ResolveLibraryInsightUseCase(get(), get(), get()) }
@@ -77,62 +77,12 @@ val appDetailModule = module {
   factory { PrepareApkAnalysisPackageUseCase(androidContext().contentResolver, get()) }
   factory { GetInstalledAppComparisonPackageUseCase(get()) }
   factory { AnalyzeAppStatisticRulesUseCase(get(), get()) }
-  factory {
-    DetailActionLoader(
-      context = androidContext(),
-      sizes = get(),
-      getAppDetailPackageSize = get(),
-      appListSettingsRepository = get(),
-      installedAppRepository = get(),
-      appInfoResolver = get(),
-      itemResolver = get(),
-      extractNativeLibraryUseCase = get(),
-      prepareAppPackageShareActionUseCase = get(),
-      exportAppPackageShareFileUseCase = get()
-    )
-  }
-  factory {
-    DetailContentLoader(
-      contentResolver = get(),
-      appDetailSettingsRepository = get()
-    )
-  }
-  factory {
-    DetailFilterController(
-      appDetailSettingsRepository = get()
-    )
-  }
-  factory {
-    DetailPresentationLoader(
-      context = androidContext(),
-      sizes = get(),
-      installedAppRepository = get(),
-      getAppDetailPackageSize = get(),
-      getAppDetailFeaturesUseCase = get(),
-      buildAppDetailFeatureItemUseCase = get()
-    )
-  }
-  factory {
-    DetailPackageLoader(
-      getAppDetailPackage = get(),
-      prepareApkAnalysisPackageUseCase = get(),
-      getInstalledAppComparisonPackageUseCase = get(),
-      buildPackageComparisonSnapshotItemUseCase = get()
-    )
-  }
-  viewModel {
-    DetailViewModel(
-      detailActionLoader = get(),
-      detailContentLoader = get(),
-      filters = get(),
-      detailPresentationLoader = get(),
-      detailPackageLoader = get(),
-      appListSettingsRepository = get(),
-      analyzeAppStatisticRules = get(),
-      ruleSettings = get(),
-      ruleCatalog = get()
-    )
-  }
+  factoryOf(::DetailActionLoader)
+  factoryOf(::DetailContentLoader)
+  factoryOf(::DetailFilterController)
+  factoryOf(::DetailPresentationLoader)
+  factoryOf(::DetailPackageLoader)
+  viewModelOf(::DetailViewModel)
   viewModel { LibraryDetailViewModel(get(), get()) }
   viewModel { LibraryInsightViewModel(get(), get()) }
 }
