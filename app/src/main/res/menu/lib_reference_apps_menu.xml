@@ -3,7 +3,7 @@
   xmlns:app="http://schemas.android.com/apk/res-auto">
   <item
     android:id="@+id/related_components"
-    android:icon="@drawable/ic_layers_two_tone"
+    android:icon="@drawable/ic_related_components"
     android:title="@string/lib_reference_companions"
     android:visible="false"
     app:showAsAction="always" />

@@ -6,9 +6,10 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.AnalysisSource
-import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabel
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbiLabelData
+import com.absinthe.libchecker.domain.app.detail.abi.buildAppDetailAbi
+import com.absinthe.libchecker.domain.app.detail.abi.getAppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.feature.AppDetailFeatureItemRequest
 import com.absinthe.libchecker.domain.app.detail.feature.BuildAppDetailFeatureItemUseCase
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
@@ -26,7 +27,6 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
 import com.absinthe.libchecker.utils.extensions.getVersionString
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -188,7 +188,7 @@ class DetailPresentationLoader(
   ) = scope.launch {
     withContext(Dispatchers.IO) {
       val members = if (apkAnalyticsMode) (archive ?: AnalysisSource.Archive(packageInfo)).resolveApks(coroutineContext::ensureActive) else null
-      getAppDetailAbi(packageInfo, members?.splits)
+      getAppDetailAbi(packageInfo, apkAnalyticsMode, members, coroutineContext::ensureActive)
     }?.let {
       featureState.emitAbiBundle(it)
     }
@@ -220,26 +220,6 @@ class DetailPresentationLoader(
       },
       is64Bit = NativeLibraryAnalyzer.isAbi64Bit(abi),
       opensMultiArchInfo = opensMultiArchInfo
-    )
-  }
-
-  private fun getAppDetailAbi(packageInfo: PackageInfo, archiveSplits: List<String>?): AppDetailAbi? {
-    val isApk = archiveSplits != null
-    val source = runCatching { packageInfo.applicationInfo?.sourceDir }.getOrNull() ?: return null
-    val abiSet = NativeLibraryAnalyzer.getAbiSet(
-      file = File(source),
-      packageInfo = packageInfo,
-      isApk = isApk,
-      ignoreArch = true,
-      archiveSplits = archiveSplits
-    ).toSet()
-    return buildAppDetailAbi(NativeLibraryAnalyzer.getAbi(packageInfo, isApk = isApk, abiSet = abiSet), abiSet)
-  }
-
-  private fun buildAppDetailAbi(abi: Int, abiSet: Collection<Int>): AppDetailAbi {
-    return AppDetailAbi(
-      abi = abi,
-      abiSet = abiSet.sortedByDescending { it == abi || NativeLibraryAnalyzer.isAbi64Bit(it) }
     )
   }
 }

@@ -16,6 +16,8 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.databinding.ActivityLibReferenceBinding
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.Query
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.State
@@ -29,8 +31,10 @@ import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
 import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import me.zhanghai.android.fastscroll.FastScrollerBuilder
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import rikka.widget.borderview.BorderView
 
@@ -46,6 +50,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
   private var blurContainer: BlurCoordinatorLayout? = null
   private val adapter = AppAdapter()
   private val viewModel: LibReferenceAppsViewModel by viewModel()
+  private val ruleSettings: RuleSettingsRepository by inject()
   private val recentVisitsViewModel: RecentVisitsViewModel by viewModel()
   private var recordVisit = true
   private var replacementExtras: Bundle? = null
@@ -114,7 +119,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
   }
 
   override fun onPrepareOptionsMenu(menu: Menu): Boolean {
-    menu.findItem(R.id.related_components)?.isVisible = isUnmarkedNativeLibrary && displayed?.apps?.items?.isNotEmpty() == true
+    menu.findItem(R.id.related_components)?.isVisible = isUnmarkedNativeLibrary && displayed?.native?.membership?.canInspect == true
     return super.onPrepareOptionsMenu(menu)
   }
 
@@ -152,10 +157,16 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     isUnmarkedNativeLibrary = false
     invalidateOptionsMenu()
     actionBarIconJob = lifecycleScope.launch {
-      val icon = AppCompatResources.getDrawable(this@LibReferenceActivity, viewModel.icon(query))
-      supportActionBar?.setIcon(icon?.boundedReferenceIcon(24.dp))
-      isUnmarkedNativeLibrary = viewModel.isUnmarkedNativeLibrary(query)
-      invalidateOptionsMenu()
+      ruleSettings.ruleChanges.collectLatest {
+        val header = viewModel.header(query)
+        val icon = AppCompatResources.getDrawable(this@LibReferenceActivity, header.icon)
+        supportActionBar?.setIcon(icon?.boundedReferenceIcon(24.dp))
+        isUnmarkedNativeLibrary = header.unmarked
+        if (!header.unmarked) {
+          (supportFragmentManager.findFragmentByTag(COMPANIONS_TAG) as? DialogFragment)?.dismissAllowingStateLoss()
+        }
+        invalidateOptionsMenu()
+      }
     }
   }
 
@@ -223,7 +234,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
   private fun showCompanions() {
     val state = displayed ?: return
     if (supportFragmentManager.isStateSaved || supportFragmentManager.findFragmentByTag(COMPANIONS_TAG) != null) return
-    NativeLibraryCompanionsBSDFragment.newInstance(state.query.name, state.apps.items.map { it.packageName })
+    NativeLibraryCompanionsBSDFragment.newInstance(state.query.name)
       .showNow(supportFragmentManager, COMPANIONS_TAG)
   }
 

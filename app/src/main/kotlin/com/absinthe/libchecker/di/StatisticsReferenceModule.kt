@@ -14,8 +14,9 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferen
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceConfigUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceIconPackagesUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetNativeLibraryCompanionsUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ObserveNativeReferenceAppsUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ResolveNativeReferenceItemsUseCase
 import org.koin.android.ext.koin.androidContext
-import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
@@ -28,10 +29,12 @@ val statisticsReferenceModule = module {
   factory { GetLibReferenceIconPackagesUseCase(get()) }
   factory { GetLibReferenceAppsUseCase(get(), get()) }
   factory { GetNativeLibraryCompanionsUseCase(get(), get(), get()) }
+  factory { ObserveNativeReferenceAppsUseCase(get(), get(), get(), get()) }
+  factory { ResolveNativeReferenceItemsUseCase(get(), get()) }
   factory { BuildLibReferenceDetailDialogRequestUseCase(get()) }
   factory { LibReferenceComputationController.Factory(get(), get(), get(), get()) }
 
-  viewModel { LibReferenceAppsViewModel(get(), get(), get(), get(), get()) }
-  viewModel { NativeLibraryCompanionsViewModel(get(), get(), get(), get()) }
+  viewModelOf(::LibReferenceAppsViewModel)
+  viewModelOf(::NativeLibraryCompanionsViewModel)
   viewModelOf(::LibReferenceViewModel)
 }

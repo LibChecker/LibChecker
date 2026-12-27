@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <!--  General  -->
+  <string name="chart_no_data">暂无数据</string>
+  <string name="package_list_load_failed">无法加载应用列表</string>
   <string name="title_app_list">应用</string>
   <string name="title_statistics">统计</string>
   <string name="title_snapshot">快照</string>
@@ -467,6 +469,15 @@
   <string name="lib_reference_switch_to_list">切换为列表</string>
   <string name="lib_reference_other">其他</string>
   <string name="lib_reference_other_description">其他：%1$d 个库，%2$d 次引用</string>
+  <string name="lib_reference_companions">关联组件</string>
+  <string name="lib_reference_companions_with">包含此库的应用</string>
+  <string name="lib_reference_companions_without">不含此库的应用</string>
+  <string name="lib_reference_companions_singles">在包含此库的应用中，仅 1 个应用声明的组件（%d）</string>
+  <string name="lib_reference_companions_note">声明该组件的应用数 / 组内应用数 · 仅供参考</string>
+  <string name="lib_reference_companions_retry">重试</string>
+  <string name="lib_reference_companions_both">包含此库且声明该组件</string>
+  <string name="lib_reference_companions_library_only">仅包含此库</string>
+  <string name="lib_reference_companions_component_only">仅声明该组件</string>
   <string name="legacy_snapshot_detail">旧式快照详情页面</string>
   <string name="legacy_snapshot_detail_summary">使用经典卡片布局显示快照详情</string>
   <string name="app_function_details">AppFunctions 是 Android 平台 API，并提供配套的 Jetpack 库，用于简化 Android 的 MCP 集成。</string>

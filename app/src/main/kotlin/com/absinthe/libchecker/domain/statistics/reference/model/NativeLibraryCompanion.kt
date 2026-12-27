@@ -9,14 +9,14 @@ data class NativeLibraryCompanion(
   @LibType val type: Int,
   val rule: Rule?,
   val withBoth: Set<String>,
-  val libraryOnly: Set<String>,
+  private val libraryApps: Set<String>,
   val componentOnly: Set<String>,
   val otherAppCount: Int
 ) {
-  val libraryAppCount: Int get() = withBoth.size + libraryOnly.size
+  val libraryAppCount: Int get() = libraryApps.size
+  val libraryOnly: Set<String> get() = libraryApps - withBoth
 
-  internal val shareDifference: Double
-    get() = share(withBoth.size, libraryAppCount) - share(componentOnly.size, otherAppCount)
-
-  private fun share(count: Int, total: Int): Double = if (total == 0) 0.0 else count.toDouble() / total
+  // An empty control group says nothing about rarity.
+  internal val shareDifference: Double?
+    get() = if (otherAppCount == 0) null else withBoth.size.toDouble() / libraryAppCount - componentOnly.size.toDouble() / otherAppCount
 }
