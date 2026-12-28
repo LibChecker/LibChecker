@@ -5,7 +5,7 @@ import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.utils.SPUtils
-import java.util.UUID
+import kotlin.uuid.Uuid
 import timber.log.Timber
 
 class GlobalSnapshotSelectionRepository(
@@ -25,7 +25,7 @@ class GlobalSnapshotSelectionRepository(
     if (previous != publication.token) {
       editor.putLong(Constants.PREF_SNAPSHOT_TIMESTAMP, publication.timestamp)
     }
-    editor.putString(LAST_PUBLICATION, "${publication.token}:${UUID.randomUUID()}")
+    editor.putString(LAST_PUBLICATION, "${publication.token}:${Uuid.random()}")
     return runCatching { editor.commit() }
       .onFailure { Timber.w(it, "Snapshot selection acknowledgement failed") }
       .getOrDefault(false)

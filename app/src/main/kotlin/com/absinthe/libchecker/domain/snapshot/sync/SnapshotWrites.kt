@@ -3,7 +3,7 @@ package com.absinthe.libchecker.domain.snapshot.sync
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -17,7 +17,7 @@ data class SnapshotPruneResult(val remainingTimeStamps: List<TimeStampItem>, val
 internal object SnapshotWrites {
   private val mutex = Mutex()
 
-  private val revision = MutableStateFlow(UUID.randomUUID().toString())
+  private val revision = MutableStateFlow(Uuid.random().toString())
   val revisions = revision.asStateFlow()
 
   fun target(timestamp: Long): SnapshotDropTarget = SnapshotDropTarget(timestamp, revision.value)
@@ -45,7 +45,7 @@ internal object SnapshotWrites {
       block()
     } finally {
       // A dialog opened before an import must not delete replacement rows at the same timestamp.
-      revision.value = UUID.randomUUID().toString()
+      revision.value = Uuid.random().toString()
     }
   }
 

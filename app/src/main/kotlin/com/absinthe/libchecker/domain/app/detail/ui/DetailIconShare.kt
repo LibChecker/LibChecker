@@ -20,7 +20,7 @@ import com.absinthe.libchecker.domain.app.detail.action.saveSharedIcon
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.view.copyDrawable
 import com.absinthe.libchecker.utils.Toasty
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -87,7 +87,7 @@ private fun ComponentActivity.launchIconChooser(uri: Uri) {
 // Extras do not distinguish PendingIntents, so give each callback its own identity.
 @RequiresApi(34)
 internal fun iconShareResult(uri: Uri): Intent = Intent()
-  .setIdentifier(UUID.randomUUID().toString())
+  .setIdentifier(Uuid.random().toString())
   .putExtra(EXTRA_ICON_URI, uri.toString())
 
 @RequiresApi(34)

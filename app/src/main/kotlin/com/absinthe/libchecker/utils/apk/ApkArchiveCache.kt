@@ -5,8 +5,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import timber.log.Timber
@@ -26,7 +26,7 @@ internal object ApkArchiveCache {
   // Directory creation and orphan sweeping share a lock. Retain/release never wait on disk IO.
   @Synchronized
   fun createImport(cacheDir: File): File {
-    val directory = File(cacheDir, "apk-${UUID.randomUUID()}")
+    val directory = File(cacheDir, "apk-${Uuid.random()}")
     if (!directory.mkdir()) throw IOException("Unable to create APK cache directory")
     val file = File(directory, Constants.TEMP_PACKAGE)
     synchronized(imports) { imports[file] = PreparedArchive() }

@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -54,6 +55,16 @@ class PackageShareCacheTest {
     }
     assertTrue(cancelled.exceptionOrNull() is CancellationException)
     assertTrue(File(cache.root, "shared_apk").listFiles()!!.isEmpty())
+  }
+
+  @Test
+  fun restoredShareRequiresCanonicalLegacyId() {
+    val id = "12345678-90ab-4cde-8123-0123456789ab"
+    val expected = File(cache.root, "shared_apk/$id/app.apk")
+    assertEquals(expected, PackageShareCache.resolve(cache.root, id, "app.apk"))
+    for (alias in listOf(id.uppercase(), id.replace("-", ""), "1-2-3-4-5")) {
+      assertFailsWith<IllegalArgumentException> { PackageShareCache.resolve(cache.root, alias, "app.apk") }
+    }
   }
 
   @Test

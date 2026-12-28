@@ -17,7 +17,7 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -53,7 +53,7 @@ class LocalSnapshotRepository(
       dao.snapshotTransaction {
         write()?.let { timestamp ->
           dao.deleteAllSnapshotDiffItems()
-          dao.recordPublication(SnapshotPublication(UUID.randomUUID().toString(), timestamp))
+          dao.recordPublication(SnapshotPublication(Uuid.random().toString(), timestamp))
         }
       }
     } finally {

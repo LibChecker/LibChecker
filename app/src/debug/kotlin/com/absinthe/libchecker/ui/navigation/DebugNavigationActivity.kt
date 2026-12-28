@@ -18,7 +18,7 @@ import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +36,7 @@ class DebugNavigationActivity : ComponentActivity() {
     if (savedInstanceState != null) return finish()
     val extras = intent.extras
     fun string(key: String) = extras?.getString(key)
-    val id = string("id") ?: UUID.randomUUID().toString()
+    val id = string("id") ?: Uuid.random().toString()
     val validId = id.matches(Regex("[a-zA-Z0-9_.-]{1,64}"))
     // A mistyped optional value must never turn a historical comparison into a live one.
     val invalidExtra = extras?.keySet()?.any { it in ROUTE_KEYS && string(it) == null } == true
@@ -65,7 +65,7 @@ class DebugNavigationActivity : ComponentActivity() {
           PreparedRoute(route)
         }
         prepared.failure?.let { return@launch reportFailure(id, it) }
-        val token = UUID.randomUUID().toString()
+        val token = Uuid.random().toString()
         val next = prepared.intent ?: destination(prepared.route)
         startActivity(next.putExtra(TOKEN, token))
         // Activity lifecycle dispatch runs on this same thread, after startActivity returns.

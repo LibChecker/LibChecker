@@ -5,7 +5,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailT
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,7 +29,7 @@ class FileSnapshotDetailPayloadRepository(
       // Retain recent payloads for activity/process recreation, including concurrent detail pages.
       val cutoff = System.currentTimeMillis() - RETENTION_MILLIS
       directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
-      val id = UUID.randomUUID().toString()
+      val id = Uuid.random().toString()
       val file = File(directory, id)
       runCatching {
         object : ForwardingSink(file.sink()) {

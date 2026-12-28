@@ -1,14 +1,15 @@
 package com.absinthe.libchecker.utils.manifest
 
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.copyToLimited
 import com.absinthe.libchecker.utils.manifest.ManifestReader.MAX_MANIFEST_BYTES
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
-import org.apache.commons.io.IOUtils
+import okio.Buffer
+import okio.source
 import pxb.android.Res_value
 import pxb.android.axml.AxmlReader
 import pxb.android.axml.AxmlVisitor
@@ -30,12 +31,12 @@ internal fun readManifestBytes(input: InputStream?, entrySize: Long): ByteArray?
       DataInputStream(input).readFully(bytes)
       bytes.takeIf { input.read() == -1 }
     } else {
-      val output = ByteArrayOutputStream()
+      val output = Buffer()
       val limit = MAX_MANIFEST_BYTES.toLong()
-      if (IOUtils.copyLarge(input, output, 0, limit) == limit && input.read() != -1) {
+      input.source().copyToLimited(output, limit) {
         throw IOException("Manifest exceeds size limit")
       }
-      output.toByteArray()
+      output.readByteArray()
     }
   }
 }

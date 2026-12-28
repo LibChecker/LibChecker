@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data.statistics
 import com.absinthe.libchecker.api.readBytesWithinLimit
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticRemoteManifest
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.copyToLimited
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -12,7 +13,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.apache.commons.io.IOUtils
+import okio.sink
 
 interface OfficialStatisticRemoteSource {
   suspend fun getManifest(): StatisticRemoteManifest
@@ -64,15 +65,12 @@ class HttpOfficialStatisticRemoteSource(
       check(destination.parentFile?.ensureDirectoryExists() == true) {
         "Unable to create chart download directory"
       }
-      destination.outputStream().buffered().use { output ->
-        response.body.byteStream().use { input ->
-          val limit = maximumBytes.coerceAtLeast(0)
-          val count = IOUtils.copyLarge(input, output, 0, limit)
-          if (count == limit && input.read() != -1) {
-            throw IOException("Chart bundle is larger than its manifest")
-          }
+      destination.sink().use { output ->
+        response.body.source().copyToLimited(output, maximumBytes.coerceAtLeast(0)) {
+          throw IOException("Chart bundle is larger than its manifest")
         }
       }
+      Unit
     }
   }
 

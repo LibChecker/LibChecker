@@ -3,7 +3,6 @@ package com.absinthe.libchecker.utils
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import androidx.core.content.edit
 import com.absinthe.libchecker.LibCheckerApp
 import java.security.KeyStore
@@ -11,6 +10,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.io.encoding.Base64
 import timber.log.Timber
 
 object GitHubTokenStore {
@@ -37,10 +37,10 @@ object GitHubTokenStore {
       cipher.init(
         Cipher.DECRYPT_MODE,
         getOrCreateKey(),
-        GCMParameterSpec(GCM_TAG_LENGTH_BITS, Base64.decode(iv, Base64.NO_WRAP))
+        GCMParameterSpec(GCM_TAG_LENGTH_BITS, Base64.decode(iv))
       )
       String(
-        cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP)),
+        cipher.doFinal(Base64.decode(ciphertext)),
         Charsets.UTF_8
       ).trim()
     }.onFailure {
@@ -62,8 +62,8 @@ object GitHubTokenStore {
 
       preferences.edit {
         remove(PREF_TOKEN)
-        putString(PREF_TOKEN_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-        putString(PREF_TOKEN_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+        putString(PREF_TOKEN_IV, Base64.encode(cipher.iv))
+        putString(PREF_TOKEN_CIPHERTEXT, Base64.encode(ciphertext))
       }
     }.onFailure {
       Timber.w(it, "Failed to save GitHub API token.")

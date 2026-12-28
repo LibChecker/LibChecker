@@ -1,12 +1,14 @@
 package com.absinthe.libchecker.utils.apk
 
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.utils.copyToLimited
 import java.io.File
 import java.nio.file.Files
-import java.util.UUID
 import java.util.zip.ZipEntry
+import kotlin.uuid.Uuid
 import okio.ByteString.Companion.encodeUtf8
-import org.apache.commons.io.IOUtils
+import okio.sink
+import okio.source
 import timber.log.Timber
 
 internal object ApkArchiveStager {
@@ -59,7 +61,7 @@ internal object ApkArchiveStager {
       if (cached.all { it.isFile }) return cached
     }
 
-    val stagingDir = File(cacheRoot, ".$key-${UUID.randomUUID()}.tmp")
+    val stagingDir = File(cacheRoot, ".$key-${Uuid.random()}.tmp")
     stagingDir.deleteRecursively()
     check(stagingDir.mkdirs()) { "Unable to create APK staging directory" }
     try {
@@ -68,13 +70,11 @@ internal object ApkArchiveStager {
       val staged = normalized.map { (entry, safeName) ->
         val output = File(stagingDir, safeName)
         zipFile.getInputStream(entry).use { input ->
-          output.outputStream().buffered().use { sink ->
+          output.sink().use { sink ->
             val limit = minOf(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalBytes)
-            val count = IOUtils.copyLarge(input, sink, 0, limit)
-            check(count < limit || input.read() == -1) {
-              if (limit == MAX_ENTRY_BYTES) "Expanded APK entry is too large" else "Expanded APK archive is too large"
+            totalBytes += input.source().copyToLimited(sink, limit) {
+              error(if (limit == MAX_ENTRY_BYTES) "Expanded APK entry is too large" else "Expanded APK archive is too large")
             }
-            totalBytes += count
           }
         }
         check(entry.size < 0 || output.length() == entry.size) {

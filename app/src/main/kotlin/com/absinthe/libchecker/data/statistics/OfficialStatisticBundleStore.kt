@@ -9,20 +9,20 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticSvgUseCase
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.copyToLimited
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.util.UUID
 import java.util.zip.ZipEntry
+import kotlin.uuid.Uuid
+import okio.Buffer
 import okio.ByteString.Companion.toByteString
 import okio.HashingSink
 import okio.blackholeSink
 import okio.buffer
 import okio.source
-import org.apache.commons.io.IOUtils
 
 class OfficialStatisticBundleStore internal constructor(
   private val rootDirectory: File,
@@ -85,7 +85,7 @@ class OfficialStatisticBundleStore internal constructor(
     val digest = manifest.bundleSha256
     val canonical = File(bundlesDirectory, digest)
     val target = if (canonical.exists() || activeDirectoryName == digest) {
-      File(bundlesDirectory, "$digest-${UUID.randomUUID()}")
+      File(bundlesDirectory, "$digest-${Uuid.random()}")
     } else {
       canonical
     }
@@ -217,12 +217,11 @@ class OfficialStatisticBundleStore internal constructor(
   }
 
   private fun InputStream.readLimited(maximumBytes: Int): ByteArray {
-    val output = ByteArrayOutputStream()
-    val count = IOUtils.copyLarge(this, output, 0, maximumBytes.toLong())
-    check(count < maximumBytes || read() == -1) {
-      "Chart bundle entry is too large"
+    val output = Buffer()
+    source().copyToLimited(output, maximumBytes.toLong()) {
+      error("Chart bundle entry is too large")
     }
-    return output.toByteArray()
+    return output.readByteArray()
   }
 
   // This store is a process singleton. Prune before the first icon path is handed out, once.

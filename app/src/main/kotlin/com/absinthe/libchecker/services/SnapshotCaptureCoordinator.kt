@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.services
 
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -28,7 +28,7 @@ internal class SnapshotCaptureCoordinator {
   val state = mutableState.asStateFlow()
 
   fun reserve(): String? {
-    val id = UUID.randomUUID().toString()
+    val id = Uuid.random().toString()
     while (true) {
       val previous = state.value
       if (previous is CaptureState.Active) return null

@@ -185,7 +185,6 @@ dependencies {
   implementation(libs.fastScroll)
   implementation(libs.appIconLoader)
   implementation(libs.hiddenApiBypass)
-  implementation(libs.commons.io)
   implementation(libs.commons.compress)
   implementation(libs.rikkax.borderview)
   implementation(libs.bundles.shizuku)
@@ -203,6 +202,8 @@ dependencies {
 
   "marketImplementation"(platform(libs.firebase.bom))
   constraints {
+    // Commons Compress would otherwise pull in Commons IO 2.20.0.
+    implementation(libs.commons.io)
     // Sessions 4.0.3 removed the single-process DataStore fallback and crashes at
     // startup without libdatastore_shared_counter.so, which we exclude above.
     add("marketImplementation", libs.firebase.sessions)

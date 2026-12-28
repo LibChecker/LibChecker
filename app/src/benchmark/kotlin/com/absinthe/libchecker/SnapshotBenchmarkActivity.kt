@@ -18,7 +18,7 @@ import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionReposi
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import java.io.File
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,7 +37,7 @@ class SnapshotBenchmarkActivity : ComponentActivity() {
 
   private suspend fun capture(): Long {
     // Keep retention, selection and incremental capture isolated from the installed app's history.
-    val name = "benchmark-${UUID.randomUUID()}"
+    val name = "benchmark-${Uuid.random()}"
     val baseline = File(cacheDir, name)
     val database = Room.databaseBuilder(this, LCDatabase::class.java, name).build()
     try {
