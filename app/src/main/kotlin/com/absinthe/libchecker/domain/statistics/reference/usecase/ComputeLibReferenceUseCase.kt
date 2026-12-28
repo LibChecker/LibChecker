@@ -636,8 +636,6 @@ private class SortedPackageSet(private val names: Array<String>) : AbstractSet<S
     if (other is SortedPackageSet) return names.contentEquals(other.names)
     return other is Set<*> && other.size == size && other.containsAll(this)
   }
-
-  override fun hashCode(): Int = names.contentHashCode()
 }
 
 private fun compactPackageNames(names: Collection<String>): Set<String>? {

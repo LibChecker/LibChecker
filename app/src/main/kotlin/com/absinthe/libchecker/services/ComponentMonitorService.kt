@@ -14,6 +14,7 @@ import android.content.pm.LauncherApps
 import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
 import android.os.SharedMemory
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -50,12 +51,20 @@ class ComponentMonitorService :
   private val scope = MainScope()
   private val args by lazy {
     Shizuku.UserServiceArgs(ComponentName(this, MonitorUserService::class.java))
-      .daemon(false)
+      .daemon(true)
       .processNameSuffix("component_monitor")
-      .version(BuildConfig.VERSION_CODE * 10 + 8)
+      .version(BuildConfig.VERSION_CODE * 100 + 10)
   }
 
   private var hostToken: IBinder? = null
+  private val restart by lazy {
+    PendingIntent.getForegroundService(
+      this,
+      0,
+      Intent(this, javaClass).setAction(RESTART),
+      PendingIntent.FLAG_IMMUTABLE
+    )
+  }
   private var touch: BadgeTouch? = null
   private var remote: IMonitor? = null
   private var snapshot: SharedMemory? = null
@@ -87,6 +96,7 @@ class ComponentMonitorService :
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == STOP) {
+      restart.cancel()
       stopSelf()
       return START_NOT_STICKY
     }
@@ -235,7 +245,7 @@ class ComponentMonitorService :
     }
     runCatching {
       val profiles = runCatching { getSystemService(LauncherApps::class.java).profiles.toTypedArray() }.getOrDefault(emptyArray())
-      monitor.start(callback, hostToken, checkNotNull(snapshot), profiles)
+      monitor.start(callback, hostToken, checkNotNull(snapshot), profiles, restart, Process.myPid())
     }.onFailure { disconnected() }
   }
 
@@ -284,6 +294,7 @@ class ComponentMonitorService :
   }
 
   override fun onDestroy() {
+    restart.cancel()
     scope.cancel()
     receiver?.let { unregisterReceiver(it) }
     Shizuku.removeBinderDeadListener(death)
@@ -310,6 +321,7 @@ class ComponentMonitorService :
 
     const val HOST = "monitorHost"
     private const val NOTIFICATION_ID = 100078
+    private const val RESTART = "restart"
     private const val STOP = "stop"
     private const val CHANNEL = "component_monitor"
     private val RETRIES = longArrayOf(1000, 3000, 10000, 30000)

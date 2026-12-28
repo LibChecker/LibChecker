@@ -70,14 +70,11 @@ class LibCheckerApp : Application() {
     super.onCreate()
 
     app = this
+    bypass()
     if (monitorProcess) {
-      if (OsUtils.atLeastR() && !OsUtils.atLeastU()) {
-        HiddenApiBypass.addHiddenApiExemptions("Landroid/view/SurfaceControlViewHost\$SurfacePackage;->getSurfaceControl(")
-      }
       initializeMonitorBinder()
       return
     }
-    bypass()
 
     if (BuildConfig.DEBUG) {
       Timber.plant(ThreadAwareDebugTree())
