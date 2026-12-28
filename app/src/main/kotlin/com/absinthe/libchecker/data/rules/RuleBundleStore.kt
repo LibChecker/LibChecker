@@ -4,6 +4,7 @@ import android.util.AtomicFile
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.copyToLimited
 import com.absinthe.rulesbundle.RuleReader
 import java.io.File
 import java.io.FileNotFoundException
@@ -12,8 +13,8 @@ import java.util.zip.ZipFile
 import okio.HashingSink
 import okio.blackholeSink
 import okio.buffer
+import okio.sink
 import okio.source
-import org.apache.commons.io.IOUtils
 
 /** Immutable directories remain available to readers until process restart. */
 class RuleBundleStore(
@@ -178,9 +179,9 @@ class RuleBundleStore(
           FileOutputStream(destination).use { output ->
             val copyLimit = minOf(maximum, MAX_EXPANDED_BYTES - total)
             require(copyLimit >= 0) { "Rule archive exceeds extraction limits" }
-            val count = IOUtils.copyLarge(input, output, 0, copyLimit)
-            require(count < copyLimit || input.read() == -1) { "Rule archive exceeds extraction limits" }
-            total += count
+            total += input.source().copyToLimited(output.sink(), copyLimit) {
+              throw IllegalArgumentException("Rule archive exceeds extraction limits")
+            }
             output.fd.sync()
           }
         }

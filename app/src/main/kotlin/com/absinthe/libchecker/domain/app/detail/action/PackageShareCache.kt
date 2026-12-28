@@ -3,9 +3,9 @@ package com.absinthe.libchecker.domain.app.detail.action
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.ensureActive
 
 internal object PackageShareCache {
@@ -15,7 +15,7 @@ internal object PackageShareCache {
   fun publish(cacheDir: File, name: String, write: (File) -> Unit): File {
     require(File(name).name == name && name != "." && name != "..")
     prune(cacheDir)
-    val directory = File(cacheDir, "shared_apk/${UUID.randomUUID()}")
+    val directory = File(cacheDir, "shared_apk/${Uuid.random()}")
     check(directory.mkdirs()) { "Cannot create share directory" }
     val temporary = File(directory, ".partial")
     val target = File(directory, name)
@@ -35,7 +35,7 @@ internal object PackageShareCache {
   }
 
   fun resolve(cacheDir: File, id: String, name: String): File {
-    require(UUID.fromString(id).toString() == id)
+    require(Uuid.parseHexDash(id).toString() == id)
     require(File(name).name == name && File(name).extension in setOf("apk", "apks"))
     return File(cacheDir, "shared_apk/$id/$name")
   }
@@ -54,7 +54,7 @@ internal object PackageShareCache {
   fun prune(cacheDir: File, now: Long = System.currentTimeMillis()) {
     File(cacheDir, "shared_apk").listFiles().orEmpty().forEach { entry ->
       if (entry.lastModified() >= now - retention) return@forEach
-      val expired = File(entry.parentFile, ".expired-${UUID.randomUUID()}")
+      val expired = File(entry.parentFile, ".expired-${Uuid.random()}")
       val removed = synchronized(this) { entry.name !in pending && entry.renameTo(expired) }
       if (removed) expired.deleteRecursively()
     }

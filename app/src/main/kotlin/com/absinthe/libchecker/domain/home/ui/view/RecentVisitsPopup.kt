@@ -47,8 +47,8 @@ import com.absinthe.libchecker.view.app.FLOATING_NAV_CORNER_SMOOTHING
 import com.absinthe.libchecker.view.app.FloatingNavigationBar
 import com.absinthe.libchecker.view.drawable.setG2Shape
 import com.google.android.material.navigationrail.NavigationRailView
-import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 
 class RecentVisitsPopup(
   private val host: View,
@@ -175,7 +175,7 @@ class RecentVisitsPopup(
       // native drag Surface every frame would synchronously wait on RenderThread.
       overlay.addView(it, FrameLayout.LayoutParams(-2, -2))
     }
-    return UUID.randomUUID().toString().also { dragToken = it }
+    return Uuid.random().toString().also { dragToken = it }
   }
 
   fun finishDrag(accepted: Boolean) {

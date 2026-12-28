@@ -7,7 +7,7 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotBridgeAuthorization
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.SPDelegates
 import com.absinthe.libchecker.utils.SPUtils
-import java.util.UUID
+import kotlin.uuid.Uuid
 
 class LocalSnapshotBridgeAuthorization(
   preferences: SharedPreferences = SPUtils.sp,
@@ -17,7 +17,7 @@ class LocalSnapshotBridgeAuthorization(
 
   @Synchronized
   override fun key(): Int {
-    if (uuid.isEmpty()) uuid = UUID.randomUUID().toString()
+    if (uuid.isEmpty()) uuid = Uuid.random().toString()
     return (uuid.hashCode() + installedAt()).mod(90000) + 10000
   }
 }
