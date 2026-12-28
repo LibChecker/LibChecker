@@ -99,6 +99,7 @@ class DetailContentLoader(
         }
       }
     ) { nativeLibraries ->
+      nativeLibraries.recoveredAbi?.let { featureState.emitAbiBundle(it) }
       if (nativeLibraries != contentState.nativeLibraries.value) {
         loadJobsState.cancel(DetailLoadJobsState.Key.NATIVE_CHIPS)
         groupsByAbi.clear()

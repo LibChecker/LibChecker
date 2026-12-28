@@ -18,16 +18,25 @@ import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
+import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.Query
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.State
+import com.absinthe.libchecker.domain.statistics.reference.presentation.NativeLibraryCompanionsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.GetNativeLibraryCompanionsUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ObserveNativeReferenceAppsUseCase
+import com.absinthe.libchecker.domain.statistics.reference.usecase.ResolveNativeReferenceItemsUseCase
 import com.absinthe.libchecker.utils.extensions.getVersionCode
+import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -80,7 +89,7 @@ class LibReferenceAppsInstrumentedTest {
       override val showSystemApps get() = showSystem.value
     }
     val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(packages), packages)
-    LibReferenceAppsViewModel(repo, GetLibReferenceAppsUseCase(packages, koin.get()), builder, settings, koin.get()).also { put("apps", it) }
+    LibReferenceAppsViewModel(repo, GetLibReferenceAppsUseCase(packages, koin.get()), builder, settings, koin.get(), koin.get()).also { put("apps", it) }
   }
 
   @Test
@@ -387,6 +396,80 @@ class LibReferenceAppsInstrumentedTest {
   }
 
   @Test
+  fun companionScanSurvivesRowChangesAndPublishesLatestRows() = runBlocking {
+    val koin = GlobalContext.get()
+    val item = LCItem("ref.app", "App", "1", 1, 1, 1, false, 0, -1, 35, 0)
+    val info = item.info(true)
+    val started = CompletableDeferred<Unit>()
+    val resume = CountDownLatch(1)
+    val scans = AtomicInteger()
+    val labels = AtomicInteger()
+    val packages = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
+      override val applicationRevision = MutableStateFlow(0L)
+      override fun getApplicationList(forceUpdate: Boolean) = listOf(info)
+      override fun getApplicationMap(forceUpdate: Boolean) = mapOf(item.packageName to info)
+      override fun getInstalledPackages(flags: Int): List<PackageInfo> {
+        if (flags == PackageManager.GET_SERVICES && scans.incrementAndGet() == 1) {
+          started.complete(Unit)
+          check(resume.await(10, TimeUnit.SECONDS))
+        }
+        return listOf(info)
+      }
+    }
+    val catalog = object : RuleCatalog by koin.get<RuleCatalog>() {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+        labels.incrementAndGet()
+        return null
+      }
+    }
+    val rules = object : RuleSettingsRepository by koin.get<RuleSettingsRepository>() {
+      override val activeRuleVersion = MutableStateFlow<Int?>(1)
+      override val ruleLanguage = MutableStateFlow("en")
+    }
+    val settings = koin.get<LibReferenceSettingsRepository>()
+    val scanner = GetNativeLibraryCompanionsUseCase(packages, ComputeLibReferenceUseCase(packages, catalog), catalog)
+    val request = GetNativeLibraryCompanionsUseCase.Request("sample.so", settings.showSystemApps)
+    val inputs = ObserveNativeReferenceAppsUseCase.Inputs(0, settings.showSystemApps, 1)
+    val query = Query(request.libraryName, NATIVE, null, null)
+    val first = scanner.membership(request) { _, _ -> true }
+    fun snapshot(row: LCItem, members: GetNativeLibraryCompanionsUseCase.Membership = first): State.Ready {
+      val rows = listOf(row)
+      val native = ObserveNativeReferenceAppsUseCase.Snapshot(inputs, members, rows)
+      return State.Ready(query, GetLibReferenceAppsUseCase.Result(rows, emptyMap()), AppListRenderState(), null, native)
+    }
+    val host = MutableStateFlow<State?>(snapshot(item))
+    val store = ViewModelStore()
+    try {
+      withTimeout(15_000) {
+        val model = withContext(Dispatchers.Main) {
+          NativeLibraryCompanionsViewModel(scanner, koin.get(), koin.get(), koin.get(), settings, rules).also {
+            store.put("sheet", it)
+            it.open(query.name, host)
+          }
+        }
+        val ready = model.uiState.filterIsInstance<NativeLibraryCompanionsViewModel.State.Ready>()
+        started.await()
+        withContext(Dispatchers.Main) { host.value = snapshot(item.copy(features = 42)) }
+        instrumentation.waitForIdleSync()
+        resume.countDown()
+        val result = ready.first { it.libraryItems.single().features == 42 }
+        assertEquals(1, scans.get())
+        host.value = snapshot(item.copy(label = "Renamed"))
+        assertSame(result.result, ready.first { it.libraryItems.single().label == "Renamed" }.result)
+        assertEquals(1, labels.get())
+
+        val replacement = scanner.membership(request) { _, _ -> true }
+        host.value = snapshot(item, replacement)
+        ready.first { it.result.membership === replacement }
+        assertEquals(2, scans.get())
+      }
+    } finally {
+      resume.countDown()
+      withContext(Dispatchers.Main) { store.clear() }
+    }
+  }
+
+  @Test
   fun replacingLiveQueryWithPackageListReleasesBothSubscriptionsAndKeepsProviderTarget() = runBlocking {
     val items = MutableStateFlow(emptyList<LCItem>())
     val store = ViewModelStore()
@@ -397,11 +480,32 @@ class LibReferenceAppsInstrumentedTest {
             override val items = items
             override suspend fun getItemsByPackageNames(names: Set<String>) = items.value.filter { it.packageName in names }
           }
-          val model = with(GlobalContext.get()) { LibReferenceAppsViewModel(repo, get(), get(), get(), get()) }
+          // The native source now owns membership independently of Room. Keep both
+          // inputs deterministic: an unavailable APK must still allow a retry.
+          val packages = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+            override val applicationRevision = MutableStateFlow(0L)
+            override fun getApplicationList(forceUpdate: Boolean) = listOf(
+              PackageInfo().apply {
+                packageName = "test.unreadable"
+                applicationInfo = ApplicationInfo().apply {
+                  enabled = true
+                  sourceDir = "/data/local/tmp/libchecker-reference-missing.apk"
+                }
+              }
+            )
+          }
+          val model = with(GlobalContext.get()) {
+            val scanner = GetNativeLibraryCompanionsUseCase(packages, ComputeLibReferenceUseCase(packages, get()), get())
+            val native = ObserveNativeReferenceAppsUseCase(scanner, ResolveNativeReferenceItemsUseCase(packages, get()), get(), get())
+            LibReferenceAppsViewModel(repo, GetLibReferenceAppsUseCase(packages, get()), get(), get(), get(), native)
+          }
           store.put("apps", model)
           model.open(Query("old.so", NATIVE, null, null))
           val ready = model.uiState.filterIsInstance<State.Ready>()
-          ready.first()
+          val initial = ready.first()
+          assertTrue(initial.apps.items.isEmpty())
+          assertEquals(setOf("test.unreadable"), initial.native?.membership?.unknown)
+          assertTrue(initial.native?.membership?.canInspect == true)
           assertEquals(1, items.subscriptionCount.value)
 
           val name = context.packageName
@@ -449,7 +553,7 @@ class LibReferenceAppsInstrumentedTest {
           val store = ViewModelStore()
           try {
             withContext(Dispatchers.Main) {
-              val model = with(GlobalContext.get()) { LibReferenceAppsViewModel(repo, get(), get(), get(), get()) }
+              val model = with(GlobalContext.get()) { LibReferenceAppsViewModel(repo, get(), get(), get(), get(), get()) }
               store.put("apps", model)
               val start = android.os.SystemClock.elapsedRealtimeNanos()
               model.open(query)

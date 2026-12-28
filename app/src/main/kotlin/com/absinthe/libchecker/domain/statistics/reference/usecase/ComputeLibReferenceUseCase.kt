@@ -145,6 +145,29 @@ class ComputeLibReferenceUseCase(
     packages.associateByTo(HashMap(packages.size)) { it.packageName }
   }
 
+  // A single flag per batch keeps Binder payloads bounded. Callers must discard the
+  // resolver before moving to the next component type.
+  internal fun componentBatch(@LibType type: Int, checkCancelled: () -> Unit): (PackageInfo) -> PackageInfo? {
+    val flags = requireNotNull(getPackageInfoFlags(type))
+    val packages = loadBatch(flags, checkCancelled)
+    return { target ->
+      val app = target.applicationInfo
+      val declaration = packages[target.packageName] ?: readReferencePackage(target, flags)
+      val info = if (app != null && FreezeUtils.isAppFrozen(app) &&
+        (!app.splitSourceDirs.isNullOrEmpty() || !declaration?.applicationInfo?.splitSourceDirs.isNullOrEmpty())
+      ) {
+        // The frozen-archive fallback parses only base.apk. Its split paths alone
+        // cannot prove that a component is absent. Ask for Android's merged view.
+        val splits = app.splitSourceDirs.orEmpty().toSet() + declaration?.applicationInfo?.splitSourceDirs.orEmpty()
+        installedAppRepository.getPackageInfo(target.packageName, flags, resolveFrozenArchiveInfo = false)
+          ?.takeIf { it.applicationInfo?.splitSourceDirs.orEmpty().toSet().containsAll(splits) }
+      } else {
+        declaration
+      }
+      info?.takeIf { it.sameInstalledVersion(target) }
+    }
+  }
+
   private fun getPackageInfoFlags(@LibType type: Int): Int? = when (type) {
     SERVICE -> PackageManager.GET_SERVICES
     ACTIVITY -> PackageManager.GET_ACTIVITIES

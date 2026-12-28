@@ -99,8 +99,10 @@ class ShootServiceFailureInstrumentedTest {
     val originalCapture = koin.get<CaptureInstalledSnapshotUseCase>()
     // PackageManager may reuse both PackageInfo and its nested ApplicationInfo across tests.
     val info = Parcelables.forceParcel(context.packageManager.getPackageInfo(context.packageName, 0), PackageInfo.CREATOR)
-    // More than 64 sources exceeds the statistics budget before any member is opened.
-    info.applicationInfo!!.splitSourceDirs = Array(64) { "/data/local/tmp/lc-limit-$it.apk" }
+    // Exceed the statistics budget without also failing the independent native scan.
+    val testApk = InstrumentationRegistry.getInstrumentation().context.applicationInfo.sourceDir
+    info.splitNames = Array(64) { "feature$it" }
+    info.applicationInfo!!.splitSourceDirs = Array(64) { testApk }
     val apps = object : InstalledAppRepository by original {
       override fun getApplicationList(forceUpdate: Boolean) = listOf(info)
       override fun refreshApplicationMap(knownPackages: Set<String>) = mapOf(info.packageName to info)

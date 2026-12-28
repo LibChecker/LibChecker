@@ -8,6 +8,8 @@ import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.constant.Constants.NO_LIBS
 import com.absinthe.libchecker.constant.Constants.OVERLAY
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
+import com.absinthe.libchecker.domain.app.detail.abi.getAppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_ACTIVITY_NAMES
 import com.absinthe.libchecker.domain.app.detail.trace.TRACE_DETAIL_NATIVE_LIBS
@@ -51,24 +53,31 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
     val packageInfo = source.info
     val isApkPreview = source is AnalysisSource.Preview
     val isApk = source is AnalysisSource.Archive
-    val specifiedAbi = if (abi == ERROR || abi == NO_LIBS || abi == OVERLAY) abi else null
-    val parseElf = !isApkPreview
-    val selectedAbiTab = ABI_STRING_MAP[abi % MULTI_ARCH]
-    val parseElfForAbi = abi.takeIf {
-      parseElf && specifiedAbi == null && selectedAbiTab != null
-    }
+    var recoveredAbi: AppDetailAbi? = null
     var complete = true
     var revision: ArtifactRevision? = null
-    val itemsByAbi = traceSection(TRACE_DETAIL_SOURCE_LIBS) {
+    val itemsByAbi = traceSection(TRACE_DETAIL_SOURCE_LIBS) read@{
       if (!isApkPreview && apkPreviewInfo == null) {
         val members = source.resolveApks(checkCancelled)
         revision = members.revision
         complete = members.complete
+        // Retry a failed probe against exactly the files used for this read.
+        // The tab, ELF parse and header must all use the recovered ABI together.
+        if (abi == ERROR) {
+          val retry = getAppDetailAbi(packageInfo, isApk, members, checkCancelled)
+          if (retry == null || ERROR in retry.abiSet) {
+            complete = false
+            return@read emptyMap()
+          }
+          recoveredAbi = retry
+        }
+        val selected = recoveredAbi?.abi ?: abi
+        val specifiedAbi = selected.takeIf { it == NO_LIBS || it == OVERLAY }
         NativeLibraryAnalyzer.getSourceLibs(
           packageInfo = packageInfo,
           specifiedAbi = specifiedAbi.takeUnless { isApk && it == NO_LIBS && members.splits.isNotEmpty() },
           parseElf = false,
-          parseElfForAbi = parseElfForAbi,
+          parseElfForAbi = selected.takeIf { it % MULTI_ARCH in ABI_STRING_MAP },
           includeNativeLibsDir = !isApk,
           splitPaths = members.splits,
           onStoredEntries = { file, entries -> offsets[file] = members.revision to entries },
@@ -86,9 +95,11 @@ internal class DetailNativeLibraryReader(private val installedAppRepository: Ins
         }.toMap()
       }
     }
+    val selectedAbiTab = ABI_STRING_MAP[(recoveredAbi?.abi ?: abi) % MULTI_ARCH]
     val selectedAbiItems = itemsByAbi[selectedAbiTab]
     AppDetailNativeLibraries(
       itemsByAbi = itemsByAbi,
+      recoveredAbi = recoveredAbi.takeIf { complete },
       revision = revision,
       complete = complete,
       selectedAbiSupports16KbPageSize = complete && traceSection(TRACE_DETAIL_SUPPORTS_16KB) {
@@ -233,5 +244,6 @@ internal data class AppDetailNativeLibraries(
   val itemsByAbi: Map<String, List<LibStringItem>>,
   val selectedAbiSupports16KbPageSize: Boolean,
   val complete: Boolean,
-  val revision: ArtifactRevision? = null
+  val revision: ArtifactRevision? = null,
+  val recoveredAbi: AppDetailAbi? = null
 )

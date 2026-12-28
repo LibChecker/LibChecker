@@ -13,7 +13,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.constant.Constants.ARMV7
 import com.absinthe.libchecker.constant.Constants.ARMV8
+import com.absinthe.libchecker.constant.Constants.ERROR
+import com.absinthe.libchecker.constant.Constants.NO_LIBS
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.data.app.LocalAppDataSource
 import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
@@ -21,7 +24,12 @@ import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailFeatureState
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
+import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
@@ -33,6 +41,7 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -378,6 +387,7 @@ class NativeLibScanReuseInstrumentedTest {
     val directory = "/data/local/tmp/lc-native-splits-${SystemClock.uptimeMillis()}"
     val fixtures = mapOf(
       "base.apk" to archive("lib/arm64-v8a/libapp.so"),
+      "empty.apk" to archive("assets/empty"),
       "split_preload.apk" to archive("lib/arm64-v8a/libflutter.so", "lib/armeabi-v7a/libother.so")
     )
     shell("mkdir -p $directory")
@@ -401,8 +411,141 @@ class NativeLibScanReuseInstrumentedTest {
         }
       }
       assertEquals(setOf("libapp.so", "libflutter.so"), NativeLibraryAnalyzer.getNativeDirLibs(target).map { it.name }.toSet())
+      // No base ABI and no split_config.* file name: the feature contents decide.
+      val primary = ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi").apply { isAccessible = true }
+      val application = requireNotNull(target.applicationInfo).apply {
+        sourceDir = "$directory/empty.apk"
+        enabled = true
+        uid = 12345
+        flags = ApplicationInfo.FLAG_INSTALLED
+      }
+      primary.set(application, "arm64-v8a")
+      val featureOnly = NativeLibraryAnalyzer.readNativeDirLibs(target, {}, listOf("$directory/split_preload.apk")) {
+        throw AssertionError("both APKs are readable")
+      }
+      assertTrue(featureOnly.any { it.name == "libflutter.so" })
+      val installedAbi = NativeLibraryAnalyzer.getAbi(target)
+      val discovered = NativeLibraryAnalyzer.getAbiSet(File(application.sourceDir), target, isApk = false, ignoreArch = true)
+      val detailAbi = NativeLibraryAnalyzer.getAbi(target, abiSet = discovered)
+      val resolver = DetailContentResolver(
+        InstrumentationRegistry.getInstrumentation().targetContext,
+        GlobalContext.get().get(),
+        GlobalContext.get().get(),
+        RulesRepository
+      )
+      val detail = resolver.getNativeLibraries(target, null, false, false, detailAbi)
+      assertEquals("installed ABI", ARMV8, installedAbi)
+      assertEquals("detail ABI", installedAbi, detailAbi)
+      assertTrue("feature library must be visible in details", detail.itemsByAbi["arm64-v8a"].orEmpty().any { it.name == "libflutter.so" })
+      assertTrue(NativeLibraryAnalyzer.readNativeDirLibs(target, {}, emptyList()) {}.isEmpty())
+
+      // Same paths, sizes and timestamps. Only the installation identity and primary ABI change.
+      val evidence = NativeReferenceEvidence()
+      val arm64 = Any()
+      val arm32 = Any()
+      assertEquals(false, evidence.read(target, "libother.so", RulesRepository, arm64) {})
+      primary.set(application, "armeabi-v7a")
+      assertEquals(true, evidence.read(target, "libother.so", RulesRepository, arm32) {})
     } finally {
       shell("rm -f " + fixtures.keys.joinToString(" ") { "$directory/$it" })
+      shell("rmdir $directory")
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun mixedAbiSelectionDoesNotDependOnCollectingLibraryNames() {
+    withInstalledSplits(archive("lib/armeabi-v7a/libbase.so"), listOf(archive("lib/arm64-v8a/libfeature.so"))) { info, base, splits ->
+      val abis = NativeLibraryAnalyzer.getAbiSet(base, info, ignoreArch = true)
+      assertEquals(setOf(ARMV7, ARMV8), abis)
+      assertEquals(setOf(ARMV7), NativeLibraryAnalyzer.getAbiSet(base, info, ignoreArch = true, archiveSplits = emptyList()))
+      val primary = ApplicationInfo::class.java.getDeclaredField("primaryCpuAbi").apply { isAccessible = true }
+      for ((abi, library) in listOf("arm64-v8a" to "libfeature.so", "armeabi-v7a" to "libbase.so")) {
+        primary.set(info.applicationInfo, abi)
+        val selected = NativeLibraryAnalyzer.getAbi(info, abiSet = abis)
+        val names = NativeLibraryAnalyzer.readNativeDirLibs(info, {}, splits) { throw AssertionError("complete fixture") }
+        assertEquals(listOf(library), names.map { it.name })
+        assertEquals(selected, NativeLibraryAnalyzer.snapshotNativeInfo(info, null, emptyMap()).first)
+      }
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun unreadableOnlySplitIsRetryableUntilRepaired() {
+    withInstalledSplits(archive("classes.dex"), listOf("bad zip".toByteArray())) { info, base, splits ->
+      val abis = NativeLibraryAnalyzer.getAbiSet(base, info, ignoreArch = true)
+      assertEquals(setOf(ERROR), abis)
+      val abi = NativeLibraryAnalyzer.getAbi(info, abiSet = abis)
+      assertEquals(ERROR, abi)
+      val state = DetailPackageState(DetailAnalysisTarget.Installed(info.packageName)).apply { packageInfo = info }
+      val features = DetailFeatureState()
+      val loader = GlobalContext.get().get<DetailContentLoader>()
+      fun read() = runBlocking {
+        coroutineScope { loader.initSoAnalysisData(this, features, state) }
+        checkNotNull(loader.contentState.nativeLibraries.value)
+      }
+      runBlocking { features.emitAbiBundle(AppDetailAbi(abi, abis)) }
+      assertFalse(read().complete)
+      val arch = Build.SUPPORTED_ABIS.first()
+      val encoded = Base64.encodeToString(archive("lib/$arch/librepaired.so"), Base64.NO_WRAP)
+      shell("printf '%s' '$encoded' | base64 -d > ${splits.single()}")
+      val repaired = read()
+      assertTrue(repaired.complete)
+      assertEquals("librepaired.so", repaired.itemsByAbi.getValue(arch).single().name)
+      assertEquals(NativeLibraryAnalyzer.STRING_ABI_MAP.getValue(arch), features.abiBundleStateFlow.value?.abi)
+      assertEquals(setOf(NO_LIBS), NativeLibraryAnalyzer.getAbiSet(base, info, ignoreArch = true, archiveSplits = emptyList()))
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun frozenSnapshotRetainsIncompleteSelectionWithIndexedBase() {
+    withInstalledSplits(archive("classes.dex"), listOf("bad zip".toByteArray())) { info, base, _ ->
+      info.applicationInfo!!.enabled = false
+      val index = mapOf(base.path to emptyList<ZipEntry>())
+      assertEquals(ERROR, NativeLibraryAnalyzer.getAbi(info))
+      assertEquals(ERROR, NativeLibraryAnalyzer.snapshotNativeInfo(info, null, index).first)
+      assertEquals(NO_LIBS, NativeLibraryAnalyzer.snapshotNativeInfo(info, null, index, emptyList()).first)
+    }
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun cancellationStopsBeforeOpeningAnotherBrokenSplit() {
+    withInstalledSplits(archive("classes.dex"), List(3) { "bad zip".toByteArray() }) { info, _, splits ->
+      var failures = 0
+      val scan = runCatching {
+        NativeLibraryAnalyzer.readNativeDirLibs(info, { if (failures > 0) throw CancellationException() }, splits) { failures++ }
+      }
+      assertTrue(scan.exceptionOrNull() is CancellationException)
+      assertEquals(1, failures)
+    }
+  }
+
+  private fun withInstalledSplits(base: ByteArray, features: List<ByteArray>, test: (PackageInfo, File, List<String>) -> Unit) {
+    val directory = "/data/local/tmp/lc-abi-${SystemClock.uptimeMillis()}"
+    val paths = features.indices.map { "$directory/split_feature$it.apk" }
+    val apk = "$directory/base.apk"
+    shell("mkdir $directory")
+    try {
+      for ((path, bytes) in (paths + apk).zip(features + listOf(base))) {
+        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        shell("printf '%s' '$encoded' | base64 -d > $path")
+      }
+      val info = PackageInfo().apply {
+        packageName = "test.native.abi"
+        applicationInfo = ApplicationInfo().apply {
+          sourceDir = apk
+          splitSourceDirs = paths.toTypedArray()
+          enabled = true
+          uid = 12345
+          flags = ApplicationInfo.FLAG_INSTALLED
+        }
+      }
+      test(info, File(apk), paths)
+    } finally {
+      shell("rm -f $apk ${paths.joinToString(" ")}")
       shell("rmdir $directory")
     }
   }
