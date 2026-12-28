@@ -14,6 +14,7 @@ import com.absinthe.libchecker.domain.settings.model.LocalePreferenceDisplayData
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.absinthe.libchecker.utils.ShizukuManager
 import java.util.Locale
+import kotlin.time.Clock
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -169,7 +170,7 @@ class SettingsViewModel(
     return settingsWorkflow.buildLogShareIntent()
   }
 
-  fun buildInstalledAppsExportFileName(timestampMillis: Long = System.currentTimeMillis()): String {
+  fun buildInstalledAppsExportFileName(timestampMillis: Long = Clock.System.now().toEpochMilliseconds()): String {
     return settingsWorkflow.buildInstalledAppsExportFileName(timestampMillis)
   }
 }

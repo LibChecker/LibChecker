@@ -1,13 +1,14 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
-import java.time.Instant
-import java.time.LocalDate
-import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 
 class TimeNodeBottomSheetStateTest {
 
@@ -15,15 +16,15 @@ class TimeNodeBottomSheetStateTest {
   fun `selection uses the requested zone across midnight DST and leap days`() {
     val state = TimeNodeBottomSheetState("Snapshots", TimeNodeHeaderState.AutoRemove(-1))
     val cases = listOf(
-      Triple("2024-03-01T00:30:00Z", "America/Los_Angeles", LocalDate.of(2024, 2, 29)),
-      Triple("2024-03-01T00:30:00Z", "Asia/Shanghai", LocalDate.of(2024, 3, 1)),
-      Triple("2024-03-10T07:59:59Z", "America/Los_Angeles", LocalDate.of(2024, 3, 9)),
-      Triple("2024-03-10T10:00:00Z", "America/Los_Angeles", LocalDate.of(2024, 3, 10)),
-      Triple("2024-11-03T08:30:00Z", "America/Los_Angeles", LocalDate.of(2024, 11, 3)),
-      Triple("2024-11-03T09:30:00Z", "America/Los_Angeles", LocalDate.of(2024, 11, 3))
+      Triple("2024-03-01T00:30:00Z", "America/Los_Angeles", LocalDate(2024, 2, 29)),
+      Triple("2024-03-01T00:30:00Z", "Asia/Shanghai", LocalDate(2024, 3, 1)),
+      Triple("2024-03-10T07:59:59Z", "America/Los_Angeles", LocalDate(2024, 3, 9)),
+      Triple("2024-03-10T10:00:00Z", "America/Los_Angeles", LocalDate(2024, 3, 10)),
+      Triple("2024-11-03T08:30:00Z", "America/Los_Angeles", LocalDate(2024, 11, 3)),
+      Triple("2024-11-03T09:30:00Z", "America/Los_Angeles", LocalDate(2024, 11, 3))
     )
     cases.forEach { (instant, zone, expected) ->
-      val result = state.withSelectedTimestamp(Instant.parse(instant).toEpochMilli(), TimeZone.getTimeZone(zone))
+      val result = state.withSelectedTimestamp(Instant.parse(instant).toEpochMilliseconds(), TimeZoneContext.System.get(zone))
       assertEquals(expected, result.selectedDate, message = "$instant / $zone")
     }
   }
@@ -95,31 +96,31 @@ class TimeNodeBottomSheetStateTest {
         packageIconSources = emptyMap()
       ),
       selectedTimestamp = 500L,
-      selectedDate = LocalDate.of(2026, 9, 1)
+      selectedDate = LocalDate(2026, 9, 1)
     )
 
     val nonSnapshotDayTile = DayContribution(
-      date = LocalDate.of(2026, 9, 5),
+      date = LocalDate(2026, 9, 5),
       updateCount = 3,
       snapshotTimestamp = 1000L,
       isSnapshotDay = false
     )
 
     val tileSelected = initial.withSelectedTile(nonSnapshotDayTile)
-    assertEquals(LocalDate.of(2026, 9, 5), tileSelected.selectedDate)
+    assertEquals(LocalDate(2026, 9, 5), tileSelected.selectedDate)
     assertEquals(500L, tileSelected.selectedTimestamp)
     assertEquals(true, tileSelected.listData.items[0].isSelected)
     assertEquals(false, tileSelected.listData.items[1].isSelected)
 
     val unassociatedTile = DayContribution(
-      date = LocalDate.of(2026, 8, 1),
+      date = LocalDate(2026, 8, 1),
       updateCount = 0,
       snapshotTimestamp = null,
       isSnapshotDay = false
     )
 
     val unassociatedSelected = tileSelected.withSelectedTile(unassociatedTile)
-    assertEquals(LocalDate.of(2026, 8, 1), unassociatedSelected.selectedDate)
+    assertEquals(LocalDate(2026, 8, 1), unassociatedSelected.selectedDate)
     assertEquals(500L, unassociatedSelected.selectedTimestamp)
     assertEquals(true, unassociatedSelected.listData.items[0].isSelected)
     assertEquals(false, unassociatedSelected.listData.items[1].isSelected)
@@ -127,7 +128,7 @@ class TimeNodeBottomSheetStateTest {
 
   @Test
   fun `withSelectedTimestamp updates selectedDate to the matching date`() {
-    val zone = TimeZone.getTimeZone("UTC")
+    val zone = TimeZone.UTC
     val state = TimeNodeBottomSheetState(
       title = "Snapshots",
       header = TimeNodeHeaderState.AutoRemove(threshold = -1),
@@ -146,13 +147,13 @@ class TimeNodeBottomSheetStateTest {
 
     val updated = state.withSelectedTimestamp(1725148800000L, zone)
     assertEquals(1725148800000L, updated.selectedTimestamp)
-    assertEquals(LocalDate.of(2024, 9, 1), updated.selectedDate)
+    assertEquals(LocalDate(2024, 9, 1), updated.selectedDate)
     assertEquals(true, updated.listData.items.first().isSelected)
   }
 
   @Test
   fun `removing a snapshot clears stale contributions and selects a remaining snapshot`() {
-    val date = LocalDate.now()
+    val date = LocalDate(2026, 9, 1)
     val state = TimeNodeBottomSheetState(
       title = "Snapshots",
       header = TimeNodeHeaderState.AutoRemove(-1),

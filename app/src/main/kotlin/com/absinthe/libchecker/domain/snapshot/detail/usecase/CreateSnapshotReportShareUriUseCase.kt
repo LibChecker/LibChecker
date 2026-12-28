@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -13,7 +14,7 @@ class CreateSnapshotReportShareUriUseCase(private val context: Context) {
       val reportDir = createReportDirectoryForTest(context.cacheDir).apply {
         check(exists() || mkdirs()) { "Failed to create snapshot report cache directory" }
       }
-      val reportFile = createReportFileForTest(reportDir, System.currentTimeMillis())
+      val reportFile = createReportFileForTest(reportDir, Clock.System.now().toEpochMilliseconds())
       reportFile.writeText(report, Charsets.UTF_8)
       FileProvider.getUriForFile(
         context,

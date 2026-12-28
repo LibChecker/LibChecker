@@ -23,6 +23,7 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -107,7 +108,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       },
       total = total,
       nextOffset = nextOffset(offset, limit, total),
-      observedAt = System.currentTimeMillis(),
+      observedAt = Clock.System.now().toEpochMilliseconds(),
       warnings = warnings
     )
   }
@@ -148,7 +149,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       total = evidence.size,
       nextOffset = nextOffset(offset, limit, evidence.size),
       rulesVersion = get<com.absinthe.libchecker.domain.rules.CloudRulesRepository>().getLocalVersion(),
-      observedAt = System.currentTimeMillis(),
+      observedAt = Clock.System.now().toEpochMilliseconds(),
       warnings = listOf("Static detection only. Unsupported, stripped or inaccessible artifacts may be absent from results.")
     )
   }
@@ -207,7 +208,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       },
       total = matches.size,
       nextOffset = nextOffset(offset, limit, matches.size),
-      observedAt = System.currentTimeMillis(),
+      observedAt = Clock.System.now().toEpochMilliseconds(),
       warnings = listOf("Uses the existing reference scanner; inaccessible packages may be skipped. At most 20 matching artifacts per app.")
     )
   }
@@ -285,7 +286,7 @@ abstract class BaseAppFunctionService : JetpackAppFunctionService() {
       changes = filtered.drop(offset).take(limit).map { it.toChange(packageName.isNotEmpty()) },
       total = filtered.size,
       nextOffset = nextOffset(offset, limit, filtered.size),
-      observedAt = System.currentTimeMillis()
+      observedAt = Clock.System.now().toEpochMilliseconds()
     )
   }
 

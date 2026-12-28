@@ -5,6 +5,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.ensureActive
 
@@ -51,7 +52,7 @@ internal object PackageShareCache {
     if (count == 1) pending.remove(id) else pending[id] = count - 1
   }
 
-  fun prune(cacheDir: File, now: Long = System.currentTimeMillis()) {
+  fun prune(cacheDir: File, now: Long = Clock.System.now().toEpochMilliseconds()) {
     File(cacheDir, "shared_apk").listFiles().orEmpty().forEach { entry ->
       if (entry.lastModified() >= now - retention) return@forEach
       val expired = File(entry.parentFile, ".expired-${Uuid.random()}")

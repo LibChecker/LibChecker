@@ -12,6 +12,10 @@ import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
@@ -52,8 +56,10 @@ class DeveloperAvatarCacheInstrumentedTest {
             val first = requests.incrementAndGet() == 1
             val body = colors[if (first) 0 else 1]
             val age = if (first) 0 else 3600
+            // Exercise Coil's HTTP date parser against the app's resolved kotlinx-datetime.
+            val date = ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US))
             val headers = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${body.size}\r\n" +
-              "Cache-Control: max-age=$age\r\nConnection: close\r\n\r\n"
+              "Date: $date\r\nCache-Control: max-age=$age\r\nConnection: close\r\n\r\n"
             it.getOutputStream().apply {
               write(headers.toByteArray())
               write(body)

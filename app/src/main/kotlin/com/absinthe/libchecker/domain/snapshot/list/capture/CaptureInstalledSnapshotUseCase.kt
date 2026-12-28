@@ -22,6 +22,7 @@ import com.absinthe.libchecker.utils.extensions.getPackageSize
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.toJson
+import kotlin.time.Clock
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -259,7 +260,7 @@ class CaptureInstalledSnapshotUseCase(
     val appList: List<PackageInfo>,
     val dropPrevious: SnapshotDropTarget?,
     val systemProps: Map<String, String>,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = Clock.System.now().toEpochMilliseconds()
   )
 
   data class Progress(

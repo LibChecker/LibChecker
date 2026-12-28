@@ -1,7 +1,12 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
 import com.absinthe.libraries.utils.utils.UiUtils
-import java.time.LocalDate
+import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
+internal fun Long.toSnapshotDate(timeZone: TimeZone): LocalDate = Instant.fromEpochMilliseconds(this).toLocalDateTime(timeZone).date
 
 object SnapshotPalette {
 

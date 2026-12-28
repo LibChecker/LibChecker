@@ -16,7 +16,7 @@ import com.absinthe.libchecker.domain.snapshot.timenode.ui.view.SnapshotContribu
 import com.absinthe.libchecker.ui.preference.model.PreferenceInlineControl
 import com.absinthe.libchecker.ui.preference.view.DraggableSegmentedControlView
 import com.absinthe.libchecker.view.app.CheckableChipView
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,7 +57,7 @@ class G2ComponentRenderingInstrumentedTest {
           popup = SnapshotContributionUpdatesPopup(
             host,
             Rect(host.width / 2 - 10, y, host.width / 2 + 10, y + 20),
-            DayContribution(LocalDate.ofEpochDay(20716L)),
+            DayContribution(LocalDate.fromEpochDays(20716L)),
             emptyMap()
           ) {}
           popup.show()

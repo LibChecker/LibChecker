@@ -49,7 +49,6 @@ import java.io.OutputStream
 import java.lang.reflect.Proxy
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.TimeZone
 import kotlin.concurrent.thread
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineStart
@@ -61,6 +60,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toKotlinLocalDate
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -588,7 +589,7 @@ class SnapshotRepositoryInstrumentedTest {
       val individual = object : SnapshotRepository by batched {
         override suspend fun getSnapshotUpdatedApps(intervals: List<SnapshotUpdateInterval>) = intervals.flatMap { batched.getSnapshotUpdatedApps(listOf(it)) }
       }
-      val zone = TimeZone.getTimeZone("UTC")
+      val zone = TimeZone.UTC
       suspend fun sample(batch: Boolean, run: Int) {
         val compute = ComputeSnapshotContributionsUseCase(if (batch) batched else individual)
         returned = 0
@@ -600,7 +601,7 @@ class SnapshotRepositoryInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply { putString("stream", "$line\n") })
         assertEquals(300, data.totalUpdates)
         nodes.forEachIndexed { index, node ->
-          val day = data.days.getValue(start.plusDays(index.toLong()))
+          val day = data.days.getValue(start.plusDays(index.toLong()).toKotlinLocalDate())
           assertEquals(listOf("app.0", "app.1", "app.2"), day.updatedApps.map { it.packageName })
           assertEquals(if (index == 1) "app.1" else "Example", day.updatedApps[1].label)
           assertTrue(day.updatedApps.all { it.currentSnapshotTimestamp == node.timestamp && it.previousSnapshotTimestamp == nodes.getOrNull(index - 1)?.timestamp })

@@ -6,6 +6,7 @@ import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.copyToLimited
 import java.io.File
 import java.io.IOException
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
@@ -77,5 +78,5 @@ class HttpOfficialStatisticRemoteSource(
 internal fun File.ensureDirectoryExists(): Boolean = isDirectory || mkdirs()
 
 private fun String.withCacheBuster(): HttpUrl = toHttpUrl().newBuilder()
-  .addQueryParameter("refresh", System.currentTimeMillis().toString())
+  .addQueryParameter("refresh", Clock.System.now().toEpochMilliseconds().toString())
   .build()

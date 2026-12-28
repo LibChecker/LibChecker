@@ -17,6 +17,7 @@ import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import kotlin.time.Clock
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
@@ -89,7 +90,7 @@ class SnapshotMenuBSDFragment : BaseBottomSheetViewDialogFragment<SnapshotMenuBS
     val sdkInt = Build.VERSION.SDK_INT
     return SnapshotDiffItem(
       packageName = Constants.EXAMPLE_PACKAGE,
-      updateTime = System.currentTimeMillis(),
+      updateTime = Clock.System.now().toEpochMilliseconds(),
       labelDiff = SnapshotDiffItem.DiffNode(DateUtils.getCurrentSeasonString(), DateUtils.getNextSeasonString()),
       versionNameDiff = SnapshotDiffItem.DiffNode("2020.3.19", DateUtils.getToday()),
       versionCodeDiff = SnapshotDiffItem.DiffNode(1120, BuildConfig.VERSION_CODE.toLong()),

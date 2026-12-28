@@ -10,21 +10,28 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
+import com.absinthe.libchecker.domain.snapshot.timenode.model.toSnapshotDate
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import java.time.Clock
-import java.time.Instant
-import java.time.LocalDate
-import java.util.TimeZone
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
+import kotlinx.datetime.todayIn
 
 class ComputeSnapshotContributionsUseCase(
   private val snapshotRepository: SnapshotRepository,
   private val installedAppRepository: InstalledAppRepository? = null,
-  private val clock: Clock = Clock.systemUTC()
+  private val clock: Clock = Clock.System
 ) {
 
   private data class MutableDayContribution(
@@ -39,23 +46,21 @@ class ComputeSnapshotContributionsUseCase(
 
   suspend operator fun invoke(
     timeStamps: List<TimeStampItem>,
-    timeZone: TimeZone = TimeZone.getDefault()
+    timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()
   ): SnapshotContributionData = withContext(Dispatchers.Default) {
-    val zoneId = timeZone.toZoneId()
-    val today = LocalDate.now(clock.withZone(zoneId))
-    val rawStartDate = today.minusDays(RECENT_DAYS_COUNT - 1L)
-    val startDayOfWeek = rawStartDate.dayOfWeek.value
-    val startDate = rawStartDate.minusDays((startDayOfWeek - 1).toLong())
+    val today = clock.todayIn(timeZone)
+    val rawStartDate = today.minus(RECENT_DAYS_COUNT - 1, DateTimeUnit.DAY)
+    val startDate = rawStartDate.minus(rawStartDate.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
     val endDate = today
-    val firstVisibleMillis = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
-    val lastVisibleMillis = endDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
+    val firstVisibleMillis = startDate.atStartOfDayIn(timeZone).toEpochMilliseconds()
+    val lastVisibleMillis = endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(timeZone).toEpochMilliseconds() - 1
 
     if (timeStamps.isEmpty()) {
       val emptyDays = mutableMapOf<LocalDate, DayContribution>()
       var curr = startDate
-      while (!curr.isAfter(endDate)) {
+      while (curr <= endDate) {
         emptyDays[curr] = DayContribution(curr, 0, null, null, false)
-        curr = curr.plusDays(1)
+        curr = curr.plus(1, DateTimeUnit.DAY)
       }
       return@withContext SnapshotContributionData(
         days = emptyDays,
@@ -75,14 +80,14 @@ class ComputeSnapshotContributionsUseCase(
 
     // Initialize all dates in range
     var iterDate = startDate
-    while (!iterDate.isAfter(endDate)) {
+    while (iterDate <= endDate) {
       dayContributions[iterDate] = MutableDayContribution(iterDate)
-      iterDate = iterDate.plusDays(1)
+      iterDate = iterDate.plus(1, DateTimeUnit.DAY)
     }
 
     // Mark snapshot creation days
     sortedTimeStamps.forEach { item ->
-      val date = Instant.ofEpochMilli(item.timestamp).atZone(zoneId).toLocalDate()
+      val date = item.timestamp.toSnapshotDate(timeZone)
       dayContributions[date]?.let { day ->
         day.isSnapshotDay = true
         day.snapshotTimestamp = item.timestamp
@@ -99,12 +104,12 @@ class ComputeSnapshotContributionsUseCase(
       val currentTimestamp = current.timestamp
       val color = snapshotColors[currentTimestamp]
 
-      val intervalStartDate = Instant.ofEpochMilli(currentTimestamp).atZone(zoneId).toLocalDate()
+      val intervalStartDate = currentTimestamp.toSnapshotDate(timeZone)
       val intervalEndDate = if (i < sortedTimeStamps.size - 1) {
         val nextTimestamp = sortedTimeStamps[i + 1].timestamp
-        val nextDate = Instant.ofEpochMilli(nextTimestamp).atZone(zoneId).toLocalDate()
-        if (nextDate.isAfter(intervalStartDate)) {
-          nextDate.minusDays(1)
+        val nextDate = nextTimestamp.toSnapshotDate(timeZone)
+        if (nextDate > intervalStartDate) {
+          nextDate.minus(1, DateTimeUnit.DAY)
         } else {
           intervalStartDate
         }
@@ -121,14 +126,14 @@ class ComputeSnapshotContributionsUseCase(
 
       var currDate = maxOf(intervalStartDate, startDate)
       val visibleEndDate = minOf(intervalEndDate, endDate)
-      while (!currDate.isAfter(visibleEndDate)) {
+      while (currDate <= visibleEndDate) {
         dayContributions[currDate]?.let { day ->
           day.snapshotTimestamp = currentTimestamp
           day.snapshotColor = color
           day.previousSnapshotTimestamp = prevTimestampForInterval
           day.currentSnapshotTimestamp = currTimestampForInterval
         }
-        currDate = currDate.plusDays(1)
+        currDate = currDate.plus(1, DateTimeUnit.DAY)
       }
 
       if (currTimestampForInterval == null) break
@@ -146,19 +151,19 @@ class ComputeSnapshotContributionsUseCase(
     // Include the first local date in the same query, but merge it last. A
     // later interval or live update takes precedence over this fallback.
     val firstTimestamp = sortedTimeStamps.first().timestamp
-    val firstDate = Instant.ofEpochMilli(firstTimestamp).atZone(zoneId).toLocalDate()
+    val firstDate = firstTimestamp.toSnapshotDate(timeZone)
     if (firstDate in startDate..endDate) {
       intervals.add(
         SnapshotUpdateInterval(
           firstTimestamp,
-          firstDate.atStartOfDay(zoneId).toInstant().toEpochMilli(),
-          firstDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1
+          firstDate.atStartOfDayIn(timeZone).toEpochMilliseconds(),
+          firstDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(timeZone).toEpochMilliseconds() - 1
         )
       )
     }
 
     fun addHistorical(app: SnapshotUpdatedApp) {
-      val date = Instant.ofEpochMilli(app.lastUpdatedTime).atZone(zoneId).toLocalDate()
+      val date = app.lastUpdatedTime.toSnapshotDate(timeZone)
       dayContributions[date]?.updatedApps?.getOrPut(app.packageName) {
         SnapshotUpdatedAppItem(app.packageName, app.label, previousByTimestamp[app.timestamp], app.timestamp)
       }
@@ -178,7 +183,7 @@ class ComputeSnapshotContributionsUseCase(
     for (pkg in installedApps) {
       ensureActive()
       if (pkg.lastUpdateTime <= latest) continue
-      val date = Instant.ofEpochMilli(pkg.lastUpdateTime).atZone(zoneId).toLocalDate()
+      val date = pkg.lastUpdateTime.toSnapshotDate(timeZone)
       dayContributions[date]?.updatedApps?.getOrPut(pkg.packageName) {
         val label = pkg.getAppName(SystemServices.packageManager) ?: pkg.packageName
         SnapshotUpdatedAppItem(pkg.packageName, label, latest)
