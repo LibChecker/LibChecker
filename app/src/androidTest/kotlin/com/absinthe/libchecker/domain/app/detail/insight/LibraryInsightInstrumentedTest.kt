@@ -16,7 +16,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.request.rulesDocumentRequest
+import com.absinthe.libchecker.api.ApiUrls
+import com.absinthe.libchecker.api.rulesDocumentRequest
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
@@ -204,14 +205,14 @@ class LibraryInsightInstrumentedTest {
     val arguments = InstrumentationRegistry.getArguments()
     val preferGitHub = arguments.getString("preferGitHub") == "true"
     val selectedRepository = org.koin.core.context.GlobalContext.get().get<com.absinthe.libchecker.domain.rules.RuleSettingsRepository>().remoteRepository
-    val roots = ApiManager.rulesRootsInPreferenceOrder(selectedRepository).let { roots ->
+    val roots = ApiUrls.rulesRootsInPreferenceOrder(selectedRepository).let { roots ->
       if (preferGitHub) roots.sortedBy { "githubusercontent.com" !in it } else roots
     }
     // Use the production HTTP settings and cache, changing only source order for comparison.
     val cache = Cache(File(instrumentation.targetContext.cacheDir, "sdk-details-http"), 8L * 1024 * 1024)
     if (arguments.getString("coldHttpCache") == "true") cache.evictAll()
     val client = ApiManager.okHttpClient.newBuilder().cache(cache).build()
-    val request = ApiManager.retrofit.rulesDocumentRequest(client)
+    val request = rulesDocumentRequest(client)
     val repository = RemoteLibraryInsightRepository(request) { roots }
     instrumentation.sendStatus(0, Bundle().apply { putString("stream", "roots=$roots\n") })
     var definition: LibraryInsightDefinition? = null

@@ -14,7 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.LibDetailBean
-import com.absinthe.libchecker.api.request.rulesDocumentRequest
+import com.absinthe.libchecker.api.rulesDocumentRequest
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
@@ -57,7 +57,7 @@ class LibraryInsightOpenMeasurementTest {
           try {
             val root = "http://127.0.0.1:${server.localPort}/"
             val client = ApiManager.okHttpClient.newBuilder().cache(cache).build()
-            val remote = RemoteLibraryInsightRepository(ApiManager.retrofit.rulesDocumentRequest(client)) { listOf(root) }
+            val remote = RemoteLibraryInsightRepository(rulesDocumentRequest(client)) { listOf(root) }
             val reads = AtomicInteger()
             val counted = object : LibraryInsightRepository by remote {
               override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> {

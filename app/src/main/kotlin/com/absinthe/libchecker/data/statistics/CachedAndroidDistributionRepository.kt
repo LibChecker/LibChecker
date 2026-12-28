@@ -3,7 +3,6 @@ package com.absinthe.libchecker.data.statistics
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.AtomicFile
-import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.AndroidDistribution
 import com.absinthe.libchecker.api.request.AndroidDistributionRequest
 import com.absinthe.libchecker.constant.Constants
@@ -26,7 +25,7 @@ import timber.log.Timber
 
 class CachedAndroidDistributionRepository(
   context: Context,
-  private val request: AndroidDistributionRequest = ApiManager.create(),
+  private val request: AndroidDistributionRequest,
   preferences: SharedPreferences = SPUtils.sp
 ) : AndroidDistributionRepository {
   private var updateTimestamp: Long by SPDelegates(Constants.PREF_DISTRIBUTION_UPDATE_TIMESTAMP, 0L, preferences)

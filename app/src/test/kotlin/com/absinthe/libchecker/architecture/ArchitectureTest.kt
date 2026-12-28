@@ -55,6 +55,8 @@ private fun JavaClass.isDomainUi(): Boolean = name.startsWith(ROOT + "domain.") 
 private fun JavaClass.domainSlice(): String? = if (name.startsWith(ROOT + "domain.")) name.removePrefix(ROOT + "domain.").substringBefore('.') else null
 
 private fun violations(type: JavaClass): List<BoundaryViolation> {
+  val transport = type.packageName == ROOT + "api"
+  val networkContract = type.packageName == ROOT + "api.request" || type.packageName == ROOT + "api.bean"
   val shared = type.name.startsWith(ROOT + "view.")
   if (type.name.startsWith(ROOT + "features.")) {
     return listOf(BoundaryViolation("ARCH-006", type.name, "", "Move to domain: ${type.name}"))
@@ -69,7 +71,7 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
     type.name.startsWith(ROOT + "data.")
   val owner = type.name.substringBefore('$').removeSuffix("Kt")
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
-  if (!shared && !controller && !domain && !appFunctions && !reader && !infrastructure && !backupEngine) return emptyList()
+
   val sourceSlice = type.domainSlice()
   val ioDispatcherViolation = if (controller) {
     type.accessesFromSelf.firstOrNull { access ->
@@ -97,6 +99,14 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
       )
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
+      !transport && target.startsWith("retrofit2.") ->
+        violation("ARCH-015", "Keep Retrofit inside the API implementation: ${edge.description}")
+
+      (domain || networkContract) && (
+        target.startsWith("okhttp3.") || targetType == ROOT + "api.ApiManager" || targetType == ROOT + "api.RetrofitRequests"
+        ) ->
+        violation("ARCH-015", "Keep HTTP client types out of domain and request contracts: ${edge.description}")
+
       appFunctions && (
         target.startsWith(ROOT + "domain.app.detail.") || target.startsWith(ROOT + "data.") ||
           databaseImplementation || edge.targetClass.isUiDependency()
@@ -168,6 +178,13 @@ class ArchitectureTest {
         }
       }
     }
+  }
+
+  private class LeakyRequest(val response: retrofit2.Response<String>)
+
+  @Test fun rejectsRetrofitTypesOutsideNetworkImplementation() {
+    val fixture = ClassFileImporter().importClass(LeakyRequest::class.java)
+    assertTrue(violations(fixture).any { it.code == "ARCH-015" && it.target == "retrofit2.Response" })
   }
 
   @Test fun rejectsDataAndUiDependenciesInUseCases() {

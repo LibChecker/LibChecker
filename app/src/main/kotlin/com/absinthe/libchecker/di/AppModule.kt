@@ -1,5 +1,11 @@
 package com.absinthe.libchecker.di
 
+import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.request.AndroidDistributionRequest
+import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
+import com.absinthe.libchecker.api.request.GetAppUpdateRequest
+import com.absinthe.libchecker.api.request.GitHubRequest
+import com.absinthe.libchecker.api.request.LibDetailRequest
 import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.app.font.BundledFontPreviewLoader
 import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
@@ -18,6 +24,12 @@ import org.koin.dsl.module
 
 fun appModule(fileLogs: FileLoggingTree) = module {
   single { fileLogs }
+  single<AndroidDistributionRequest> { ApiManager.requests }
+  single<CloudRuleBundleRequest> { ApiManager.requests }
+  single<GetAppUpdateRequest> { ApiManager.requests }
+  single<GitHubRequest> { ApiManager.requests }
+  single<LibDetailRequest> { ApiManager.requests }
+
   single { FileSizeFormatter(androidContext(), get()) }
   factory<BundledFontPreviewSession> { BundledFontPreviewLoader(androidContext().cacheDir) }
   single { InstallMarkerStore(androidContext()) }

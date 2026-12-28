@@ -2,9 +2,8 @@ package com.absinthe.libchecker.data.app.update
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.absinthe.libchecker.api.request.GetAppUpdateRequest
+import com.absinthe.libchecker.api.RetrofitRequests
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
-import com.absinthe.libchecker.utils.JsonUtil
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,8 +13,6 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 @RunWith(AndroidJUnit4::class)
 class AndroidAppUpdateRepositoryInstrumentedTest {
@@ -38,12 +35,7 @@ class AndroidAppUpdateRepositoryInstrumentedTest {
         .body((if (malformed && direct) "{" else UPDATE_JSON).toResponseBody("application/json".toMediaType()))
         .build()
     }.build()
-    val request = Retrofit.Builder()
-      .baseUrl("https://unused.example/")
-      .client(client)
-      .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType()))
-      .build()
-      .create(GetAppUpdateRequest::class.java)
+    val request = RetrofitRequests(client)
     val repository = AndroidAppUpdateRepository(
       credentials = org.koin.core.context.GlobalContext.get().get(),
       context = InstrumentationRegistry.getInstrumentation().targetContext,

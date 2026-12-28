@@ -14,7 +14,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.load
 import coil3.request.transformations
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.databinding.FragmentPieChartBinding
@@ -307,7 +307,7 @@ class ChartFragment :
       val view = MarketDistributionDashboardView(requireContext()).apply {
         layoutParams = fullWidthParams(ViewGroup::LayoutParams)
         chip.setOnClickListener {
-          context.copyToClipboard(ApiManager.ANDROID_VERSION_DISTRIBUTION_URL)
+          context.copyToClipboard(ApiUrls.ANDROID_VERSION_DISTRIBUTION_URL)
         }
         if (viewModel.distributionLastUpdateTime.value.isNotEmpty()) {
           subtitle.text = getDistDashboardSubtitle(viewModel.distributionLastUpdateTime.value)

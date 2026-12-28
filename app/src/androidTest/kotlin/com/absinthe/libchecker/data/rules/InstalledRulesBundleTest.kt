@@ -6,8 +6,9 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
+import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore.Companion.sha256
 import com.absinthe.libchecker.database.RulesRepository
@@ -19,11 +20,9 @@ import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.rulesbundle.RuleReader
 import java.io.File
-import java.lang.reflect.Proxy
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -32,8 +31,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import retrofit2.HttpException
-import retrofit2.Response
 
 @RunWith(AndroidJUnit4::class)
 class InstalledRulesBundleTest {
@@ -101,17 +98,13 @@ class InstalledRulesBundleTest {
     val settings = object : RuleSettingsRepository by GlobalRuleSettingsRepository() {
       override val remoteRepository: String get() = source
     }
-    val request = Proxy.newProxyInstance(
-      CloudRuleBundleRequest::class.java.classLoader,
-      arrayOf(CloudRuleBundleRequest::class.java)
-    ) { _, method, args ->
-      check(method.name == "requestV5Manifest")
-      assertEquals(ApiManager.rulesV5Root(source) + "manifest.json", args!![0])
+    val request = CloudRuleBundleRequest { url ->
+      assertEquals(ApiUrls.rulesV5Root(source) + "manifest.json", url)
       source = Constants.REPO_GITLAB
       updated
-    } as CloudRuleBundleRequest
+    }
     val plan = runBlocking { requireNotNull(AndroidCloudRulesRepository(context, request, settings).getVersionInfo()) }
-    assertEquals(ApiManager.rulesV5Root(Constants.REPO_GITHUB) + updated.androidArtifact().path, plan.url)
+    assertEquals(ApiUrls.rulesV5Root(Constants.REPO_GITHUB) + updated.androidArtifact().path, plan.url)
     assertEquals(updated, plan.manifest)
     if (InstrumentationRegistry.getArguments().getString("activateFixtureRules") == "true") {
       check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
@@ -130,16 +123,10 @@ class InstalledRulesBundleTest {
   @Test fun missingManifestDoesNotFallBackOrChangeInstalledVersion() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val version = RulesRepository.getLocalVersion(context)
-    val request = Proxy.newProxyInstance(
-      CloudRuleBundleRequest::class.java.classLoader,
-      arrayOf(CloudRuleBundleRequest::class.java)
-    ) { _, method, _ ->
-      check(method.name == "requestV5Manifest")
-      throw HttpException(Response.error<Any>(404, "missing".toResponseBody()))
-    } as CloudRuleBundleRequest
+    val request = CloudRuleBundleRequest { throw NetworkFailure.Http(404) }
     val repository = AndroidCloudRulesRepository(context, request)
     val failure = runCatching { repository.getVersionInfo() }.exceptionOrNull()
-    assertEquals(404, (failure as HttpException).code())
+    assertEquals(404, (failure as NetworkFailure.Http).status)
     assertEquals(version, RulesRepository.getLocalVersion(context))
   }
 

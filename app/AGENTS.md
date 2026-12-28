@@ -67,6 +67,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   keys, while external rule icons use validated SVG files.
   Preserve unknown evidence through negation and chart grouping. Feature chart
   refreshes must compare actual inputs, not just a hash of the feature masks.
+- Keep Retrofit declarations and response handling in the `api` implementation.
+  Inject plain `api.request` contracts into repositories. Keep retries and mirror
+  selection in repositories, propagate cancellation, and enforce response limits
+  before buffering JSON or consuming streamed SDK documents.
 - Dependency injection uses Koin. Put app-wide bindings in `di/AppModule.kt`;
   inject ViewModels through Koin instead of default-constructing repositories,
   use cases, or platform adapters inside ViewModels.

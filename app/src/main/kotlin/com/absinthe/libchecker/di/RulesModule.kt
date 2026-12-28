@@ -10,7 +10,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 val rulesModule = module {
-  single<CloudRulesRepository> { AndroidCloudRulesRepository(androidContext(), settings = get()) }
+  single<CloudRulesRepository> { AndroidCloudRulesRepository(androidContext(), get(), get()) }
   single<RuleCatalog> { RulesRepository }
   single<RuleSettingsRepository> { GlobalRuleSettingsRepository() }
 }

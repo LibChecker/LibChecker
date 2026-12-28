@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.api.request
 
 import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.RetrofitRequests
 import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.app.loadDetail
-import com.absinthe.libchecker.utils.JsonUtil
 import com.sun.net.httpserver.HttpServer
 import java.io.EOFException
 import java.io.IOException
@@ -17,21 +17,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.SerializationException
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import retrofit2.HttpException
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 class LibDetailRequestTest {
   @Test fun typedJsonBoundsDecodedBytesAndPreservesHttpErrors() {
     val limit = 2 * 1024 * 1024
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/") { exchange ->
-      val path = exchange.requestURI.path
+      val path = "/" + exchange.requestURI.path.split("/")[1]
       val size = if (path == "/exact") limit else limit + 1
       val body = """{"uuid":"test","data":[]}""".padEnd(size).encodeToByteArray()
       val gzip = path == "/gzip"
@@ -48,15 +44,14 @@ class LibDetailRequestTest {
     }
     server.start()
     try {
-      val request = ApiManager.create<LibDetailRequest>()
-      fun load(path: String) = runBlocking { request.requestLibDetail("http://127.0.0.1:${server.address.port}/$path") }
+      val request = ApiManager.requests
+      fun load(path: String) = runBlocking { request.requestLibDetail("http://127.0.0.1:${server.address.port}/", path, "lib") }
       assertEquals("test", load("exact").uuid)
       for (path in listOf("chunked", "gzip", "known")) {
-        assertFailsWith<IOException>(path) { load(path) }
+        assertFailsWith<NetworkFailure.Transport>(path) { load(path) }
       }
-      val error = assertFailsWith<HttpException> { load("missing") }
-      assertEquals(404, error.code())
-      assertEquals(0L, error.response()?.errorBody()?.contentLength())
+      val error = assertFailsWith<NetworkFailure.Http> { load("missing") }
+      assertEquals(404, error.status)
     } finally {
       server.stop(0)
     }
@@ -70,36 +65,35 @@ class LibDetailRequestTest {
       Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
         .code(status).message("test").body("""{"uuid":"test","data":[]}""".toResponseBody()).build()
     }.build()
-    val request = Retrofit.Builder().baseUrl("https://unused.example/").client(client)
-      .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType())).build().create(LibDetailRequest::class.java)
+    val request = RetrofitRequests(client)
     val github = "https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/v4/"
     val gitlab = "https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/v4/"
     runBlocking {
-      assertEquals("test", request.requestLibDetail(libraryDetailUrl(github, "native-libs", "libflutter.so")).uuid)
-      request.requestLibDetail(libraryDetailUrl(gitlab, "services-libs/regex", "com/google/firebase/Service"))
+      assertEquals("test", request.requestLibDetail(github, "native-libs", "libflutter.so").uuid)
+      request.requestLibDetail(gitlab, "services-libs/regex", "com/google/firebase/Service")
     }
     assertEquals(listOf("${github}native-libs/libflutter.so.json", "${gitlab}services-libs/regex/com/google/firebase/Service.json"), urls)
     status = 404
-    assertFailsWith<HttpException> {
-      runBlocking { request.requestLibDetail(libraryDetailUrl(github, "native-libs", "missing")) }
+    assertFailsWith<NetworkFailure.Http> {
+      runBlocking { request.requestLibDetail(github, "native-libs", "missing") }
     }
     status = 200
-    runBlocking { assertEquals("test", request.requestLibDetail(libraryDetailUrl(github, "native-libs", "missing")).uuid) }
+    runBlocking { assertEquals("test", request.requestLibDetail(github, "native-libs", "missing").uuid) }
   }
 
   private class Request(private val failures: List<Exception>) : LibDetailRequest {
     val urls = mutableListOf<String>()
-    override suspend fun requestLibDetail(url: String, referer: String): LibDetailBean {
-      urls.add(url)
+    override suspend fun requestLibDetail(root: String, categoryDir: String, libName: String): LibDetailBean {
+      urls.add("$root$categoryDir/$libName.json")
       failures.getOrNull(urls.lastIndex)?.let { throw it }
       return LibDetailBean(emptyList(), "ok")
     }
   }
 
-  private fun http(code: Int) = HttpException(retrofit2.Response.error<LibDetailBean>(code, "".toResponseBody()))
+  private fun http(code: Int) = NetworkFailure.Http(code)
 
   @Test fun retriesOnlyTransientFailuresOnTheOtherOfficialSource() = runBlocking {
-    for (error in listOf(http(429), http(500), http(503), SocketTimeoutException())) {
+    for (error in listOf(http(429), http(500), http(503), NetworkFailure.Transport(SocketTimeoutException()))) {
       val request = Request(listOf(error))
       assertEquals("ok", request.loadDetail(Constants.REPO_GITLAB, "native-libs", "libLiteRt.so").uuid)
       assertEquals(
@@ -116,7 +110,7 @@ class LibDetailRequestTest {
     val success = Request(emptyList())
     runBlocking { success.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") }
     assertEquals(1, success.urls.size)
-    for (failure in listOf(http(404), http(403), EOFException(), SerializationException("bad content"), CancellationException())) {
+    for (failure in listOf(http(404), http(403), NetworkFailure.InvalidResponse(EOFException()), NetworkFailure.InvalidResponse(SerializationException("bad content")), CancellationException())) {
       val request = Request(listOf(failure))
       assertFailsWith(failure::class) { runBlocking { request.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") } }
       assertEquals(1, request.urls.size)
@@ -125,10 +119,10 @@ class LibDetailRequestTest {
 
   @Test fun mirrorFailureEndsTheRequestWithoutRetryLoop() {
     val request = Request(listOf(http(429), http(502)))
-    val failure = assertFailsWith<HttpException> {
+    val failure = assertFailsWith<NetworkFailure.Http> {
       runBlocking { request.loadDetail(Constants.REPO_GITHUB, "services-libs/regex", "com/demo/Service") }
     }
-    assertEquals(502, failure.code())
+    assertEquals(502, failure.status)
     assertEquals(2, request.urls.size)
     assertEquals("https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/v4/services-libs/regex/com/demo/Service.json", request.urls.last())
   }

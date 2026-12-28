@@ -117,9 +117,10 @@ class DetailItemResolver(
 
     return runCatching {
       libraryDetailRepository.requestLibraryDetail(categoryDir, libPath)
-    }.onFailure {
+    }.getOrElseRecoverable {
       Timber.w(it, "Failed to request lib detail: $categoryDir/$libPath")
-    }.getOrNull()
+      null
+    }
   }
 
   private suspend fun getRepoUpdatedTime(owner: String, repo: String): String? {

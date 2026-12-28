@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.data.rules
 
 import android.content.Context
-import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
@@ -18,12 +18,11 @@ import kotlinx.coroutines.withContext
 
 class AndroidCloudRulesRepository(
   context: Context,
-  request: CloudRuleBundleRequest? = null,
+  private val request: CloudRuleBundleRequest,
   private val settings: RuleSettingsRepository = GlobalRuleSettingsRepository()
 ) : CloudRulesRepository {
 
   private val appContext = context.applicationContext
-  private val request by lazy { request ?: ApiManager.create<CloudRuleBundleRequest>() }
 
   private val updateMutex = Mutex()
 
@@ -32,7 +31,7 @@ class AndroidCloudRulesRepository(
   }
 
   override suspend fun getVersionInfo(): CloudRulesUpdatePlan? {
-    val root = ApiManager.rulesV5Root(settings.remoteRepository)
+    val root = ApiUrls.rulesV5Root(settings.remoteRepository)
     val manifest = request.requestV5Manifest(root + "manifest.json") ?: return null
     return CloudRulesUpdatePlan(getLocalVersion(), root + manifest.androidArtifact().path, manifest)
   }
