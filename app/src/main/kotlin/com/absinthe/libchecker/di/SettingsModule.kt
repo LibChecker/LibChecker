@@ -28,10 +28,10 @@ val settingsModule = module {
   single { MonitorIntroPreferences() }
   single<GitHubCredentialsRepository> { EncryptedGitHubCredentialsRepository() }
   single<AboutLibrariesRepository> { AndroidAboutLibrariesRepository(androidContext()) }
-  single<GitHubContributorsRepository> { AndroidGitHubContributorsRepository() }
+  single<GitHubContributorsRepository> { AndroidGitHubContributorsRepository(get(), get()) }
   single<AppearanceSettingsRepository> { GlobalAppearanceSettingsRepository() }
   single<DeveloperSettingsRepository> { GlobalDeveloperSettingsRepository() }
-  single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext(), get()) }
+  single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext(), get(), request = get()) }
 
   factory { BuildInAppUpdateDiffDataUseCase(BuildConfig.APPLICATION_ID, androidContext().packageManager, get()) }
   factory {

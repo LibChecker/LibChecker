@@ -1,7 +1,8 @@
 package com.absinthe.libchecker.data.app.insight
 
+import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
-import com.absinthe.libchecker.api.request.rulesDocumentRequest
+import com.absinthe.libchecker.api.rulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -9,22 +10,21 @@ import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.ResponseBody
-import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import retrofit2.Response
-import retrofit2.Retrofit
 
 class RemoteLibraryInsightRepositoryTest {
 
@@ -59,7 +59,7 @@ class RemoteLibraryInsightRepositoryTest {
         repeat(2) {
           Cache(directory, 1024 * 1024).use { cache ->
             val client = OkHttpClient.Builder().cache(cache).build()
-            val request = Retrofit.Builder().baseUrl(root).build().rulesDocumentRequest(client)
+            val request = rulesDocumentRequest(client)
             val result = RemoteLibraryInsightRepository(request) { listOf(root) }
               .getLookup("sdk-details/sdks/flutter/data/index.json")
             assertEquals("3.24.5", (result as RemoteDocumentResult.Success).value["flutter"]?.jsonPrimitive?.content)
@@ -102,7 +102,7 @@ class RemoteLibraryInsightRepositoryTest {
     }.build()
     try {
       val root = "https://example.com/"
-      val request = Retrofit.Builder().baseUrl(root).build().rulesDocumentRequest(client)
+      val request = rulesDocumentRequest(client)
       val result = RemoteLibraryInsightRepository(request) { listOf(root) }
         .getLookup("sdk-details/sdks/flutter/data/index.json")
       assertEquals(RemoteDocumentResult.Failure, result)
@@ -117,9 +117,9 @@ class RemoteLibraryInsightRepositoryTest {
   fun `parses a short catalog response after repository fallback`() = runBlocking {
     val request = RecordingRulesDocumentRequest { url ->
       if (URI(url).host == "gitlab.com") {
-        Response.error(404, "missing".toResponseBody())
+        throw NetworkFailure.Http(404)
       } else {
-        Response.success(CATALOG_JSON.toResponseBody())
+        CATALOG_JSON
       }
     }
 
@@ -142,7 +142,7 @@ class RemoteLibraryInsightRepositoryTest {
         url.endsWith("/engine/revision.json") -> LOOKUP_JSON
         else -> error("Unexpected URL: $url")
       }
-      Response.success(body.toResponseBody())
+      body
     }
     val repository = repository(request)
 
@@ -162,7 +162,7 @@ class RemoteLibraryInsightRepositoryTest {
   @Test
   fun `parses version 2 prefixed and digest captures`() = runBlocking {
     val request = RecordingRulesDocumentRequest {
-      Response.success(V2_DEFINITION_JSON.toResponseBody())
+      V2_DEFINITION_JSON
     }
 
     val result = repository(request)
@@ -178,7 +178,7 @@ class RemoteLibraryInsightRepositoryTest {
   @Test
   fun `rejects an oversized catalog response`() = runBlocking {
     val request = RecordingRulesDocumentRequest {
-      Response.success("x".repeat(64 * 1024 + 1).toResponseBody())
+      "x".repeat(64 * 1024 + 1)
     }
 
     val result = repository(request).getCatalog()
@@ -186,15 +186,28 @@ class RemoteLibraryInsightRepositoryTest {
     assertEquals(RemoteDocumentResult.Failure, result)
   }
 
+  @Test fun onlyMissingMirrorsReturnNotFoundAndCancellationStopsFallback() = runBlocking {
+    val missing = RecordingRulesDocumentRequest { throw NetworkFailure.Http(404) }
+    assertEquals(RemoteDocumentResult.NotFound, repository(missing).getCatalog())
+    assertEquals(2, missing.requestedUrls.size)
+    val unavailable = RecordingRulesDocumentRequest {
+      throw NetworkFailure.Http(if (URI(it).host == "gitlab.com") 503 else 404)
+    }
+    assertEquals(RemoteDocumentResult.Failure, repository(unavailable).getCatalog())
+    val cancelled = RecordingRulesDocumentRequest { throw CancellationException() }
+    assertFailsWith<CancellationException> { repository(cancelled).getCatalog() }
+    assertEquals(1, cancelled.requestedUrls.size)
+  }
+
   private class RecordingRulesDocumentRequest(
-    private val response: (String) -> Response<ResponseBody>
+    private val response: (String) -> String
   ) : RulesDocumentRequest {
 
     val requestedUrls = mutableListOf<String>()
 
-    override suspend fun get(url: String, referer: String): Response<ResponseBody> {
+    override suspend fun get(url: String, maxBytes: Int): ByteArray? {
       requestedUrls += url
-      return response(url)
+      return response(url).encodeToByteArray().takeIf { it.size <= maxBytes }
     }
   }
 

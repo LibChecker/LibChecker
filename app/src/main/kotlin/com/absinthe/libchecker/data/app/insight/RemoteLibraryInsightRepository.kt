@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.data.app.insight
 
-import com.absinthe.libchecker.api.readBytesWithinLimit
+import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition
@@ -8,7 +8,6 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepositor
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.absinthe.libchecker.domain.app.detail.insight.isSafeLibraryInsightRemotePath
 import com.absinthe.libchecker.utils.JsonUtil
-import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -39,26 +38,10 @@ class RemoteLibraryInsightRepository(
     if (!isSafePath(path)) return@withContext RemoteDocumentResult.Failure
     var foundFailure = false
     for (root in rulesRoots()) {
-      val response = runCatching {
-        request.get(root + path)
-      }.getOrElseRecoverable { exception ->
-        foundFailure = true
-        continue
-      }
-      if (!response.isSuccessful) {
-        response.errorBody()?.close()
-        if (response.code() != 404) foundFailure = true
-        continue
-      }
-      val body = response.body()
-      if (body == null) {
-        foundFailure = true
-        continue
-      }
-      val bytes = runCatching {
-        body.readBytesWithinLimit(maxBytes)
-      }.getOrElseRecoverable { exception ->
-        foundFailure = true
+      val bytes = try {
+        request.get(root + path, maxBytes)
+      } catch (failure: NetworkFailure) {
+        if (failure !is NetworkFailure.Http || failure.status != 404) foundFailure = true
         continue
       } ?: return@withContext RemoteDocumentResult.Failure
       coroutineContext.ensureActive()

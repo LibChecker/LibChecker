@@ -28,7 +28,7 @@ import coil3.load
 import coil3.request.crossfade
 import coil3.request.placeholder
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailBottomSheetState
 import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailContentDisplay
@@ -423,7 +423,7 @@ class LibDetailBottomSheetView(
       isClickable = true
       movementMethod = LinkMovementMethod.getInstance()
       text = Html.fromHtml(
-        "<a href='${ApiManager.GITHUB_NEW_ISSUE_URL}'> ${resources.getText(R.string.create_an_issue)} </a>",
+        "<a href='${ApiUrls.GITHUB_NEW_ISSUE_URL}'> ${resources.getText(R.string.create_an_issue)} </a>",
         Html.FROM_HTML_MODE_LEGACY
       )
     }

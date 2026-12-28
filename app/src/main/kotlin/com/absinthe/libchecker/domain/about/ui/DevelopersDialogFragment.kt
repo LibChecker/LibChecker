@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.about.ui
 import android.os.Bundle
 import android.view.View
 import androidx.lifecycle.lifecycleScope
-import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.constant.URLManager
 import com.absinthe.libchecker.domain.about.model.CachedDeveloperInfo
 import com.absinthe.libchecker.domain.about.model.DeveloperInfo
@@ -22,8 +21,6 @@ import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import retrofit2.HttpException
-import timber.log.Timber
 
 class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDialogView>() {
 
@@ -41,7 +38,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
     super.onViewCreated(view, savedInstanceState)
     dialogState?.let { root.bind(it, ::handleAction) }
-    val authorization = credentials.authorizationHeaderFor(ApiManager.GITHUB_API_REPO_CONTRIBUTORS)
     val tokenCacheKey = credentials.version.toString()
     val cached = cachedItems
     if (cached != null) {
@@ -69,7 +65,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
         render(DevelopersDialogState.Loading)
       }
       val result = runCatching {
-        gitHubContributorsRepository.load(authorization)
+        gitHubContributorsRepository.load()
       }
       result.onSuccess {
         if (it.isNotEmpty()) {
@@ -85,7 +81,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
         }
       }.onFailure {
         if (it is CancellationException) throw it
-        it.logGitHubRequestFailure()
         if (!hasVisibleItems) {
           render(DevelopersDialogState.Content(fallbackItems))
         }
@@ -129,22 +124,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_TIMESTAMP, Clock.System.now().toEpochMilliseconds())
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_TOKEN_KEY, tokenCacheKey)
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_VERSION, DEVELOPERS_CACHE_VERSION)
-  }
-
-  private fun Throwable.logGitHubRequestFailure() {
-    if (this is HttpException) {
-      val headers = response()?.headers()
-      Timber.e(
-        this,
-        "GitHub contributors request failed: code=%d, rateLimit=%s, remaining=%s, reset=%s",
-        code(),
-        headers?.get("X-RateLimit-Limit"),
-        headers?.get("X-RateLimit-Remaining"),
-        headers?.get("X-RateLimit-Reset")
-      )
-    } else {
-      Timber.e(this)
-    }
   }
 
   private fun DeveloperInfo.toCachedDeveloperInfo(): CachedDeveloperInfo {

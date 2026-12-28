@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.data.app.insight
 
-import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.request.rulesDocumentRequest
+import com.absinthe.libchecker.api.rulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
@@ -50,7 +49,7 @@ class RulesDocumentFallbackTest {
         }
       }.build()
       try {
-        val repository = RemoteLibraryInsightRepository(ApiManager.retrofit.rulesDocumentRequest(client)) {
+        val repository = RemoteLibraryInsightRepository(rulesDocumentRequest(client)) {
           listOf("https://primary.test/", "https://backup.test/")
         }
         val result = repository.getLookup("sdk-details/sdks/flutter/data/index.json")

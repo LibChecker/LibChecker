@@ -10,8 +10,10 @@ import android.os.Build
 import androidx.core.content.FileProvider
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.api.request.GetAppUpdateRequest
+import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
@@ -19,47 +21,41 @@ import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
-import retrofit2.HttpException
 
 class AndroidAppUpdateRepository(
   private val context: Context,
   private val credentials: GitHubCredentialsRepository,
+  private val request: GetAppUpdateRequest,
   packageInstaller: PackageInstaller? = null,
-  request: GetAppUpdateRequest? = null,
   okHttpClient: OkHttpClient? = null,
   private val sdkInt: Int = Build.VERSION.SDK_INT
 ) : AppUpdateRepository {
   private val packageInstaller by lazy { packageInstaller ?: context.packageManager.packageInstaller }
-  private val request by lazy { request ?: ApiManager.create<GetAppUpdateRequest>() }
   private val okHttpClient by lazy { okHttpClient ?: ApiManager.okHttpClient }
 
   override suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
     val requestValue = channel.requestValue
-    val authorization = credentials.authorizationHeaderFor(ApiManager.ASSETS_REPO_BASE_URL)
-    return runCatching {
-      request.requestAppUpdateInfo(requestValue, authorization)
-    }.getOrElse { e ->
-      if (e is CancellationException) throw e
-      if (!e.isUpdateRequestFailure()) throw e
-      runCatching {
-        request.requestDirectAppUpdateInfo(requestValue)
-      }.getOrElse { directError ->
-        if (directError is CancellationException) throw directError
-        if (!directError.isUpdateRequestFailure()) throw directError
-        request.requestFallbackAppUpdateInfo(requestValue)
-      }
+    val authorization = credentials.authorizationHeaderFor(ApiUrls.ASSETS_REPO_BASE_URL)
+    try {
+      return request.requestAppUpdateInfo(requestValue, authorization)
+    } catch (_: NetworkFailure) {
+      currentCoroutineContext().ensureActive()
     }
+    try {
+      return request.requestDirectAppUpdateInfo(requestValue)
+    } catch (_: NetworkFailure) {
+      currentCoroutineContext().ensureActive()
+    }
+    return request.requestFallbackAppUpdateInfo(requestValue)
   }
-
-  private fun Throwable.isUpdateRequestFailure(): Boolean = this is IOException || this is HttpException || this is SerializationException
 
   override suspend fun installUpdate(url: String): AppUpdateInstallResult = withContext(Dispatchers.IO) {
     if (!AppSelfUpdatePolicy.isSelfUpdateEnabled(BuildConfig.IS_DEV_VERSION)) {

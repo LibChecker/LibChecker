@@ -2,7 +2,8 @@ package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
-import com.absinthe.libchecker.api.request.rulesDocumentRequest
+import com.absinthe.libchecker.api.ApiUrls
+import com.absinthe.libchecker.api.rulesDocumentRequest
 import com.absinthe.libchecker.data.app.GlobalAppDetailSettingsRepository
 import com.absinthe.libchecker.data.app.RemoteLibraryDetailRepository
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
@@ -48,14 +49,14 @@ import org.koin.dsl.module
 
 val appDetailModule = module {
   single<AppDetailSettingsRepository> { GlobalAppDetailSettingsRepository() }
-  single<LibraryDetailRepository> { RemoteLibraryDetailRepository(get(), get()) }
+  single<LibraryDetailRepository> { RemoteLibraryDetailRepository(get(), get(), get(), get()) }
   single<LibraryInsightRepository> {
     val client = ApiManager.okHttpClient.newBuilder()
       .cache(Cache(File(androidContext().cacheDir, "sdk-details-http"), 8L * 1024 * 1024))
       .build()
-    val request = ApiManager.retrofit.rulesDocumentRequest(client)
+    val request = rulesDocumentRequest(client)
     val settings = get<RuleSettingsRepository>()
-    RemoteLibraryInsightRepository(request) { ApiManager.rulesRootsInPreferenceOrder(settings.remoteRepository) }
+    RemoteLibraryInsightRepository(request) { ApiUrls.rulesRootsInPreferenceOrder(settings.remoteRepository) }
   }
   single { AllowFileUriExposureUseCase() }
   factory { DetailAppInfoResolver(androidContext(), get(), BuildConfig.APPLICATION_ID, get(), get(), get()) }

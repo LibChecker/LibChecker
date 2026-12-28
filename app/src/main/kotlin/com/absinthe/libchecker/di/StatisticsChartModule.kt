@@ -2,6 +2,7 @@ package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
+import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.data.statistics.AssetStatisticCatalogDataSource
@@ -40,7 +41,7 @@ import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
 
 val statisticsChartModule = module {
-  single<AndroidDistributionRepository> { CachedAndroidDistributionRepository(androidContext()) }
+  single<AndroidDistributionRepository> { CachedAndroidDistributionRepository(androidContext(), get()) }
   single<ChartSettingsRepository> { GlobalChartSettingsRepository() }
   single<BuiltInStatisticCatalogDataSource> {
     AssetStatisticCatalogDataSource(androidContext(), get())
@@ -48,8 +49,8 @@ val statisticsChartModule = module {
   single<OfficialStatisticRemoteSource> {
     HttpOfficialStatisticRemoteSource(
       client = ApiManager.okHttpClient,
-      manifestUrl = ApiManager.chartRulesManifestUrl,
-      bundleUrl = ApiManager.chartRulesBundleUrl
+      manifestUrl = ApiUrls.chartRulesManifestUrl,
+      bundleUrl = ApiUrls.chartRulesBundleUrl
     )
   }
   single {
