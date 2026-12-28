@@ -1,26 +1,67 @@
 package com.absinthe.libchecker.api.request
 
+import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.app.loadDetail
 import com.absinthe.libchecker.utils.JsonUtil
-import com.squareup.moshi.JsonEncodingException
+import com.sun.net.httpserver.HttpServer
 import java.io.EOFException
+import java.io.IOException
+import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.CancellationException
+import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
 import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 class LibDetailRequestTest {
+  @Test fun typedJsonBoundsDecodedBytesAndPreservesHttpErrors() {
+    val limit = 2 * 1024 * 1024
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/") { exchange ->
+      val path = exchange.requestURI.path
+      val size = if (path == "/exact") limit else limit + 1
+      val body = """{"uuid":"test","data":[]}""".padEnd(size).encodeToByteArray()
+      val gzip = path == "/gzip"
+      if (gzip) exchange.responseHeaders.set("Content-Encoding", "gzip")
+      exchange.sendResponseHeaders(if (path == "/missing") 404 else 200, if (path == "/known") size.toLong() else 0)
+      exchange.use {
+        val output = if (gzip) GZIPOutputStream(it.responseBody) else it.responseBody
+        try {
+          output.use { stream -> stream.write(body) }
+        } catch (_: IOException) {
+          // The client may close the connection as soon as it rejects a body.
+        }
+      }
+    }
+    server.start()
+    try {
+      val request = ApiManager.create<LibDetailRequest>()
+      fun load(path: String) = runBlocking { request.requestLibDetail("http://127.0.0.1:${server.address.port}/$path") }
+      assertEquals("test", load("exact").uuid)
+      for (path in listOf("chunked", "gzip", "known")) {
+        assertFailsWith<IOException>(path) { load(path) }
+      }
+      val error = assertFailsWith<HttpException> { load("missing") }
+      assertEquals(404, error.code())
+      assertEquals(0L, error.response()?.errorBody()?.contentLength())
+    } finally {
+      server.stop(0)
+    }
+  }
+
   @Test fun usesSelectedRootAndLegacyPathsAndPropagatesFailuresForRetry() {
     val urls = mutableListOf<String>()
     var status = 200
@@ -30,7 +71,7 @@ class LibDetailRequestTest {
         .code(status).message("test").body("""{"uuid":"test","data":[]}""".toResponseBody()).build()
     }.build()
     val request = Retrofit.Builder().baseUrl("https://unused.example/").client(client)
-      .addConverterFactory(MoshiConverterFactory.create(JsonUtil.moshi)).build().create(LibDetailRequest::class.java)
+      .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType())).build().create(LibDetailRequest::class.java)
     val github = "https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/v4/"
     val gitlab = "https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/v4/"
     runBlocking {
@@ -75,7 +116,7 @@ class LibDetailRequestTest {
     val success = Request(emptyList())
     runBlocking { success.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") }
     assertEquals(1, success.urls.size)
-    for (failure in listOf(http(404), http(403), EOFException(), JsonEncodingException("bad content"), CancellationException())) {
+    for (failure in listOf(http(404), http(403), EOFException(), SerializationException("bad content"), CancellationException())) {
       val request = Request(listOf(failure))
       assertFailsWith(failure::class) { runBlocking { request.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") } }
       assertEquals(1, request.urls.size)

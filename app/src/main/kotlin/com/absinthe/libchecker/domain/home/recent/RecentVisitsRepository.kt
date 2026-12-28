@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.home.recent
 
-import com.squareup.moshi.JsonClass
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class RecentVisit(
   val name: String,
   val type: Int? = null,

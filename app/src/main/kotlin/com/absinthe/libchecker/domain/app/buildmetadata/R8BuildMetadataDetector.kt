@@ -1,14 +1,15 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.dex.readBoundedString
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.squareup.moshi.Moshi
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 internal object R8BuildMetadataDetector {
   private const val MAX_MARKER_LENGTH = 16_384
-  private val adapter = Moshi.Builder().build().adapter(Map::class.java)
 
   fun detect(
     zip: IZipFile,
@@ -51,11 +52,14 @@ internal object R8BuildMetadataDetector {
   internal fun parseMarker(string: String): String? {
     if (!string.startsWith(R8_MARKER_PREFIX) || string.length > MAX_MARKER_LENGTH) return null
     return runCatching {
-      val fields = adapter.fromJson(string.substring(4)) ?: return null
-      val version = (fields["version"] as? String)?.takeIf {
+      val text = string.substring(4)
+      JsonUtil.requireBoundedDepth(text)
+      val fields = JsonUtil.json.parseToJsonElement(text).jsonObject
+      fun stringField(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+      val version = stringField("version")?.takeIf {
         it.length <= 128 && it.matches(Regex("[0-9][A-Za-z0-9._+\\-]*"))
       } ?: return null
-      when (fields["r8-mode"]) {
+      when (stringField("r8-mode")) {
         "full" -> "$version (Full)"
         "compatibility" -> "$version (Compatibility)"
         else -> version

@@ -65,8 +65,8 @@ dependencies track AGP; they are not packaged into the application.
   or MotionLayout scenes. Recheck animation targets when upgrading dependencies;
   resync defaults when upgrading AGP.
 - App and MPAndroidChart enums use direct callers instead of blanket reflection
-  retention. App JSON enums retain Moshi's `@JsonClass(generateAdapter = false)`
-  rules; keep that annotation when adding JSON enums.
+  retention. JSON enums use generated Kotlin serializers and explicit
+  `@SerialName` values to preserve external names after R8 minification.
 - Dependency enums retain `values()` for enum reflection and collections, but
   unused generated `valueOf(String)` methods can shrink. Current dependencies
   do not look up that method by name; add a targeted rule if introducing such

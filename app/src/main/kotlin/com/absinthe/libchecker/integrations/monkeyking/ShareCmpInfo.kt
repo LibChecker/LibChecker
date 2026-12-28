@@ -5,9 +5,9 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class ShareCmpInfo(
   val pkg: String,
   val components: List<Component>
@@ -26,7 +26,7 @@ data class ShareCmpInfo(
     }
   }
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Component(
     val type: String,
     val name: String,

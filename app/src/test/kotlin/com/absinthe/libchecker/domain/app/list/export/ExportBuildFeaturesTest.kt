@@ -29,6 +29,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
@@ -204,7 +208,10 @@ class ExportBuildFeaturesTest {
     assertEquals(export.agpVersion != null, flags and Features.AGP != 0)
   }
 
-  private fun fields(features: BuildFeaturesExport) = JsonUtil.moshi.adapter(BuildFeaturesExport::class.java).toJsonValue(features) as Map<*, *>
+  private fun fields(features: BuildFeaturesExport) = JsonUtil.json.encodeToJsonElement(features).jsonObject.mapValues { (_, value) ->
+    val primitive = value.jsonPrimitive
+    if (primitive.isString) primitive.content else primitive.boolean
+  }
 
   private fun dex(type: String): ByteArray {
     val file = folder.newFile()

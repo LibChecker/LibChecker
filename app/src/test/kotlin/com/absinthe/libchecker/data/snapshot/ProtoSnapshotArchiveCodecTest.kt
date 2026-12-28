@@ -19,7 +19,9 @@ class ProtoSnapshotArchiveCodecTest {
     val output = ByteArrayOutputStream()
 
     codec.write(snapshotItem(), output)
-    val restored = codec.read(ByteArrayInputStream(output.toByteArray()))
+    val legacy = requireNotNull(javaClass.getResource("/json/history.pb")).readBytes()
+    kotlin.test.assertContentEquals(legacy, output.toByteArray())
+    val restored = codec.read(ByteArrayInputStream(legacy))
 
     assertTrue(restored?.isArchived == true)
     assertEquals("", restored.versionName)

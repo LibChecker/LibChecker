@@ -4,6 +4,7 @@ import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.request.rulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -53,7 +54,7 @@ class RulesDocumentFallbackTest {
           listOf("https://primary.test/", "https://backup.test/")
         }
         val result = repository.getLookup("sdk-details/sdks/flutter/data/index.json")
-        assertEquals("backup", (result as RemoteDocumentResult.Success).value["revision"])
+        assertEquals("backup", (result as RemoteDocumentResult.Success).value["revision"]?.jsonPrimitive?.content)
         assertEquals(listOf("primary.test", "backup.test"), hosts)
         assertTrue(closed)
         assertEquals("HTTP $status error bytes read", 0L, readBytes)

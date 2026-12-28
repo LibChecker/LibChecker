@@ -1,33 +1,33 @@
 package com.absinthe.libchecker.domain.app.detail.insight
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class LibraryInsightCatalog(
-  @Json(name = "schema_version") val schemaVersion: Int,
+  @SerialName("schema_version") val schemaVersion: Int,
   val entries: List<Entry>
 ) {
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Entry(
-    @Json(name = "sdk_id") val sdkId: String,
-    @Json(name = "library_uuids") val libraryUuids: List<String>,
+    @SerialName("sdk_id") val sdkId: String,
+    @SerialName("library_uuids") val libraryUuids: List<String>,
     val definition: String,
-    @Json(name = "native_library_names") val nativeLibraryNames: List<String> = emptyList()
+    @SerialName("native_library_names") val nativeLibraryNames: List<String> = emptyList()
   )
 }
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class LibraryInsightDefinition(
-  @Json(name = "schema_version") val schemaVersion: Int,
-  @Json(name = "sdk_id") val sdkId: String,
-  @Json(name = "target_uuids") val targetUuids: List<String>,
+  @SerialName("schema_version") val schemaVersion: Int,
+  @SerialName("sdk_id") val sdkId: String,
+  @SerialName("target_uuids") val targetUuids: List<String>,
   val probes: List<Probe>,
   val lookups: List<Lookup> = emptyList(),
   val presentation: Presentation,
-  @Json(name = "native_library_names") val nativeLibraryNames: List<String> = emptyList()
+  @SerialName("native_library_names") val nativeLibraryNames: List<String> = emptyList()
 ) {
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Probe(
     val id: String,
     val source: Source,
@@ -35,71 +35,71 @@ data class LibraryInsightDefinition(
     val captures: List<Capture>
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Source(
     val operator: String,
-    @Json(name = "file_name") val fileName: String? = null,
-    @Json(name = "archive_paths") val archivePaths: List<String>,
+    @SerialName("file_name") val fileName: String? = null,
+    @SerialName("archive_paths") val archivePaths: List<String>,
     val container: Container? = null
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Container(val format: String, val entry: String)
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Layout(val offset: Int, val checks: List<Check>)
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Check(val left: String, val op: String, val right: String)
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Reader(
     val operator: String,
-    @Json(name = "max_bytes_per_file") val maxBytesPerFile: Long,
-    @Json(name = "max_total_bytes") val maxTotalBytes: Long,
+    @SerialName("max_bytes_per_file") val maxBytesPerFile: Long,
+    @SerialName("max_total_bytes") val maxTotalBytes: Long,
     val layouts: List<Layout> = emptyList()
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Capture(
     val output: String,
     val type: String,
     val prefix: String? = null,
-    @Json(name = "max_results") val maxResults: Int,
+    @SerialName("max_results") val maxResults: Int,
     val formats: List<String> = emptyList()
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Lookup(
     val input: String,
-    @Json(name = "path_template") val pathTemplate: String = "",
-    @Json(name = "expected_field") val expectedField: String? = null,
-    @Json(name = "items_field") val itemsField: String? = null,
-    @Json(name = "max_requests") val maxRequests: Int,
-    @Json(name = "max_items") val maxItems: Int,
+    @SerialName("path_template") val pathTemplate: String = "",
+    @SerialName("expected_field") val expectedField: String? = null,
+    @SerialName("items_field") val itemsField: String? = null,
+    @SerialName("max_requests") val maxRequests: Int,
+    @SerialName("max_items") val maxItems: Int,
     val outputs: List<Output>,
-    @Json(name = "index_path") val indexPath: String? = null,
-    @Json(name = "entries_field") val entriesField: String? = null
+    @SerialName("index_path") val indexPath: String? = null,
+    @SerialName("entries_field") val entriesField: String? = null
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Output(
     val output: String,
     val field: String
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Presentation(
     val summary: List<Field>,
     val details: List<Field> = emptyList()
   )
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class Field(
     val label: Map<String, String>,
     val source: String,
-    @Json(name = "max_values") val maxValues: Int,
-    @Json(name = "require_unique") val requireUnique: Boolean = false
+    @SerialName("max_values") val maxValues: Int,
+    @SerialName("require_unique") val requireUnique: Boolean = false
   )
 }
 

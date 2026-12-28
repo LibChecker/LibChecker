@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sdk_id": "androidx_activity",
+      "library_uuids": [
+        "DF93DF56-63D0-4D3B-AF4B-39CA3C785A18"
+      ],
+      "definition": "sdk-details/sdks/androidx_activity/definition.json"
+    }
+  ]
+}

@@ -4,14 +4,21 @@ import com.absinthe.libchecker.compat.DnsCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 private const val WORKING_BRANCH = "v4"
 
 object ApiManager {
+
+  private const val MAX_JSON_BYTES = 2L * 1024 * 1024
 
   private const val GITHUB_ROOT_URL =
     "https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/$WORKING_BRANCH/"
@@ -70,11 +77,31 @@ object ApiManager {
       .build()
   }
 
+  // Retrofit buffers JSON and HTTP errors. Check the decompressed body here,
+  // leaving the shared download client and streaming SDK documents untouched.
+  private fun limitJsonResponse(chain: Interceptor.Chain): Response {
+    val response = chain.proceed(chain.request())
+    if (!response.isSuccessful) {
+      response.close()
+      return response.newBuilder().body(ResponseBody.EMPTY).build()
+    }
+    try {
+      val body = response.body
+      if (body.contentLength() > MAX_JSON_BYTES || body.source().request(MAX_JSON_BYTES + 1)) {
+        throw IOException("JSON response exceeds size limit")
+      }
+      return response
+    } catch (failure: Throwable) {
+      response.close()
+      throw failure
+    }
+  }
+
   @PublishedApi
   internal val retrofit by unsafeLazy {
     Retrofit.Builder()
-      .addConverterFactory(MoshiConverterFactory.create(JsonUtil.moshi))
-      .client(okHttpClient)
+      .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType()))
+      .client(okHttpClient.newBuilder().addInterceptor(::limitJsonResponse).build())
       .baseUrl(GITHUB_ROOT_URL)
       .build()
   }

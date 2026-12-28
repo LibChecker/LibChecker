@@ -18,13 +18,12 @@ import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.app.update.AppUpdateRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.absinthe.libchecker.utils.OsUtils
-import com.squareup.moshi.JsonDataException
-import com.squareup.moshi.JsonEncodingException
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
@@ -60,7 +59,7 @@ class AndroidAppUpdateRepository(
     }
   }
 
-  private fun Throwable.isUpdateRequestFailure(): Boolean = this is IOException || this is HttpException || this is JsonDataException || this is JsonEncodingException
+  private fun Throwable.isUpdateRequestFailure(): Boolean = this is IOException || this is HttpException || this is SerializationException
 
   override suspend fun installUpdate(url: String): AppUpdateInstallResult = withContext(Dispatchers.IO) {
     if (!AppSelfUpdatePolicy.isSelfUpdateEnabled(BuildConfig.IS_DEV_VERSION)) {

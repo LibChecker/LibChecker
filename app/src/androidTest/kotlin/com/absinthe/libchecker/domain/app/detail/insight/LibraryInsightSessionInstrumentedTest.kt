@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,6 +140,6 @@ class LibraryInsightSessionInstrumentedTest {
   ) = object : LibraryInsightRepository {
     override suspend fun getCatalog() = readCatalog()
     override suspend fun getDefinition(path: String) = readDefinition()
-    override suspend fun getLookup(path: String): RemoteDocumentResult<Map<String, Any?>> = error("Unexpected lookup read")
+    override suspend fun getLookup(path: String): RemoteDocumentResult<JsonObject> = error("Unexpected lookup read")
   }
 }

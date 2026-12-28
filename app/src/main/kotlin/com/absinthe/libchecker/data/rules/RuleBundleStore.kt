@@ -42,16 +42,22 @@ class RuleBundleStore(
     return Installed(directory, manifest).takeIf { it.database.isFile && File(directory, "archive.zip").isFile }
   }
 
-  @Synchronized
-  fun candidates(): List<Installed> = listOf("current", "previous").mapNotNull { pointer ->
+  private fun referencedDirectories(): List<File> = listOf("current", "previous").mapNotNull { pointer ->
     runCatching {
-      val digest = readPointer(File(root, pointer)).toString(Charsets.UTF_8).trim().also { require(RuleBundleManifest.SHA256.matches(it)) }
-      val directory = File(root, digest)
-      val manifest = parseManifest(File(directory, "manifest.json").readText())
-      require(manifest.androidArtifact().sha256 == digest)
-      Installed(directory, manifest)
+      val digest = readPointer(File(root, pointer)).decodeToString().trim()
+      require(RuleBundleManifest.SHA256.matches(digest))
+      File(root, digest)
     }.getOrNull()
-  }.distinctBy { it.directory }
+  }.distinct()
+
+  private fun readCandidate(directory: File): Installed? = runCatching {
+    val manifest = parseManifest(File(directory, "manifest.json").readText())
+    require(manifest.androidArtifact().sha256 == directory.name)
+    Installed(directory, manifest)
+  }.getOrNull()
+
+  @Synchronized
+  fun candidates(): List<Installed> = referencedDirectories().mapNotNull(::readCandidate)
 
   @Synchronized
   fun install(manifest: RuleBundleManifest, archive: File, activate: Boolean = true, repairExisting: Boolean = false): Installed {
@@ -63,8 +69,7 @@ class RuleBundleStore(
     check(staging.mkdir())
     try {
       extract(archive, staging)
-      val metadata = JsonUtil.moshi.adapter(RuleBundleMetadata::class.java)
-        .fromJson(File(staging, "metadata.json").readText())
+      val metadata = JsonUtil.json.decodeFromString<RuleBundleMetadata>(File(staging, "metadata.json").readText())
       require(metadata == manifest.metadata) { "Rule metadata does not match manifest" }
       validateDatabase(File(staging, "rules.db"))
       archive.inputStream().use { input ->
@@ -73,7 +78,7 @@ class RuleBundleStore(
           output.fd.sync()
         }
       }
-      File(staging, "manifest.json").writeSynced(JsonUtil.moshi.adapter(RuleBundleManifest::class.java).toJson(manifest).toByteArray())
+      File(staging, "manifest.json").writeSynced(JsonUtil.json.encodeToString(manifest).toByteArray())
       val target = File(root, artifact.sha256)
       if (target.exists()) {
         val intact = staging.walkTopDown().filter(File::isFile).all { file ->
@@ -156,7 +161,7 @@ class RuleBundleStore(
         require(file.sha256() == sink.hash.hex()) { "Installed rule file changed" }
       }
     }
-    val metadata = JsonUtil.moshi.adapter(RuleBundleMetadata::class.java).fromJson(File(installed.directory, "metadata.json").readText())
+    val metadata = JsonUtil.json.decodeFromString<RuleBundleMetadata>(File(installed.directory, "metadata.json").readText())
     require(metadata == installed.manifest.metadata)
     validateDatabase(installed.database)
   }
@@ -193,7 +198,18 @@ class RuleBundleStore(
   /** Call only while the repository holds the reader lock and no readers are using this download store. */
   @Synchronized
   fun pruneUnreferenced(retained: Set<File>, baselineVersion: Int = 0) {
-    val keep = (retained + candidates().filter { it.manifest.dataVersion > baselineVersion && runCatching { validateInstalled(it) }.isSuccess }.map { it.directory }).map { it.canonicalFile }.toSet()
+    // A newer manifest may be unreadable after a downgrade. Keep the pointed
+    // archive for recovery without letting it bypass validation for activation.
+    val referenced = referencedDirectories().filter { directory ->
+      val candidate = readCandidate(directory)
+      if (candidate == null) {
+        val archive = File(directory, "archive.zip")
+        archive.isFile && archive.length() in 1..MAX_ARCHIVE_BYTES && archive.sha256() == directory.name
+      } else {
+        candidate.manifest.dataVersion > baselineVersion && runCatching { validateInstalled(candidate) }.isSuccess
+      }
+    }
+    val keep = (retained + referenced).map { it.canonicalFile }.toSet()
     root.listFiles()?.filter { RuleBundleManifest.SHA256.matches(it.name) && it.canonicalFile !in keep }
       ?.forEach { directory -> check(directory.deleteRecursively()) { "Cannot remove unused rule dataset" } }
   }
@@ -211,7 +227,7 @@ class RuleBundleStore(
 
     internal fun allowedPath(path: String): Boolean = path in REQUIRED_FILES
 
-    fun parseManifest(text: String): RuleBundleManifest = requireNotNull(JsonUtil.moshi.adapter(RuleBundleManifest::class.java).fromJson(text)).also { it.androidArtifact() }
+    fun parseManifest(text: String): RuleBundleManifest = JsonUtil.json.decodeFromString<RuleBundleManifest>(text).also { it.androidArtifact() }
 
     internal fun File.sha256(): String {
       val sink = HashingSink.sha256(blackholeSink())

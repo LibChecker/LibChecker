@@ -15,7 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import retrofit2.Retrofit
-import retrofit2.converter.moshi.MoshiConverterFactory
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 @RunWith(AndroidJUnit4::class)
 class AndroidAppUpdateRepositoryInstrumentedTest {
@@ -24,23 +24,24 @@ class AndroidAppUpdateRepositoryInstrumentedTest {
   fun failedGitHubApiTriesDirectRawBeforeCachedProxy() = runBlocking {
     val hosts = mutableListOf<String>()
     var directAvailable = true
+    var malformed = false
     val client = OkHttpClient.Builder().addInterceptor { chain ->
       val request = chain.request()
       hosts += request.url.host
-      val unavailable = request.url.host == "api.github.com" ||
-        (request.url.host == "raw.githubusercontent.com" && !directAvailable)
+      val direct = request.url.host == "raw.githubusercontent.com"
+      val unavailable = request.url.host == "api.github.com" || (direct && !directAvailable)
       Response.Builder()
         .request(request)
         .protocol(Protocol.HTTP_1_1)
         .code(if (unavailable) 503 else 200)
         .message("test")
-        .body(UPDATE_JSON.toResponseBody("application/json".toMediaType()))
+        .body((if (malformed && direct) "{" else UPDATE_JSON).toResponseBody("application/json".toMediaType()))
         .build()
     }.build()
     val request = Retrofit.Builder()
       .baseUrl("https://unused.example/")
       .client(client)
-      .addConverterFactory(MoshiConverterFactory.create(JsonUtil.moshi))
+      .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType()))
       .build()
       .create(GetAppUpdateRequest::class.java)
     val repository = AndroidAppUpdateRepository(
@@ -54,6 +55,12 @@ class AndroidAppUpdateRepositoryInstrumentedTest {
 
     hosts.clear()
     directAvailable = false
+    assertEquals(3000, repository.requestUpdateInfo(AppUpdateChannel.CI)?.app?.versionCode)
+    assertEquals(listOf("api.github.com", "raw.githubusercontent.com", "gh.absinthe.life"), hosts)
+
+    hosts.clear()
+    directAvailable = true
+    malformed = true
     assertEquals(3000, repository.requestUpdateInfo(AppUpdateChannel.CI)?.app?.versionCode)
     assertEquals(listOf("api.github.com", "raw.githubusercontent.com", "gh.absinthe.life"), hosts)
   }

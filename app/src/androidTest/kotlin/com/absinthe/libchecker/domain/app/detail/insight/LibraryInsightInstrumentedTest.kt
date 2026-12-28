@@ -33,6 +33,7 @@ import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import okhttp3.Cache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -164,10 +165,7 @@ class LibraryInsightInstrumentedTest {
   private fun candidateDefinition(arguments: Bundle): LibraryInsightDefinition {
     val encoded = arguments.getString("candidateBase64")
     assumeNotNull(encoded)
-    return requireNotNull(
-      JsonUtil.moshi.adapter(LibraryInsightDefinition::class.java)
-        .fromJson(Base64.Mime.decode(requireNotNull(encoded)).decodeToString())
-    )
+    return JsonUtil.json.decodeFromString<LibraryInsightDefinition>(Base64.Mime.decode(requireNotNull(encoded)).decodeToString())
   }
 
   private fun stagedRepository(definition: LibraryInsightDefinition): LibraryInsightRepository {
@@ -177,7 +175,7 @@ class LibraryInsightInstrumentedTest {
     return object : LibraryInsightRepository {
       override suspend fun getCatalog() = RemoteDocumentResult.Success(catalog)
       override suspend fun getDefinition(path: String) = RemoteDocumentResult.Success(definition)
-      override suspend fun getLookup(path: String): RemoteDocumentResult<Map<String, Any?>> = error("Unexpected lookup")
+      override suspend fun getLookup(path: String): RemoteDocumentResult<JsonObject> = error("Unexpected lookup")
     }
   }
 

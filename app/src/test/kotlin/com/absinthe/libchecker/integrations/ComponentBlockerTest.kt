@@ -25,7 +25,7 @@ class ComponentBlockerTest {
         val json = """{"pkg":"app","components":[{"type":"$name","name":"app.Main","block":$block}]}"""
         val change = ShareCmpInfo.change("app", "app.Main", type, block)
         assertEquals(json.fromJson<ShareCmpInfo>(), change)
-        assertEquals(json.fromJson<Any>(), change.toJson()!!.fromJson<Any>())
+        assertEquals(json, change.toJson())
       }
     }
   }

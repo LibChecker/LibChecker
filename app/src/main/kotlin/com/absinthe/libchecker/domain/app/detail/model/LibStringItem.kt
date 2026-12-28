@@ -2,14 +2,14 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import android.os.Parcelable
 import com.absinthe.libchecker.utils.elf.ElfInfo
-import com.squareup.moshi.JsonClass
 import kotlinx.parcelize.Parcelize
+import kotlinx.serialization.Serializable
 
 const val DISABLED = "DISABLED"
 const val EXPORTED = "EXPORTED"
 
 @Parcelize
-@JsonClass(generateAdapter = true)
+@Serializable
 data class LibStringItem(
   val name: String,
   val size: Long = 0,

@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.rules
 
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class RuleBundleMetadata(
   val schemaVersion: Int,
   val dataVersion: Int,
@@ -13,7 +13,7 @@ data class RuleBundleMetadata(
   val minimumReader: Map<String, Int>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class RuleBundleManifest(
   val schemaVersion: Int,
   val dataVersion: Int,
@@ -44,7 +44,7 @@ data class RuleBundleManifest(
   }
 }
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class RuleBundleArtifact(
   val path: String,
   val sha256: String,

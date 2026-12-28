@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.api.bean
 
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
 
 private const val FLAVOR_FOSS = "foss"
 private const val FLAVOR_MARKET = "market"
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class GetAppUpdateInfo(
   val app: App,
   val flavors: Map<String, App>? = null
@@ -18,7 +18,7 @@ data class GetAppUpdateInfo(
     }
   }
 
-  @JsonClass(generateAdapter = true)
+  @Serializable
   data class App(
     val version: String,
     val versionCode: Int,
@@ -26,7 +26,7 @@ data class GetAppUpdateInfo(
     val link: String,
     val note: String?
   ) {
-    @JsonClass(generateAdapter = true)
+    @Serializable
     data class Extra(
       val target: Int,
       val min: Int,

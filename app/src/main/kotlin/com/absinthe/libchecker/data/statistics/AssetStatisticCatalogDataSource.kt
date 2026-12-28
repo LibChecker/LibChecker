@@ -16,9 +16,7 @@ class AssetStatisticCatalogDataSource(
 
   override suspend fun getStatistics(): List<StatisticDefinition> = withContext(Dispatchers.IO) {
     val bundle = assets.open(CATALOG_ASSET).bufferedReader().use { reader ->
-      checkNotNull(JsonUtil.moshi.adapter(StatisticBundle::class.java).fromJson(reader.readText())) {
-        "Built-in statistic catalog is empty"
-      }
+      JsonUtil.json.decodeFromString<StatisticBundle>(reader.readText())
     }
     val errors = validateCatalog(bundle)
     check(errors.isEmpty()) {

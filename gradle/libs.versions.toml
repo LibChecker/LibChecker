@@ -1,19 +1,19 @@
 [versions]
-agp = "9.5.3"
 aboutlibraries = "15.3.0"
+agp = "9.5.3"
 androidX-annotation = "1.11.0"
-androidX-lifecycle = "2.11.1"
-androidX-room3 = "3.0.3"
+androidX-appfunctions = "1.0.0"
 androidX-benchmark = "1.5.0"
 androidX-collection = "1.7.0"
-androidX-appfunctions = "1.0.0"
+androidX-lifecycle = "2.11.1"
+androidX-room3 = "3.0.3"
 appIconLoader = "1.5.0"
 coil = "3.7.0"
 firebase-bom = "35.3.0"
 hiddenApiRefine = "4.4.0"
+koin-bom = "4.2.2"
 kotlin = "2.5.0"
 ktlint = "1.8.0"
-koin-bom = "4.2.2"
 protoc = "4.37.0"
 shizuku = "13.1.5"
 spotless = "8.12.0"
@@ -21,36 +21,36 @@ square-retrofit = "3.0.0"
 zhaobozhen = "1.1.8"
 
 [plugins]
+aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibraries" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 android-test = { id = "com.android.test", version.ref = "agp" }
+androidX-room3 = { id = "androidx.room3", version.ref = "androidX-room3" }
 firebase-crashlytics = { id = "com.google.firebase.crashlytics", version = "3.0.8" }
 gms = { id = "com.google.gms.google-services", version = "4.6.0" }
 hiddenApiRefine = { id = "dev.rikka.tools.refine", version.ref = "hiddenApiRefine" }
 kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }
-androidX-room3 = { id = "androidx.room3", version.ref = "androidX-room3" }
 protobuf = { id = "com.google.protobuf", version = "0.10.1" }
-moshiX = "dev.zacsweers.moshix:0.39.1"
-aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibraries" }
 
 [libraries]
-gradlePlugin-android = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 gradlePlugin-aapt2Proto = "com.android.tools.build:aapt2-proto:9.5.3-16666295"
-gradlePlugin-protobuf = "com.google.protobuf:protobuf-java:4.37.0"
+gradlePlugin-android = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 gradlePlugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+gradlePlugin-protobuf = "com.google.protobuf:protobuf-java:4.37.0"
 gradlePlugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 
 kotlinX-coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
-archunit = "com.tngtech.archunit:archunit:1.5.1"
-kotlinTest = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
-koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
-koin-android = { module = "io.insert-koin:koin-android" }
+kotlinX-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0"
 
-androidX-appcompat = "androidx.appcompat:appcompat:1.8.0"
+koin-android = { module = "io.insert-koin:koin-android" }
+koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
+
 androidX-activity = "androidx.activity:activity:1.13.0"
 androidX-annotation = { module = "androidx.annotation:annotation", version.ref = "androidX-annotation" }
 androidX-annotation-jvm = { module = "androidx.annotation:annotation-jvm", version.ref = "androidX-annotation" }
+androidX-appcompat = "androidx.appcompat:appcompat:1.8.0"
 androidX-appfunctions = { module = "androidx.appfunctions:appfunctions", version.ref = "androidX-appfunctions" }
 androidX-appfunctions-compiler = { module = "androidx.appfunctions:appfunctions-compiler", version.ref = "androidX-appfunctions" }
 androidX-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "androidX-benchmark" }
@@ -65,19 +65,18 @@ androidX-lifecycle-viewModel = { module = "androidx.lifecycle:lifecycle-viewmode
 androidX-preference = "androidx.preference:preference:1.2.1"
 androidX-recyclerView = "androidx.recyclerview:recyclerview:1.4.0"
 androidX-room3-compiler = { module = "androidx.room3:room3-compiler", version.ref = "androidX-room3" }
-androidX-room3-testing = { module = "androidx.room3:room3-testing", version.ref = "androidX-room3" }
 androidX-room3-runtime = { module = "androidx.room3:room3-runtime", version.ref = "androidX-room3" }
+androidX-room3-testing = { module = "androidx.room3:room3-testing", version.ref = "androidX-room3" }
 androidX-test-ext-junit = "androidx.test.ext:junit:1.3.0"
 androidX-test-runner = "androidx.test:runner:1.7.0"
 androidX-test-uiautomator = "androidx.test.uiautomator:uiautomator:2.4.1"
 androidX-viewPager2 = "androidx.viewpager2:viewpager2:1.1.0"
 androidX-window = "androidx.window:window:1.5.1"
 
-square-moshi = "com.squareup.moshi:moshi:1.15.2"
 square-okHttp = "com.squareup.okhttp3:okhttp:5.5.1"
 square-okio = "com.squareup.okio:okio:3.18.2"
 square-retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "square-retrofit" }
-square-retrofit-moshi = { module = "com.squareup.retrofit2:converter-moshi", version.ref = "square-retrofit" }
+square-retrofit-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "square-retrofit" }
 
 google-dexlib2 = "com.android.tools.smali:smali-dexlib2:3.0.10"
 google-material = "com.google.android.material:material:1.14.0"
@@ -93,6 +92,11 @@ rikkax-borderview = "dev.rikka.rikkax.widget:borderview:1.1.0"
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 
+firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
+firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
+firebase-sessions = { module = "com.google.firebase:firebase-sessions", version = { strictly = "4.0.2" } }
+
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "aboutlibraries" }
 appIconLoader = { module = "me.zhanghai.android.appiconloader:appiconloader", version.ref = "appIconLoader" }
 brvah = "io.github.cymchad:BaseRecyclerViewAdapterHelper4:4.4.2"
@@ -100,19 +104,18 @@ coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-cacheControl = { module = "io.coil-kt.coil3:coil-network-cache-control", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-svg = { module = "io.coil-kt.coil3:coil-svg", version.ref = "coil" }
-commons-io = "commons-io:commons-io:2.22.0"
 commons-compress = "org.apache.commons:commons-compress:1.28.0"
+commons-io = "commons-io:commons-io:2.22.0"
 fastScroll = "me.zhanghai.android.fastscroll:library:1.3.0"
-firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase-bom" }
-firebase-analytics = { module = "com.google.firebase:firebase-analytics" }
-firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
-firebase-sessions = { module = "com.google.firebase:firebase-sessions", version = { strictly = "4.0.2" } }
 hiddenApiBypass = "org.lsposed.hiddenapibypass:hiddenapibypass:6.2"
 lc-rules = "com.github.LibChecker:LibChecker-Rules-Bundle:48"
 mpAndroidChart = "com.github.PhilJay.MPAndroidChart:MPChartLib:4.0.1"
 timber = "com.jakewharton.timber:timber:5.0.1"
 zhaobozhen-axml = { module = "com.github.zhaobozhen.libraries:axml", version.ref = "zhaobozhen" }
 zhaobozhen-utils = { module = "com.github.zhaobozhen.libraries:utils", version.ref = "zhaobozhen" }
+
+archunit = "com.tngtech.archunit:archunit:1.5.1"
+kotlinTest = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 
 [bundles]
 androidX-lifecycle = [
@@ -125,13 +128,13 @@ coil = [
   "coil-network",
   "coil-svg"
 ]
-retrofit = [
-  "square-retrofit",
-  "square-retrofit-moshi"
-]
 firebase = [
   "firebase-analytics",
   "firebase-crashlytics"
+]
+retrofit = [
+  "square-retrofit",
+  "square-retrofit-serialization"
 ]
 shizuku = [
   "shizuku-api",

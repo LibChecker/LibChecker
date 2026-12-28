@@ -8,6 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 class ResolveLibraryInsightUseCase(
   private val repository: LibraryInsightRepository,
@@ -120,7 +124,7 @@ class ResolveLibraryInsightUseCase(
   private suspend fun resolveLookups(
     lookups: List<LibraryInsightDefinition.Lookup>,
     values: MutableMap<String, LinkedHashSet<String>>,
-    documents: Map<String, Deferred<RemoteDocumentResult<Map<String, Any?>>>>
+    documents: Map<String, Deferred<RemoteDocumentResult<JsonObject>>>
   ) {
     lookups.forEach { lookup ->
       val inputs = values[lookup.input]
@@ -141,35 +145,37 @@ class ResolveLibraryInsightUseCase(
     lookup: LibraryInsightDefinition.Lookup,
     inputs: Set<String>,
     values: MutableMap<String, LinkedHashSet<String>>,
-    document: Map<String, Any?>
+    document: JsonObject
   ) = withContext(Dispatchers.Default) {
     val expectedField = lookup.expectedField ?: return@withContext
     val entriesField = lookup.entriesField ?: lookup.itemsField ?: return@withContext
-    val entries = document[entriesField] as? List<*> ?: return@withContext
-    val matched = entries.asSequence().filter { raw ->
-      val entry = raw as? Map<*, *> ?: return@filter false
-      entry[expectedField] in inputs
+    val entries = document[entriesField] as? JsonArray ?: return@withContext
+    val matched = entries.asSequence().filterIsInstance<JsonObject>().filter { entry ->
+      entry[expectedField].stringValue() in inputs
     }
     val items = if (lookup.indexPath != null && lookup.itemsField != null) {
-      matched.flatMap { ((it as Map<*, *>)[lookup.itemsField] as? List<*>).orEmpty().asSequence() }
+      matched.flatMap { (it[lookup.itemsField] as? JsonArray).orEmpty().asSequence() }
     } else {
       matched
     }
     appendLookupOutputs(lookup, items, values)
   }
 
+  private fun JsonElement?.stringValue() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
   private fun appendLookupOutputs(
     lookup: LibraryInsightDefinition.Lookup,
-    items: Sequence<*>,
+    items: Sequence<JsonElement>,
     values: MutableMap<String, LinkedHashSet<String>>
   ) {
     items.take(lookup.maxItems).forEach itemLoop@{ rawItem ->
-      val item = rawItem as? Map<*, *> ?: return@itemLoop
+      val item = rawItem as? JsonObject ?: return@itemLoop
       lookup.outputs.forEach { mapping ->
         val output = values.getOrPut(mapping.output, ::linkedSetOf)
         when (val value = item[mapping.field]) {
-          is String -> value.takeIf(String::isNotBlank)?.let(output::add)
-          is List<*> -> value.filterIsInstance<String>().filter(String::isNotBlank).forEach(output::add)
+          is JsonPrimitive -> value.stringValue()?.takeIf(String::isNotBlank)?.let(output::add)
+          is JsonArray -> value.forEach { it.stringValue()?.takeIf(String::isNotBlank)?.let(output::add) }
+          else -> Unit
         }
       }
     }

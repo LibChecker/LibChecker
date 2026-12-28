@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.export
 
 import com.absinthe.libchecker.utils.JsonUtil
-import com.squareup.moshi.JsonWriter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
@@ -10,25 +9,27 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import okio.Buffer
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class LcAppsSerializationTest {
   @Test
   fun preservesLegacyJsonIncludingNullsAndNestedFields() {
-    val adapter = JsonUtil.moshi.adapter(ExportReport::class.java)
-    val json = JsonUtil.moshi.adapter(Any::class.java)
+    val json = JsonUtil.json
     for (fixture in listOf("full", "nullable")) {
       val input = javaClass.getResource("/lcapps/$fixture.json")!!.readText()
-      val report = requireNotNull(adapter.fromJson(input))
-      val expected = input
-      val output = Buffer()
-      val writer = JsonWriter.of(output)
-      writer.beginArray()
-      repeat(2) { writeReport(writer, report) }
-      writer.endArray()
-      writer.flush()
-      val actual = output.readUtf8()
-      assertEquals(listOf(json.fromJson(expected), json.fromJson(expected)), json.fromJson(actual))
+      val report = json.decodeFromString<ExportReport>(input)
+      val output = ByteArrayOutputStream()
+      LcAppsArchiveWriter(output).use { archive ->
+        runBlocking { archive.writeReports { write -> repeat(2) { write(report) } } }
+      }
+      val actual = ZipInputStream(output.toByteArray().inputStream()).use {
+        assertEquals("apps.json", it.nextEntry.name)
+        it.readBytes().decodeToString()
+      }
+      assertEquals(List(2) { json.parseToJsonElement(input) }, json.parseToJsonElement(actual).jsonArray.toList())
       assertFalse(actual.contains("\"all\":"))
       assertTrue(actual.contains("9007199254740993"))
       // Compare the wire tokens too: generic JSON parsing rounds large integers.
@@ -40,17 +41,17 @@ class LcAppsSerializationTest {
   @Test
   fun keepsProductionEntryOrderAndReportOrderAcrossBatches() {
     val input = javaClass.getResource("/lcapps/nullable.json")!!.readText()
-    val report = requireNotNull(JsonUtil.moshi.adapter(ExportReport::class.java).fromJson(input))
+    val report = JsonUtil.json.decodeFromString<ExportReport>(input)
     val png = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
     val bytes = ByteArrayOutputStream()
     LcAppsArchiveWriter(bytes).use { archive ->
       val entry = archive.writeIcon("example.17", 0, png)
-      kotlinx.coroutines.runBlocking {
+      runBlocking {
         archive.writeReports { writer ->
           repeat(17) { index ->
             val icon = if (index == 0) entry else null
             val info = report.apkInfo.copy(packageName = "example.${17 - index}", icon = icon)
-            writeReport(writer, report.copy(apkInfo = info))
+            writer(report.copy(apkInfo = info))
           }
         }
       }
@@ -59,17 +60,17 @@ class LcAppsSerializationTest {
       assertEquals("icons/example.17.png", zip.nextEntry.name)
       kotlin.test.assertContentEquals(png, zip.readBytes())
       assertEquals("apps.json", zip.nextEntry.name)
-      val reports = JsonUtil.moshi.adapter(Any::class.java).fromJson(zip.readBytes().decodeToString()) as List<*>
+      val reports = JsonUtil.json.parseToJsonElement(zip.readBytes().decodeToString()).jsonArray
       // Synthetic package data serialized by the hand-written writer at 2806dcf6.
       ZipInputStream(requireNotNull(javaClass.getResourceAsStream("/lcapps/legacy-2806dcf6.lcapps"))).use { legacy ->
         assertEquals("icons/example.17.png", legacy.nextEntry.name)
         kotlin.test.assertContentEquals(png, legacy.readBytes())
         assertEquals("apps.json", legacy.nextEntry.name)
-        assertEquals(JsonUtil.moshi.adapter(Any::class.java).fromJson(legacy.readBytes().decodeToString()), reports)
+        assertEquals(JsonUtil.json.parseToJsonElement(legacy.readBytes().decodeToString()), reports)
       }
-      val apps = reports.map { (it as Map<*, *>)["apkInfo"] as Map<*, *> }
-      assertEquals((17 downTo 1).map { "example.$it" }, apps.map { it["packageName"] })
-      assertEquals("icons/example.17.png", (apps.first()["icon"] as Map<*, *>)["path"])
+      val apps = reports.map { it.jsonObject.getValue("apkInfo").jsonObject }
+      assertEquals((17 downTo 1).map { "example.$it" }, apps.map { it.getValue("packageName").jsonPrimitive.content })
+      assertEquals("icons/example.17.png", apps.first().getValue("icon").jsonObject.getValue("path").jsonPrimitive.content)
       assertTrue(apps.drop(1).none { "icon" in it })
       assertEquals(null, zip.nextEntry)
     }
@@ -77,8 +78,7 @@ class LcAppsSerializationTest {
 
   @Test
   fun iconConstructionKeepsLegacyConstants() {
-    val adapter = JsonUtil.moshi.adapter(IconEntry::class.java)
-    val json = adapter.toJson(IconEntry("icons/app.png", 123))
+    val json = JsonUtil.json.encodeToString(IconEntry("icons/app.png", 123))
     assertTrue(json.contains("\"mimeType\":\"image/png\""))
     assertTrue(json.contains("\"dataUri\":\"\""))
     assertFalse(json.contains("resourceId"))

@@ -8,7 +8,6 @@ import com.absinthe.libchecker.api.request.libraryDetailUrl
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
-import com.squareup.moshi.JsonEncodingException
 import java.io.EOFException
 import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,8 +53,7 @@ internal suspend fun LibDetailRequest.loadDetail(repository: String, categoryDir
   } catch (failure: HttpException) {
     if (failure.code() != 429 && failure.code() !in 500..599) throw failure
   } catch (failure: IOException) {
-    // Moshi reports invalid or truncated JSON as IO failures as well.
-    if (failure is JsonEncodingException || failure is EOFException) throw failure
+    if (failure is EOFException) throw failure
   }
   currentCoroutineContext().ensureActive()
   return requestLibDetail(libraryDetailUrl(mirror, categoryDir, libPath))

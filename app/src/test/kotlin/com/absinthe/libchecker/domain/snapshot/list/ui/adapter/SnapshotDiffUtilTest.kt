@@ -19,14 +19,13 @@ class SnapshotDiffUtilTest {
   fun recoveryRebindsEvenWithEqualCountsAndLegacyPayloadsRemainComplete() {
     val old = snapshotDiffItem("[]").copy(changed = 0)
     val partial = old.copy(activitiesIncomplete = true)
-    val adapter = JsonUtil.moshi.adapter(SnapshotDiffItem::class.java)
-    assertEquals(partial, adapter.fromJson(adapter.toJson(partial)))
+    assertEquals(partial, JsonUtil.json.decodeFromString<SnapshotDiffItem>(JsonUtil.json.encodeToString(partial)))
     val unavailable = old.copy(otherDetailsIncomplete = true)
-    assertEquals(unavailable, adapter.fromJson(adapter.toJson(unavailable)))
+    assertEquals(unavailable, JsonUtil.json.decodeFromString<SnapshotDiffItem>(JsonUtil.json.encodeToString(unavailable)))
     assertFalse(SnapshotDiffUtil().areContentsTheSame(unavailable, old))
-    val legacy = adapter.toJson(old).replace(",\"activitiesIncomplete\":false", "").replace(",\"otherDetailsIncomplete\":false", "")
+    val legacy = JsonUtil.json.encodeToString(old).replace(",\"activitiesIncomplete\":false", "").replace(",\"otherDetailsIncomplete\":false", "")
     assertFalse("activitiesIncomplete" in legacy)
-    assertEquals(old, adapter.fromJson(legacy))
+    assertEquals(old, JsonUtil.json.decodeFromString<SnapshotDiffItem>(legacy))
     assertFalse(SnapshotDiffUtil().areContentsTheSame(partial, old))
   }
 

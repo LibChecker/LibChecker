@@ -10,7 +10,7 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.visitBuildMetadataDexFiles
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.squareup.moshi.JsonReader
+import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
 import java.io.FilterInputStream
 import java.util.concurrent.atomic.AtomicLong
@@ -21,8 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import okio.buffer
-import okio.source
+import kotlinx.serialization.json.decodeToSequence
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
@@ -133,14 +132,11 @@ class AnalysisMeasurementTest {
       sampler.join()
       check(result.appCount == count)
       ZipFile(file).use { zip ->
-        JsonReader.of(zip.getInputStream(zip.getEntry("apps.json")).source().buffer()).use { reader ->
-          reader.beginArray()
-          for (pkg in packages) {
-            val report = reader.readJsonValue() as Map<*, *>
-            val info = report["apkInfo"] as Map<*, *>
-            check(info["packageName"] == pkg.packageName)
-          }
-          reader.endArray()
+        zip.getInputStream(zip.getEntry("apps.json")).use { input ->
+          @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+          val reports = JsonUtil.json.decodeToSequence<ExportReport>(input).iterator()
+          for (pkg in packages) check(reports.next().apkInfo.packageName == pkg.packageName)
+          check(!reports.hasNext())
         }
       }
       report("count=$count ms=$elapsed heap=$peak allocated=$allocatedBytes gc=$cycles bytes=${file.length()} partial=${result.partialCount}")

@@ -54,7 +54,7 @@ object LcAppsExporter {
         }
       }
 
-      archive.writeReports { jsonWriter ->
+      archive.writeReports { writeReport ->
         val analyzedAt = Date(System.currentTimeMillis()).toIsoString()
         processInOrder(packages, parallelism, { index, packageInfo ->
           buildReport(
@@ -68,7 +68,7 @@ object LcAppsExporter {
           )
         }) { report ->
           profiler.measure(ExportStage.WRITE_JSON) {
-            writeReport(jsonWriter, report.report)
+            writeReport(report.report)
             if (report.partial) partialCount++
           }
           completed++

@@ -14,6 +14,10 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import pxb.android.Res_value
@@ -607,7 +611,7 @@ class LibraryInsightFeatureTest {
     val bothStarted = CompletableDeferred<Unit>()
     val paths = mutableListOf<String>()
     val repository = object : LibraryInsightRepository by delegate {
-      override suspend fun getLookup(path: String): RemoteDocumentResult<Map<String, Any?>> {
+      override suspend fun getLookup(path: String): RemoteDocumentResult<JsonObject> {
         paths += path
         if (paths.size == 2) bothStarted.complete(Unit)
         bothStarted.await()
@@ -942,9 +946,16 @@ class LibraryInsightFeatureTest {
       }
     }
 
-    override suspend fun getLookup(path: String): RemoteDocumentResult<Map<String, Any?>> {
+    override suspend fun getLookup(path: String): RemoteDocumentResult<JsonObject> {
       requestedLookupPaths += path
-      return lookupDocuments[path]?.let { RemoteDocumentResult.Success(it) }
+      fun element(value: Any?): JsonElement = when (value) {
+        is Map<*, *> -> JsonObject(value.entries.associate { (k, v) -> k as String to element(v) })
+        is List<*> -> JsonArray(value.map(::element))
+        is String -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value)
+        else -> error("Unsupported fixture value $value")
+      }
+      return lookupDocuments[path]?.let { RemoteDocumentResult.Success(element(it) as JsonObject) }
         ?: RemoteDocumentResult.NotFound
     }
   }

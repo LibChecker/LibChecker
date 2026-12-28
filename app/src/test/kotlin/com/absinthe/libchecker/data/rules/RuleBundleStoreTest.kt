@@ -49,7 +49,7 @@ class RuleBundleStoreTest {
 
   private fun manifest(): RuleBundleManifest {
     val metadata = ZipFile(archive).use { zip ->
-      requireNotNull(JsonUtil.moshi.adapter(RuleBundleMetadata::class.java).fromJson(zip.getInputStream(zip.getEntry("metadata.json")).bufferedReader().use { it.readText() }))
+      zip.getInputStream(zip.getEntry("metadata.json")).bufferedReader().use { JsonUtil.json.decodeFromString<RuleBundleMetadata>(it.readText()) }
     }
     return RuleBundleManifest(
       metadata.schemaVersion,
@@ -103,7 +103,7 @@ class RuleBundleStoreTest {
           output.closeEntry()
         }
         output.putNextEntry(ZipEntry("metadata.json"))
-        output.write(JsonUtil.moshi.adapter(RuleBundleMetadata::class.java).toJson(expected.metadata).padEnd(size, ' ').toByteArray())
+        output.write(JsonUtil.json.encodeToString(expected.metadata).padEnd(size, ' ').toByteArray())
         output.closeEntry()
       }
       expected = expected.copy(
@@ -226,7 +226,7 @@ class RuleBundleStoreTest {
     val obsolete = File(temporary.root, "a".repeat(64)).apply { mkdir() }
     File(obsolete, "details").mkdir()
     File(obsolete, "manifest.json").writeText(
-      JsonUtil.moshi.adapter(RuleBundleManifest::class.java).toJson(
+      JsonUtil.json.encodeToString(
         original.copy(artifacts = original.artifacts + ("android" to original.androidArtifact().copy(sha256 = obsolete.name)))
       )
     )
@@ -241,6 +241,23 @@ class RuleBundleStoreTest {
     store.pruneUnreferenced(emptySet(), original.dataVersion)
     assertTrue(!bundled.directory.exists())
     assertTrue(current.database.exists())
+  }
+
+  @Test fun unreadableManifestDoesNotActivateOrDeletePointedArchive() {
+    val store = store()
+    val installed = store.install(manifest(), archive)
+    val file = File(installed.directory, "manifest.json")
+    val original = file.readText()
+    file.writeText("""{"schemaVersion":6}""")
+    assertTrue(store.candidates().isEmpty())
+    store.pruneUnreferenced(emptySet())
+    assertTrue(File(installed.directory, "archive.zip").isFile)
+    file.writeText(original)
+    store.validateInstalled(store.candidates().single())
+
+    File(installed.directory, "archive.zip").appendText("damaged")
+    store.pruneUnreferenced(emptySet())
+    assertTrue(!installed.directory.exists())
   }
 
   @Test fun rejectsFullContentArchiveEvenWithValidChecksum() {
@@ -270,7 +287,7 @@ class RuleBundleStoreTest {
         input.entries().asSequence().forEach { entry ->
           output.putNextEntry(ZipEntry(entry.name))
           if (entry.name == "metadata.json") {
-            output.write(JsonUtil.moshi.adapter(com.absinthe.libchecker.domain.rules.RuleBundleMetadata::class.java).toJson(next.metadata).toByteArray())
+            output.write(JsonUtil.json.encodeToString(next.metadata).toByteArray())
           } else {
             input.getInputStream(entry).use { it.copyTo(output) }
           }

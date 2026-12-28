@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.api.bean
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class RepoInfoResp(
-  @Json(name = "pushed_at") val pushedAt: String
+  @SerialName("pushed_at") val pushedAt: String
 )

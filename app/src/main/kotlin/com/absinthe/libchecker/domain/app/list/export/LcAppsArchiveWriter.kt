@@ -1,15 +1,13 @@
 package com.absinthe.libchecker.domain.app.list.export
 
 import com.absinthe.libchecker.utils.JsonUtil
-import com.squareup.moshi.JsonWriter
 import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.OutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import okio.buffer
-import okio.sink
+import kotlinx.serialization.json.encodeToStream
 
 internal class LcAppsArchiveWriter(output: OutputStream) : Closeable {
   private val zip = ZipOutputStream(object : BufferedOutputStream(output, 64 * 1024) {
@@ -32,14 +30,17 @@ internal class LcAppsArchiveWriter(output: OutputStream) : Closeable {
     return IconEntry(path, bytes.size.toLong())
   }
 
-  suspend fun writeReports(block: suspend (JsonWriter) -> Unit) {
+  @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+  suspend fun writeReports(block: suspend ((ExportReport) -> Unit) -> Unit) {
     zip.putNextEntry(ZipEntry("apps.json"))
-    val sink = zip.sink().buffer()
-    val writer = JsonWriter.of(sink)
-    writer.beginArray()
-    block(writer)
-    writer.endArray()
-    writer.flush()
+    zip.write('['.code)
+    var first = true
+    block { report ->
+      if (!first) zip.write(','.code)
+      first = false
+      JsonUtil.json.encodeToStream(report, zip)
+    }
+    zip.write(']'.code)
     zip.closeEntry()
   }
 
@@ -53,10 +54,4 @@ internal class LcAppsArchiveWriter(output: OutputStream) : Closeable {
     }
     return path
   }
-}
-
-private val reportAdapter by lazy { JsonUtil.moshi.adapter(ExportReport::class.java) }
-
-internal fun writeReport(writer: JsonWriter, report: ExportReport) {
-  reportAdapter.toJson(writer, report)
 }

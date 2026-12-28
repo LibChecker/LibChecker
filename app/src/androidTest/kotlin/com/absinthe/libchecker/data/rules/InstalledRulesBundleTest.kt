@@ -43,9 +43,8 @@ class InstalledRulesBundleTest {
   @Test
   fun updatedBundleChangesLookupAndRejectedReplacementKeepsItReadable() {
     val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
-    val metadataAdapter = JsonUtil.moshi.adapter(RuleBundleMetadata::class.java)
     val original = assets.open("lcrules/v5/metadata.json").bufferedReader().use {
-      requireNotNull(metadataAdapter.fromJson(it.readText()))
+      JsonUtil.json.decodeFromString<RuleBundleMetadata>(it.readText())
     }
     val database = temporary.newFile("rules.db")
     assets.open("lcrules/v5/rules.db").use { input -> database.outputStream().use { input.copyTo(it) } }
@@ -56,7 +55,7 @@ class InstalledRulesBundleTest {
         zip.putNextEntry(ZipEntry("rules.db"))
         database.inputStream().use { it.copyTo(zip) }
         zip.putNextEntry(ZipEntry("metadata.json"))
-        zip.write(metadataAdapter.toJson(metadata).toByteArray())
+        zip.write(JsonUtil.json.encodeToString(metadata).toByteArray())
       }
       val artifact = RuleBundleArtifact("releases/${metadata.dataVersion}/android-v5.zip", archive.sha256(), archive.length(), 5, 5)
       val manifest = RuleBundleManifest(
