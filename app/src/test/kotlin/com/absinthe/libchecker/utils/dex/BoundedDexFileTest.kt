@@ -7,10 +7,10 @@ import com.android.tools.smali.dexlib2.writer.DexDataWriter
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.ByteArrayOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class BoundedDexFileTest {
   private val name = "example"
@@ -44,7 +44,7 @@ class BoundedDexFileTest {
     val offset = dex.buffer.readSmallUint(dex.stringSection.getOffset(index))
     val data = dex.dataBuffer.buf
     ByteArrayOutputStream().apply { DexDataWriter.writeUleb128(this, data.size) }.toByteArray().copyInto(data, offset)
-    assertThrows(IllegalArgumentException::class.java) { dex.readBoundedString(index, 1, prefixOnly = true) }
+    assertFailsWith<IllegalArgumentException> { dex.readBoundedString(index, 1, prefixOnly = true) }
   }
 
   @Test
@@ -57,8 +57,8 @@ class BoundedDexFileTest {
     val method = dex.methodSection.single()
     assertEquals("Lsample/Owner;", method.definingClass)
     assertEquals(descriptor, method.parameterTypes.single())
-    assertThrows(IllegalArgumentException::class.java) { method.name }
-    assertThrows(IllegalArgumentException::class.java) { dex.stringReferences[index].string }
-    assertThrows(IllegalArgumentException::class.java) { dex.stringSection.binarySearch(name) }
+    assertFailsWith<IllegalArgumentException> { method.name }
+    assertFailsWith<IllegalArgumentException> { dex.stringReferences[index].string }
+    assertFailsWith<IllegalArgumentException> { dex.stringSection.binarySearch(name) }
   }
 }

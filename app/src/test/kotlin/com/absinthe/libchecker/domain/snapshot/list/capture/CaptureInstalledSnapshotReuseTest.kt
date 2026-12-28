@@ -4,9 +4,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import java.io.File
-import org.junit.Assert.assertFalse
+import kotlin.test.Test
+import kotlin.test.assertFalse
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @Suppress("DEPRECATION")

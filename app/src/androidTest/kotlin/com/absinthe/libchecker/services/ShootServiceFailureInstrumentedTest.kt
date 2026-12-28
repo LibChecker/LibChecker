@@ -23,9 +23,9 @@ import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotR
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -124,7 +124,7 @@ class ShootServiceFailureInstrumentedTest {
       selection,
       settings,
       RefreshSnapshotRepresentativeAppsUseCase(repository, SelectSnapshotRepresentativeAppsUseCase()),
-      SnapshotCaptureBaseline(File("/data/local/tmp/lc-limit-${UUID.randomUUID()}"))
+      SnapshotCaptureBaseline(File("/data/local/tmp/lc-limit-${Uuid.random()}"))
     ) { FileSnapshotCaptureStage(File.createTempFile("capture", ".stage", context.cacheDir)) }
     try {
       repository.insertTimeStamp(TimeStampItem(1, null, null))

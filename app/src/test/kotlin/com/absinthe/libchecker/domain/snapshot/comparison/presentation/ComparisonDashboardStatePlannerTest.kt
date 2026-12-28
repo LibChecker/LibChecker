@@ -4,9 +4,9 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashbo
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInput
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInputs
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ComparisonDashboardStatePlannerTest {
 

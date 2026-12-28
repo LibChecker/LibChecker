@@ -4,13 +4,13 @@ import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ZipFileCompatTest {
@@ -46,7 +46,7 @@ class ZipFileCompatTest {
       zip.closeEntry()
     }
 
-    assertThrows(Exception::class.java) { ZipFile(archive).close() }
+    assertFailsWith<Exception> { ZipFile(archive).close() }
     ZipFileCompat(archive).use { zip ->
       val entry = zip.getZipEntries().nextElement()
       assertEquals("fallback content", zip.getInputStream(entry).bufferedReader().use { it.readText() })
@@ -57,7 +57,7 @@ class ZipFileCompatTest {
   fun `retains the platform failure when Apache also rejects a corrupt archive`() {
     val archive = temporaryFolder.newFile("corrupt.zip").apply { writeText("not a ZIP") }
 
-    val error = assertThrows(Exception::class.java) { ZipFileCompat(archive).close() }
+    val error = assertFailsWith<Exception> { ZipFileCompat(archive).close() }
 
     assertEquals(1, error.suppressed.size)
     assertTrue(error.suppressed.single() is java.util.zip.ZipException)
@@ -70,13 +70,10 @@ class ZipFileCompatTest {
     }
     assumeTrue(archive.setReadable(false))
     try {
-      val error = assertThrows(Exception::class.java) {
+      val error = assertFailsWith<Exception> {
         ZipFileCompat(archive).close()
       }
-      assertTrue(
-        "Unreadable files must fail directly without ApacheZipFileDelegate fallback: $error (${error.suppressed.toList()})",
-        error.suppressed.isEmpty() && error.stackTrace.none { it.className.contains("ApacheZipFileDelegate") }
-      )
+      assertTrue(error.suppressed.isEmpty() && error.stackTrace.none { it.className.contains("ApacheZipFileDelegate") }, message = "Unreadable files must fail directly without ApacheZipFileDelegate fallback: $error (${error.suppressed.toList()})")
     } finally {
       archive.setReadable(true)
     }

@@ -12,8 +12,8 @@ import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeDisplay
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotUpdateTimeText
 import com.absinthe.libchecker.domain.snapshot.display.buildSnapshotItemAbiDescription
 import com.absinthe.libchecker.domain.snapshot.display.buildSnapshotItemDescription
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class SnapshotItemDisplayDataDescriptionTest {
 

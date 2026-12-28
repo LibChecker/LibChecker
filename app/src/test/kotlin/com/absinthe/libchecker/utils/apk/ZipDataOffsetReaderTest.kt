@@ -9,13 +9,13 @@ import java.util.concurrent.CancellationException
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ZipDataOffsetReaderTest {
@@ -38,7 +38,7 @@ class ZipDataOffsetReaderTest {
     }
     assertEquals(setOf("assets/first"), first.keys)
     assertEquals(emptyMap<LongRange, String>(), ZipDataOffsetReader.storedLibraries(archive))
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       ZipDataOffsetReader.readFromCentralDirectory(archive, setOf("missing")) { throw CancellationException() }
     }
   }
@@ -110,7 +110,7 @@ class ZipDataOffsetReaderTest {
         lengths.add(length)
         bytes.copyOfRange(start.toInt(), (start + length).toInt())
       }
-      assertArrayEquals(content, result.manifest)
+      assertContentEquals(content, result.manifest)
       val directory = 46L + "AndroidManifest.xml".length + 12
       val expected = listOf(directory, 30L, content.size.toLong())
       assertEquals(if (tailSize == bytes.size) expected else listOf(56L) + expected, lengths)
@@ -191,7 +191,7 @@ class ZipDataOffsetReaderTest {
       input.seek(offset)
       input.readFully(actual)
     }
-    assertArrayEquals(expected, actual)
+    assertContentEquals(expected, actual)
   }
 
   private fun createZip64Archive(entryName: String, content: ByteArray, classicOffset: Boolean = false): ByteArray {

@@ -4,12 +4,12 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ProtoSnapshotArchiveCodecTest {
 
@@ -22,17 +22,17 @@ class ProtoSnapshotArchiveCodecTest {
     val restored = codec.read(ByteArrayInputStream(output.toByteArray()))
 
     assertTrue(restored?.isArchived == true)
-    assertEquals("", restored?.versionName)
+    assertEquals("", restored.versionName)
     assertEquals(
       "[{\"name\":\"base/classes.dex\",\"size\":10,\"classCount\":1,\"crc32\":1}]",
-      restored?.dexInfo
+      restored.dexInfo
     )
     assertEquals(
       "[{\"name\":\"base/resources.arsc\",\"size\":42,\"crc32\":2}]",
-      restored?.resourceInfo
+      restored.resourceInfo
     )
-    assertEquals(42L, restored?.resourcesSize)
-    assertEquals(SnapshotItem.CURRENT_STATS_VERSION, restored?.statsVersion)
+    assertEquals(42L, restored.resourcesSize)
+    assertEquals(SnapshotItem.CURRENT_STATS_VERSION, restored.statsVersion)
   }
 
   @Test
@@ -48,11 +48,11 @@ class ProtoSnapshotArchiveCodecTest {
     val restored = codec.read(ByteArrayInputStream(output.toByteArray()))
 
     assertFalse(restored == null)
-    assertEquals("[]", restored?.dexInfo)
-    assertEquals(0L, restored?.resourcesSize)
-    assertEquals(SnapshotItem.CURRENT_STATS_VERSION, restored?.statsVersion)
-    assertFalse(restored?.dexStatsAvailable == true)
-    assertFalse(restored?.resourceStatsAvailable == true)
+    assertEquals("[]", restored.dexInfo)
+    assertEquals(0L, restored.resourcesSize)
+    assertEquals(SnapshotItem.CURRENT_STATS_VERSION, restored.statsVersion)
+    assertFalse(restored.dexStatsAvailable)
+    assertFalse(restored.resourceStatsAvailable)
   }
 
   @Test
@@ -82,7 +82,7 @@ class ProtoSnapshotArchiveCodecTest {
 
     codec.write(snapshotItem().copy(label = "x".repeat(17 * 1024 * 1024)), output)
 
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       codec.read(ByteArrayInputStream(output.toByteArray()))
     }
   }
@@ -119,11 +119,11 @@ class ProtoSnapshotArchiveCodecTest {
       ByteArray(10) { 0x80.toByte() },
       output.toByteArray().dropLast(1).toByteArray()
     ).forEach { bytes ->
-      assertThrows(IOException::class.java) {
+      assertFailsWith<IOException> {
         codec.read(ByteArrayInputStream(bytes))
       }
     }
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       codec.read(ByteArrayInputStream(byteArrayOf(-1, -1, -1, -1, 0x0f)))
     }
   }

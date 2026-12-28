@@ -8,8 +8,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ChartUiStatePlannerTest {
   private val planner = ChartUiStatePlanner()

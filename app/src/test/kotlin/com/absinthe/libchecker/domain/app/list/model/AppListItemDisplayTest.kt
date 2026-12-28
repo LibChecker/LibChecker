@@ -3,12 +3,12 @@ package com.absinthe.libchecker.domain.app.list.model
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.utils.apk.PackageIconKey
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class AppListItemDisplayTest {
 

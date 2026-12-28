@@ -9,9 +9,9 @@ import com.absinthe.libchecker.domain.snapshot.list.usecase.stableSnapshotDiffIt
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.snapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SnapshotDiffUtilTest {
 

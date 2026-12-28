@@ -6,7 +6,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,6 +39,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -215,7 +215,7 @@ class NativeLibScanReuseInstrumentedTest {
         zip.write("fixture".toByteArray())
         zip.closeEntry()
       }
-      val encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+      val encoded = Base64.encode(bytes.toByteArray())
       shell("printf '%s' '$encoded' | base64 -d > $directory/$file")
     }
 
@@ -309,7 +309,7 @@ class NativeLibScanReuseInstrumentedTest {
     shell("mkdir -p $directory")
     try {
       for ((name, bytes) in fixtures) {
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val encoded = Base64.encode(bytes)
         shell("printf '%s' '$encoded' | base64 -d > $directory/$name")
       }
       assertTrue(File("$directory/base.apk").isFile)
@@ -393,7 +393,7 @@ class NativeLibScanReuseInstrumentedTest {
     shell("mkdir -p $directory")
     try {
       fixtures.forEach { (name, bytes) ->
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val encoded = Base64.encode(bytes)
         shell("printf '%s' '$encoded' | base64 -d > $directory/$name")
       }
       val target = PackageInfo().apply {
@@ -488,7 +488,7 @@ class NativeLibScanReuseInstrumentedTest {
       runBlocking { features.emitAbiBundle(AppDetailAbi(abi, abis)) }
       assertFalse(read().complete)
       val arch = Build.SUPPORTED_ABIS.first()
-      val encoded = Base64.encodeToString(archive("lib/$arch/librepaired.so"), Base64.NO_WRAP)
+      val encoded = Base64.encode(archive("lib/$arch/librepaired.so"))
       shell("printf '%s' '$encoded' | base64 -d > ${splits.single()}")
       val repaired = read()
       assertTrue(repaired.complete)
@@ -530,7 +530,7 @@ class NativeLibScanReuseInstrumentedTest {
     shell("mkdir $directory")
     try {
       for ((path, bytes) in (paths + apk).zip(features + listOf(base))) {
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        val encoded = Base64.encode(bytes)
         shell("printf '%s' '$encoded' | base64 -d > $path")
       }
       val info = PackageInfo().apply {

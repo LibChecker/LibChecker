@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.domain.app.list.export
 
 import com.absinthe.libchecker.utils.processInOrder
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 class OrderedExportTest {
   @Test
@@ -71,6 +71,6 @@ class OrderedExportTest {
       }
     }.exceptionOrNull()
     assertEquals("write failed", failure?.message)
-    org.junit.Assert.assertTrue(stopped.isCompleted)
+    kotlin.test.assertTrue(stopped.isCompleted)
   }
 }

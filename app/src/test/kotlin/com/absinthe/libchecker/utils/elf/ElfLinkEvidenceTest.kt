@@ -4,10 +4,10 @@ import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class ElfLinkEvidenceTest {
   private fun fixture(wide: Boolean, order: ByteOrder = ByteOrder.LITTLE_ENDIAN): ByteArray {
@@ -77,10 +77,10 @@ class ElfLinkEvidenceTest {
       val elf = ElfLinkEvidence(slice(bytes)) {}
       assertEquals(setOf("libanchor.so"), elf.dependencies())
       assertEquals(setOf("jni:org_demo_camera", "api:aurora"), requireNotNull(elf.symbolTable()).signatures(slice(bytes), {}, "libaurora.so"))
-      assertThrows(EOFException::class.java) { ElfLinkEvidence(slice(bytes.copyOf(if (wide) 63 else 51))) {} }
+      assertFailsWith<EOFException> { ElfLinkEvidence(slice(bytes.copyOf(if (wide) 63 else 51))) {} }
       for (field in listOf(0, 4, if (wide) 58 else 46, if (wide) 60 else 48)) {
         val broken = bytes.clone().apply { this[field] = if (field == 0) 0 else 127 }
-        assertThrows(IllegalArgumentException::class.java) { ElfLinkEvidence(slice(broken)) {} }
+        assertFailsWith<IllegalArgumentException> { ElfLinkEvidence(slice(broken)) {} }
       }
     }
   }
@@ -94,7 +94,7 @@ class ElfLinkEvidenceTest {
     assertEquals(setOf("libanchor.so"), elf.dependencies())
     val other = fixture(false, ByteOrder.BIG_ENDIAN).apply { this[49] = 1 }
     val next = ElfLinkEvidence(slice(other), buffers) {}
-    assertThrows(IllegalStateException::class.java) { next.dependencies() }
+    assertFailsWith<IllegalStateException> { next.dependencies() }
     assertNull(next.symbolTable())
     assertEquals(setOf("jni:org_demo_camera", "api:aurora"), symbols.signatures(slice(data), {}, "libaurora.so"))
   }
@@ -106,9 +106,9 @@ class ElfLinkEvidenceTest {
       val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
       val length = 64 + 2 * (if (wide) 64 else 40) + (if (wide) 32 else 20)
       data.putInt(length, if (wide) 16 else 8)
-      assertThrows(IllegalStateException::class.java) { ElfLinkEvidence(slice(bytes)) {}.dependencies() }
+      assertFailsWith<IllegalStateException> { ElfLinkEvidence(slice(bytes)) {}.dependencies() }
       data.putInt(length, 0)
-      assertThrows(IllegalArgumentException::class.java) { ElfLinkEvidence(slice(bytes)) {}.dependencies() }
+      assertFailsWith<IllegalArgumentException> { ElfLinkEvidence(slice(bytes)) {}.dependencies() }
     }
   }
 
@@ -128,7 +128,7 @@ class ElfLinkEvidenceTest {
     source.read(7890, bytes, bytes.size)
     assertEquals("libfirst.so", String(bytes))
     assertEquals(1, reads)
-    assertThrows(EOFException::class.java) { source.read(8190, bytes, bytes.size) }
+    assertFailsWith<EOFException> { source.read(8190, bytes, bytes.size) }
   }
 
   @Test
@@ -138,10 +138,10 @@ class ElfLinkEvidenceTest {
     val check = { if (cancelled) throw CancellationException() }
     val elf = ElfLinkEvidence(slice(bytes), checkCancelled = check)
     val symbols = requireNotNull(elf.symbolTable())
-    assertThrows(EOFException::class.java) { symbols.signatures(slice(bytes.copyOf(800)), check, "libaurora.so") }
+    assertFailsWith<EOFException> { symbols.signatures(slice(bytes.copyOf(800)), check, "libaurora.so") }
     cancelled = true
-    assertThrows(CancellationException::class.java) { elf.dependencies() }
-    assertThrows(CancellationException::class.java) { symbols.signatures(slice(bytes), check, "libaurora.so") }
+    assertFailsWith<CancellationException> { elf.dependencies() }
+    assertFailsWith<CancellationException> { symbols.signatures(slice(bytes), check, "libaurora.so") }
   }
 
   @Test

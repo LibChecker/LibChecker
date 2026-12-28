@@ -10,7 +10,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailPackageState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentationLoader
 import com.absinthe.libchecker.domain.app.packageinfo.GetArchivePackageInfoUseCase
 import java.io.File
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -24,7 +24,7 @@ class ArchiveHeaderIdentityInstrumentedTest {
   @Test
   fun twoVersionsOfTheSameAppUseTheirOwnLabelAndIcon() = runBlocking {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val directory = File("/data/local/tmp/lc-archive-header-${UUID.randomUUID()}")
+    val directory = File("/data/local/tmp/lc-archive-header-${Uuid.random()}")
     fun shell(command: String) {
       ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }

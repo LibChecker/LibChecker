@@ -8,11 +8,11 @@ import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAppNameDispla
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemStateIndicatorData
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class SettingsDialogStateTest {
 

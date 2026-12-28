@@ -3,22 +3,22 @@ package com.absinthe.libchecker.domain.snapshot.detail.usecase
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
 import java.util.Locale
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.Test
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class SnapshotDetailSectionBuilderTest {
   private val originalLocale = Locale.getDefault()
   private val originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY)
   private val originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT)
 
-  @Before
+  @BeforeTest
   fun useUsLocaleForPercentages() {
     Locale.setDefault(Locale.US)
   }
 
-  @After
+  @AfterTest
   fun restoreLocale() {
     Locale.setDefault(originalLocale)
     Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale)

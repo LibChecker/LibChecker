@@ -8,13 +8,13 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleResource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.builtInDefinition
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class DefaultStatisticCatalogRepositoryTest {
 

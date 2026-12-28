@@ -4,8 +4,8 @@ import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.annotation.ET_NOT_SET
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class PackageUtilsNativeElfTest {
 

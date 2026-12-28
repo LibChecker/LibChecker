@@ -2,8 +2,8 @@ package com.absinthe.libchecker.domain.settings.ui
 
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class DarkModePreferencePresentationTest {
 

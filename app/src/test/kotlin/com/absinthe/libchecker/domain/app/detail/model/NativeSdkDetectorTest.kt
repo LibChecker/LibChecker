@@ -8,11 +8,11 @@ import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.rulesbundle.Rule
 import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class NativeSdkDetectorTest {
   private val root = "libaurora_core.so"

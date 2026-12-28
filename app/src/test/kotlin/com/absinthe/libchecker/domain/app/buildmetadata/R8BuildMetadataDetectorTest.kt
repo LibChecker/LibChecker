@@ -12,10 +12,10 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class R8BuildMetadataDetectorTest {
@@ -47,7 +47,7 @@ class R8BuildMetadataDetectorTest {
       ((field.get(null) as ThreadLocal<*>).get() as? CharArray)?.size ?: 0
     }
     Thread(task).start()
-    assertTrue("Malformed lengths must not allocate a large decoder cache", task.get(5, TimeUnit.SECONDS) <= 16_384)
+    assertTrue(task.get(5, TimeUnit.SECONDS) <= 16_384, message = "Malformed lengths must not allocate a large decoder cache")
   }
 
   @Test

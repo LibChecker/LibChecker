@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.utils.extensions
 
 import java.io.File
-import org.junit.Assert.assertEquals
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class MessageDigestExtensionsTest {

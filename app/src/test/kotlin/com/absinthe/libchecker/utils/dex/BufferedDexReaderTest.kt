@@ -6,12 +6,12 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class BufferedDexReaderTest {
   private class Archive(size: Long, val payload: ByteArray = ByteArray(0)) : IZipFile {
@@ -46,7 +46,7 @@ class BufferedDexReaderTest {
         checkCancelled = { if (archive.consumed >= 8192) throw CancellationException() },
         onFailure = { _, error -> throw AssertionError(error) }
       ) { _, _, _ -> error("Cancelled entry reached visitor") }
-      assertThrows(CancellationException::class.java) {
+      assertFailsWith<CancellationException> {
         if (owned) archive.use { scan() } else scan()
       }
       assertEquals(8192, archive.consumed)
@@ -60,7 +60,7 @@ class BufferedDexReaderTest {
   fun borrowedArchiveRejectsOversizedOrUnknownDexBeforeOpeningInput() {
     for (size in listOf(-1L, MAX_BUFFERED_DEX_BYTES + 1)) {
       val archive = Archive(size)
-      assertThrows(IOException::class.java) {
+      assertFailsWith<IOException> {
         archive.visitBufferedDexFiles({}, onFailure = { _, error -> throw error }) { _, _, _ -> error("Unexpected DEX") }
       }
       assertEquals(0, archive.opened)
@@ -88,6 +88,6 @@ class BufferedDexReaderTest {
     }
     val target = byteArrayOf(42, 0, 0, 0, 0)
     input.readDexFully(target, {}, start = 1)
-    assertArrayEquals(byteArrayOf(42, 1, 2, 3, 4), target)
+    assertContentEquals(byteArrayOf(42, 1, 2, 3, 4), target)
   }
 }

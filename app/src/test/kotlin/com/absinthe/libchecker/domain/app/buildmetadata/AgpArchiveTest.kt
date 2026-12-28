@@ -7,11 +7,11 @@ import java.util.Enumeration
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class AgpArchiveTest {
@@ -42,7 +42,7 @@ class AgpArchiveTest {
           zip.write(contents.toByteArray())
         }
       }
-      ZipFileCompat(archive).use { assertEquals(entries.keys.toString(), AgpVersionRead(expected, complete = true), it.readAgpVersion()) }
+      ZipFileCompat(archive).use { assertEquals(AgpVersionRead(expected, complete = true), it.readAgpVersion(), message = entries.keys.toString()) }
     }
   }
 
@@ -63,11 +63,11 @@ class AgpArchiveTest {
         override fun getInputStream(entry: ZipEntry) = input
         override fun close(): Unit = throw AssertionError("Caller owns the archive")
       }
-      assertThrows(CancellationException::class.java) {
+      assertFailsWith<CancellationException> {
         zip.readAgpVersion { if (input.available() != bytes.size) throw CancellationException() }
       }
-      assertTrue(path, input.closed)
-      assertTrue(path, input.available() > 0)
+      assertTrue(input.closed, message = path)
+      assertTrue(input.available() > 0, message = path)
     }
   }
 }

@@ -3,8 +3,8 @@ package com.absinthe.libchecker.domain.app.detail.model
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class LibStringItemNameDisplayTest {
 

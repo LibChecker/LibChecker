@@ -196,7 +196,7 @@ dependencies {
 
   add(rulesBundleTestData.name, libs.lc.rules)
   testImplementation(libs.archunit)
-  testImplementation(libs.junit)
+  testImplementation(libs.kotlinTest)
   androidTestImplementation(libs.androidX.room3.testing)
   androidTestImplementation(libs.androidX.test.ext.junit)
   androidTestImplementation(libs.androidX.test.runner)

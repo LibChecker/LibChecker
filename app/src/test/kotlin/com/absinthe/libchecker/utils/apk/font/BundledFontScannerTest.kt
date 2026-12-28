@@ -5,9 +5,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter

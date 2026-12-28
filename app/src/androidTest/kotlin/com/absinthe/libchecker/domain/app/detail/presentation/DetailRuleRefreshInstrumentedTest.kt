@@ -39,10 +39,10 @@ import com.absinthe.libchecker.utils.elf.ElfInfo
 import com.absinthe.rulesbundle.Rule
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -82,7 +82,7 @@ class DetailRuleRefreshInstrumentedTest {
   @Test
   fun oversizedCompressedLibraryOnlyRemembersTheLimitForThisRevision() = runBlocking {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    val file = File("/data/local/tmp/lc-sdk-${UUID.randomUUID()}.apk")
+    val file = File("/data/local/tmp/lc-sdk-${Uuid.random()}.apk")
     val name = "libunknown.so"
     val path = "lib/$ARMV8_STRING/$name"
     val size = 4 * 1024 * 1024 + 1

@@ -4,12 +4,12 @@ import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 class BuildDetailedKotlinChartDataUseCaseTest {
   @Test

@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.snapshot.list.model
 
 import com.absinthe.libchecker.domain.snapshot.SnapshotListDisplayOptions
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class SnapshotListRenderStateTest {
 

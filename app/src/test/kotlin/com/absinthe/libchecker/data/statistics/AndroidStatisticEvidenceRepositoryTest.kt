@@ -29,12 +29,12 @@ import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringRefere
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AndroidStatisticEvidenceRepositoryTest {
 
@@ -170,7 +170,7 @@ class AndroidStatisticEvidenceRepositoryTest {
     assertEquals(listOf(method), hits)
     val group = DexClasses(listOf(stringQuery))
     val strings = DexClassMatcher(mapOf(group to group.queries), {}, {}, hits::add)
-    assertThrows(IndexOutOfBoundsException::class.java) { strings.scan(definition, strings.methodCandidates(dex)) }
+    assertFailsWith<IndexOutOfBoundsException> { strings.scan(definition, strings.methodCandidates(dex)) }
     assertEquals(listOf(method), hits)
   }
 
@@ -197,14 +197,14 @@ class AndroidStatisticEvidenceRepositoryTest {
     val ids = checkNotNull(matcher.methodCandidates(dex))
     assertFalse(ids.any { it })
     val code = definition.methods.single().implementation as IndexedMethodCode
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       dex.methodCandidates(setOf("Lapi;"), { throw CancellationException() }) { _, _ -> true }
     }
-    assertThrows(CancellationException::class.java) { code.visitReferences(ids, { throw CancellationException() }, { _, _ -> false }) { false } }
+    assertFailsWith<CancellationException> { code.visitReferences(ids, { throw CancellationException() }, { _, _ -> false }) { false } }
     val position = (code.instructions.last() as DexBackedInstruction).instructionStart
     dex.dataBuffer.buf[position + 2] = 127
     // The repository catches this read failure per entry, omits negatives and retries next time.
-    assertThrows(IndexOutOfBoundsException::class.java) { matcher.scan(definition, ids) }
+    assertFailsWith<IndexOutOfBoundsException> { matcher.scan(definition, ids) }
   }
 
   @Test
@@ -264,7 +264,7 @@ class AndroidStatisticEvidenceRepositoryTest {
     assertEquals(listOf(groups.last()), hits)
     val beforeCancel = visits
     val cancelled = DexClassMatcher(queries, { throw CancellationException() }, { error("Cancellation swallowed") }, hits::add)
-    assertThrows(CancellationException::class.java) { cancelled.scan(definition("Lsample;", marker, invoke)) }
+    assertFailsWith<CancellationException> { cancelled.scan(definition("Lsample;", marker, invoke)) }
     assertEquals(beforeCancel, visits)
   }
 }

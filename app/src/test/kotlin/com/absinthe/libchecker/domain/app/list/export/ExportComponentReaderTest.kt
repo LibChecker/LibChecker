@@ -4,8 +4,8 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.utils.ParsedComponent
 import com.absinthe.libchecker.utils.ParsedIntentFilter
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ExportComponentReaderTest {
   @Test

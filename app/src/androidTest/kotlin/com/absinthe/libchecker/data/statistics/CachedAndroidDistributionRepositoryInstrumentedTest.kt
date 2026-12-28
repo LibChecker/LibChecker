@@ -15,8 +15,8 @@ import com.absinthe.libchecker.domain.statistics.chart.usecase.GetAndroidDistrib
 import com.github.mikephil.charting.charts.BarChart
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CachedAndroidDistributionRepositoryInstrumentedTest {
   private val target = InstrumentationRegistry.getInstrumentation().targetContext
-  private val name = "distribution-test-${UUID.randomUUID()}"
+  private val name = "distribution-test-${Uuid.random()}"
   private val directory = File(target.cacheDir, name)
   private val context = object : ContextWrapper(target) {
     override fun getFilesDir() = directory

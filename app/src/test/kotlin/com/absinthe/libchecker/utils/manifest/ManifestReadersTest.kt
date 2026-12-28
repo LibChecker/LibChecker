@@ -10,15 +10,15 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter
@@ -50,7 +50,7 @@ class ManifestReadersTest {
       mapOf("package" to "sample.app", "split" to "config.resources", "versionCode" to "7"),
       ManifestReader.getApkIdentity(writer.toByteArray())
     )
-    assertThrows(Exception::class.java) {
+    assertFailsWith<Exception> {
       ManifestReader.getApkIdentity(byteArrayOf(1, 2, 3))
     }
   }
@@ -85,7 +85,7 @@ class ManifestReadersTest {
           closed = true
         }
       }
-      assertArrayEquals(bytes, ManifestReader.getBytesFromInputStream(input))
+      assertContentEquals(bytes, ManifestReader.getBytesFromInputStream(input))
       assertFalse(closed)
     }
   }
@@ -101,7 +101,7 @@ class ManifestReadersTest {
       }
     }
     val result = ManifestReader.getBytesFromInputStream(input, bytes.size.toLong())
-    assertArrayEquals(bytes, result)
+    assertContentEquals(bytes, result)
     assertSame(readBuffer, result)
     for (declaredSize in listOf(bytes.size - 1, bytes.size + 1, ManifestReader.MAX_MANIFEST_BYTES + 1)) {
       assertNull(ManifestReader.getBytesFromInputStream(bytes.inputStream(), declaredSize.toLong()))
@@ -131,7 +131,7 @@ class ManifestReadersTest {
     val parse = IntentFilterUtils::class.java.getDeclaredMethod("parseComponentsFromManifest", String::class.java)
     parse.isAccessible = true
 
-    val failure = assertThrows(InvocationTargetException::class.java) {
+    val failure = assertFailsWith<InvocationTargetException> {
       parse.invoke(IntentFilterUtils, apk.absolutePath)
     }
     assertTrue(failure.cause is IllegalArgumentException)
@@ -280,7 +280,7 @@ class ManifestReadersTest {
     val bytes = brokenStringManifest { app -> app.attribute("label", "invalid") }
     val full = FullManifestReader(bytes)
     assertEquals(listOf(".Service"), full.services)
-    val expected = mapOf("label" to null)
+    val expected = mapOf<String, Any?>("label" to null)
     assertEquals(expected, full.properties)
     assertEquals(expected, ApplicationReader.getManifestProperties(bytes))
     assertEquals(expected, ApplicationReader.getCheckedManifestProperties(archive(bytes)))
@@ -374,8 +374,8 @@ class ManifestReadersTest {
       }
       val bytes = writer.toByteArray()
       val demands = arrayOf("a", "b")
-      assertEquals(tag, expected, ManifestReader.getManifestProperties(bytes, demands))
-      assertEquals(tag, expected, ManifestReader.getManifestProperties(archive(bytes), demands))
+      assertEquals(expected, ManifestReader.getManifestProperties(bytes, demands), message = tag)
+      assertEquals(expected, ManifestReader.getManifestProperties(archive(bytes), demands), message = tag)
     }
   }
 
@@ -413,7 +413,7 @@ class ManifestReadersTest {
           val lastValue = if (nullLast) nullValue.toString() else "last"
           put("b", lastValue)
         }
-        assertEquals("$tag nullLast=$nullLast", expected, ManifestReader.getManifestProperties(writer.toByteArray(), arrayOf("a", "b")))
+        assertEquals(expected, ManifestReader.getManifestProperties(writer.toByteArray(), arrayOf("a", "b")), message = "$tag nullLast=$nullLast")
       }
     }
   }

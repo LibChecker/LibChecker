@@ -4,13 +4,13 @@ import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class OfficialStatisticRemoteSourceTest {
@@ -39,7 +39,7 @@ class OfficialStatisticRemoteSourceTest {
         return HttpOfficialStatisticRemoteSource(client, url, url)
       }
       assertEquals(7, runBlocking { source(limit).getManifest().bundleVersion })
-      assertThrows(IOException::class.java) { runBlocking { source(limit + 1).getManifest() } }
+      assertFailsWith<IOException> { runBlocking { source(limit + 1).getManifest() } }
     } finally {
       client.connectionPool.evictAll()
       client.dispatcher.executorService.shutdown()

@@ -6,13 +6,13 @@ import com.absinthe.libchecker.domain.app.detail.content.AppBundleSplitKind
 import com.absinthe.libchecker.domain.app.detail.content.splitKind
 import java.io.File
 import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class GetAppDetailPackageSizeUseCaseTest {
@@ -133,7 +133,7 @@ class GetAppDetailPackageSizeUseCaseTest {
       "split_en.apk" to AppBundleSplitKind.Other
     )
     cases.forEach { (name, kind) ->
-      assertEquals(name, kind, AppDetailPackageFile(name, 1).splitKind())
+      assertEquals(kind, AppDetailPackageFile(name, 1).splitKind(), message = name)
     }
   }
 }

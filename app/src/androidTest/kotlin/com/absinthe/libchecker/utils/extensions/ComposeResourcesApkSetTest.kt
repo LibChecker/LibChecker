@@ -82,11 +82,11 @@ import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.UUID
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -107,7 +107,7 @@ import pxb.android.axml.NodeVisitor
 @SdkSuppress(minSdkVersion = 31)
 class ComposeResourcesApkSetTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
-  private val directory = File("/data/local/tmp/lc-cmp-${UUID.randomUUID()}")
+  private val directory = File("/data/local/tmp/lc-cmp-${Uuid.random()}")
   private val packageName = "com.example.cmp"
 
   @Before
@@ -1293,7 +1293,7 @@ class ComposeResourcesApkSetTest {
         }
       """.trimIndent().toByteArray()
     }
-    return write("${UUID.randomUUID()}.${if (xapk) "xapk" else "apks"}", zip(entries))
+    return write("${Uuid.random()}.${if (xapk) "xapk" else "apks"}", zip(entries))
   }
 
   private fun packageInfo(base: File): PackageInfo {

@@ -6,10 +6,10 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.lang.reflect.Proxy
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class AndroidKotlinVersionRepositoryTest {

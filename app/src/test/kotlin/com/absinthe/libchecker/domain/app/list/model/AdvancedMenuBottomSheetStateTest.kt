@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.app.list.model
 
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class AdvancedMenuBottomSheetStateTest {
 

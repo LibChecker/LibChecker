@@ -8,7 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import java.io.ByteArrayOutputStream
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,7 +37,7 @@ class HistoricalMigrationInstrumentedTest(private val version: Int) {
   fun preservesHistoryAcrossUpgradeAndReopen() = runBlocking {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
-    val name = "migration-$version-${UUID.randomUUID()}"
+    val name = "migration-$version-${Uuid.random()}"
     val helper = MigrationTestHelper(
       instrumentation,
       context.getDatabasePath(name),

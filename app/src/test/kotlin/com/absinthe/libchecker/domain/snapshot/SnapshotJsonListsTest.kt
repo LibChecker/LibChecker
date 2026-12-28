@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot
 
 import com.absinthe.libchecker.utils.toJson
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class SnapshotJsonListsTest {
   @Test

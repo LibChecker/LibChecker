@@ -4,10 +4,10 @@ import com.absinthe.libchecker.utils.manifest.validateBinaryXml
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.BitSet
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter
 
@@ -109,11 +109,11 @@ class PackagedLanguageScannerTest {
     writer.end()
     val bytes = writer.toByteArray()
     assertEquals(PackagedLocaleXml.Declarations(setOf("pt-BR", "id-ID", "zh-Hant"), emptySet(), false, "pt-BR"), PackagedLocaleXml.languages(bytes))
-    assertThrows(IllegalArgumentException::class.java) { PackagedLocaleXml.configReference(bytes) }
-    assertThrows(IllegalArgumentException::class.java) { validateBinaryXml(bytes.copyOf(10)) }
+    assertFailsWith<IllegalArgumentException> { PackagedLocaleXml.configReference(bytes) }
+    assertFailsWith<IllegalArgumentException> { validateBinaryXml(bytes.copyOf(10)) }
     val invalidStride = bytes.copyOf()
     ByteBuffer.wrap(invalidStride).order(ByteOrder.LITTLE_ENDIAN).putInt(12, 0)
-    assertThrows(IllegalArgumentException::class.java) { validateBinaryXml(invalidStride) }
+    assertFailsWith<IllegalArgumentException> { validateBinaryXml(invalidStride) }
   }
 
   @Test
@@ -178,7 +178,7 @@ class PackagedLanguageScannerTest {
 
   @Test
   fun cancellationIsNotTranslatedIntoAPartialScan() {
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       PackagedLanguageScanner.scanPaths("test", "sample.apk", emptyList()) { throw CancellationException() }
     }
   }

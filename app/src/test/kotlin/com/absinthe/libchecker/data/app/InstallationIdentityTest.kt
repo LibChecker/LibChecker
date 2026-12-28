@@ -3,10 +3,10 @@ package com.absinthe.libchecker.data.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
+import kotlin.test.Test
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class InstallationIdentityTest {

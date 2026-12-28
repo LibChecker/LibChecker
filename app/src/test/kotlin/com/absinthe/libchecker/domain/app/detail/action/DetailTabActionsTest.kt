@@ -12,8 +12,8 @@ import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.domain.app.detail.action.DetailTabActions.Click
 import com.absinthe.libchecker.domain.app.detail.action.DetailTabActions.Hold
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class DetailTabActionsTest {
   @Test
@@ -39,7 +39,7 @@ class DetailTabActionsTest {
 
   private fun checkActions(type: Int, click: Click, hold: Hold) {
     val actions = DetailTabActions.forTab(type)
-    assertEquals("click type=$type", click, actions.click)
-    assertEquals("hold type=$type", hold, actions.hold)
+    assertEquals(click, actions.click, message = "click type=$type")
+    assertEquals(hold, actions.hold, message = "hold type=$type")
   }
 }

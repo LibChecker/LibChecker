@@ -3,8 +3,8 @@ package com.absinthe.libchecker.utils
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.data.monitor.connectMonitorBinder
 import com.absinthe.libchecker.utils.ShizukuManager.Availability
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ShizukuManagerTest {
 

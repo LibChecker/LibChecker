@@ -4,9 +4,9 @@ import com.google.protobuf.CodedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.SequenceInputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class NativeTraceTest {
   private fun message(write: CodedOutputStream.() -> Unit): ByteArray {
@@ -172,7 +172,7 @@ class NativeTraceTest {
   @Test
   fun rejectsTruncatedTraceWithoutPublishingAPartialLoad() {
     val bytes = trace("B|77|calling constructors: /data/user/0/com.example/files/libother.so")
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       readBionicTrace(bytes.inputStream(0, bytes.size - 2), onTiming = { _, _, _ -> error("Incomplete") }) { _, _, _, _ -> error("Partial event") }
     }
   }

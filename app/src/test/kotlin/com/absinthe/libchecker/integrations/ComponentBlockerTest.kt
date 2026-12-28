@@ -7,8 +7,8 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.integrations.monkeyking.ShareCmpInfo
 import com.absinthe.libchecker.utils.fromJson
 import com.absinthe.libchecker.utils.toJson
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ComponentBlockerTest {
   @Test

@@ -11,13 +11,13 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class LocaleResourceTableTest {
@@ -77,7 +77,7 @@ class LocaleResourceTableTest {
         val parsed = LocaleResourceTable.read(it, padded.path) {}
         assertTrue(parsed.locales.contains("fr"))
       }
-      assertTrue("Read $read bytes", read in 1..256 * 1024)
+      assertTrue(read in 1..256 * 1024, message = "Read $read bytes")
     }
   }
 
@@ -107,11 +107,11 @@ class LocaleResourceTableTest {
       }
       input.verifyEnd()
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       ResourceTableInput.open(zip, entry) { throw CancellationException() }.use { it.int(page * 5) }
     }
     entry.size++
-    assertThrows(EOFException::class.java) {
+    assertFailsWith<EOFException> {
       ResourceTableInput.open(zip, entry) {}.use {
         it.int(0)
         it.verifyEnd()
@@ -220,10 +220,10 @@ class LocaleResourceTableTest {
   fun rejectsTruncatedChunksAndOutOfChunkEntriesRatherThanReportingPartialCoverage() {
     val data = type(typeId = 1, entryId = 0, flags = 0)
     val good = table(data)
-    assertThrows(IllegalArgumentException::class.java) { LocaleResourceTable.read(good.copyOf(good.size - 1), null) }
+    assertFailsWith<IllegalArgumentException> { LocaleResourceTable.read(good.copyOf(good.size - 1), null) }
     ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putInt(84, Int.MAX_VALUE)
-    assertThrows(IllegalArgumentException::class.java) { LocaleResourceTable.read(table(data), null) }
-    assertThrows(IllegalStateException::class.java) { LocaleResourceTable.read(good, null) { error("cancelled") } }
+    assertFailsWith<IllegalArgumentException> { LocaleResourceTable.read(table(data), null) }
+    assertFailsWith<IllegalStateException> { LocaleResourceTable.read(good, null) { error("cancelled") } }
   }
 
   private fun bit(i: Int) = BitSet().apply { set(i) }

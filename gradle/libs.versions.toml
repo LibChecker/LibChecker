@@ -43,7 +43,7 @@ gradlePlugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle
 
 kotlinX-coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
 archunit = "com.tngtech.archunit:archunit:1.5.1"
-junit = "junit:junit:4.13.2"
+kotlinTest = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
 koin-android = { module = "io.insert-koin:koin-android" }
 

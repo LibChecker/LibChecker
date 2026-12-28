@@ -11,15 +11,15 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class ChartRenderRequestTest {
 
@@ -42,7 +42,7 @@ class ChartRenderRequestTest {
             it.copy(id = operator.name, requiresFeatureInitialization = true, calculation = it.calculation.copy(nativeOperator = operator))
           }
           val requests = emissions(definition)
-          assertEquals("$operator, size=$size, oldFlags=$oldFlags", 2, requests.size)
+          assertEquals(2, requests.size, message = "$operator, size=$size, oldFlags=$oldFlags")
           assertEquals(complete, requests.last().items)
           assertTrue(requests.first().key.canContinueLoadingProgress(requests.last().key))
           assertFalse(requests.last().key.toString().contains(complete.first().packageName))

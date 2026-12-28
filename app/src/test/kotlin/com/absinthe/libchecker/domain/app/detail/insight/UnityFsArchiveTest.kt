@@ -4,11 +4,11 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.util.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorOutputStream
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 
 class UnityFsArchiveTest {
   @Test
@@ -20,7 +20,7 @@ class UnityFsArchiveTest {
           val bundle = archive(method, tail, member)
           for (limit in listOf(1, 17, 128, 512)) {
             val result = requireNotNull(read(bundle, "member.bin", limit, reopen))
-            assertArrayEquals(member.copyOf(minOf(member.size, limit)), result.bytes)
+            assertContentEquals(member.copyOf(minOf(member.size, limit)), result.bytes)
             assertEquals(member.size.toLong(), result.size)
           }
           assertNull(read(bundle, "missing", 32, reopen))
@@ -38,7 +38,7 @@ class UnityFsArchiveTest {
       val bundle = archive(method, true, member)
       for (reopen in listOf(false, true)) {
         val result = requireNotNull(read(bundle, "member.bin", 512, reopen))
-        assertArrayEquals(member.copyOf(512), result.bytes)
+        assertContentEquals(member.copyOf(512), result.bytes)
         assertEquals(member.size.toLong(), result.size)
       }
     }

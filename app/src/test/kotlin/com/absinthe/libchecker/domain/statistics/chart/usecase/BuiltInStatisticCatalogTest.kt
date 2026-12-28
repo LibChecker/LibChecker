@@ -6,10 +6,10 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFingerprin
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class BuiltInStatisticCatalogTest {
 
@@ -22,7 +22,6 @@ class BuiltInStatisticCatalogTest {
     val bundle = JsonUtil.fromJson<StatisticBundle>(asset.readText())
 
     assertNotNull(bundle)
-    bundle ?: return
     assertEquals(9, bundle.definitions.size)
     assertTrue(bundle.definitions.first { it.id == "builtin.kotlin" }.hasControl(StatisticControl.DETAILED_ABI))
     assertTrue(bundle.definitions.all { it.source == StatisticSource.BUILTIN })

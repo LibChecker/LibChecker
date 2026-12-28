@@ -6,12 +6,12 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ElfParserLayoutTest {
@@ -92,17 +92,17 @@ class ElfParserLayoutTest {
   fun incompleteHeaderAndTruncatedTablesDoNotExposeStaleBytes() {
     val bytes = library(true, ByteOrder.LITTLE_ENDIAN)
     bothSources(bytes.copyOf(63)) { parser ->
-      assertThrows(IOException::class.java) { parser.parseHeader() }
+      assertFailsWith<IOException> { parser.parseHeader() }
       assertEquals(ET_NOT_ELF, parser.getEType())
       assertEquals(0, parser.getMinPageSize())
     }
     bothSources(bytes.copyOf(64 + 56 + 1)) { parser ->
       assertEquals(16384, parser.getMinPageSize())
-      assertThrows(IOException::class.java) { parser.parseNeededDependencies() }
+      assertFailsWith<IOException> { parser.parseNeededDependencies() }
       assertEquals(16384, parser.getMinPageSize())
     }
     bothSources(bytes.copyOf(8192 + 10)) { parser ->
-      assertThrows(IOException::class.java) { parser.parseNeededDependencies() }
+      assertFailsWith<IOException> { parser.parseNeededDependencies() }
       assertEquals(4096, parser.getMinPageSize())
     }
   }
@@ -113,7 +113,7 @@ class ElfParserLayoutTest {
     val file = directory.newFile().apply { writeBytes(data) }
     var checks = 0
     ElfParser(file) { if (++checks == 8) throw CancellationException() }.use {
-      assertThrows(CancellationException::class.java) { it.parseNeededDependencies() }
+      assertFailsWith<CancellationException> { it.parseNeededDependencies() }
     }
   }
 

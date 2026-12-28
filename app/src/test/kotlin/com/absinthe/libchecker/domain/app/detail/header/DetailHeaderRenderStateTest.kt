@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.app.detail.header
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 class DetailHeaderRenderStateTest {
 

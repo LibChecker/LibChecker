@@ -14,8 +14,8 @@ import com.absinthe.libchecker.domain.app.list.usecase.InitializeAppListUseCase
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import java.io.File
 import java.lang.reflect.Proxy
-import java.util.UUID
 import kotlin.concurrent.thread
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,7 +47,7 @@ class AppListReloadMemoryInstrumentedTest {
       check(method.name == "getApplicationList")
       packages
     } as InstalledAppRepository
-    val name = "reload-memory-${UUID.randomUUID()}.db"
+    val name = "reload-memory-${Uuid.random()}.db"
     val database = LCDatabase.openDatabase(name)
     try {
       val factory = AndroidAppListItemFactory(context)

@@ -7,6 +7,10 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.net.URI
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import okhttp3.Cache
 import okhttp3.OkHttpClient
@@ -16,11 +20,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.ForwardingSource
 import okio.buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import retrofit2.Retrofit
@@ -125,7 +125,7 @@ class RemoteLibraryInsightRepositoryTest {
     val result = repository(request).getCatalog()
 
     assertTrue(result is RemoteDocumentResult.Success)
-    val catalog = (result as RemoteDocumentResult.Success).value
+    val catalog = result.value
     assertEquals("flutter", catalog.entries.single().sdkId)
     assertEquals(
       listOf("gitlab.com", "raw.githubusercontent.com"),

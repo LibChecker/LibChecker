@@ -50,8 +50,8 @@ import java.lang.reflect.Proxy
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.TimeZone
-import java.util.UUID
 import kotlin.concurrent.thread
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -463,7 +463,7 @@ class SnapshotRepositoryInstrumentedTest {
   @Test
   fun largeArchiveRepresentativeBackfill() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val name = "representatives-${UUID.randomUUID()}.db"
+    val name = "representatives-${Uuid.random()}.db"
     val database = LCDatabase.openDatabase(name)
     try {
       val dao = database.lcDao()
@@ -550,7 +550,7 @@ class SnapshotRepositoryInstrumentedTest {
   @Test
   fun contributionWallReadsOnlyUpdatesInsideEachSnapshotInterval() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val name = "contributions-${UUID.randomUUID()}.db"
+    val name = "contributions-${Uuid.random()}.db"
     val database = LCDatabase.openDatabase(name)
     try {
       val dao = database.lcDao()
@@ -627,7 +627,7 @@ class SnapshotRepositoryInstrumentedTest {
   @Test
   fun historyPageUsesTimestampIndexAndStaysConsistentDuringReplacement() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val name = "snapshot-page-${UUID.randomUUID()}.db"
+    val name = "snapshot-page-${Uuid.random()}.db"
     val database = LCDatabase.openDatabase(name)
     try {
       val dao = database.lcDao()

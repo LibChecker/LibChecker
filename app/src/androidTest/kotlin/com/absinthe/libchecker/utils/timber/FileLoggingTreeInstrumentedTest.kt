@@ -9,9 +9,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.domain.settings.presentation.SettingsWorkflow
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -154,7 +154,7 @@ class FileLoggingTreeInstrumentedTest {
   @Test
   fun settingsSharesThePlantedTreeAfterFlushingTheLatestMessage() = runBlocking {
     val settings = GlobalContext.get().get<SettingsWorkflow>()
-    val marker = "share-${UUID.randomUUID()}"
+    val marker = "share-${Uuid.random()}"
     Timber.w(marker)
     val intent = checkNotNull(settings.buildLogShareIntent().getOrThrow())
     assertEquals(Intent.ACTION_SEND, intent.action)

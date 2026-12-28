@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -22,11 +26,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ApkPreviewTransferTest {
@@ -61,13 +61,13 @@ class ApkPreviewTransferTest {
           }
         }
       }) { preview ->
-        assertArrayEquals(mode, manifest, preview.readManifestBytes())
+        assertContentEquals(manifest, preview.readManifestBytes(), message = mode)
         val expectedGets = when (mode) {
           "ranges" -> 4
           "invalid-tail" -> 2
           else -> 1
         }
-        assertEquals(mode, expectedGets, gets.get())
+        assertEquals(expectedGets, gets.get(), message = mode)
         assertTrue(temporaryFolder.root.listFiles()!!.isEmpty())
       }
     }
@@ -104,7 +104,7 @@ class ApkPreviewTransferTest {
           fixture.inputStream().use { it.copyTo(exchange.responseBody) }
         }
       }) { preview ->
-        assertArrayEquals(manifest, preview.readManifestBytes())
+        assertContentEquals(manifest, preview.readManifestBytes())
         assertTrue(temporaryFolder.root.listFiles()!!.isEmpty())
       }
     } finally {
@@ -119,8 +119,8 @@ class ApkPreviewTransferTest {
     ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN).putInt(central + 24, 1)
     withArchive(archive) { preview ->
       val failure = runCatching { preview.readManifestBytes() }.exceptionOrNull()
-      assertTrue(failure.toString(), failure is IllegalArgumentException)
-      assertTrue(failure!!.message.orEmpty().contains("budget"))
+      assertTrue(failure is IllegalArgumentException, message = failure.toString())
+      assertTrue(failure.message.orEmpty().contains("budget"))
       assertTrue(temporaryFolder.root.listFiles()!!.isEmpty())
     }
   }
@@ -131,8 +131,8 @@ class ApkPreviewTransferTest {
     ByteBuffer.wrap(archive).order(ByteOrder.LITTLE_ENDIAN).putInt(archive.size - 22 + 12, 64 * 1024 * 1024)
     withArchive(archive) { preview ->
       val failure = runCatching { preview.readManifestBytes() }.exceptionOrNull()
-      assertTrue(failure.toString(), failure is IllegalArgumentException)
-      assertTrue(failure!!.message.orEmpty().contains("budget"))
+      assertTrue(failure is IllegalArgumentException, message = failure.toString())
+      assertTrue(failure.message.orEmpty().contains("budget"))
       assertTrue(temporaryFolder.root.listFiles()!!.isEmpty())
     }
   }

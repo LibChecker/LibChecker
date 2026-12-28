@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui.view
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TreemapPartitionTest {
   @Test
@@ -21,7 +21,7 @@ class TreemapPartitionTest {
       assertEquals(0.30, tiles[1].area / (width * height), 1e-8)
       for (tile in tiles.take(2)) {
         val ratio = (tile.right - tile.left) / (tile.bottom - tile.top)
-        assertTrue("Library tiles should remain compact", ratio in 0.5..2.0)
+        assertTrue(ratio in 0.5..2.0, message = "Library tiles should remain compact")
       }
     }
   }
@@ -67,7 +67,7 @@ class TreemapPartitionTest {
         for ((transition, fraction) in listOf(zoomIn to progress, zoomOut to (1f - progress))) {
           val tiles = transition.tiles(600.0, 900.0, fraction)
           val share = tiles.single { it.id == "other" }.area / 540000
-          assertEquals("count=$count, step=$step", 0.10 + 0.90 * progress, share, 1e-6)
+          assertEquals(0.10 + 0.90 * progress, share, 1e-6, message = "count=$count, step=$step")
           assertEquals(540000.0, tiles.sumOf { it.area }, 1e-6)
         }
       }
@@ -125,7 +125,7 @@ class TreemapPartitionTest {
       tiles.forEach { tile ->
         val w = tile.right - tile.left
         val h = tile.bottom - tile.top
-        assertTrue("Similar weights should remain compact: $w x $h", maxOf(w / h, h / w) < 2.1)
+        assertTrue(maxOf(w / h, h / w) < 2.1, message = "Similar weights should remain compact: $w x $h")
       }
       assertEquals(width * height, tiles.sumOf { (it.right - it.left) * (it.bottom - it.top) }, 0.001)
     }

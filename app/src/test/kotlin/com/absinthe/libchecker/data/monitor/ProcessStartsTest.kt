@@ -3,9 +3,9 @@ package com.absinthe.libchecker.data.monitor
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class ProcessStartsTest {
   private fun parseProcessStart(line: String, since: Long) = NativeLoads(since).recordStart(line)

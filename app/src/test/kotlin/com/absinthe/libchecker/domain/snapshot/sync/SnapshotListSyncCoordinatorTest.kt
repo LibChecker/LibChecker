@@ -1,12 +1,12 @@
 package com.absinthe.libchecker.domain.snapshot.sync
 
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator.Target
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 class SnapshotListSyncCoordinatorTest {
   @Test

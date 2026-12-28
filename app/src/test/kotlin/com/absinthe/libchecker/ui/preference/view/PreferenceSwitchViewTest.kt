@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.ui.preference.view
 
 import com.absinthe.libchecker.view.app.withSwitchFallback
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 
 class PreferenceSwitchViewTest {
   @Test
@@ -23,7 +23,7 @@ class PreferenceSwitchViewTest {
   @Test
   fun `propagates unrelated inflation errors`() {
     val failure = IllegalArgumentException("missing theme")
-    val thrown = assertThrows(IllegalArgumentException::class.java) {
+    val thrown = assertFailsWith<IllegalArgumentException> {
       withSwitchFallback({ throw failure }, { error("unexpected fallback") })
     }
     assertSame(failure, thrown)

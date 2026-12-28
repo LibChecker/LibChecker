@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.app.update
 
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class BuildInAppUpdateDiffDataUseCaseTest {
 
