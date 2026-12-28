@@ -137,7 +137,8 @@ class FileLoggingTreeInstrumentedTest {
       }
       tree.e("must not be reported as flushed")
       assertTrue(entered.await(5, TimeUnit.SECONDS))
-      val timeout = withTimeout(8_000) { runCatching { tree.fileForSharing() }.exceptionOrNull() }
+      // The latch keeps the writer blocked independently of device speed.
+      val timeout = withTimeout(8_000) { runCatching { tree.fileForSharing(timeoutMillis = 100) }.exceptionOrNull() }
       assertTrue(timeout is IOException && timeout.message.orEmpty().contains("Timed out"))
       // A second caller is waiting on the same barrier before the failed write finishes.
       val retry = async(start = CoroutineStart.UNDISPATCHED) { runCatching { tree.fileForSharing() }.exceptionOrNull() }

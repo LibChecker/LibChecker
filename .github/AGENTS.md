@@ -28,22 +28,61 @@
 
 ## Managed Android tests
 
-- CI core instrumentation uses isolated Android 10 (API 29) and Android 17
-  (API 37, 16 KB pages) emulators. Set `API=29` or `API=37`, then run
-  `./gradlew ":app:coreApi${API}FossDebugAndroidTest" "-Pandroid.testInstrumentationRunnerArguments.class=$(python3 .github/scripts/core_android_tests.py "$API")"`.
-  In PowerShell, set `$API=29` or `$API=37` and run
-  `python3 .github/scripts/core_android_tests.py "$API" --run` instead. It passes
-  the full class list to `gradlew.bat` without exceeding the command line limit.
-  Append Gradle options such as `--dry-run` after `--run`.
+- CI core instrumentation uses isolated Android 10 (API 29, x86_64) and Android 17
+  (API 37, 16 KB pages) emulators. On PRs, API 29 detail runs restore after
+  its tests on a fresh read-only AVD copy using the same build. Its database
+  suites run in core. API 37 and non-PR runs keep separate restore jobs.
+  Keep all checks in the publication dependency and require fresh
+  reports from every test shard. PR Gradle caches are scoped to the merge ref.
+  Only PR emulator jobs set `LC_PR_EMULATOR=true`. Their disposable FossDebug
+  APK uses the base version plus `.dev.ci` so changing only Git history does
+  not invalidate BuildConfig and manifest inputs. Identify the tested build
+  by the PR head and merge SHA in the job summary. Never use this flag for
+  release builds, JVM tests, local installs or nightly runs.
+  API 29 checks the app process heap on a read-only copy (port 5584) before
+  testing. Only the 16 MiB fallback warrants recreating the boot snapshot.
+  Do not retry an actual test failure. Standalone restore jobs have a 20-minute budget
+  including build and setup, with 10 minutes for the restore step. Check the
+  last START without DONE in the job log to identify a stalled stage.
+  With `ANDROID_HOME` set and adb on PATH, the local pre-commit command is
+  `python3 .github/scripts/managed_checks.py`. It runs only API 29. Restore
+  starts on a disposable copy (port 5580) when a fresh UTP log for
+  `AppListPreparationInstrumentedTest` indicates that the initial UI cases
+  have finished. If the log is unavailable, restore follows a successful
+  suite. Both the fresh reports and restore must pass. Use `--serial` to
+  diagnose contention.
+  Add `--both` for local CI parity. This passes separate ordered filters to
+  one Gradle build and runs both isolated restores (ports 5580 and 5582).
+  For newer Android coverage on a selected, unlocked development phone use
+  `python3 .github/scripts/device_checks.py --serial SERIAL`. It detects the
+  installed SDK, updates the debug and test APKs in place and runs the full
+  newer core list, including screenshots. The runner temporarily enables a
+  disabled debug APK analysis activity and restores its state on finish.
+  The bundled rules test uses a private temporary store on phones so installed
+  rule updates remain intact. Keep raw reports under
+  `app/build/reports/device-core/`. Do not run fresh-install restore on a phone.
+  To run one managed suite separately, use
+  `python3 .github/scripts/core_android_tests.py "$API" --run`. Append options
+  such as `--dry-run` after `--run`.
+  The core and restore launchers set `offline=true`. Automatic app and rule
+  checks return no update and optional library descriptions default to 404.
+  Other HTTP calls using the default proxy selector
+  must use a loopback fixture or a fake. Run live network probes separately.
+  Keep JVM-compatible transport contracts in `app/src/sharedTest/kotlin` when
+  they also need to run on both Android versions.
   If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
   exists on disk, retry with `--no-daemon` to refresh SDK discovery.
-  Run each API's full selector list in CI order in one instrumentation run.
+  PRs split each API across core and detail runners by package. Keep all
+  selectors for a class together, preserve their order and verify each shard
+  with its own filter. The shards must be disjoint and cover the full list.
+  Local, scheduled, manual and push runs use one full instrumentation run
+  per API in CI order.
   Require a successful Gradle run and verify its own fresh JUnit reports;
   missing or skipped cases fail CI. Never count reports from a prior run.
   Use generated APK fixtures and exported Room schemas for deterministic inputs.
   Check for missing or skipped tests with `python3 .github/scripts/core_android_tests.py "$API"
   "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API"`.
-  After the managed suite, run `python3 .github/scripts/database_restore.py --managed "$API"`
+  For a separate manual restore, run `python3 .github/scripts/database_restore.py --managed "$API"`
   with ANDROID_HOME set. It boots a disposable copy for first launch and real
   in-process database restore, including a subsequent cold read.
   API 37 runs `CoreScreenshotTest` against `app/src/androidTest/assets/screenshots/`.

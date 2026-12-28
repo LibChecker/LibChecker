@@ -177,8 +177,9 @@ class DetailInstallationInstrumentedTest {
   }
 
   @Test fun replacementDismissesTheOutgoingTabsElfSheet() = withActivity { scenario ->
-    awaitModel(scenario) { it.rendered }
-    instrumentation.waitForIdleSync()
+    awaitDetail(scenario) { host, model ->
+      model.rendered && host.supportFragmentManager.fragments.any { it is BaseDetailFragment<*> && it.isResumed }
+    }
     // A stale library name simulates an ELF sheet whose old read can no longer finish.
     val sheet = ELFDetailDialogFragment.newInstance(name, "libold.so", R.drawable.ic_chart)
     scenario.onActivity { host ->
@@ -189,8 +190,9 @@ class DetailInstallationInstrumentedTest {
       current = fixture(1, version = 2)
       host.broadcast(Intent.ACTION_PACKAGE_REPLACED)
     }
-    awaitModel(scenario) { it.rendered && it.packageInfo === current }
-    instrumentation.waitForIdleSync()
+    awaitDetail(scenario) { _, model ->
+      model.rendered && model.packageInfo === current && !sheet.isAdded && !ELFDetailDialogFragment.isShowing
+    }
     scenario.onActivity {
       assertFalse(sheet.isAdded)
       assertFalse(ELFDetailDialogFragment.isShowing)
@@ -216,14 +218,15 @@ class DetailInstallationInstrumentedTest {
         DetailFeatureController(host, model, { model.packageInfo }, { false }, { emptyList() }, { emptyList() }).onItemClick(item)
       }
       try {
-        instrumentation.waitForIdleSync()
+        awaitDetail(scenario) { _, _ -> featureWindow(label) != null }
         scenario.onActivity { host ->
           assertTrue("Feature dialog did not open: $label", featureWindow(label) != null)
           current = fixture(1, version = index + 2)
           host.broadcast(Intent.ACTION_PACKAGE_REPLACED)
         }
-        awaitModel(scenario) { it.rendered && it.packageInfo === current }
-        instrumentation.waitForIdleSync()
+        awaitDetail(scenario) { _, model ->
+          model.rendered && model.packageInfo === current && featureWindow(label) == null
+        }
         scenario.onActivity {
           assertNull("Obsolete feature dialog: $label", featureWindow(label))
           assertTrue(control.isShowing)
@@ -281,8 +284,7 @@ class DetailInstallationInstrumentedTest {
           StatisticCalculationSpec(StatisticCalculationKind.PREDICATE, predicate = predicate)
         )
         selected.complete(listOf(rule))
-        awaitModel(scenario) { it.onlineStatisticRulesAvailable.value }
-        instrumentation.waitForIdleSync()
+        awaitDetail(scenario) { host, model -> model.onlineStatisticRulesAvailable.value && host.hasOnlineAction() }
         block(scenario)
       }
     } finally {
@@ -325,11 +327,20 @@ class DetailInstallationInstrumentedTest {
     requestPackageReceiver.onReceive(this, Intent(action, Uri.parse("package:$name")).putExtra(Intent.EXTRA_REPLACING, replacing))
   }
 
-  private fun awaitModel(scenario: ActivityScenario<AppDetailActivity>, ready: (DetailViewModel) -> Boolean): DetailViewModel {
+  private fun awaitModel(scenario: ActivityScenario<AppDetailActivity>, ready: (DetailViewModel) -> Boolean) = awaitDetail(scenario) { _, model -> ready(model) }
+
+  private fun awaitDetail(
+    scenario: ActivityScenario<AppDetailActivity>,
+    ready: (AppDetailActivity, DetailViewModel) -> Boolean
+  ): DetailViewModel {
     val deadline = SystemClock.elapsedRealtime() + 10000
     while (SystemClock.elapsedRealtime() < deadline) {
       var result: DetailViewModel? = null
-      scenario.onActivity { result = ViewModelProvider(it)[DetailViewModel::class.java].takeIf(ready) }
+      instrumentation.runOnMainSync {
+        scenario.onActivity { host ->
+          result = ViewModelProvider(host)[DetailViewModel::class.java].takeIf { ready(host, it) }
+        }
+      }
       result?.let { return it }
       SystemClock.sleep(20)
     }

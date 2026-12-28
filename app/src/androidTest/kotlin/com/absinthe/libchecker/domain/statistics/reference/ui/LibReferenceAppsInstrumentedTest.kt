@@ -589,7 +589,11 @@ class LibReferenceAppsInstrumentedTest {
         model = it.getViewModel()
       }
       val result = runBlocking {
-        withTimeout(15_000) { model.uiState.filterIsInstance<State.Ready>().first { it.query.name == "second" } }
+        // An unknown native library requires a scan of installed APKs even with an empty hint list.
+        withTimeout(60_000) {
+          model.uiState.first { it?.query?.name == "second" && it !is State.Loading }
+            .also { assertTrue("Replacement reference scan failed", it is State.Ready) }
+        }
       }
       scenario.recreate()
       scenario.onActivity {

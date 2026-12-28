@@ -72,7 +72,7 @@ class CloudRulesDialogInstrumentedTest {
           dialog.showNow(activity.settings().childFragmentManager, "rules")
         }
         scenario.await { dialog.isLoadingShown() }
-        scenario.onActivity { dialog.dismissNow() }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { dialog.dismissNow() }
         val reopened = CloudRulesDialogFragment()
         scenario.onActivity { activity ->
           reopened.showNow(activity.settings().childFragmentManager, "rules")
@@ -247,7 +247,11 @@ class CloudRulesDialogInstrumentedTest {
     val deadline = System.nanoTime() + 5_000_000_000L
     while (System.nanoTime() < deadline) {
       var matched = false
-      onActivity { matched = condition(it) }
+      // ActivityScenario waits for idle from the test thread. The animated loading
+      // indicator may keep the queue busy until this test completes the request.
+      InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        onActivity { matched = condition(it) }
+      }
       if (matched) return
       Thread.sleep(25)
     }

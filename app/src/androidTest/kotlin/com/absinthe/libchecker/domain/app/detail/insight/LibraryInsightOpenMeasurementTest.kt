@@ -23,14 +23,15 @@ import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragme
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import java.io.File
 import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.SocketException
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 import kotlin.uuid.Uuid
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.Cache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,66 +52,61 @@ class LibraryInsightOpenMeasurementTest {
     val directory = File(context.cacheDir, "insight-measure-${Uuid.random()}")
     try {
       Cache(directory, 1024 * 1024).use { cache ->
-        ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { server ->
+        MockWebServer().use { server ->
           val networkReads = AtomicInteger()
-          val worker = thread(isDaemon = true) { serveDocuments(server, networkReads) }
+          server.dispatcher = documents(networkReads)
+          server.start(InetAddress.getByName("127.0.0.1"), 0)
+          val root = "http://127.0.0.1:${server.port}/"
+          val client = ApiManager.okHttpClient.newBuilder().cache(cache).build()
+          val remote = RemoteLibraryInsightRepository(rulesDocumentRequest(client)) { listOf(root) }
+          val reads = AtomicInteger()
+          val counted = object : LibraryInsightRepository by remote {
+            override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> {
+              reads.incrementAndGet()
+              return remote.getCatalog()
+            }
+          }
+          val koin = GlobalContext.get()
+          val oldInsights = koin.get<LibraryInsightRepository>()
+          val oldDetails = koin.get<LibraryDetailRepository>()
+          val fixture = object : LibraryDetailRepository by oldDetails {
+            override suspend fun requestLibraryDetail(categoryDir: String, libPath: String) = LibDetailBean(
+              listOf(LibDetailBean.Data("en", LibDetailBean.DataBean("Test library", "Team", emptyList(), "Description", ""))),
+              LIBRARY_UUID
+            )
+          }
           try {
-            val root = "http://127.0.0.1:${server.localPort}/"
-            val client = ApiManager.okHttpClient.newBuilder().cache(cache).build()
-            val remote = RemoteLibraryInsightRepository(rulesDocumentRequest(client)) { listOf(root) }
-            val reads = AtomicInteger()
-            val counted = object : LibraryInsightRepository by remote {
-              override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> {
-                reads.incrementAndGet()
-                return remote.getCatalog()
+            loadKoinModules(
+              module {
+                single<LibraryInsightRepository> { counted }
+                single<LibraryDetailRepository> { fixture }
               }
-            }
-            val koin = GlobalContext.get()
-            val oldInsights = koin.get<LibraryInsightRepository>()
-            val oldDetails = koin.get<LibraryDetailRepository>()
-            val fixture = object : LibraryDetailRepository by oldDetails {
-              override suspend fun requestLibraryDetail(categoryDir: String, libPath: String) = LibDetailBean(
-                listOf(LibDetailBean.Data("en", LibDetailBean.DataBean("Test library", "Team", emptyList(), "Description", ""))),
-                LIBRARY_UUID
-              )
-            }
-            try {
-              loadKoinModules(
-                module {
-                  single<LibraryInsightRepository> { counted }
-                  single<LibraryDetailRepository> { fixture }
-                }
-              )
-              ActivityScenario.launch<AppDetailActivity>(intent).use { scenario ->
-                awaitPackage(scenario)
-                // Warm up activity, APK probing and first dialog inflation independently of HTTP cache state.
-                openAndMeasure(scenario, digest)
-                repeat(3) { run ->
-                  cache.evictAll()
-                  for (cold in listOf(true, false)) {
-                    val before = reads.get()
-                    val netBefore = networkReads.get()
-                    val millis = openAndMeasure(scenario, digest)
-                    val catalogReads = reads.get() - before
-                    val catalogNetworkReads = networkReads.get() - netBefore
-                    println("INSIGHT_OPEN run=$run cold=$cold catalogReads=$catalogReads catalogNetworkReads=$catalogNetworkReads elapsedMs=$millis")
-                    assertEquals(expectedReads, catalogReads)
-                    assertEquals(if (cold) 1 else 0, catalogNetworkReads)
-                  }
+            )
+            ActivityScenario.launch<AppDetailActivity>(intent).use { scenario ->
+              awaitPackage(scenario)
+              // Warm up activity, APK probing and first dialog inflation independently of HTTP cache state.
+              openAndMeasure(scenario, digest)
+              repeat(3) { run ->
+                cache.evictAll()
+                for (cold in listOf(true, false)) {
+                  val before = reads.get()
+                  val netBefore = networkReads.get()
+                  val millis = openAndMeasure(scenario, digest)
+                  val catalogReads = reads.get() - before
+                  val catalogNetworkReads = networkReads.get() - netBefore
+                  println("INSIGHT_OPEN run=$run cold=$cold catalogReads=$catalogReads catalogNetworkReads=$catalogNetworkReads elapsedMs=$millis")
+                  assertEquals(expectedReads, catalogReads)
+                  assertEquals(if (cold) 1 else 0, catalogNetworkReads)
                 }
               }
-            } finally {
-              loadKoinModules(
-                module {
-                  single<LibraryInsightRepository> { oldInsights }
-                  single<LibraryDetailRepository> { oldDetails }
-                }
-              )
             }
           } finally {
-            server.close()
-            worker.join(5000)
-            assertTrue("Fixture server did not stop", !worker.isAlive)
+            loadKoinModules(
+              module {
+                single<LibraryInsightRepository> { oldInsights }
+                single<LibraryDetailRepository> { oldDetails }
+              }
+            )
           }
         }
       }
@@ -164,35 +160,24 @@ class LibraryInsightOpenMeasurementTest {
     }
   }
 
-  private fun serveDocuments(server: ServerSocket, networkReads: AtomicInteger) {
-    while (!server.isClosed) {
-      val socket = try {
-        server.accept()
-      } catch (e: SocketException) {
-        if (server.isClosed) return else throw e
-      }
-      socket.use {
-        val reader = it.getInputStream().bufferedReader()
-        val path = reader.readLine().split(' ')[1]
-        while (!reader.readLine().isNullOrEmpty()) { }
-        val body = when (path) {
-          "/sdk-details/catalog.json" -> {
-            networkReads.incrementAndGet()
-            """{"schema_version":1,"entries":[{"sdk_id":"fixture","library_uuids":["$LIBRARY_UUID"],"definition":"sdk-details/sdks/fixture/definition.json"}]}"""
-          }
-
-          "/sdk-details/sdks/fixture/definition.json" -> DEFINITION
-
-          else -> error("Unexpected fixture path $path")
-        }.toByteArray()
-        val headers = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\n" +
-          "Cache-Control: max-age=3600\r\nConnection: close\r\n\r\n"
-        it.getOutputStream().apply {
-          write(headers.toByteArray())
-          write(body)
-          flush()
+  private fun documents(networkReads: AtomicInteger) = object : Dispatcher() {
+    override fun dispatch(request: RecordedRequest): MockResponse {
+      val body = when (request.target) {
+        "/sdk-details/catalog.json" -> {
+          networkReads.incrementAndGet()
+          """{"schema_version":1,"entries":[{"sdk_id":"fixture","library_uuids":["$LIBRARY_UUID"],"definition":"sdk-details/sdks/fixture/definition.json"}]}"""
         }
+
+        "/sdk-details/sdks/fixture/definition.json" -> DEFINITION
+
+        else -> return MockResponse.Builder().code(404).build()
       }
+      return MockResponse.Builder()
+        .addHeader("Content-Type", "application/json")
+        .addHeader("Cache-Control", "max-age=3600")
+        .addHeader("Connection", "close")
+        .body(body)
+        .build()
     }
   }
 

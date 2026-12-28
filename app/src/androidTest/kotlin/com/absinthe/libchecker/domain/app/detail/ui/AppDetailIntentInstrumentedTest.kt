@@ -45,6 +45,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.viewpager2.widget.ViewPager2
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
@@ -133,9 +135,7 @@ class AppDetailIntentInstrumentedTest {
     try {
       listSettings.setItemDisplayOptions(originalOptions or AdvancedOptions.SHOW_MARKED_LIB)
       ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-        awaitPackage(scenario, second)
-        lateinit var host: AppDetailActivity
-        scenario.onActivity { host = it }
+        val host = awaitPackage(scenario, second)
         fun menu() = host.supportFragmentManager.findFragmentByTag(ComponentMenuDialogFragment::class.java.name) as? ComponentMenuDialogFragment
         fun checkMenu(tab: Int) {
           selectTab(host, tab)
@@ -279,9 +279,7 @@ class AppDetailIntentInstrumentedTest {
   @Test
   fun expandedTitleStaysHiddenAfterLeavingBundleMember() {
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-      awaitPackage(scenario, second)
-      lateinit var host: AppDetailActivity
-      scenario.onActivity { host = it }
+      val host = awaitPackage(scenario, second)
       awaitUi("Parent must be ready") { host.appBundleOwner?.packageName == second }
       val base = File(instrumentation.targetContext.applicationInfo.sourceDir)
       scenario.onActivity { it.openBundleMember(base, requireNotNull(it.appBundleOwner)) }
@@ -516,9 +514,7 @@ class AppDetailIntentInstrumentedTest {
   fun recreationResolvesStaleMemberAgainstItsParentAndFallsBackWhenMissing() {
     val base = File(instrumentation.targetContext.applicationInfo.sourceDir)
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-      awaitPackage(scenario, second)
-      lateinit var host: AppDetailActivity
-      scenario.onActivity { host = it }
+      var host = awaitPackage(scenario, second)
       awaitUi("The installed parent must have a header") { host.appBundleOwner != null }
       selectTab(host, R.string.ref_category_perm)
       scenario.onActivity { it.openBundleMember(base, requireNotNull(it.appBundleOwner)) }
@@ -757,9 +753,7 @@ class AppDetailIntentInstrumentedTest {
   @Test
   fun backReturnsToTheAppThatOpenedReferences() {
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-      awaitPackage(scenario, second)
-      lateinit var host: AppDetailActivity
-      scenario.onActivity { host = it }
+      val host = awaitPackage(scenario, second)
       selectTab(host, R.string.ref_category_perm)
       selectReferencedApp(host, first)
       selectTab(host, R.string.ref_category_signatures)
@@ -809,9 +803,7 @@ class AppDetailIntentInstrumentedTest {
   @Test
   fun recreationPreservesNestedReferenceHistory() {
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-      awaitPackage(scenario, second)
-      lateinit var host: AppDetailActivity
-      scenario.onActivity { host = it }
+      var host = awaitPackage(scenario, second)
       scenario.onActivity {
         val item = it.getToolbar().menu.findItem(R.id.search)
         item.expandActionView()
@@ -824,8 +816,7 @@ class AppDetailIntentInstrumentedTest {
       }
       selectReferencedApp(host, "android")
       scenario.recreate()
-      scenario.onActivity { host = it }
-      awaitPackage(scenario, "android")
+      host = awaitPackage(scenario, "android")
       scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
       awaitReturnedDetail(host, first)
       scenario.onActivity {
@@ -845,9 +836,7 @@ class AppDetailIntentInstrumentedTest {
   @Test
   fun unrelatedDetailRequestClearsReferenceHistory() {
     ActivityScenario.launch<AppDetailActivity>(detailIntent(second)).use { scenario ->
-      awaitPackage(scenario, second)
-      lateinit var host: AppDetailActivity
-      scenario.onActivity { host = it }
+      val host = awaitPackage(scenario, second)
       selectReferencedApp(host, first)
       scenario.onActivity {
         assertTrue(it.findViewById<View>(R.id.search).performClick())
@@ -871,8 +860,16 @@ class AppDetailIntentInstrumentedTest {
       val tabs = host.findViewById<TabLayout>(R.id.tab_layout)
       return (0 until tabs.tabCount).mapNotNull(tabs::getTabAt).firstOrNull { it.text == title }
     }
-    awaitUi("The $title tab must be available") { tab() != null }
-    instrumentation.runOnMainSync { requireNotNull(tab()).select() }
+    // Set up the page without a smooth scroll while the outgoing sheet closes.
+    // The real mediator must still select the matching tab and publish the page.
+    awaitUi("The $title tab must be available") {
+      val target = tab() ?: return@awaitUi false
+      val pager = host.findViewById<ViewPager2>(R.id.viewpager)
+      if (!pager.isLaidOut || pager.scrollState != ViewPager2.SCROLL_STATE_IDLE) return@awaitUi false
+      if (target.position !in 0 until (pager.adapter?.itemCount ?: 0)) return@awaitUi false
+      pager.setCurrentItem(target.position, false)
+      true
+    }
     awaitUi("The $title tab must be selected") { isSelectedTab(host, titleRes) }
   }
 
@@ -1673,16 +1670,18 @@ class AppDetailIntentInstrumentedTest {
     }
   }
 
-  private fun awaitPackage(scenario: ActivityScenario<AppDetailActivity>, expected: String) {
-    var ready = false
-    val deadline = SystemClock.uptimeMillis() + 30_000
-    while (!ready && SystemClock.uptimeMillis() < deadline) {
-      scenario.onActivity { activity ->
-        val model = ViewModelProvider(activity)[DetailViewModel::class.java]
-        ready = model.isPackageInfoAvailable() && model.packageName() == expected
-      }
-      if (!ready) SystemClock.sleep(20)
+  private fun awaitPackage(scenario: ActivityScenario<AppDetailActivity>, expected: String): AppDetailActivity {
+    lateinit var host: AppDetailActivity
+    val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+    awaitUi("The displayed package must finish loading: $expected") {
+      // During recreation the scenario briefly has no activity. Check and read
+      // in the same main-thread callback so destruction cannot interleave.
+      if (monitor.getActivitiesInStage(Stage.RESUMED).none { it is AppDetailActivity }) return@awaitUi false
+      scenario.onActivity { host = it }
+      if (host.lifecycle.currentState != Lifecycle.State.RESUMED) return@awaitUi false
+      val model = ViewModelProvider(host)[DetailViewModel::class.java]
+      model.isPackageInfoAvailable() && model.packageName() == expected && model.rendered
     }
-    assertTrue("The displayed package must finish loading: $expected", ready)
+    return host
   }
 }
