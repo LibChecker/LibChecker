@@ -5,7 +5,6 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.parcelize)
   alias(libs.plugins.kotlin.serialization)
-  alias(libs.plugins.protobuf)
   alias(libs.plugins.hiddenApiRefine)
   alias(libs.plugins.ksp)
   alias(libs.plugins.androidX.room3)
@@ -152,6 +151,7 @@ androidComponents {
 
 dependencies {
   implementation(projects.compat)
+  implementation(projects.snapshot)
   compileOnly(projects.hiddenApi)
 
   implementation(libs.kotlinX.coroutines)
@@ -187,7 +187,6 @@ dependencies {
 
   implementation(libs.commons.compress)
   implementation(libs.google.dexlib2)
-  implementation(libs.google.protobuf.javaLite)
   implementation(libs.lc.rules)
   implementation(libs.bundles.zhaobozhen)
 
@@ -217,6 +216,7 @@ dependencies {
   add(rulesBundleTestData.name, libs.lc.rules)
   testImplementation(libs.archunit)
   testImplementation(libs.kotlinTest)
+  testImplementation(libs.square.wire.runtime)
   androidTestImplementation(libs.androidX.room3.testing)
   androidTestImplementation(libs.androidX.test.ext.junit)
   androidTestImplementation(libs.androidX.test.runner)
@@ -225,29 +225,5 @@ dependencies {
 aboutLibraries {
   collect {
     configPath = file("aboutlibraries")
-  }
-}
-
-protobuf {
-  protoc {
-    artifact = if (osdetector.os == "osx") {
-      // support both Apple Silicon and Intel chipsets
-      val arch = System.getProperty("os.arch")
-      val suffix = if (arch == "x86_64") "x86_64" else "aarch_64"
-      "${libs.google.protobuf.protoc.get()}:osx-$suffix"
-    } else {
-      libs.google.protobuf.protoc.get().toString()
-    }
-  }
-  plugins {
-    generateProtoTasks {
-      all().configureEach {
-        builtins {
-          create("java") {
-            option("lite")
-          }
-        }
-      }
-    }
   }
 }

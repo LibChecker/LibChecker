@@ -4,11 +4,13 @@ import android.os.Handler
 import android.os.SystemClock
 import android.os.SystemProperties
 import androidx.annotation.RequiresApi
-import com.google.protobuf.CodedInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlin.concurrent.thread
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 
 // Linker trace. A short lease bounds tracing even if the UserService is killed.
 @RequiresApi(29)
@@ -183,7 +185,7 @@ internal fun readBionicTrace(
   emit: (Int, Long, String, Int) -> Unit
 ) {
   val timeline = LinkerTimeline(worker, onTiming)
-  val wire = CodedInputStream.newInstance(input)
+  val wire = TraceReader(input.source().buffer())
   try {
     wire.messages(1) {
       wire.messages(1, onValue = { tag, value ->
@@ -199,15 +201,7 @@ internal fun readBionicTrace(
             if (tag == 8) timestamp = value
             if (tag == 16) tid = value.toInt()
           }) {
-            wire.messages(2) {
-              val size = wire.bytesUntilLimit
-              if (size in 1..4096) {
-                marker = String(wire.readRawBytes(size)).trimEnd()
-              } else {
-                wire.skipRawBytes(size)
-                marker = ""
-              }
-            }
+            wire.messages(2) { marker = wire.readMarker() }
           }
           // Trace fields can follow the marker. Never publish before the event is complete.
           val line = marker ?: return@event
@@ -355,22 +349,90 @@ private class LinkerStack(val pid: Int) {
   }
 }
 
-private inline fun CodedInputStream.messages(field: Int, onValue: (Int, Long) -> Unit = { _, _ -> }, body: () -> Unit) {
-  val messageTag = (field shl 3) or 2
-  while (true) {
-    when (val tag = readTag()) {
-      0 -> return
+// Perfetto is an open-ended pipe. Wire's ProtoReader.skip() buffers a whole
+// length-delimited field, so skip unrelated packets directly on the Okio source.
+private class TraceReader(private val source: BufferedSource) {
+  private var remaining = Long.MAX_VALUE
 
-      8, 16, 24, 336 -> onValue(tag, readUInt64())
+  inline fun messages(field: Int, onValue: (Int, Long) -> Unit = { _, _ -> }, body: () -> Unit) {
+    val messageTag = (field shl 3) or 2
+    while (remaining > 0 && !source.exhausted()) {
+      when (val tag = readTag()) {
+        8, 16, 24, 336 -> onValue(tag, varint())
 
-      messageTag -> {
-        val old = pushLimit(readRawVarint32())
-        body()
-        if (bytesUntilLimit != 0) throw IOException("Incomplete trace message")
-        popLimit(old)
+        messageTag -> {
+          val length = length()
+          val after = remaining - length
+          remaining = length
+          body()
+          if (remaining != 0L) throw IOException("Incomplete trace message")
+          remaining = after
+        }
+
+        else -> skip(tag)
+      }
+    }
+  }
+
+  fun readMarker(): String {
+    val size = remaining
+    remaining = 0
+    if (size in 1..4096) return source.readUtf8(size).trimEnd()
+    source.skip(size)
+    return ""
+  }
+
+  private fun readTag(): Int {
+    val tag = varint().toInt()
+    if (tag ushr 3 == 0) throw IOException("Invalid trace tag")
+    return tag
+  }
+
+  private fun varint(): Long {
+    var result = 0L
+    for (shift in 0..63 step 7) {
+      if (remaining == 0L) throw IOException("Truncated trace field")
+      remaining--
+      val byte = source.readByte().toInt()
+      result = result or ((byte and 0x7f).toLong() shl shift)
+      if (byte >= 0) return result
+    }
+    throw IOException("Malformed trace varint")
+  }
+
+  private fun length(): Long {
+    val size = varint()
+    if (size !in 0..minOf(remaining, Int.MAX_VALUE.toLong())) throw IOException("Invalid trace length")
+    return size
+  }
+
+  private fun skip(tag: Int, depth: Int = 0) {
+    val size = when (tag and 7) {
+      0 -> {
+        varint()
+        return
       }
 
-      else -> if (!skipField(tag)) throw IOException("Invalid trace field")
+      1 -> 8L
+
+      2 -> length()
+
+      3 -> {
+        if (depth >= 64) throw IOException("Trace groups nested too deeply")
+        while (true) {
+          val next = readTag()
+          if (next == tag + 1) return
+          skip(next, depth + 1)
+        }
+        return
+      }
+
+      5 -> 4L
+
+      else -> throw IOException("Invalid trace field")
     }
+    if (size > remaining) throw IOException("Truncated trace field")
+    source.skip(size)
+    remaining -= size
   }
 }

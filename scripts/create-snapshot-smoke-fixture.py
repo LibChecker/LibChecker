@@ -35,7 +35,7 @@ def create_fixture():
         for name in ("reader", "notes", "legacy" if index < 2 else "added"):
             version = index + 1 if name == "reader" else 1
             updated = timestamp - 3_600_000 if name in ("reader", "added") else timestamps[0] - 7_200_000
-            # Field numbers follow app/src/main/proto/LibChecker.proto.
+            # Field numbers follow snapshot/src/main/proto/LibChecker.proto.
             fields = {
                 1: f"com.example.lcfixture.{name}",
                 2: timestamp,

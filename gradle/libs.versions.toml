@@ -14,10 +14,10 @@ hiddenApiRefine = "4.4.0"
 koin-bom = "4.2.2"
 kotlin = "2.5.0"
 ktlint = "1.8.0"
-protoc = "4.37.0"
 shizuku = "13.1.5"
 spotless = "8.12.0"
 square-retrofit = "3.0.0"
+square-wire = "7.2.2"
 zhaobozhen = "1.1.8"
 
 [plugins]
@@ -29,10 +29,11 @@ androidX-room3 = { id = "androidx.room3", version.ref = "androidX-room3" }
 firebase-crashlytics = { id = "com.google.firebase.crashlytics", version = "3.0.8" }
 gms = { id = "com.google.gms.google-services", version = "4.6.0" }
 hiddenApiRefine = { id = "dev.rikka.tools.refine", version.ref = "hiddenApiRefine" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }
-protobuf = { id = "com.google.protobuf", version = "0.10.1" }
+wire = { id = "com.squareup.wire", version.ref = "square-wire" }
 
 [libraries]
 gradlePlugin-aapt2Proto = "com.android.tools.build:aapt2-proto:9.5.3-16666295"
@@ -78,12 +79,11 @@ square-okHttp = "com.squareup.okhttp3:okhttp:5.5.1"
 square-okio = "com.squareup.okio:okio:3.18.2"
 square-retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "square-retrofit" }
 square-retrofit-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "square-retrofit" }
+square-wire-runtime = { module = "com.squareup.wire:wire-runtime", version.ref = "square-wire" }
 
 google-dexlib2 = "com.android.tools.smali:smali-dexlib2:3.0.10"
 google-material = "com.google.android.material:material:1.14.0"
 google-playServices-basement = "com.google.android.gms:play-services-basement:18.10.0"
-google-protobuf-javaLite = { module = "com.google.protobuf:protobuf-javalite", version.ref = "protoc" }
-google-protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "protoc" }
 
 rikka-refine-annotation = { module = "dev.rikka.tools.refine:annotation", version.ref = "hiddenApiRefine" }
 rikka-refine-compiler = { module = "dev.rikka.tools.refine:annotation-processor", version.ref = "hiddenApiRefine" }

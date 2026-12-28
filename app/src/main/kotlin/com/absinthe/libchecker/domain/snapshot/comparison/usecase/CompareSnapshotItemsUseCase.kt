@@ -92,7 +92,7 @@ internal fun SnapshotDiffItem.visitChanges(
   }
 
   pair(nativeLibsDiff, SnapshotJsonLists.items, fields?.libraries)?.let { (old, new) ->
-    visitNamedSnapshotDiff(old, new, { a, b -> a.size != b.size }) { status, a, b -> details?.named(NATIVE, status, a, b) ?: record(status) }
+    visitNamedSnapshotDiff(old, new, LibStringItem::name, { a, b -> a.size != b.size }) { status, a, b -> details?.named(NATIVE, status, a, b) ?: record(status) }
   }
   names(SERVICE, servicesDiff, fields?.services)
   names(ACTIVITY, activitiesDiff, fields?.activities)
@@ -100,7 +100,7 @@ internal fun SnapshotDiffItem.visitChanges(
   names(PROVIDER, providersDiff, fields?.providers)
   names(PERMISSION, permissionsDiff, fields?.permissions)
   pair(metadataDiff, SnapshotJsonLists.items, fields?.metadata)?.let { (old, new) ->
-    visitNamedSnapshotDiff(old, new, { a, b -> a.source != b.source }) { status, a, b -> details?.named(METADATA, status, a, b) ?: record(status) }
+    visitNamedSnapshotDiff(old, new, LibStringItem::name, { a, b -> a.source != b.source }) { status, a, b -> details?.named(METADATA, status, a, b) ?: record(status) }
   }
   pair(dexInfoDiff, SnapshotJsonLists.dex, fields?.stats?.entries)?.visitStats(details != null, DexEntryInfo::name) { status, a, b, split ->
     details?.dex(status, a, b, split) ?: record(status)
