@@ -74,16 +74,17 @@ class BuildSnapshotTitleDisplayDataUseCase(
       return null
     }
 
+    val newSize = item.packageSizeDiff.new
     val sizeDiff = SnapshotDiffItem.DiffNode(
       sizes.format(context, item.packageSizeDiff.old),
-      item.packageSizeDiff.new?.let { sizes.format(context, it) }
+      newSize?.let { sizes.format(context, it) }
     )
     val text = SpannableStringBuilder(
       buildDiffText(sizeDiff, isNewOrDeleted, style)
     )
     var breakStart = -1
-    if (item.packageSizeDiff.new != null) {
-      val diffSize = item.packageSizeDiff.new - item.packageSizeDiff.old
+    if (newSize != null) {
+      val diffSize = newSize - item.packageSizeDiff.old
       if (diffSize != 0L) {
         text.append(" ")
         breakStart = text.length

@@ -4,11 +4,6 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
 import com.absinthe.libchecker.protocol.Snapshot
 import com.absinthe.libchecker.snapshot.SnapshotArchive
-import com.absinthe.libchecker.utils.dex.DexEntryInfo
-import com.absinthe.libchecker.utils.dex.DexStatsCollector
-import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
-import com.absinthe.libchecker.utils.fromJson
-import com.absinthe.libchecker.utils.toJson
 import java.io.InputStream
 import java.io.OutputStream
 import okio.buffer
@@ -18,7 +13,7 @@ import okio.source
 class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
 
   override fun read(inputStream: InputStream): SnapshotItem? {
-    return SnapshotArchive.read(inputStream.source())?.toSnapshotItem()?.let(::validateStats)
+    return SnapshotArchive.readValidated(inputStream.source())?.toSnapshotItem()
   }
 
   override fun write(item: SnapshotItem, outputStream: OutputStream) {
@@ -89,45 +84,6 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
       statsVersion = statsVersion,
       dexStatsAvailable = dexStatsAvailable,
       resourceStatsAvailable = resourceStatsAvailable
-    )
-  }
-
-  private fun validateStats(restored: SnapshotItem): SnapshotItem {
-    if (restored.statsVersion != SnapshotItem.CURRENT_STATS_VERSION) {
-      return restored.copy(
-        dexInfo = "[]",
-        resourceInfo = "[]",
-        resourcesSize = 0,
-        statsVersion = 0,
-        dexStatsAvailable = false,
-        resourceStatsAvailable = false
-      )
-    }
-
-    val dexEntries = if (
-      restored.dexStatsAvailable &&
-      restored.dexInfo.length <= DexStatsCollector.MAX_STORED_STATS_JSON_LENGTH
-    ) {
-      restored.dexInfo.fromJson<List<DexEntryInfo>>()?.takeIf(DexStatsCollector::isValidStoredDexStats)
-    } else {
-      null
-    }
-    val resourceEntries = if (
-      restored.resourceStatsAvailable &&
-      restored.resourceInfo.length <= DexStatsCollector.MAX_STORED_STATS_JSON_LENGTH
-    ) {
-      restored.resourceInfo.fromJson<List<ResourceEntryInfo>>()?.takeIf { entries ->
-        DexStatsCollector.isValidStoredResourceStats(entries, restored.resourcesSize)
-      }
-    } else {
-      null
-    }
-    return restored.copy(
-      dexInfo = dexEntries?.toJson().orEmpty().ifEmpty { "[]" },
-      resourceInfo = resourceEntries?.toJson().orEmpty().ifEmpty { "[]" },
-      resourcesSize = resourceEntries?.sumOf(ResourceEntryInfo::size) ?: 0,
-      dexStatsAvailable = dexEntries != null,
-      resourceStatsAvailable = resourceEntries != null
     )
   }
 }

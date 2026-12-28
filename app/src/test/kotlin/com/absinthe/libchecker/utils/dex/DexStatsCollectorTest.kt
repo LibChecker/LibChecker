@@ -349,7 +349,7 @@ class DexStatsCollectorTest {
       )
     )
 
-    assertEquals(DexStatsCollector.DexStats(emptyList(), emptyList(), false, true, limitExceeded = true), stats)
+    assertEquals(DexStats(emptyList(), emptyList(), false, true, limitExceeded = true), stats)
   }
 
   @Test

@@ -1,37 +1,32 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
 import com.absinthe.libchecker.annotation.ACTIVITY
-import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotFields
 import com.absinthe.libchecker.domain.snapshot.SnapshotJsonLists
-import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
 
 class CompareSnapshotItemsUseCase {
 
-  operator fun invoke(oldInfo: SnapshotItem?, newInfo: SnapshotItem?, trackPackageNames: Set<String>): SnapshotDiffItem? = compare(oldInfo, newInfo, trackPackageNames, null)
-
-  internal fun compareInstalled(oldInfo: SnapshotItem?, read: SnapshotRead?, tracked: Set<String>): SnapshotDiffItem? = compare(oldInfo, read?.item, tracked, read)
-
-  private fun compare(
-    oldInfo: SnapshotItem?,
-    newInfo: SnapshotItem?,
+  operator fun invoke(
+    oldInfo: SnapshotRecord?,
+    newInfo: SnapshotRecord?,
     trackPackageNames: Set<String>,
-    currentRead: SnapshotRead?
+    fields: SnapshotFields? = null,
+    activitiesComplete: Boolean = true
   ): SnapshotDiffItem? {
     val target = newInfo ?: oldInfo ?: return null
     val single = target.takeIf { oldInfo == null || newInfo == null }
@@ -41,28 +36,30 @@ class CompareSnapshotItemsUseCase {
       packageName = target.packageName,
       updateTime = target.lastUpdatedTime,
       tracked = target.packageName in trackPackageNames,
-      activitiesComplete = currentRead?.activitiesComplete != false
+      activitiesComplete = activitiesComplete
     ).apply {
       newInstalled = oldInfo == null
       deleted = newInfo == null
-      visitChanges(fields = currentRead?.fields, single = single)
+      visitChanges(fields = fields, single = single)
     }
   }
 }
 
-internal interface SnapshotChangeSink {
-  fun named(@LibType type: Int, status: Int, old: LibStringItem?, new: LibStringItem?)
-  fun component(@LibType type: Int, status: Int, old: String?, new: String?)
+interface SnapshotChangeSink {
+  fun named(type: Int, status: Int, old: LibStringItem?, new: LibStringItem?)
+  fun component(type: Int, status: Int, old: String?, new: String?)
   fun dex(status: Int, old: DexEntryInfo?, new: DexEntryInfo?, split: Boolean)
   fun resource(status: Int, old: ResourceEntryInfo?, new: ResourceEntryInfo?, split: Boolean)
   fun resourceSize(old: Long, new: Long)
 }
 
 // Counting owns the mutable summary. Detail and report readers only emit rows, never modify it.
-internal fun SnapshotDiffItem.visitChanges(
+fun SnapshotDiffItem.visitChanges(details: SnapshotChangeSink) = visitChanges(details, null, null)
+
+private fun SnapshotDiffItem.visitChanges(
   details: SnapshotChangeSink? = null,
   fields: SnapshotFields? = null,
-  single: SnapshotItem? = null
+  single: SnapshotRecord? = null
 ) {
   fun <T : Any> pair(
     node: SnapshotDiffItem.DiffNode<String>,
@@ -84,7 +81,7 @@ internal fun SnapshotDiffItem.visitChanges(
     return null
   }
 
-  fun names(@LibType type: Int, node: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?) {
+  fun names(type: Int, node: SnapshotDiffItem.DiffNode<String>, scanned: List<String>?) {
     val (old, new) = pair(node, SnapshotJsonLists.names, scanned) ?: return
     if (old === new) return
     val emit = { status: Int, before: String?, after: String? -> details?.component(type, status, before, after) ?: record(status) }

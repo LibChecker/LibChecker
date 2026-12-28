@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.snapshot
 
 import com.absinthe.libchecker.protocol.Snapshot
+import com.absinthe.libchecker.utils.dex.StoredStats
 import com.squareup.wire.ProtoReader
 import com.squareup.wire.ProtoWriter
 import okio.Buffer
@@ -12,6 +13,12 @@ import okio.Source
 /** A .lcss payload is a stream of varint-length-prefixed Snapshot records, not a SnapshotList. */
 object SnapshotArchive {
   private const val MAX_RECORD_BYTES = 16 * 1024 * 1024
+
+  /** External imports validate DEX and resource payloads independently. */
+  fun readValidated(source: Source): Snapshot? = read(source)?.let(StoredStats::validate)
+
+  /** Read a validated row directly into the comparison engine without Android or Room. */
+  fun readRecord(source: Source): ArchiveRecord? = readValidated(source)?.let(::ArchiveRecord)
 
   /** The caller owns the source. Read exactly one frame, even on an unbuffered stream. */
   fun read(source: Source, maxBytes: Int = MAX_RECORD_BYTES): Snapshot? {

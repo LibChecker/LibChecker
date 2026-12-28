@@ -40,9 +40,10 @@ data class SnapshotDiffItem(
   // Process-local revisions are never part of a cache or navigation payload.
   @Transient
   @kotlinx.serialization.Transient
-  internal var detailSource: DetailSource? = null
+  var detailSource: DetailSource? = null
+    internal set
 
-  internal class DetailSource(val previous: Long, val current: Long?, val revision: Long)
+  class DetailSource internal constructor(val previous: Long, val current: Long?, val revision: Long)
 
   @Serializable
   data class DiffNode<T>(val old: T, val new: T? = null) : java.io.Serializable {
@@ -61,7 +62,7 @@ data class SnapshotDiffItem(
   }
 }
 
-internal fun List<SnapshotDiffItem>.rememberDetailSource(previous: Long, current: Long?, revision: Long) {
+fun List<SnapshotDiffItem>.rememberDetailSource(previous: Long, current: Long?, revision: Long) {
   val source = SnapshotDiffItem.DetailSource(previous, current, revision)
   for (row in this) {
     if (!row.comparisonIncomplete || (row.newInstalled && current == null)) continue

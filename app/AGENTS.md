@@ -160,9 +160,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 
 ## Snapshots and Room
 
-- `domain/snapshot/` owns snapshot models, archive, capture, and diff seams;
-  keep package-to-snapshot conversion and diff rules out of UI controllers and
-  services.
+- `:snapshot` owns portable snapshot models, archive and JSON codecs, stored
+  statistics validation and comparison rules. App `domain/snapshot/` owns
+  capture, selection and comparison orchestration. Keep package conversion
+  and comparison logic out of UI controllers and services.
 - Use the selective APK directory reader only for PackageManager-owned sources.
   External archives and unsupported directory layouts use the compatible ZIP reader.
   Keep partial reads retryable and compare complete rows when changing snapshot scans.
