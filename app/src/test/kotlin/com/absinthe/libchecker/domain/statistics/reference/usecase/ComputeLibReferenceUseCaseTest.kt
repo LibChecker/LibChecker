@@ -492,7 +492,9 @@ class ComputeLibReferenceUseCaseTest {
     for (name in previous) if (name != removed) expected.add(name)
     for (name in additions.take(2)) expected.add(name)
     val entries = delta.snapshotReferences().associateBy { it.name }
-    assertEquals(expected.sorted(), entries.getValue("same.sdk").packageNames.toList())
+    val actual = entries.getValue("same.sdk").packageNames
+    assertEquals(expected.sorted(), actual.toList())
+    assertEquals("found", hashMapOf<Set<String>, String>(actual to "found")[expected])
     assertEquals(additions.takeLast(2).sorted(), entries.getValue("new.sdk").packageNames.toList())
     assertEquals(previous, original.snapshotReferences().single().packageNames.toList())
   }

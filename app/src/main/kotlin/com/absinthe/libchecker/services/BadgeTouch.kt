@@ -2,6 +2,7 @@ package com.absinthe.libchecker.services
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
@@ -10,12 +11,14 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.SurfaceControlViewHost
+import android.view.SurfaceControlViewHostHidden
 import android.view.SurfacePackageHidden
 import android.view.SurfaceView
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
@@ -26,19 +29,30 @@ internal class BadgeTouch(private val context: Context, private val token: IBind
   private var host: SurfaceControlViewHost? = null
   private var surface: SurfaceControlViewHost.SurfacePackage? = null
 
+  // The size-only overload makes the embedded window focusable and a tap can
+  // bring its host activity to the foreground, cancelling the gesture.
+  private fun touchParams(width: Int, height: Int) = WindowManager.LayoutParams(
+    width,
+    height,
+    WindowManager.LayoutParams.TYPE_APPLICATION,
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+    PixelFormat.TRANSPARENT
+  )
+
   @Suppress("DEPRECATION")
   fun attach(width: Int, height: Int, toggle: (Float) -> Unit, press: (Boolean, Boolean) -> Unit, drag: (Float, Float, Float, Float, Boolean) -> Unit): SurfaceControl? {
-    val window = host
-    if (window == null) {
+    // On MagicOS, relayout can shrink the input region to 1x1 even when the
+    // card is full size. Reuse the host only across equal-sized updates.
+    val view = host?.view as SwipeView?
+    if (view == null || view.width != width || view.height != height) {
+      detach()
       val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
       val created = SurfaceControlViewHost(context, display, token)
       host = created
-      created.setView(SwipeView(context, toggle, press, drag), width, height)
+      Refine.unsafeCast<SurfaceControlViewHostHidden>(created)
+        .setView(SwipeView(context, toggle, press, drag), touchParams(width, height))
     } else {
-      // The input host belongs to the visible card, not to each rule in a burst.
-      val view = window.view as SwipeView
       view.rebind(toggle, press, drag)
-      if (view.width != width || view.height != height) window.relayout(width, height)
     }
     val pkg = surface ?: host?.surfacePackage?.also { surface = it } ?: return null
     return if (OsUtils.atLeastU()) pkg.surfaceControl else Refine.unsafeCast<SurfacePackageHidden>(pkg).surfaceControl
