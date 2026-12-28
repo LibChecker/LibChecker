@@ -44,7 +44,7 @@ import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.rulesbundle.Rule
 import com.google.android.material.tabs.TabLayout
 import java.io.File
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -477,7 +477,7 @@ class SnapshotDetailNavigationInstrumentedTest {
 
   @Test fun multiMegabyteComparisonUsesSmallParcelAndRestoresWithoutMemoryCache() = runBlocking {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val directory = File(context.cacheDir, "navigation-test-${UUID.randomUUID()}")
+    val directory = File(context.cacheDir, "navigation-test-${Uuid.random()}")
     try {
       val item = snapshotDiffItem().copy(
         activitiesDiff = SnapshotDiffItem.DiffNode("old".repeat(400000), "new".repeat(400000))

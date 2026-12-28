@@ -12,13 +12,13 @@ import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class FeatureEntriesTest {
@@ -76,6 +76,6 @@ class FeatureEntriesTest {
       override fun getZipEntries() = throw IOException()
     }
     assertSame(failing, failing.featureEntries {})
-    assertThrows(CancellationException::class.java) { zip.featureEntries { throw CancellationException() } }
+    assertFailsWith<CancellationException> { zip.featureEntries { throw CancellationException() } }
   }
 }

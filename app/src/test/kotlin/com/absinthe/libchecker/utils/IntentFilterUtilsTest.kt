@@ -6,11 +6,11 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Test
 
 class IntentFilterUtilsTest {
   @Test fun successfulFallbackKeepsActionsButCannotRuleOutProviderActions() {
@@ -62,7 +62,7 @@ class IntentFilterUtilsTest {
 
   @Test fun cancellationBeforeSplitStopsFurtherReads() {
     val reads = mutableListOf<String>()
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       IntentFilterUtils.readComponents(
         listOf("base", "split"),
         checkCancellation = { if (reads.isNotEmpty()) throw CancellationException() }
@@ -91,7 +91,7 @@ class IntentFilterUtilsTest {
 
   @Test fun cancellationAndUnrelatedErrorsEscapeTheArchiveBoundary() {
     for (failure in listOf(CancellationException(), AssertionError())) {
-      val thrown = assertThrows(failure.javaClass) {
+      val thrown = assertFailsWith(failure::class) {
         IntentFilterUtils.readComponents(listOf("base")) { throw failure }.toList()
       }
       assertSame(failure, thrown)

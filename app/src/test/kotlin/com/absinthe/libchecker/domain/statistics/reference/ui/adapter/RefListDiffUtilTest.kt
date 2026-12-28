@@ -3,9 +3,9 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.adapter
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PACKAGE
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RefListDiffUtilTest {
   @Test

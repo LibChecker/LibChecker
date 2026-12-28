@@ -4,8 +4,8 @@ import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.Location
 import java.net.URI
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 private const val ROOT = "com.absinthe.libchecker."
 private val persistenceTypes = setOf(
@@ -177,7 +177,7 @@ class ArchitectureTest {
     val fixture = ClassFileImporter().importClasses(Class.forName(named), Class.forName(facade), Class.forName(packaged))
     assertTrue(violations(fixture.get(named)).any { it.code == "ARCH-007" })
     for (name in listOf(named, facade, packaged)) {
-      assertTrue(name, violations(fixture.get(name)).any { it.code == "ARCH-008" })
+      assertTrue(violations(fixture.get(name)).any { it.code == "ARCH-008" }, message = name)
     }
   }
 

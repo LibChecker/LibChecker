@@ -42,6 +42,7 @@ import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.navigation.NavigationBarView
 import kotlin.math.abs
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -88,7 +89,7 @@ class RecentVisitsInstrumentedTest {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val repository = GlobalContext.get().get<RecentVisitsRepository>()
-    val visit = RecentVisit("librecent_${java.util.UUID.randomUUID()}.so", NATIVE)
+    val visit = RecentVisit("librecent_${Uuid.random()}.so", NATIVE)
     val activity = instrumentation.startActivitySync(
       Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     ) as MainActivity

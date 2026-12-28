@@ -26,11 +26,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
 import java.security.MessageDigest
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.uuid.Uuid
 import okhttp3.Cache
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,7 +48,7 @@ class LibraryInsightOpenMeasurementTest {
       MessageDigest.getInstance("SHA-256").digest(it.readBytes()).joinToString("") { byte -> "%02x".format(byte) }
     }
     val intent = Intent(context, AppDetailActivity::class.java).putExtra(EXTRA_PACKAGE_NAME, context.packageName)
-    val directory = File(context.cacheDir, "insight-measure-${UUID.randomUUID()}")
+    val directory = File(context.cacheDir, "insight-measure-${Uuid.random()}")
     try {
       Cache(directory, 1024 * 1024).use { cache ->
         ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { server ->

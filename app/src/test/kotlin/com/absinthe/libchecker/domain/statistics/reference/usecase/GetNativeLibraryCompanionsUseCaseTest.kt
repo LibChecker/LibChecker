@@ -20,6 +20,11 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.GetNativeLibr
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,12 +32,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class GetNativeLibraryCompanionsUseCaseTest {
@@ -222,7 +222,7 @@ class GetNativeLibraryCompanionsUseCaseTest {
     val repository = object : InstalledAppRepository by original {
       override fun getInstalledPackages(flags: Int): List<PackageInfo> = error("unexpected component scan")
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       runBlocking {
         GetNativeLibraryCompanionsUseCase(repository, ComputeLibReferenceUseCase(repository, EmptyRuleCatalog), EmptyRuleCatalog)
           .scan(Request("libtest.so", true)) { _, _ -> throw CancellationException() }
@@ -288,7 +288,7 @@ class GetNativeLibraryCompanionsUseCaseTest {
   fun rebuildingMissingRowsPropagatesCancellation() {
     val result = find(listOf(app("cancel")), listOf("cancel"))
     val resolver = ResolveNativeReferenceItemsUseCase(targetedPackages { app(it) }, rowFactory { throw CancellationException() })
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       runBlocking { resolver(result.membership, result.membership.libraryPackages, emptyList()) }
     }
   }

@@ -6,10 +6,10 @@ import java.nio.ByteOrder
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class ApkPreviewZip64Test {
 
@@ -66,7 +66,7 @@ class ApkPreviewZip64Test {
       val result = PreviewZipReader {}.read(bytes.size.toLong(), bytes) { start, length ->
         bytes.copyOfRange(start.toInt(), (start + length).toInt())
       }
-      assertArrayEquals("AndroidManifest.xml".toByteArray(), result.manifest)
+      assertContentEquals("AndroidManifest.xml".toByteArray(), result.manifest)
       assertEquals(listOf("libcafé.so" to "lib/x86/libcafé.so".toByteArray().size), result.nativeLibs.values.single())
     }
   }

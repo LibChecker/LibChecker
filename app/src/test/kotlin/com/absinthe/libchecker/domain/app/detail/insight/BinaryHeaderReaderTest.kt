@@ -4,11 +4,11 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinitio
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition.Layout
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class BinaryHeaderReaderTest {
   @Test
@@ -69,14 +69,14 @@ class BinaryHeaderReaderTest {
     val ascii = "word with spaces!?\u0000".toByteArray()
     assertEquals("word with spaces!?", BinaryHeaderReader.read(ascii, ascii.size.toLong(), listOf(layout), emptyList()))
     listOf("", "##", "[", "[]", "[a1]", "[a-z]", "#+", "a".repeat(81)).forEach {
-      assertFalse(it, BinaryHeaderReader.validFormat(it))
+      assertFalse(BinaryHeaderReader.validFormat(it), message = it)
     }
   }
 
   @Test
   fun rejectsUnsupportedExpressionsAndInvalidBounds() {
     for (term in listOf("", "-1", "9223372036854775808", "u64le@0", "u8@512", "1++2", "1+2+3", "u8@-1", "size ")) {
-      assertFalse(term, BinaryHeaderReader.validLayout(Layout(0, listOf(Check(term, "eq", "0")))))
+      assertFalse(BinaryHeaderReader.validLayout(Layout(0, listOf(Check(term, "eq", "0")))), message = term)
     }
     assertFalse(BinaryHeaderReader.validLayout(Layout(512, listOf(Check("0", "eq", "0")))))
     assertFalse(BinaryHeaderReader.validLayout(Layout(511, listOf(Check("0", "lt", "1")))))

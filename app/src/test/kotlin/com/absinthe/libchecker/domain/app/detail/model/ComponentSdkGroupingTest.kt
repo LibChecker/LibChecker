@@ -6,11 +6,11 @@ import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupin
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.rulesbundle.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class ComponentSdkGroupingTest {
   private val host = "org.example.photo"
@@ -112,7 +112,7 @@ class ComponentSdkGroupingTest {
     assertTrue(conflict.all { it.suggestion == null })
     for (prefix in listOf("com.vendor", "com.vendor.android.sdk", "a.b.c.d", ".internal.photo", "$host.analytics", "com.vendor.analytics2.x")) {
       val rows = detect(row("$prefix.A", "A"), row("$prefix.B", "A"), row("$prefix.C"))
-      assertNull(prefix, rows.last().suggestion)
+      assertNull(rows.last().suggestion, message = prefix)
     }
   }
 

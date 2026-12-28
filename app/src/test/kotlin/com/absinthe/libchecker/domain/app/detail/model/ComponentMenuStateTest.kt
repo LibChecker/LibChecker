@@ -5,10 +5,10 @@ import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.rulesbundle.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Test
 
 class ComponentMenuStateTest {
   private val catalog = object : RuleCatalog by EmptyRuleCatalog {

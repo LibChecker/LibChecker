@@ -3,19 +3,19 @@ package com.absinthe.libchecker.utils.apk
 import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.File
 import java.security.MessageDigest
-import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ApkArchiveStagerTest {
@@ -70,7 +70,7 @@ class ApkArchiveStagerTest {
       while (archive.parentFile!!.exists()) delay(10)
     }
     assertFalse(split.exists())
-    assertThrows(IllegalStateException::class.java) { ApkArchiveCache.retain(archive) }
+    assertFailsWith<IllegalStateException> { ApkArchiveCache.retain(archive) }
     Unit
   }
 
@@ -116,7 +116,7 @@ class ApkArchiveStagerTest {
   fun `home cleanup removes only orphan import files`() {
     val root = temporaryFolder.newFolder("imports")
     val active = ApkArchiveCache.createImport(root)
-    val orphan = File(root, "apk-${UUID.randomUUID()}").apply { mkdir() }
+    val orphan = File(root, "apk-${Uuid.random()}").apply { mkdir() }
     val imported = File(orphan, active.name).apply { writeText("orphan") }
     val sibling = File(orphan, "unrelated").apply { writeText("keep") }
     val unrelated = File(root, "apk-other").apply { mkdir() }
@@ -140,7 +140,7 @@ class ApkArchiveStagerTest {
     val archive = createArchive("fixture.xapk", mapOf("dir/app.apk" to "main", "split.apk" to "feature"))
     ZipFileCompat(archive).use { zip ->
       val entries = zip.getZipEntries().asSequence().map { it to it.name }.toList()
-      assertThrows(IllegalArgumentException::class.java) {
+      assertFailsWith<IllegalArgumentException> {
         ApkArchiveStager.stage(archive, cache, zip, entries, requiredBase = "base.apk")
       }
       assertFalse(cache.exists())
@@ -157,7 +157,7 @@ class ApkArchiveStagerTest {
       linkedMapOf("first/base.apk" to "one", "second/base.apk" to "two")
     )
 
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       stage(archive, cache)
     }
   }
@@ -171,11 +171,11 @@ class ApkArchiveStagerTest {
         val entries = sizes.mapIndexed { index, size ->
           ZipEntry("base.apk").apply { this.size = size } to "$index.apk"
         }
-        assertThrows(IllegalArgumentException::class.java) { ApkArchiveStager.stage(archive, cache, zip, entries) }
+        assertFailsWith<IllegalArgumentException> { ApkArchiveStager.stage(archive, cache, zip, entries) }
         assertTrue(cache.listFiles().orEmpty().isEmpty())
       }
       val mismatched = ZipEntry("base.apk").apply { size = 5 }
-      assertThrows(IllegalStateException::class.java) {
+      assertFailsWith<IllegalStateException> {
         ApkArchiveStager.stage(archive, cache, zip, listOf(mismatched to "base.apk"))
       }
       assertFalse(cache.walkTopDown().any { it.name.endsWith(".tmp") || it.name == "base.apk" })

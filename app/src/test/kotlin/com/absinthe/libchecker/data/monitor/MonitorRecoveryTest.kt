@@ -2,9 +2,9 @@ package com.absinthe.libchecker.data.monitor
 
 import android.app.ApplicationExitInfo
 import com.absinthe.libchecker.BuildConfig
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MonitorRecoveryTest {
   @Test

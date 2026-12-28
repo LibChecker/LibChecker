@@ -9,6 +9,12 @@ import com.absinthe.libchecker.domain.app.repository.FeatureInitializationState
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Request
 import com.absinthe.libchecker.domain.app.sync.SyncAppListChangesUseCase.Result
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,12 +27,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class AppListSyncCoordinatorTest {
   private val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -115,7 +115,7 @@ class AppListSyncCoordinatorTest {
     finish.complete(Unit)
     assertEquals(2, scans)
     assertEquals(listOf("One", "Local"), displayed.map { it.single().label })
-    assertEquals(listOf(Request.ApplyPackageChanges(changed)), requests)
+    assertEquals(listOf<Request>(Request.ApplyPackageChanges(changed)), requests)
     assertEquals(1, features)
     assertTrue(coordinator.appListInitialized)
   }
@@ -154,9 +154,9 @@ class AppListSyncCoordinatorTest {
     val coordinator = coordinator()
     val notifications = mutableListOf<List<PackageChangeState>>()
     coordinator.packageChanges.onEach { notifications.add(it) }.launchIn(scope)
-    val batch = List(20) { PackageChangeState.Replaced("app.$it") }
+    val batch = List<PackageChangeState>(20) { PackageChangeState.Replaced("app.$it") }
     changes.emit(batch)
-    assertEquals(listOf(Request.ApplyPackageChanges(batch)), requests)
+    assertEquals(listOf<Request>(Request.ApplyPackageChanges(batch)), requests)
     assertEquals(listOf(batch), notifications)
   }
 
@@ -168,7 +168,7 @@ class AppListSyncCoordinatorTest {
       finishSync.await()
       Result.NoChanges
     })
-    assertFalse("Pending data is not a running scan", coordinator.toolbarLoading.first())
+    assertFalse(coordinator.toolbarLoading.first(), message = "Pending data is not a running scan")
     coordinator.requestChange()
     assertTrue(coordinator.toolbarLoading.first())
     finishSync.complete(Unit)
@@ -176,7 +176,7 @@ class AppListSyncCoordinatorTest {
     featureState.value = FeatureInitializationState(true, false)
     assertTrue(coordinator.toolbarLoading.first())
     featureState.value = FeatureInitializationState(false, true)
-    assertFalse("A completed scan may leave retryable records", coordinator.toolbarLoading.first())
+    assertFalse(coordinator.toolbarLoading.first(), message = "A completed scan may leave retryable records")
   }
 
   @Test
@@ -219,7 +219,7 @@ class AppListSyncCoordinatorTest {
     assertTrue(recreated.isFirstLaunch)
   }
 
-  @After
+  @AfterTest
   fun close() {
     scope.cancel()
   }
@@ -256,7 +256,7 @@ class AppListSyncCoordinatorTest {
     assertTrue(requests.isEmpty())
     assertEquals(listOf(listOf(app)), displayed)
     finish.complete(Unit)
-    assertEquals(listOf(Request.ApplyPackageChanges(events.takeLast(2))), requests)
+    assertEquals(listOf<Request>(Request.ApplyPackageChanges(events.takeLast(2))), requests)
     assertEquals(listOf(listOf(app), rows.value), displayed)
     assertTrue(coordinator.appListInitialized)
     assertNull(coordinator.initProgress.value)
@@ -281,9 +281,9 @@ class AppListSyncCoordinatorTest {
     changes.emit(listOf(PackageChangeState.Added("one")))
     val replacement = PackageChangeState.Replaced("one")
     changes.emit(listOf(replacement))
-    assertEquals(listOf(Request.RefreshAll), requests)
+    assertEquals(listOf<Request>(Request.RefreshAll), requests)
     release.complete(Unit)
-    assertEquals(listOf(Request.RefreshAll, Request.ApplyPackageChanges(listOf(replacement)), Request.RefreshAll), requests)
+    assertEquals(listOf<Request>(Request.RefreshAll, Request.ApplyPackageChanges(listOf(replacement)), Request.RefreshAll), requests)
     assertEquals(listOf("One", "Current"), displayed.map { it.single().label })
     scope.cancel()
     assertEquals(0, changes.subscriptionCount.value)
@@ -294,7 +294,7 @@ class AppListSyncCoordinatorTest {
     val coordinator = coordinator()
     coordinator.requestInitialRefresh()
     coordinator.requestInitialRefresh()
-    assertEquals(listOf(Request.RefreshAll), requests)
+    assertEquals(listOf<Request>(Request.RefreshAll), requests)
     coordinator.requestChange()
     assertEquals(2, requests.size)
   }

@@ -7,12 +7,12 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class BuildSnapshotRestorePlanUseCaseTest {
@@ -26,12 +26,12 @@ class BuildSnapshotRestorePlanUseCaseTest {
     val database = "SQLite format 3\u0000".toByteArray() + ByteArray(128 * 1024)
     for ((bytes, plan) in listOf(archive to SnapshotRestorePlan.ArchiveBackup, database to SnapshotRestorePlan.DatabaseBackup)) {
       val packed = ByteArrayOutputStream().apply { gzipBackup().use { it.write(bytes) } }.toByteArray()
-      assertArrayEquals(bytes, GZIPInputStream(packed.inputStream()).use { it.readBytes() })
+      assertContentEquals(bytes, GZIPInputStream(packed.inputStream()).use { it.readBytes() })
       for (input in listOf(bytes, packed)) {
         val file = temporary.newFile()
         input.inputStream().stageSnapshotBackup(file)
         assertEquals(plan, detectSnapshotRestorePlan(file.inputStream()))
-        assertArrayEquals(bytes, file.readBytes())
+        assertContentEquals(bytes, file.readBytes())
       }
     }
   }
@@ -56,7 +56,7 @@ class BuildSnapshotRestorePlanUseCaseTest {
 
     packed.inputStream().stageSnapshotBackup(file)
 
-    assertArrayEquals(payload, file.readBytes())
+    assertContentEquals(payload, file.readBytes())
   }
 
   @Test
@@ -74,7 +74,7 @@ class BuildSnapshotRestorePlanUseCaseTest {
     val result = runCatching { input.stageSnapshotBackup(temporary.newFile()) }
 
     assertTrue(result.exceptionOrNull() is IOException)
-    assertTrue("Read $bytesRead of ${packed.size} bytes", bytesRead < packed.size)
+    assertTrue(bytesRead < packed.size, message = "Read $bytesRead of ${packed.size} bytes")
   }
 
   @Test

@@ -3,10 +3,10 @@ package com.absinthe.libchecker.domain.app.list.ui
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.list.presentation.AppListLight
 import com.absinthe.libchecker.domain.app.list.presentation.appListLight
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AppListFragmentTest {
 

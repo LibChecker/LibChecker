@@ -14,9 +14,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -39,7 +39,7 @@ class IconShareFileInstrumentedTest {
       zip.putNextEntry(ZipEntry(value.string.toString()))
       Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, zip)
     }
-    val base = "/data/local/tmp/lc-icon-${UUID.randomUUID()}.apk"
+    val base = "/data/local/tmp/lc-icon-${Uuid.random()}.apk"
     fun shell(command: String) {
       ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { assertEquals(-1, it.read()) }
     }

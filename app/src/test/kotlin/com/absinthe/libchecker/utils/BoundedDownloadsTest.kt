@@ -4,14 +4,14 @@ import com.absinthe.libchecker.data.statistics.HttpOfficialStatisticRemoteSource
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class BoundedDownloadsTest {
@@ -39,16 +39,16 @@ class BoundedDownloadsTest {
               (body.isEmpty() || body.length <= maximum)
             val destination = temporary.newFolder().resolve("download")
             val succeeded = runCatching { DownloadUtils.download(url, destination, maximum) }.isSuccess
-            assertEquals("$path limit=$maximum", expected, succeeded)
-            if (expected) assertArrayEquals(body.toByteArray(), destination.readBytes()) else assertFalse(destination.exists())
+            assertEquals(expected, succeeded, message = "$path limit=$maximum")
+            if (expected) assertContentEquals(body.toByteArray(), destination.readBytes()) else assertFalse(destination.exists())
 
             val chartDestination = temporary.newFolder().resolve("chart")
             val source = HttpOfficialStatisticRemoteSource(client, url, url)
             if (expected) {
               runBlocking { source.downloadBundle(chartDestination, maximum) }
-              assertArrayEquals(body.toByteArray(), chartDestination.readBytes())
+              assertContentEquals(body.toByteArray(), chartDestination.readBytes())
             } else {
-              val failure = assertThrows(IOException::class.java) {
+              val failure = assertFailsWith<IOException> {
                 runBlocking { source.downloadBundle(chartDestination, maximum) }
               }
               assertEquals("Chart bundle is larger than its manifest", failure.message)

@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.home.ui
 
 import com.absinthe.libchecker.view.drawable.calculateFloatingNavSliderBounds
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class FloatingNavGeometryTest {
 
@@ -17,7 +17,7 @@ class FloatingNavGeometryTest {
       1f to FloatingNavGeometry(maxHorizontalMargin, 96, 0)
     ).forEach { (progress, expected) ->
       val actual = calculateFloatingNavGeometry(progress, maxHorizontalMargin, systemBarBottomInset, 24)
-      assertEquals("progress=$progress", expected, actual)
+      assertEquals(expected, actual, message = "progress=$progress")
       assertEquals(systemBarBottomInset + (24 * progress).toInt(), actual.bottomMargin + actual.bottomPadding)
     }
   }

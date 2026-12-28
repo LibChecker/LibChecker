@@ -6,8 +6,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQu
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticEvidence
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateValue
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class StatisticConditionEvaluatorTest {
   private val evaluator = StatisticConditionEvaluator()
@@ -111,6 +111,6 @@ class StatisticConditionEvaluatorTest {
       requested.associateWith { true }
     }
     assertEquals(listOf(true, true), result)
-    assertEquals(listOf(setOf(StatisticArtifactQuery.ArchiveEntries(listOf("marker")))), calls)
+    assertEquals(listOf(setOf<StatisticArtifactQuery>(StatisticArtifactQuery.ArchiveEntries(listOf("marker")))), calls)
   }
 }

@@ -28,12 +28,12 @@ import java.util.zip.Adler32
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class KotlinBuildMetadataDetectorTest {
@@ -183,7 +183,7 @@ class KotlinBuildMetadataDetectorTest {
       }
       override fun close() = error("Borrowed ZIP must stay open")
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       KotlinBuildMetadataDetector.detect(zip, checkCancelled = {
         if (consumed >= 32 * 1024) throw CancellationException()
       })
@@ -468,14 +468,16 @@ class KotlinBuildMetadataDetectorTest {
     }
   }
 
-  @Test(expected = CancellationException::class)
+  @Test
   fun cancellationInsideDexScanPropagates() {
     val apk = createApk(dexMetadataVersions = listOf(listOf(2, 1, 0)))
     var checks = 0
     ZipFileCompat(apk).use { zip ->
-      KotlinBuildMetadataDetector.detect(zip, checkCancelled = {
-        if (++checks == 3) throw CancellationException("cancel during class scan")
-      })
+      assertFailsWith<CancellationException> {
+        KotlinBuildMetadataDetector.detect(zip, checkCancelled = {
+          if (++checks == 3) throw CancellationException("cancel during class scan")
+        })
+      }
     }
   }
 

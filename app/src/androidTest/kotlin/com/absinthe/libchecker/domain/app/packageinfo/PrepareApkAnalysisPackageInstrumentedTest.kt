@@ -21,9 +21,9 @@ import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSn
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -42,7 +42,7 @@ class PrepareApkAnalysisPackageInstrumentedTest {
 
   @Test
   fun oldCancellationCannotDeleteNewImport() = runBlocking {
-    val cache = File(context.cacheDir, "apk-import-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "apk-import-test-${Uuid.random()}").apply { mkdir() }
     val oldClosed = CountDownLatch(1)
     val releaseOld = CountDownLatch(1)
     val useCase = useCase { uri ->
@@ -74,7 +74,7 @@ class PrepareApkAnalysisPackageInstrumentedTest {
 
   @Test
   fun sharedPackageExplicitlyGrantsReadOnlyAccessAndCanBeImported() = runBlocking {
-    val cache = File(context.cacheDir, "apk-share-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "apk-share-test-${Uuid.random()}").apply { mkdir() }
     try {
       val share = GlobalContext.get().get<PrepareAppPackageShareActionUseCase>()
       val intent = share(cache, context.packageName).shareIntent
@@ -97,7 +97,7 @@ class PrepareApkAnalysisPackageInstrumentedTest {
 
   @Test
   fun comparisonReleasesOnlyItsOwnImportsEvenWhenParsingFails() = runBlocking {
-    val cache = File(context.cacheDir, "comparison-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "comparison-${Uuid.random()}").apply { mkdir() }
     val source = File(context.applicationInfo.sourceDir)
     val invalid = File(cache, "broken.apk").apply { writeText("invalid archive") }
     val detail = useCase()(cache, uri("detail")) as PrepareApkAnalysisPackageUseCase.Result.Available
@@ -119,7 +119,7 @@ class PrepareApkAnalysisPackageInstrumentedTest {
 
   @Test
   fun missingReadGrantReturnsUnreadableAndCleansImport() = runBlocking {
-    val cache = File(context.cacheDir, "apk-import-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "apk-import-test-${Uuid.random()}").apply { mkdir() }
     try {
       val prepare = useCase()
       assertEquals(PrepareApkAnalysisPackageUseCase.Result.Unreadable, prepare(cache, uri("denied")))
@@ -131,7 +131,7 @@ class PrepareApkAnalysisPackageInstrumentedTest {
 
   @Test
   fun failedCloseCleansOnlyItsOwnImport() = runBlocking {
-    val cache = File(context.cacheDir, "apk-import-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "apk-import-test-${Uuid.random()}").apply { mkdir() }
     val useCase = useCase { uri ->
       if (uri.lastPathSegment == "broken") throw IOException("Provider close failed")
     }

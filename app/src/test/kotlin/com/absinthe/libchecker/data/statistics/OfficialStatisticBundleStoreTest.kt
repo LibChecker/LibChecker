@@ -28,15 +28,15 @@ import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class OfficialStatisticBundleStoreTest {
@@ -112,7 +112,7 @@ class OfficialStatisticBundleStoreTest {
     assertEquals(second, store.readCurrent(manifest.bundleSha256))
     assertNull(store.readCurrent("0".repeat(64)))
     assertTrue(File(root, "current.tmp").mkdir())
-    assertThrows(IOException::class.java) { store.install(manifest, archive) }
+    assertFailsWith<IOException> { store.install(manifest, archive) }
     assertSame(second, store.readCurrent())
     File(root, "current").writeText(manifest.bundleSha256)
     assertEquals(first, store.readCurrent())
@@ -258,7 +258,7 @@ class OfficialStatisticBundleStoreTest {
     val bundleFile = createBundle(VALID_SVG)
     val manifest = manifestFor(bundleFile).copy(bundleSha256 = "0".repeat(64))
 
-    assertThrows(IllegalStateException::class.java) {
+    assertFailsWith<IllegalStateException> {
       store.install(manifest, bundleFile)
     }
     assertEquals(null, store.currentSha256)
@@ -272,7 +272,7 @@ class OfficialStatisticBundleStoreTest {
     store.install(validManifest, validBundle)
     val invalidBundle = createBundle(INVALID_SVG, "invalid.bundle")
 
-    assertThrows(IllegalStateException::class.java) {
+    assertFailsWith<IllegalStateException> {
       store.install(manifestFor(invalidBundle, version = 2), invalidBundle)
     }
 
@@ -289,7 +289,7 @@ class OfficialStatisticBundleStoreTest {
     store.install(manifest, validBundle)
     val oversizedBundle = createBundle("$exactSvg ", "oversized.bundle")
 
-    val failure = assertThrows(IllegalStateException::class.java) {
+    val failure = assertFailsWith<IllegalStateException> {
       store.install(manifestFor(oversizedBundle, version = 2), oversizedBundle)
     }
 

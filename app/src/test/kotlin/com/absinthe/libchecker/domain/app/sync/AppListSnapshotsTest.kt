@@ -2,6 +2,9 @@ package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -9,9 +12,6 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 class AppListSnapshotsTest {
   private val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -24,7 +24,7 @@ class AppListSnapshotsTest {
     snapshots.displayItems.onEach { displayed.add(it.items) }.launchIn(scope)
   }
 
-  @After
+  @AfterTest
   fun close() {
     scope.cancel()
   }

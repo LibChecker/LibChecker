@@ -11,8 +11,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.math.roundToLong
+import kotlin.test.Test
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /** Repeatable host-side benchmarks for ZIP paths changed by the ZIP optimization work. */

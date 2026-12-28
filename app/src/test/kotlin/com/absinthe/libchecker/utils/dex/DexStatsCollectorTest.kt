@@ -13,15 +13,15 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class DexStatsCollectorTest {
@@ -35,15 +35,15 @@ class DexStatsCollectorTest {
     val input = dex.inputStream()
     assertEquals(1, StreamingDexClassScanner.countClasses(input, dex.size.toLong()))
     assertEquals(dex.size - 112, input.available())
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       StreamingDexClassScanner.countClasses(dex.copyOf(111).inputStream(), dex.size.toLong())
     }
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       StreamingDexClassScanner.countClasses(dex.inputStream(), 112)
     }
     val invalid = dex.copyOf()
     ByteBuffer.wrap(invalid).order(ByteOrder.LITTLE_ENDIAN).putInt(0x60, Int.MAX_VALUE)
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       StreamingDexClassScanner.countClasses(invalid.inputStream(), invalid.size.toLong())
     }
   }
@@ -242,7 +242,7 @@ class DexStatsCollectorTest {
       override val size = 1
       override fun get(index: Int): DexStatsCollector.DexSource = throw CancellationException()
     }
-    assertThrows(CancellationException::class.java) { DexStatsCollector.collect(cancelled) }
+    assertFailsWith<CancellationException> { DexStatsCollector.collect(cancelled) }
   }
 
   @Test

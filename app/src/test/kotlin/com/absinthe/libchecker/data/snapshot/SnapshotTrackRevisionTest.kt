@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.data.snapshot
 
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Test
 
 class SnapshotTrackRevisionTest {
   @Test fun concurrentWritesRemainVisibleToIndependentReaders() {

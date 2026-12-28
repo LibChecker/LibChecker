@@ -4,8 +4,8 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionSource
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class FeatureDialogSpecTest {
 

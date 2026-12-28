@@ -3,10 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.ui.view
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightContent
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightField
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class LibraryInsightPresentationTest {
 

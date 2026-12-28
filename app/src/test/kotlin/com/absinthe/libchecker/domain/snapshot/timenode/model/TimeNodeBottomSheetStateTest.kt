@@ -4,10 +4,10 @@ import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListDa
 import java.time.Instant
 import java.time.LocalDate
 import java.util.TimeZone
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class TimeNodeBottomSheetStateTest {
 
@@ -24,7 +24,7 @@ class TimeNodeBottomSheetStateTest {
     )
     cases.forEach { (instant, zone, expected) ->
       val result = state.withSelectedTimestamp(Instant.parse(instant).toEpochMilli(), TimeZone.getTimeZone(zone))
-      assertEquals("$instant / $zone", expected, result.selectedDate)
+      assertEquals(expected, result.selectedDate, message = "$instant / $zone")
     }
   }
 

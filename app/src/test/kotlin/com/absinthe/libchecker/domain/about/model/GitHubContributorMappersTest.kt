@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.about.model
 
 import com.absinthe.libchecker.api.bean.GitHubContributorResp
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class GitHubContributorMappersTest {
 

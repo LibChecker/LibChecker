@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.snapshot.detail.model
 
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.rulesbundle.Rule
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class SnapshotDetailRuleChipDisplayDataTest {
 

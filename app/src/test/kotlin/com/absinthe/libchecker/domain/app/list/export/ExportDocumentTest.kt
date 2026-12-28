@@ -4,16 +4,16 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ExportDocumentTest {
@@ -91,7 +91,7 @@ class ExportDocumentTest {
     }
     val thrown = runCatching { writeStagedDocument({ files.root }, { stream }) { it.write(1) } }.exceptionOrNull()
     assertTrue(thrown is IOException)
-    assertEquals("close", thrown?.message)
+    assertEquals("close", thrown.message)
     assertTrue(files.root.listFiles()!!.isEmpty())
   }
 
@@ -121,7 +121,7 @@ class ExportDocumentTest {
       writeStagedDocument({ files.root }, { destination }) { it.write(42) }
     }.exceptionOrNull()
     assertTrue(failure is IOException)
-    assertEquals("write", failure?.message)
+    assertEquals("write", failure.message)
     assertTrue(files.root.listFiles()!!.isEmpty())
   }
 

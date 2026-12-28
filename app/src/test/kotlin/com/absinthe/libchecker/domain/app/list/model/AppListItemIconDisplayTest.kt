@@ -3,8 +3,8 @@ package com.absinthe.libchecker.domain.app.list.model
 import android.content.ContextWrapper
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertNull
 
 class AppListItemIconDisplayTest {
 

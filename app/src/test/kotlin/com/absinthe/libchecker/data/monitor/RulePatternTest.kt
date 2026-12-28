@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.data.monitor
 
 import java.util.regex.Pattern
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class RulePatternTest {
   @Test
@@ -15,7 +15,7 @@ class RulePatternTest {
       val expected = Pattern.compile(expression)
       val actual = RulePattern(expression)
       for (input in inputs) {
-        assertEquals("$expression / $input", expected.matcher(input).matches(), actual.matches(input))
+        assertEquals(expected.matcher(input).matches(), actual.matches(input), message = "$expression / $input")
       }
     }
   }

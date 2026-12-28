@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.snapshot.display
 
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SnapshotVersionDisplayTest {
 

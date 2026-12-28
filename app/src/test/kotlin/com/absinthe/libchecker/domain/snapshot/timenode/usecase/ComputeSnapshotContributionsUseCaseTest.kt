@@ -16,13 +16,13 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.TimeZone
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComputeSnapshotContributionsUseCaseTest {
@@ -121,12 +121,12 @@ class ComputeSnapshotContributionsUseCaseTest {
 
     val first = result.days[firstDay]
     assertNotNull(first)
-    assertTrue(first!!.isSnapshotDay)
+    assertTrue(first.isSnapshotDay)
     assertEquals(t1, first.snapshotTimestamp)
 
     val middle = result.days[middleDay]
     assertNotNull(middle)
-    assertEquals(2, middle!!.updateCount)
+    assertEquals(2, middle.updateCount)
     assertEquals(t1, middle.snapshotTimestamp)
     assertEquals(expectedColor1, middle.snapshotColor)
     assertEquals(t1, middle.previousSnapshotTimestamp)
@@ -139,7 +139,7 @@ class ComputeSnapshotContributionsUseCaseTest {
 
     val next = result.days[nextDay]
     assertNotNull(next)
-    assertTrue(next!!.isSnapshotDay)
+    assertTrue(next.isSnapshotDay)
     assertEquals(1, next.updateCount)
     assertEquals(t2, next.snapshotTimestamp)
     assertEquals(expectedColor2, next.snapshotColor)

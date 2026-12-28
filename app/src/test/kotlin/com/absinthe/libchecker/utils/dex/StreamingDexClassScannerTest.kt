@@ -10,11 +10,11 @@ import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class StreamingDexClassScannerTest {
@@ -202,7 +202,7 @@ class StreamingDexClassScannerTest {
 
     assertEquals(markers, result.matches)
     assertEquals(listOf(markers.take(1), markers), observedMatches)
-    assertTrue("The unrelated long string must not be decoded", input.bytesRead < 64 * 1024)
+    assertTrue(input.bytesRead < 64 * 1024, message = "The unrelated long string must not be decoded")
   }
 
   @Test
@@ -226,7 +226,7 @@ class StreamingDexClassScannerTest {
     val dex = createDex(classWithStringConstants(listOf("a".repeat(50_000)) + KOTLIN_RUNTIME_MARKERS))
     val input = CountingInputStream(dex.inputStream())
 
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       StreamingDexClassScanner.findStringMatches(
         inputStream = input,
         stringPatterns = KOTLIN_RUNTIME_MARKERS,
@@ -307,7 +307,7 @@ class StreamingDexClassScannerTest {
     val dex = createDex41(descriptor)
     for (budget in listOf(DEX_HEADER_SIZE - 1, DEX_HEADER_SIZE, DEX_CONTAINER_HEADER_SIZE - 1, dex.lastIndex)) {
       val stream = CountingInputStream(dex.inputStream())
-      assertThrows(StreamingDexClassScanner.ScanLimitExceeded::class.java) {
+      assertFailsWith<StreamingDexClassScanner.ScanLimitExceeded> {
         StreamingDexClassScanner.findStringMatches(stream, listOf(descriptor), maxScanBytes = budget)
       }
       assertTrue(stream.bytesRead <= budget)
@@ -323,11 +323,11 @@ class StreamingDexClassScannerTest {
     val dex = createDex41(descriptor)
     dex.writeIntLe(TYPE_IDS_OFFSET_OFFSET, Int.MAX_VALUE)
     assertEquals(listOf(descriptor), StreamingDexClassScanner.findStrings(dex.inputStream(), listOf(descriptor)))
-    assertThrows(IOException::class.java) { StreamingDexClassScanner.countClasses(dex.inputStream(), dex.size.toLong()) }
+    assertFailsWith<IOException> { StreamingDexClassScanner.countClasses(dex.inputStream(), dex.size.toLong()) }
     val other = createDex41(descriptor)
     other.writeIntLe(STRING_IDS_SIZE_OFFSET, Int.MAX_VALUE)
     assertEquals(1, StreamingDexClassScanner.countClasses(other.inputStream(), other.size.toLong()))
-    assertThrows(IOException::class.java) { StreamingDexClassScanner.findClasses(other.inputStream(), listOf(descriptor)) }
+    assertFailsWith<IOException> { StreamingDexClassScanner.findClasses(other.inputStream(), listOf(descriptor)) }
   }
 
   @Test
@@ -345,9 +345,9 @@ class StreamingDexClassScannerTest {
     )
     for (dex in invalid) {
       val size = dex.size.toLong()
-      assertThrows(IOException::class.java) { StreamingDexClassScanner.countClasses(dex.inputStream(), size) }
-      assertThrows(IOException::class.java) { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf("*"), entrySize = size) }
-      assertThrows(IOException::class.java) { StreamingDexClassScanner.findStrings(dex.inputStream(), listOf("missing"), entrySize = size) }
+      assertFailsWith<IOException> { StreamingDexClassScanner.countClasses(dex.inputStream(), size) }
+      assertFailsWith<IOException> { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf("*"), entrySize = size) }
+      assertFailsWith<IOException> { StreamingDexClassScanner.findStrings(dex.inputStream(), listOf("missing"), entrySize = size) }
     }
   }
 
@@ -356,7 +356,7 @@ class StreamingDexClassScannerTest {
     val dex = createTruncatedDex()
     val input = CountingInputStream(ByteArrayInputStream(dex))
 
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       StreamingDexClassScanner.findClasses(
         input,
         listOf("Lcom/example/Missing;"),
@@ -375,7 +375,7 @@ class StreamingDexClassScannerTest {
         return super.read(buffer, offset, length).also { if (it > 0) bytesRead += it }
       }
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       StreamingDexClassScanner.findClasses(
         input,
         listOf("Lmissing;"),

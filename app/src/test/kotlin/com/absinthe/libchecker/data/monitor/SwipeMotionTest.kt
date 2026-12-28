@@ -2,10 +2,10 @@ package com.absinthe.libchecker.data.monitor
 
 import kotlin.math.cos
 import kotlin.math.sin
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class SwipeMotionTest {
   private fun centerShift(motion: SwipeMotion): Float {
@@ -29,7 +29,7 @@ class SwipeMotionTest {
       assertEquals(0f, centerShift(motion), 0.01f)
       assertEquals(dy, motion.y, 0.01f)
       motion.release(0f, 0f, 960f, 246f, 167f)
-      assertTrue("angle=$angle", motion.dismissing)
+      assertTrue(motion.dismissing, message = "angle=$angle")
       motion.advance(0.05f)
       assertTrue(motion.y < dy)
       assertEquals(0f, centerShift(motion), 0.001f)

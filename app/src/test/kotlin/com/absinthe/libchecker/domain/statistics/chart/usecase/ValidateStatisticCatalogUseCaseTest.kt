@@ -22,8 +22,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPatt
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.builtInDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.targetSdkDefinition
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 class ValidateStatisticCatalogUseCaseTest {
 
@@ -33,7 +33,7 @@ class ValidateStatisticCatalogUseCaseTest {
   fun `accepts a built-in rule backed by a drawable`() {
     val errors = validate(StatisticBundle(1, listOf(builtInDefinition())))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -47,7 +47,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -83,7 +83,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -153,7 +153,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -176,7 +176,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -203,7 +203,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -292,7 +292,7 @@ class ValidateStatisticCatalogUseCaseTest {
 
     val errors = validate(StatisticBundle(1, listOf(definition)))
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test

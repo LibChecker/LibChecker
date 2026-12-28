@@ -6,15 +6,15 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter
@@ -168,10 +168,7 @@ class LibraryInsightFeatureTest {
     )
 
     invalidPaths.forEach { path ->
-      assertFalse(
-        path,
-        validator.isValid(catalog(definitionPath = path))
-      )
+      assertFalse(validator.isValid(catalog(definitionPath = path)), message = path)
     }
   }
 

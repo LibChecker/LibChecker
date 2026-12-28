@@ -2,9 +2,9 @@ package com.absinthe.libchecker.view.drawable
 
 import kotlin.math.abs
 import kotlin.math.hypot
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class G2CornerContinuityTest {
   @Test
@@ -36,7 +36,7 @@ class G2CornerContinuityTest {
               d[axis] = 3 * (u * u * (b - a) + 2 * u * t * (c - b) + t * t * (e - c))
               d[axis + 2] = 6 * (u * (c - 2 * b + a) + t * (e - 2 * c + b))
             }
-            assertTrue("Corner must not bend back", curvature(d) >= -1e-7)
+            assertTrue(curvature(d) >= -1e-7, message = "Corner must not bend back")
           }
         }
         if (horizontal > 0) assertEquals(0.0, curvature(derivatives(p, 0, false)), 1e-7)

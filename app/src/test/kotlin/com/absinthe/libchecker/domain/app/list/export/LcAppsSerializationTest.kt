@@ -5,11 +5,12 @@ import com.squareup.moshi.JsonWriter
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class LcAppsSerializationTest {
   @Test
@@ -40,7 +41,7 @@ class LcAppsSerializationTest {
   fun keepsProductionEntryOrderAndReportOrderAcrossBatches() {
     val input = javaClass.getResource("/lcapps/nullable.json")!!.readText()
     val report = requireNotNull(JsonUtil.moshi.adapter(ExportReport::class.java).fromJson(input))
-    val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    val png = Base64.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
     val bytes = ByteArrayOutputStream()
     LcAppsArchiveWriter(bytes).use { archive ->
       val entry = archive.writeIcon("example.17", 0, png)
@@ -56,13 +57,13 @@ class LcAppsSerializationTest {
     }
     ZipInputStream(ByteArrayInputStream(bytes.toByteArray())).use { zip ->
       assertEquals("icons/example.17.png", zip.nextEntry.name)
-      org.junit.Assert.assertArrayEquals(png, zip.readBytes())
+      kotlin.test.assertContentEquals(png, zip.readBytes())
       assertEquals("apps.json", zip.nextEntry.name)
       val reports = JsonUtil.moshi.adapter(Any::class.java).fromJson(zip.readBytes().decodeToString()) as List<*>
       // Synthetic package data serialized by the hand-written writer at 2806dcf6.
       ZipInputStream(requireNotNull(javaClass.getResourceAsStream("/lcapps/legacy-2806dcf6.lcapps"))).use { legacy ->
         assertEquals("icons/example.17.png", legacy.nextEntry.name)
-        org.junit.Assert.assertArrayEquals(png, legacy.readBytes())
+        kotlin.test.assertContentEquals(png, legacy.readBytes())
         assertEquals("apps.json", legacy.nextEntry.name)
         assertEquals(JsonUtil.moshi.adapter(Any::class.java).fromJson(legacy.readBytes().decodeToString()), reports)
       }

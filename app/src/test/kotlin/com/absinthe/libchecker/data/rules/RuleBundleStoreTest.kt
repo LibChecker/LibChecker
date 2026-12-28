@@ -11,11 +11,11 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class RuleBundleStoreTest {
@@ -82,7 +82,7 @@ class RuleBundleStoreTest {
       it.seek(100)
       it.writeByte(0)
     }
-    assertThrows(IllegalArgumentException::class.java) { store.validateInstalled(installed) }
+    assertFailsWith<IllegalArgumentException> { store.validateInstalled(installed) }
     val repaired = store.install(expected, File(installed.directory, "archive.zip"), activate = false, repairExisting = true)
     store.validateInstalled(repaired)
     assertEquals(databaseDigest, repaired.database.sha256())
@@ -118,7 +118,7 @@ class RuleBundleStoreTest {
       if (size == 64 * 1024) {
         current = store.install(expected, candidate)
       } else {
-        val failure = assertThrows(IllegalArgumentException::class.java) { store.install(expected, candidate) }
+        val failure = assertFailsWith<IllegalArgumentException> { store.install(expected, candidate) }
         assertEquals("Rule archive exceeds extraction limits", failure.message)
       }
       assertEquals(current.manifest, store.candidates().first().manifest)
@@ -156,10 +156,10 @@ class RuleBundleStoreTest {
     val (next, nextArchive) = nextRelease(original)
     store.install(next, nextArchive)
     assertEquals(listOf(next.dataVersion, original.dataVersion), store.candidates().map { it.manifest.dataVersion })
-    assertThrows(IllegalArgumentException::class.java) { store.install(original, archive) }
+    assertFailsWith<IllegalArgumentException> { store.install(original, archive) }
     val current = store.candidates().first()
     File(current.directory, "rules.db").appendText("corrupt")
-    assertThrows(IllegalArgumentException::class.java) { store.validateInstalled(current) }
+    assertFailsWith<IllegalArgumentException> { store.validateInstalled(current) }
     store.validateInstalled(store.candidates().last())
   }
 
@@ -173,7 +173,7 @@ class RuleBundleStoreTest {
       readPointer = File::readBytes,
       writePointer = { file, bytes -> if (file.name == "current") error("injected pointer failure") else file.writeBytes(bytes) }
     )
-    assertThrows(IllegalStateException::class.java) { failing.install(next, nextArchive) }
+    assertFailsWith<IllegalStateException> { failing.install(next, nextArchive) }
     assertEquals(original.dataVersion, store().candidates().first().manifest.dataVersion)
   }
 
@@ -187,7 +187,7 @@ class RuleBundleStoreTest {
       readPointer = File::readBytes,
       writePointer = { file, bytes -> if (file.name != "current") file.writeBytes(bytes) }
     )
-    assertThrows(IllegalStateException::class.java) { failing.install(next, nextArchive) }
+    assertFailsWith<IllegalStateException> { failing.install(next, nextArchive) }
     assertEquals(original.dataVersion, store().candidates().single().manifest.dataVersion)
     assertTrue(!File(temporary.root, "previous").exists())
   }
@@ -212,7 +212,7 @@ class RuleBundleStoreTest {
         failRead = bytes.decodeToString() == next.androidArtifact().sha256
       }
     )
-    assertThrows(IllegalStateException::class.java) { failing.install(next, nextArchive) }
+    assertFailsWith<IllegalStateException> { failing.install(next, nextArchive) }
     assertEquals(original.dataVersion, store().candidates().single().manifest.dataVersion)
     assertTrue(!File(temporary.root, "previous").exists())
   }
@@ -259,7 +259,7 @@ class RuleBundleStoreTest {
     }
     val original = manifest()
     val full = original.copy(artifacts = original.artifacts + ("android" to original.androidArtifact().copy(sha256 = fullArchive.sha256(), size = fullArchive.length())))
-    assertThrows(IllegalArgumentException::class.java) { store().install(full, fullArchive) }
+    assertFailsWith<IllegalArgumentException> { store().install(full, fullArchive) }
   }
 
   private fun nextRelease(original: RuleBundleManifest): Pair<RuleBundleManifest, File> {
@@ -299,7 +299,7 @@ class RuleBundleStoreTest {
       zip.write(byteArrayOf(1))
       zip.closeEntry()
     }
-    assertThrows(IllegalArgumentException::class.java) { store.install(expected, bad) }
+    assertFailsWith<IllegalArgumentException> { store.install(expected, bad) }
     assertEquals(expected.dataVersion, store.candidates().single().manifest.dataVersion)
     listOf("../outside", "/rules.db", "icons/../../outside.svg", "details/x.json", "rules.db-wal").forEach {
       assertTrue(!RuleBundleStore.allowedPath(it))

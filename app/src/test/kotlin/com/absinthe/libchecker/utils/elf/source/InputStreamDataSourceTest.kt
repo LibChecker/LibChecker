@@ -4,10 +4,10 @@ import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class InputStreamDataSourceTest {
 
@@ -28,14 +28,14 @@ class InputStreamDataSourceTest {
       assertEquals(0x0102030405060708L, source.readLong(5_000))
     }
 
-    assertTrue("Expected a bounded read, but consumed ${input.bytesRead} bytes", input.bytesRead <= 8 * 1024)
+    assertTrue(input.bytesRead <= 8 * 1024, message = "Expected a bounded read, but consumed ${input.bytesRead} bytes")
   }
 
   @Test
   fun rejectsReadsPastTheValidPartOfAShortStream() {
     InputStreamDataSource(ByteArrayInputStream(byteArrayOf(1, 2, 3))).use { source ->
       assertEquals(1, source.readByte(0).toInt())
-      assertThrows(IOException::class.java) {
+      assertFailsWith<IOException> {
         source.readInt(0)
       }
     }
@@ -49,7 +49,7 @@ class InputStreamDataSourceTest {
     )
 
     InputStreamDataSource(input).use { source ->
-      assertThrows(IOException::class.java) {
+      assertFailsWith<IOException> {
         source.readInt(4L * 1024 * 1024)
       }
     }
@@ -63,7 +63,7 @@ class InputStreamDataSourceTest {
     InputStreamDataSource(input) {
       if (input.bytesRead >= 12 * 1024) throw CancellationException()
     }.use { source ->
-      assertThrows(CancellationException::class.java) { source.readInt(900_000) }
+      assertFailsWith<CancellationException> { source.readInt(900_000) }
       assertTrue(input.bytesRead <= 20 * 1024)
     }
   }
@@ -77,7 +77,7 @@ class InputStreamDataSourceTest {
         super.close()
       }
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       InputStreamDataSource(input) { throw CancellationException() }
     }
     assertTrue(closed)

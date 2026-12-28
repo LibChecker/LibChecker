@@ -6,7 +6,7 @@ import androidx.sqlite.SQLiteStatement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.lang.reflect.Proxy
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,7 +18,7 @@ class SnapshotIndexMigrationInstrumentedTest {
   @Test
   fun earlyUpgradeChainPreservesInstalledAppBeforeFirstExportedSchema() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val name = "early-migration-${UUID.randomUUID()}"
+    val name = "early-migration-${Uuid.random()}"
     try {
       // Only v12+ has exported schemas. Seed the item columns consumed by the early chain.
       context.openOrCreateDatabase(name, 0, null).use { database ->

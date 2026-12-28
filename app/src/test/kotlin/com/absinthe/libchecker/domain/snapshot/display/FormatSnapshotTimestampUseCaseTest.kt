@@ -2,8 +2,8 @@ package com.absinthe.libchecker.domain.snapshot.display
 
 import java.util.Locale
 import java.util.TimeZone
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class FormatSnapshotTimestampUseCaseTest {
   @Test

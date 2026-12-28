@@ -3,13 +3,13 @@ package com.absinthe.libchecker.domain.app
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class AnalysisSourceTest {
@@ -36,7 +36,7 @@ class AnalysisSourceTest {
       return fields
     }
     val source = AnalysisSource.Archive(info)
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       source.resolveApks({ if (reads.isNotEmpty()) throw CancellationException() }, ::identity)
     }
     assertEquals(files.take(1), reads)

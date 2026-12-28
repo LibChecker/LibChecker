@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class AppDetailToolbarStateTest {
 

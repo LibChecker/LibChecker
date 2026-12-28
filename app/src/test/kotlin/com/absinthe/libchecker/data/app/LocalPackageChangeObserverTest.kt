@@ -2,9 +2,9 @@ package com.absinthe.libchecker.data.app
 
 import android.content.Intent
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class LocalPackageChangeObserverTest {
   @Test

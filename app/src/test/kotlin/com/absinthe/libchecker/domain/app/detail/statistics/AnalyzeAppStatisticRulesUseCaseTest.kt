@@ -23,11 +23,11 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatalogRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class AnalyzeAppStatisticRulesUseCaseTest {
 
@@ -211,7 +211,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     val results = useCase(AnalysisSource.Archive(packageInfo()))
     assertEquals(listOf("sdk", "native", "again"), results.map { it.definition.id })
     assertTrue(results.all { it.matched })
-    assertEquals(listOf(setOf(flutterQuery)), batches)
+    assertEquals(listOf(setOf<StatisticArtifactQuery>(flutterQuery)), batches)
   }
 
   @Test fun failedEvidenceDoesNotTurnIntoAMatchUnderNot() = runBlocking {

@@ -6,10 +6,10 @@ import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class FeatureEvidenceChartTest {
   private val pending = List(1_000) { LCItem("app$it", "app", "1", 1, 0, 0, false, 0, -1, 35, 0) }

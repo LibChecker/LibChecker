@@ -21,6 +21,11 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,11 +40,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 class LibReferenceComputationControllerTest {
 
@@ -295,7 +295,7 @@ class LibReferenceComputationControllerTest {
         }
         controller.compute()
         withTimeout(TEST_TIMEOUT_MILLIS) { state.first { it == LibReferenceLoadingState.Failed } }
-        assertNull("Failure must not publish a successful list that hides the retry page", controller.libReference.value)
+        assertNull(controller.libReference.value, message = "Failure must not publish a successful list that hides the retry page")
         controller.compute()
         val result = withTimeout(TEST_TIMEOUT_MILLIS) { controller.libReference.filterNotNull().first() }
         assertEquals(emptyList<Any>(), result.rows)

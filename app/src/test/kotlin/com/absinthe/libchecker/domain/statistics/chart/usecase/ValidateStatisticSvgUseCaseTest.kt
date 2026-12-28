@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 class ValidateStatisticSvgUseCaseTest {
 
@@ -17,7 +17,7 @@ class ValidateStatisticSvgUseCaseTest {
       """.trimIndent().encodeToByteArray()
     )
 
-    assertTrue(errors.toString(), errors.isEmpty())
+    assertTrue(errors.isEmpty(), message = errors.toString())
   }
 
   @Test
@@ -40,7 +40,7 @@ class ValidateStatisticSvgUseCaseTest {
   fun `requires one complete XML document`() {
     val open = """<svg viewBox="0 0 24 24">"""
     for (invalid in listOf(open, "$open<g></svg>", "$open</svg><path/>")) {
-      assertTrue(invalid, validate(invalid.encodeToByteArray()).isNotEmpty())
+      assertTrue(validate(invalid.encodeToByteArray()).isNotEmpty(), message = invalid)
     }
     val complete = """<svg viewBox="0 0 24 24"/>"""
     assertTrue(validate(complete.encodeToByteArray()).isEmpty())

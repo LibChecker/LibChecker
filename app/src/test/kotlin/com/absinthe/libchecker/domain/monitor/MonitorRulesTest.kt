@@ -3,10 +3,10 @@ package com.absinthe.libchecker.domain.monitor
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.rulesbundle.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 
 class MonitorRulesTest {
   private val rule = Rule("liba.so", NATIVE, "SDK", 1, null, null, false)

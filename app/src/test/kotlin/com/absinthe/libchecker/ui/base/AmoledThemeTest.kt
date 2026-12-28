@@ -2,8 +2,8 @@ package com.absinthe.libchecker.ui.base
 
 import android.content.res.Configuration
 import com.absinthe.libchecker.R
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class AmoledThemeTest {
 

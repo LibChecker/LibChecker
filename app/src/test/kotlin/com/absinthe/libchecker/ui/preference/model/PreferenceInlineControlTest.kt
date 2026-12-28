@@ -1,14 +1,14 @@
 package com.absinthe.libchecker.ui.preference.model
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class PreferenceInlineControlTest {
 
   @Test
   fun `icon segmented choice requires one icon and label per value`() {
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       PreferenceInlineControl.IconSegmentedChoice(
         accessibilityLabels = listOf("Light", "Dark", "System"),
         entryValues = listOf("off", "on", "system"),
@@ -20,7 +20,7 @@ class PreferenceInlineControlTest {
 
   @Test
   fun `draggable choice requires matching non-empty entries and values`() {
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       PreferenceInlineControl.DraggableChoice(
         entries = listOf("Default"),
         entryValues = emptyList(),
@@ -42,7 +42,7 @@ class PreferenceInlineControlTest {
 
   @Test
   fun `range rejects a selected value outside its bounds`() {
-    assertThrows(IllegalArgumentException::class.java) {
+    assertFailsWith<IllegalArgumentException> {
       PreferenceInlineControl.Range(
         value = 51,
         valueFrom = 1,

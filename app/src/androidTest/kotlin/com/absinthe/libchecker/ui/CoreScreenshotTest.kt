@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.util.Base64
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -36,6 +35,7 @@ import java.io.FileNotFoundException
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.io.encoding.Base64
 import kotlin.math.abs
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -191,6 +191,6 @@ class CoreScreenshotTest(private val variant: String, private val locale: Locale
   private fun Bitmap.attachment(name: String): String {
     val bytes = ByteArrayOutputStream()
     check(compress(Bitmap.CompressFormat.PNG, 100, bytes))
-    return "SCREENSHOT $name " + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP) + "\n"
+    return "SCREENSHOT $name " + Base64.encode(bytes.toByteArray()) + "\n"
   }
 }

@@ -4,9 +4,9 @@ import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.rulesbundle.Rule
+import kotlin.test.Test
+import kotlin.test.assertSame
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertSame
-import org.junit.Test
 
 class ComponentRuleTest {
   private val rule = Rule("sdk.View", ACTIVITY, "SDK", 42, null, null, false)

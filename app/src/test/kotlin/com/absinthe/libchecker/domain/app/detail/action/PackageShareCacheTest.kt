@@ -2,14 +2,14 @@ package com.absinthe.libchecker.domain.app.detail.action
 
 import java.io.File
 import java.io.IOException
-import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PackageShareCacheTest {
@@ -58,7 +58,7 @@ class PackageShareCacheTest {
 
   @Test
   fun restoredIdentifiersCannotEscapeOrSelectAnUnpublishedFile() {
-    val id = UUID.randomUUID().toString()
+    val id = Uuid.random().toString()
     for ((directory, name) in listOf("../other" to "app.apk", id to "../app.apk", id to ".partial")) {
       assertTrue(runCatching { PackageShareCache.resolve(cache.root, directory, name) }.isFailure)
     }

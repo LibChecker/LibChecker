@@ -6,8 +6,8 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class DexReadBudgetTest {
@@ -25,10 +25,10 @@ class DexReadBudgetTest {
   @Test(timeout = 5000)
   fun largerSupportedEntriesRunAloneAndFailuresReleaseCapacity() {
     whileReading(11) { assertBlocked(1) }
-    assertThrows(IOException::class.java) {
+    assertFailsWith<IOException> {
       budget.withEntry(10, {}) { throw IOException("damaged archive") }
     }
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       budget.withEntry(10, { throw CancellationException() }) { error("Cancelled read started") }
     }
     budget.withEntry(10, {}) {}
@@ -36,7 +36,7 @@ class DexReadBudgetTest {
 
   private fun assertBlocked(size: Long) {
     var checks = 0
-    assertThrows(CancellationException::class.java) {
+    assertFailsWith<CancellationException> {
       budget.withEntry(size, { if (++checks >= 2) throw CancellationException() }) {
         error("Exceeded budget")
       }

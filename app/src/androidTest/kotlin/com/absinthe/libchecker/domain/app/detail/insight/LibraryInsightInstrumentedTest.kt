@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Base64
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -32,6 +31,7 @@ import com.absinthe.libchecker.view.app.RuleLoadingView
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.io.encoding.Base64
 import kotlinx.coroutines.runBlocking
 import okhttp3.Cache
 import org.junit.Assert.assertEquals
@@ -166,7 +166,7 @@ class LibraryInsightInstrumentedTest {
     assumeNotNull(encoded)
     return requireNotNull(
       JsonUtil.moshi.adapter(LibraryInsightDefinition::class.java)
-        .fromJson(Base64.decode(encoded, Base64.DEFAULT).decodeToString())
+        .fromJson(Base64.Mime.decode(requireNotNull(encoded)).decodeToString())
     )
   }
 

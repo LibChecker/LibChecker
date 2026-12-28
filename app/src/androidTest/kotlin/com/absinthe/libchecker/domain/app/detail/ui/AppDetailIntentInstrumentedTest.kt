@@ -98,11 +98,11 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.tabs.TabLayout
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 import kotlin.math.abs
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -415,7 +415,7 @@ class AppDetailIntentInstrumentedTest {
 
   @Test
   fun returningFromArchiveMemberRestoresTheOpenBundleSheet() {
-    val directory = File("/data/local/tmp/lc-archive-navigation-${UUID.randomUUID()}")
+    val directory = File("/data/local/tmp/lc-archive-navigation-${Uuid.random()}")
     fun shell(command: String) {
       ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }

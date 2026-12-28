@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.data.monitor
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ServiceSamplesTest {
   private val queue = mutableListOf<Pair<Runnable, Long>>()

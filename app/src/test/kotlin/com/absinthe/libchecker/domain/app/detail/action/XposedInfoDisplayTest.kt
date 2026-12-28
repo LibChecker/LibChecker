@@ -4,9 +4,9 @@ import android.content.pm.PackageInfo
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoAction
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoItemDisplay
 import com.absinthe.libchecker.domain.app.detail.model.XposedInfoTextStyle
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class XposedInfoDisplayTest {
 

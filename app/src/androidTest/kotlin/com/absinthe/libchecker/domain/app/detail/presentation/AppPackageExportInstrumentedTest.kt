@@ -9,11 +9,12 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailOperationSta
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.UUID
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.apache.commons.io.FileUtils
+import okio.buffer
+import okio.source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,7 +28,7 @@ class AppPackageExportInstrumentedTest {
 
   @Test
   fun interruptedLibraryCopyPreservesExistingFile() {
-    val cache = File(context.cacheDir, "elf-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "elf-test-${Uuid.random()}").apply { mkdir() }
     try {
       val directory = File(cache, "libs").apply { mkdir() }
       val previous = File(directory, "lib.so").apply { writeText("previous") }
@@ -47,7 +48,7 @@ class AppPackageExportInstrumentedTest {
 
   @Test
   fun restoredPickerWritesOriginalFileOnceAndMissingSourcePreservesDestination() = runBlocking {
-    val cache = File(context.cacheDir, "export-test-${UUID.randomUUID()}").apply { mkdir() }
+    val cache = File(context.cacheDir, "export-test-${Uuid.random()}").apply { mkdir() }
     val loader = GlobalContext.get().get<DetailActionLoader>()
     val first = DetailOperationState(this, loader)
     val restored = DetailOperationState(this, loader)
@@ -72,7 +73,16 @@ class AppPackageExportInstrumentedTest {
       restored.restore(cache, saved)
       assertEquals(State.Idle, restored.state.value)
       val original = ready.action.shareFile.file
-      assertTrue(FileUtils.contentEquals(original, target))
+      original.source().buffer().use { expected ->
+        target.source().buffer().use { actual ->
+          while (!expected.exhausted()) {
+            expected.request(8192)
+            val bytes = expected.readByteString(minOf(8192L, expected.buffer.size))
+            assertEquals(bytes, actual.readByteString(bytes.size.toLong()))
+          }
+          assertTrue(actual.exhausted())
+        }
+      }
       assertTrue(original.delete())
       target.writeText("previous")
       missing.restore(cache, saved)

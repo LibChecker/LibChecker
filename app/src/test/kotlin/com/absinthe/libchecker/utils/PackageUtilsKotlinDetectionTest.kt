@@ -19,12 +19,12 @@ import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PackageUtilsKotlinDetectionTest {
@@ -70,7 +70,7 @@ class PackageUtilsKotlinDetectionTest {
       assertEquals(UsageSource.CLASS, usage.compose)
       assertTrue(usage.failures.isEmpty())
       assertEquals(2, reads.size)
-      assertTrue(reads.toString(), reads.values.all { it < 64 * 1024 })
+      assertTrue(reads.values.all { it < 64 * 1024 }, message = reads.toString())
     }
   }
 
@@ -141,7 +141,7 @@ class PackageUtilsKotlinDetectionTest {
       val version = KotlinComposeEvidenceReader.readComposeVersion(zip, onReadFailure = { failed = true })
       assertTrue(failed)
       assertTrue(version?.value == "1.7.0")
-      assertThrows(CancellationException::class.java) {
+      assertFailsWith<CancellationException> {
         KotlinComposeEvidenceReader.readComposeVersion(zip, checkCancelled = { throw CancellationException() })
       }
     }
@@ -159,7 +159,7 @@ class PackageUtilsKotlinDetectionTest {
       assertTrue(usage.kotlinDetected)
       assertTrue(usage.composeDetected)
       assertTrue(zip.getEntry("META-INF/sample.kotlin_module") != null)
-      assertThrows(CancellationException::class.java) {
+      assertFailsWith<CancellationException> {
         KotlinComposeEvidenceReader.readUsage(zip) { throw CancellationException() }
       }
     }
@@ -191,7 +191,7 @@ class PackageUtilsKotlinDetectionTest {
         createApk(createDex(second), createDex(first))
       )
       for (apk in fixtures) {
-        assertTrue(first, KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
+        assertTrue(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk), message = first)
       }
     }
   }
@@ -200,10 +200,10 @@ class PackageUtilsKotlinDetectionTest {
   fun rejectsSinglePairMembersAndUnrelatedCombinations() {
     val pairMembers = KOTLIN_RUNTIME_PAIRS.flatMap { listOf(it.first, it.second) }
     for (marker in pairMembers) {
-      assertFalse(marker, KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(createApk(createDex(marker))))
+      assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(createApk(createDex(marker))), message = marker)
       for (legacyMarker in KOTLIN_RUNTIME_MARKERS) {
         val apk = createApk(createDex(legacyMarker), createDex(marker))
-        assertFalse("$legacyMarker + $marker", KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
+        assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk), message = "$legacyMarker + $marker")
       }
     }
     for ((index, firstPair) in KOTLIN_RUNTIME_PAIRS.withIndex()) {
@@ -211,7 +211,7 @@ class PackageUtilsKotlinDetectionTest {
         for (first in listOf(firstPair.first, firstPair.second)) {
           for (second in listOf(secondPair.first, secondPair.second)) {
             val apk = createApk(createDex(first), createDex(second))
-            assertFalse("$first + $second", KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
+            assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk), message = "$first + $second")
           }
         }
       }
@@ -229,7 +229,7 @@ class PackageUtilsKotlinDetectionTest {
       }
       for (markers in nearMatches) {
         val apk = createApk(createDex(*markers.toTypedArray()))
-        assertFalse(markers.toString(), KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
+        assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk), message = markers.toString())
         ZipFileCompat(apk).use { assertFalse(KotlinComposeEvidenceReader.readUsage(it).kotlinDetected) }
       }
     }
@@ -265,7 +265,7 @@ class PackageUtilsKotlinDetectionTest {
     val apk = createApk(createDex(KOTLIN_RUNTIME_PAIRS.first().first))
 
     ZipFileCompat(apk).use { zip ->
-      assertThrows(CancellationException::class.java) {
+      assertFailsWith<CancellationException> {
         KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(zip) { throw CancellationException() }
       }
     }

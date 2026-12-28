@@ -3,10 +3,10 @@ package com.absinthe.libchecker.utils.elf
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ElfParserCancellationTest {
@@ -30,7 +30,7 @@ class ElfParserCancellationTest {
     }.use { parser ->
       parser.parseHeader()
       scanning = true
-      assertThrows(CancellationException::class.java) { parser.getMinPageSize() }
+      assertFailsWith<CancellationException> { parser.getMinPageSize() }
       assertEquals(10, checks)
     }
   }

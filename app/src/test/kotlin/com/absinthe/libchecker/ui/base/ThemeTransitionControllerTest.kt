@@ -2,10 +2,10 @@ package com.absinthe.libchecker.ui.base
 
 import android.content.res.Configuration
 import androidx.appcompat.app.AppCompatDelegate
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ThemeTransitionControllerTest {
 

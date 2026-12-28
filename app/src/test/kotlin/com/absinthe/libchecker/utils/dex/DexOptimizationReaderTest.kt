@@ -4,9 +4,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.utils.dex.DexOptimizationReader.DexFileOptimizationInfo
 import com.absinthe.libchecker.utils.dex.DexOptimizationReader.readOptimizationInfo
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class DexOptimizationReaderTest {
   private val target = PackageInfo().apply {
@@ -27,7 +27,7 @@ class DexOptimizationReaderTest {
         dexFile = { _, _ -> error("DexFile queried on API $sdk") }
       )
       assertNull(result)
-      assertEquals("Unexpected queries on API $sdk", emptyList<String>(), calls)
+      assertEquals(emptyList<String>(), calls, message = "Unexpected queries on API $sdk")
     }
   }
 

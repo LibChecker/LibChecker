@@ -8,14 +8,14 @@ import com.squareup.moshi.JsonEncodingException
 import java.io.EOFException
 import java.net.SocketTimeoutException
 import java.util.concurrent.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -39,7 +39,7 @@ class LibDetailRequestTest {
     }
     assertEquals(listOf("${github}native-libs/libflutter.so.json", "${gitlab}services-libs/regex/com/google/firebase/Service.json"), urls)
     status = 404
-    assertThrows(HttpException::class.java) {
+    assertFailsWith<HttpException> {
       runBlocking { request.requestLibDetail(libraryDetailUrl(github, "native-libs", "missing")) }
     }
     status = 200
@@ -77,14 +77,14 @@ class LibDetailRequestTest {
     assertEquals(1, success.urls.size)
     for (failure in listOf(http(404), http(403), EOFException(), JsonEncodingException("bad content"), CancellationException())) {
       val request = Request(listOf(failure))
-      assertThrows(failure.javaClass) { runBlocking { request.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") } }
+      assertFailsWith(failure::class) { runBlocking { request.loadDetail(Constants.REPO_GITHUB, "native-libs", "lib.so") } }
       assertEquals(1, request.urls.size)
     }
   }
 
   @Test fun mirrorFailureEndsTheRequestWithoutRetryLoop() {
     val request = Request(listOf(http(429), http(502)))
-    val failure = assertThrows(HttpException::class.java) {
+    val failure = assertFailsWith<HttpException> {
       runBlocking { request.loadDetail(Constants.REPO_GITHUB, "services-libs/regex", "com/demo/Service") }
     }
     assertEquals(502, failure.code())

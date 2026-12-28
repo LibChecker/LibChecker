@@ -2,8 +2,8 @@ package com.absinthe.libchecker.ui.adapter
 
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertTrue
 
 class AppAdapterTest {
 

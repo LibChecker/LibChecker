@@ -3,9 +3,9 @@ package com.absinthe.libchecker.utils.apk
 import com.absinthe.libchecker.compat.IZipFile
 import java.io.EOFException
 import java.util.zip.ZipEntry
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import pxb.android.Res_value
 import pxb.android.axml.AxmlWriter
 import pxb.android.axml.NodeVisitor
@@ -16,7 +16,7 @@ class AppFunctionReaderTest {
     val budget = AppFunctionReader.ReadBudget()
     val chunk = ByteArray(1024 * 1024)
     repeat(8) { assertEquals(chunk.size, budget.read(chunk.inputStream()).size) }
-    assertThrows(IllegalArgumentException::class.java) { budget.read(byteArrayOf(1).inputStream()) }
+    assertFailsWith<IllegalArgumentException> { budget.read(byteArrayOf(1).inputStream()) }
   }
 
   @Test
@@ -24,19 +24,19 @@ class AppFunctionReaderTest {
     val budget = AppFunctionReader.ReadBudget()
     val chunk = ByteArray(1024 * 1024)
     repeat(8) { assertEquals(chunk.size, budget.read(chunk.inputStream(), size = chunk.size.toLong()).size) }
-    assertThrows(IllegalArgumentException::class.java) { budget.read(byteArrayOf(1).inputStream()) }
+    assertFailsWith<IllegalArgumentException> { budget.read(byteArrayOf(1).inputStream()) }
     val fresh = AppFunctionReader.ReadBudget()
-    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), size = Long.MAX_VALUE) }
-    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), 1, 2) }
-    assertThrows(IllegalArgumentException::class.java) { fresh.read(chunk.inputStream(), size = 1) }
-    assertThrows(EOFException::class.java) { fresh.read(byteArrayOf(1).inputStream(), size = 2) }
+    assertFailsWith<IllegalArgumentException> { fresh.read(chunk.inputStream(), size = Long.MAX_VALUE) }
+    assertFailsWith<IllegalArgumentException> { fresh.read(chunk.inputStream(), 1, 2) }
+    assertFailsWith<IllegalArgumentException> { fresh.read(chunk.inputStream(), size = 1) }
+    assertFailsWith<EOFException> { fresh.read(byteArrayOf(1).inputStream(), size = 2) }
   }
 
   @Test
   fun rejectsEntryAtTheFirstBytePastItsLimit() {
     val budget = AppFunctionReader.ReadBudget()
     assertEquals(4, budget.read(ByteArray(4).inputStream(), 4).size)
-    assertThrows(IllegalArgumentException::class.java) { budget.read(ByteArray(5).inputStream(), 4) }
+    assertFailsWith<IllegalArgumentException> { budget.read(ByteArray(5).inputStream(), 4) }
   }
 
   @Test
