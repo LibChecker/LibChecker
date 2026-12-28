@@ -9,6 +9,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
 import com.absinthe.libchecker.utils.extensions.getPackageSize
 import com.absinthe.libchecker.utils.extensions.getVersionCode
+import kotlin.time.Clock
 
 class BuildInAppUpdateDiffDataUseCase(
   private val packageName: String,
@@ -34,7 +35,7 @@ class BuildInAppUpdateDiffDataUseCase(
       hasUpdate = hasUpdate,
       item = SnapshotDiffItem(
         packageName = packageInfo.packageName,
-        updateTime = System.currentTimeMillis(),
+        updateTime = Clock.System.now().toEpochMilliseconds(),
         labelDiff = SnapshotDiffItem.DiffNode(appInfo.loadLabel(packageManager).toString()),
         versionNameDiff = SnapshotDiffItem.DiffNode(
           localVersionName,

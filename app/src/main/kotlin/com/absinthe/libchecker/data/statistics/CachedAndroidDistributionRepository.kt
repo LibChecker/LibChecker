@@ -15,6 +15,7 @@ import com.absinthe.libchecker.utils.SPUtils
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import java.io.FileNotFoundException
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -74,7 +75,7 @@ class CachedAndroidDistributionRepository(
       }
       // AtomicFile can log a rename failure without throwing.
       check(localFile.readFully().contentEquals(bytes)) { "Failed to publish Android distribution" }
-      updateTimestamp = System.currentTimeMillis()
+      updateTimestamp = Clock.System.now().toEpochMilliseconds()
     }.getOrElseRecoverable { Timber.w(it) }
     return distributions
   }

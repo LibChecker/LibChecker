@@ -34,6 +34,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.datetime.toJavaLocalDate
 
 class SnapshotContributionUpdatesPopup(
   private val host: View,
@@ -88,7 +89,7 @@ class SnapshotContributionUpdatesPopup(
       orientation = LinearLayout.VERTICAL
       setPadding(dp(16), dp(10), dp(16), dp(6))
     }
-    val dateStr = day.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+    val dateStr = day.date.toJavaLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
 
     val title = AppCompatTextView(context).apply {
       text = dateStr

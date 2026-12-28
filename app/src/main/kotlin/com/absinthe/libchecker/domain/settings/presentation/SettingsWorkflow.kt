@@ -30,6 +30,7 @@ import com.absinthe.libchecker.utils.timber.FileLoggingTree
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -250,7 +251,7 @@ class SettingsWorkflow(
     }.onFailure { if (it is CancellationException) throw it }
   }
 
-  fun buildInstalledAppsExportFileName(timestampMillis: Long = System.currentTimeMillis()): String {
+  fun buildInstalledAppsExportFileName(timestampMillis: Long = Clock.System.now().toEpochMilliseconds()): String {
     val timestamp = SimpleDateFormat(EXPORT_APPS_TIMESTAMP_PATTERN, Locale.US)
       .format(Date(timestampMillis))
     return "LibChecker-$timestamp.lcapps"

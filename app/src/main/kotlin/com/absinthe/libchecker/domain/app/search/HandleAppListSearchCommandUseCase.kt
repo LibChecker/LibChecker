@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.settings.repository.DeveloperSettingsRepos
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.time.Clock
 
 class HandleAppListSearchCommandUseCase(
   private val developerSettingsRepository: DeveloperSettingsRepository
@@ -13,7 +14,7 @@ class HandleAppListSearchCommandUseCase(
 
   operator fun invoke(
     query: String,
-    timestampMillis: Long = System.currentTimeMillis()
+    timestampMillis: Long = Clock.System.now().toEpochMilliseconds()
   ): Result {
     return when {
       query.equals(EASTER_EGG_QUERY, ignoreCase = true) -> {

@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
 import java.io.IOException
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -30,7 +31,7 @@ class FileSnapshotDetailPayloadRepository(
       directory.mkdirs()
       check(directory.isDirectory) { "Cannot create snapshot detail cache" }
       // Retain recent payloads for activity/process recreation, including concurrent detail pages.
-      val cutoff = System.currentTimeMillis() - RETENTION_MILLIS
+      val cutoff = Clock.System.now().toEpochMilliseconds() - RETENTION_MILLIS
       directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
       val id = Uuid.random().toString()
       val file = File(directory, id)

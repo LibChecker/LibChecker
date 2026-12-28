@@ -27,7 +27,6 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.withSelectedTimest
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.UpdateSnapshotAutoRemoveThresholdUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +35,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import timber.log.Timber
 
 internal class TimeNodeViewModel(
@@ -57,7 +57,7 @@ internal class TimeNodeViewModel(
       header = comparisonSide?.let { TimeNodeHeaderState.AddApk(it) }
         ?: TimeNodeHeaderState.AutoRemove(retention.currentThreshold),
       selectedTimestamp = savedState.get<Long>(SELECTED)?.takeIf { it > 0 },
-      selectedDate = savedState.get<Long>(SELECTED_DAY)?.let(LocalDate::ofEpochDay)
+      selectedDate = savedState.get<Long>(SELECTED_DAY)?.let(LocalDate::fromEpochDays)
     )
   )
   val uiState = state.asStateFlow()
@@ -104,7 +104,7 @@ internal class TimeNodeViewModel(
 
   private fun publish(next: TimeNodeBottomSheetState) {
     savedState[SELECTED] = next.selectedTimestamp
-    savedState[SELECTED_DAY] = next.selectedDate?.toEpochDay()
+    savedState[SELECTED_DAY] = next.selectedDate?.toEpochDays()
     state.value = next
   }
 

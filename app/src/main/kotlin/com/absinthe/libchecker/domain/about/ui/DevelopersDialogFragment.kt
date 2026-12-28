@@ -18,6 +18,7 @@ import com.absinthe.libchecker.utils.SPUtils
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -74,7 +75,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
         if (it.isNotEmpty()) {
           cachedItems = DeveloperInfoCache(
             items = it,
-            cachedAt = System.currentTimeMillis(),
+            cachedAt = Clock.System.now().toEpochMilliseconds(),
             tokenCacheKey = tokenCacheKey
           )
           cacheItems(it, tokenCacheKey)
@@ -125,7 +126,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   private fun cacheItems(items: List<DeveloperInfo>, tokenCacheKey: String) {
     val json = JsonUtil.json.encodeToString(items.map { it.toCachedDeveloperInfo() })
     SPUtils.putValue(PREF_DEVELOPERS_CACHE, json)
-    SPUtils.putValue(PREF_DEVELOPERS_CACHE_TIMESTAMP, System.currentTimeMillis())
+    SPUtils.putValue(PREF_DEVELOPERS_CACHE_TIMESTAMP, Clock.System.now().toEpochMilliseconds())
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_TOKEN_KEY, tokenCacheKey)
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_VERSION, DEVELOPERS_CACHE_VERSION)
   }
@@ -171,7 +172,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   ) {
     fun shouldRefresh(currentTokenCacheKey: String): Boolean {
       return cachedAt <= 0 ||
-        System.currentTimeMillis() - cachedAt > DEVELOPERS_CACHE_VALID_DURATION ||
+        Clock.System.now().toEpochMilliseconds() - cachedAt > DEVELOPERS_CACHE_VALID_DURATION ||
         tokenCacheKey != currentTokenCacheKey
     }
   }

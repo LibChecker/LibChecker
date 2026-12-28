@@ -155,6 +155,7 @@ dependencies {
   compileOnly(projects.hiddenApi)
 
   implementation(libs.kotlinX.coroutines)
+  implementation(libs.kotlinX.datetime)
   implementation(libs.kotlinX.serialization.json)
   implementation(platform(libs.koin.bom))
   implementation(libs.koin.android)

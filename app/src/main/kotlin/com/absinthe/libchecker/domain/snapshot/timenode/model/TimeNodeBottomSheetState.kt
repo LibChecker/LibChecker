@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.snapshot.timenode.model
 
 import android.graphics.Rect
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
-import java.time.Instant
-import java.time.LocalDate
-import java.util.TimeZone
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 
 data class TimeNodeBottomSheetState(
   val title: String,
@@ -80,7 +80,7 @@ fun TimeNodeBottomSheetState.withContributionData(
 
 fun TimeNodeBottomSheetState.withSelectedTimestamp(
   timestamp: Long?,
-  timeZone: TimeZone = TimeZone.getDefault()
+  timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()
 ): TimeNodeBottomSheetState {
   val updatedItems = listData.items.map {
     it.copy(
@@ -88,9 +88,7 @@ fun TimeNodeBottomSheetState.withSelectedTimestamp(
       isCurrent = it.timestamp == timestamp
     )
   }
-  val targetDate = timestamp?.let {
-    Instant.ofEpochMilli(it).atZone(timeZone.toZoneId()).toLocalDate()
-  }
+  val targetDate = timestamp?.toSnapshotDate(timeZone)
   return copy(
     selectedTimestamp = timestamp,
     selectedDate = targetDate ?: selectedDate,

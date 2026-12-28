@@ -35,6 +35,7 @@ import androidx.customview.widget.ExploreByTouchHelper
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
+import com.absinthe.libchecker.domain.snapshot.timenode.model.toSnapshotDate
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
@@ -43,12 +44,14 @@ import com.google.android.material.R as MaterialR
 import com.google.android.material.shape.MaterialShapeDrawable
 import com.google.android.material.shape.ShapeAppearanceModel
 import com.google.android.material.shape.SuperEllipseCornerTreatment
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZoneContext
+import kotlinx.datetime.daysUntil
+import kotlinx.datetime.plus
+import kotlinx.datetime.toJavaLocalDate
 
 class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
 
@@ -149,7 +152,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
 
   fun scrollToSnapshot(timestamp: Long) {
     val data = contributionData ?: return
-    val targetDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+    val targetDate = timestamp.toSnapshotDate(TimeZoneContext.System.currentTimeZone())
     gridView.setSelectedDate(targetDate)
     updateDetailText(data.days[targetDate])
     if (currentSnapshotTimestamp != timestamp) {
@@ -172,7 +175,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
   }
 
   private fun describeDay(dayContribution: DayContribution): String {
-    val dateStr = dayContribution.date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault()))
+    val dateStr = dayContribution.date.toJavaLocalDate().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.getDefault()))
     val updateStr = resources.getQuantityString(
       R.plurals.snapshot_contribution_updates_count,
       dayContribution.updateCount,
@@ -265,13 +268,13 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
     }
 
     private fun dayCount(): Int = data?.let {
-      (ChronoUnit.DAYS.between(it.startDate, it.endDate).toInt() + 1).coerceAtLeast(0)
+      (it.startDate.daysUntil(it.endDate) + 1).coerceAtLeast(0)
     } ?: 0
 
     private fun dayForId(id: Int): DayContribution? {
       val currentData = data ?: return null
       if (id !in 0 until dayCount()) return null
-      val date = currentData.startDate.plusDays(id.toLong())
+      val date = currentData.startDate.plus(id, DateTimeUnit.DAY)
       return currentData.days[date] ?: DayContribution(date)
     }
 
@@ -439,7 +442,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
       for (col in 0 until cols) {
         for (row in 0..6) {
           val dayOffset = col * 7 + row
-          val date = contribData?.startDate?.plusDays(dayOffset.toLong())
+          val date = contribData?.startDate?.plus(dayOffset, DateTimeUnit.DAY)
 
           val left = paddingStart + col * step
           val top = paddingTop + row * step
@@ -465,7 +468,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
           tilePath.reset()
           tilePath.addRoundRect(tileRect, radiiArray, Path.Direction.CW)
 
-          if (contribData == null || date == null || date.isAfter(contribData.endDate)) {
+          if (contribData == null || date == null || date > contribData.endDate) {
             // Loading cells and future dates use the neutral tile.
             tilePaint.color = emptyColor
             canvas.drawPath(tilePath, tilePaint)

@@ -3,6 +3,7 @@ package com.absinthe.libchecker.data
 import android.content.Context
 import androidx.core.content.edit
 import com.absinthe.libchecker.domain.app.sync.AppListInitializationStore
+import kotlin.time.Clock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -39,7 +40,7 @@ class InstallMarkerStore(context: Context) : AppListInitializationStore {
   fun isMarked(marker: Marker): Boolean = marker.isMarkedIn(preferences.all)
 
   fun mark(marker: Marker) {
-    preferences.edit { putString(marker.key, System.currentTimeMillis().toString()) }
+    preferences.edit { putString(marker.key, Clock.System.now().toEpochMilliseconds().toString()) }
   }
 
   fun clear(marker: Marker, commit: Boolean = false) {

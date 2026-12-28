@@ -5,6 +5,7 @@ import com.absinthe.libchecker.utils.copyToLimited
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import okio.ByteString.Companion.encodeUtf8
 import okio.sink
@@ -112,7 +113,7 @@ internal object ApkArchiveStager {
   }
 
   private fun pruneCache(cacheRoot: File, activeKey: String) {
-    val now = System.currentTimeMillis()
+    val now = Clock.System.now().toEpochMilliseconds()
     val directories = cacheRoot.listFiles().orEmpty()
       .filter { it.isDirectory && it.name != activeKey && !ApkArchiveCache.isStagedDirectoryActive(it) }
       .sortedByDescending { it.lastModified() }

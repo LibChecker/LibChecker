@@ -20,8 +20,10 @@ import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributi
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeHeaderState
 import com.absinthe.libchecker.utils.extensions.dp
-import java.time.LocalDate
 import java.util.Locale
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,12 +40,12 @@ class SnapshotContributionWallInstrumentedTest {
       val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
       val wall = SnapshotContributionWallView(context)
       val grid = wall.getChildAt(1)
-      val start = LocalDate.of(2026, 1, 5)
-      val lastTile = start.plusWeeks(17)
+      val start = LocalDate(2026, 1, 5)
+      val lastTile = start.plus(17, DateTimeUnit.WEEK)
       val data = SnapshotContributionData(
         listOf(start, lastTile).associateWith { DayContribution(it, 12, snapshotColor = Color.RED) },
         start,
-        lastTile.plusDays(6),
+        lastTile.plus(6, DateTimeUnit.DAY),
         emptyMap(),
         24
       )
@@ -112,9 +114,9 @@ class SnapshotContributionWallInstrumentedTest {
       assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, grid.importantForAccessibility)
       assertFalse(wall.descendants.filterIsInstance<TextView>().any { it.visibility == View.VISIBLE && it.text == hint })
       assertEquals(0, grid.accessibilityNodeProvider.createAccessibilityNodeInfo(View.NO_ID)?.childCount)
-      val start = LocalDate.of(2026, 1, 5)
+      val start = LocalDate(2026, 1, 5)
       for (count in 120..126) {
-        val end = start.plusDays(count - 1L)
+        val end = start.plus(count - 1, DateTimeUnit.DAY)
         val day = DayContribution(end, updateCount = 12345, isSnapshotDay = true)
         val contribution = SnapshotContributionData(mapOf(end to day), start, end, emptyMap(), day.updateCount)
         sheet.bind(state.copy(contributionData = contribution, selectedDate = end)) {}
@@ -135,9 +137,9 @@ class SnapshotContributionWallInstrumentedTest {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.runOnMainSync {
       val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
-      val start = LocalDate.ofEpochDay(20703L)
+      val start = LocalDate.fromEpochDays(20703L)
       val days = (0L..8L).associate { offset ->
-        val date = start.plusDays(offset)
+        val date = start.plus(offset, DateTimeUnit.DAY)
         date to DayContribution(date, updateCount = offset.toInt(), isSnapshotDay = offset == 0L)
       }
       val wall = SnapshotContributionWallView(context)
@@ -147,7 +149,7 @@ class SnapshotContributionWallInstrumentedTest {
         selected = day
         anchor = bounds
       }
-      wall.bind(SnapshotContributionData(days, start, start.plusDays(8), emptyMap(), 36))
+      wall.bind(SnapshotContributionData(days, start, start.plus(8, DateTimeUnit.DAY), emptyMap(), 36))
       wall.measure(
         View.MeasureSpec.makeMeasureSpec(360.dp, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -160,7 +162,7 @@ class SnapshotContributionWallInstrumentedTest {
       for (id in days.keys.indices) {
         val node = checkNotNull(provider.createAccessibilityNodeInfo(id))
         assertTrue(node.isClickable)
-        assertTrue(node.contentDescription.contains(start.plusDays(id.toLong()).toString()))
+        assertTrue(node.contentDescription.contains(start.plus(id, DateTimeUnit.DAY).toString()))
         val bounds = Rect()
         node.getBoundsInParent(bounds)
         assertTrue(!bounds.isEmpty && Rect(0, 0, grid.width, grid.height).contains(bounds))
@@ -169,14 +171,14 @@ class SnapshotContributionWallInstrumentedTest {
         bounds.offset(location[0] - grid.scrollX, location[1] - grid.scrollY)
         assertEquals(bounds, screenBounds)
         assertTrue(provider.performAction(id, AccessibilityNodeInfo.ACTION_CLICK, null))
-        assertEquals(days[start.plusDays(id.toLong())], selected)
+        assertEquals(days[start.plus(id, DateTimeUnit.DAY)], selected)
         assertTrue(anchor?.isEmpty == false)
       }
       assertTrue(grid.requestFocus())
       assertTrue(provider.performAction(1, AccessibilityNodeInfo.ACTION_FOCUS, null))
       selected = null
       assertTrue(grid.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)))
-      assertEquals(days[start.plusDays(1)], selected)
+      assertEquals(days[start.plus(1, DateTimeUnit.DAY)], selected)
     }
   }
 }

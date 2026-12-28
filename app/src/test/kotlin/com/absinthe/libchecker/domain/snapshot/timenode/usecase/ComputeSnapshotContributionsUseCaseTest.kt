@@ -12,22 +12,30 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
-import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.TimeZone
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.toKotlinInstant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toKotlinLocalDate
+import kotlinx.datetime.toKotlinTimeZone
 import org.junit.Test
 
 class ComputeSnapshotContributionsUseCaseTest {
 
   private val testZoneId = ZoneId.of("UTC")
+
+  // Keep java.time as an independent reference for the pre-migration calendar.
+  private fun fixedClock(instant: java.time.Instant) = object : Clock {
+    override fun now() = instant.toKotlinInstant()
+  }
 
   private class FakeSnapshotRepository(
     private val updatesByTimestamp: Map<Long, List<Long>> = emptyMap()
@@ -111,7 +119,7 @@ class ComputeSnapshotContributionsUseCaseTest {
       TimeStampItem(t1, null, null)
     )
 
-    val result = useCase(timeStamps, TimeZone.getTimeZone(testZoneId))
+    val result = useCase(timeStamps, TimeZone.UTC)
 
     // Palette check
     val expectedColor1 = SnapshotPalette.getColor(0)
@@ -119,12 +127,12 @@ class ComputeSnapshotContributionsUseCaseTest {
     assertEquals(expectedColor1, result.snapshotColors[t1])
     assertEquals(expectedColor2, result.snapshotColors[t2])
 
-    val first = result.days[firstDay]
+    val first = result.days[firstDay.toKotlinLocalDate()]
     assertNotNull(first)
     assertTrue(first.isSnapshotDay)
     assertEquals(t1, first.snapshotTimestamp)
 
-    val middle = result.days[middleDay]
+    val middle = result.days[middleDay.toKotlinLocalDate()]
     assertNotNull(middle)
     assertEquals(2, middle.updateCount)
     assertEquals(t1, middle.snapshotTimestamp)
@@ -137,7 +145,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     assertEquals(t1, middle.updatedApps[1].previousSnapshotTimestamp)
     assertEquals(t2, middle.updatedApps[1].currentSnapshotTimestamp)
 
-    val next = result.days[nextDay]
+    val next = result.days[nextDay.toKotlinLocalDate()]
     assertNotNull(next)
     assertTrue(next.isSnapshotDay)
     assertEquals(1, next.updateCount)
@@ -156,7 +164,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     val repository = FakeSnapshotRepository()
     val result = ComputeSnapshotContributionsUseCase(repository)(
       listOf(TimeStampItem(old, null, null), TimeStampItem(recent, null, null)),
-      TimeZone.getTimeZone(testZoneId)
+      TimeZone.UTC
     )
     assertTrue(result.days.isNotEmpty())
     assertEquals(listOf(recent), repository.queriedTimestamps)
@@ -171,12 +179,37 @@ class ComputeSnapshotContributionsUseCaseTest {
       val noon = day.atTime(12, 0).atZone(zone).toInstant()
       val snapshot = noon.toEpochMilli()
       val repository = FakeSnapshotRepository(mapOf(snapshot to listOf(start - 1, start, end - 1, end)))
-      val result = ComputeSnapshotContributionsUseCase(repository, clock = Clock.fixed(noon, zone))(
+      val result = ComputeSnapshotContributionsUseCase(repository, clock = fixedClock(noon))(
         listOf(TimeStampItem(snapshot, null, null)),
-        TimeZone.getTimeZone(zone)
+        zone.toKotlinTimeZone()
       )
-      assertEquals(listOf("pkg1", "pkg2"), result.days.getValue(day).updatedApps.map { it.packageName })
+      assertEquals(listOf("pkg1", "pkg2"), result.days.getValue(day.toKotlinLocalDate()).updatedApps.map { it.packageName })
       assertEquals(2, result.totalUpdates)
+    }
+  }
+
+  @Test
+  fun `calendar windows follow local Mondays across leap days and timezone transitions`() = runBlocking {
+    val cases = listOf(
+      "Asia/Shanghai" to LocalDate.of(2024, 2, 29),
+      "America/Sao_Paulo" to LocalDate.of(2018, 11, 4),
+      "Australia/Lord_Howe" to LocalDate.of(2024, 10, 6),
+      "Pacific/Apia" to LocalDate.of(2011, 12, 29)
+    )
+    for ((id, day) in cases) {
+      val zone = ZoneId.of(id)
+      val noon = day.atTime(12, 0).atZone(zone).toInstant()
+      val stamp = noon.toEpochMilli()
+      val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+      val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+      val repository = FakeSnapshotRepository(mapOf(stamp to listOf(start - 1, start, end - 1, end)))
+      val compute = ComputeSnapshotContributionsUseCase(repository, clock = fixedClock(noon))
+      val result = compute(listOf(TimeStampItem(stamp, null, null)), zone.toKotlinTimeZone())
+      val first = day.minusDays(119).with(java.time.DayOfWeek.MONDAY)
+      assertEquals(first.toEpochDay(), result.startDate.toEpochDays(), id)
+      assertEquals(day.toEpochDay(), result.endDate.toEpochDays(), id)
+      assertEquals((first.toEpochDay()..day.toEpochDay()).toList(), result.days.keys.map { it.toEpochDays() }, id)
+      assertEquals(listOf("pkg1", "pkg2"), result.days.getValue(result.endDate).updatedApps.map { it.packageName }, id)
     }
   }
 
@@ -189,9 +222,9 @@ class ComputeSnapshotContributionsUseCaseTest {
     val repository = FakeSnapshotRepository(mapOf(first to listOf(first), second to listOf(second), third to listOf(third)))
     val result = ComputeSnapshotContributionsUseCase(repository)(
       listOf(first, second, third).map { TimeStampItem(it, null, null) },
-      TimeZone.getTimeZone(testZoneId)
+      TimeZone.UTC
     )
-    val app = result.days.getValue(day).updatedApps.single()
+    val app = result.days.getValue(day.toKotlinLocalDate()).updatedApps.single()
     assertEquals(first, app.previousSnapshotTimestamp)
     assertEquals(second, app.currentSnapshotTimestamp)
     assertEquals(1, result.totalUpdates)
@@ -202,7 +235,7 @@ class ComputeSnapshotContributionsUseCaseTest {
     val repository = FakeSnapshotRepository()
     val result = ComputeSnapshotContributionsUseCase(repository)(
       listOf(TimeStampItem(Long.MIN_VALUE, null, null), TimeStampItem(Long.MAX_VALUE, null, null)),
-      TimeZone.getTimeZone(testZoneId)
+      TimeZone.UTC
     )
     assertTrue(result.days.size in 120..126)
     assertEquals(result.startDate, result.days.keys.minOrNull())
@@ -213,7 +246,7 @@ class ComputeSnapshotContributionsUseCaseTest {
 
   @Test
   fun denseIntervalsUseBoundedBatchesAndIsolateFailuresWithoutRetryingCancellation() = runBlocking {
-    val zone = TimeZone.getTimeZone(testZoneId)
+    val zone = TimeZone.UTC
     val start = LocalDate.now(testZoneId).atStartOfDay(testZoneId).toInstant().toEpochMilli()
     val nodes = List(241) { TimeStampItem(start + it, null, null) }
     val repository = FakeSnapshotRepository(nodes.associate { it.timestamp to listOf(it.timestamp) })
@@ -240,9 +273,9 @@ class ComputeSnapshotContributionsUseCaseTest {
     val update = day.atTime(10, 0).atZone(testZoneId).toInstant().toEpochMilli()
     val result = ComputeSnapshotContributionsUseCase(FakeSnapshotRepository(mapOf(snapshot to listOf(update))))(
       listOf(TimeStampItem(snapshot, null, null)),
-      TimeZone.getTimeZone(testZoneId)
+      TimeZone.UTC
     )
-    val app = result.days.getValue(day).updatedApps.single()
+    val app = result.days.getValue(day.toKotlinLocalDate()).updatedApps.single()
     assertEquals(null, app.previousSnapshotTimestamp)
     assertEquals(snapshot, app.currentSnapshotTimestamp)
   }
