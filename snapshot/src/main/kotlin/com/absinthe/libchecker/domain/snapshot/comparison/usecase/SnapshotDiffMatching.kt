@@ -1,22 +1,22 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 
 // Emit differences directly so counting does not allocate display rows or formatted text.
-internal fun visitNamedSnapshotDiff(
-  oldItems: List<LibStringItem>,
-  newItems: List<LibStringItem>,
-  changed: (LibStringItem, LibStringItem) -> Boolean,
-  emit: (Int, LibStringItem?, LibStringItem?) -> Unit
+fun <T : Any> visitNamedSnapshotDiff(
+  oldItems: List<T>,
+  newItems: List<T>,
+  name: (T) -> String,
+  changed: (T, T) -> Boolean,
+  emit: (Int, T?, T?) -> Unit
 ) {
-  val index = SnapshotNameIndex(oldItems)
-  val added = mutableListOf<LibStringItem>()
+  val index = SnapshotNameIndex(oldItems, name)
+  val added = mutableListOf<T>()
   for (item in newItems) {
-    val old = index.match(item.name)
+    val old = index.match(name(item))
     if (old == null) {
       added.add(item)
     } else if (changed(old, item)) {
@@ -27,7 +27,7 @@ internal fun visitNamedSnapshotDiff(
   added.forEach { emit(ADDED, null, it) }
 }
 
-internal fun visitComponentSnapshotDiff(
+fun visitComponentSnapshotDiff(
   oldItems: Set<String>,
   newItems: Set<String>,
   emit: (Int, String?, String?) -> Unit
@@ -35,7 +35,9 @@ internal fun visitComponentSnapshotDiff(
   // A new name matches the first removed component with that short name, even when several new names match it.
   val firstRemoved = mutableMapOf<String, String>()
   for (name in oldItems) {
-    if (name !in newItems) firstRemoved.putIfAbsent(name.substringAfterLast('.'), name)
+    if (name in newItems) continue
+    val shortName = name.substringAfterLast('.')
+    if (shortName !in firstRemoved) firstRemoved[shortName] = name
   }
   val movedOld = mutableSetOf<String>()
   val added = mutableListOf<String>()
@@ -55,7 +57,7 @@ internal fun visitComponentSnapshotDiff(
   added.forEach { emit(ADDED, null, it) }
 }
 
-internal fun visitSetSnapshotDiff(
+fun visitSetSnapshotDiff(
   oldItems: Set<String>,
   newItems: Set<String>,
   emit: (Int, String?, String?) -> Unit
@@ -72,7 +74,7 @@ internal fun visitSetSnapshotDiff(
   }
 }
 
-internal inline fun <T : Any> visitKeyedSnapshotDiff(
+inline fun <T : Any> visitKeyedSnapshotDiff(
   oldItems: Map<String, T>,
   newItems: Map<String, T>,
   emit: (Int, T?, T?) -> Unit

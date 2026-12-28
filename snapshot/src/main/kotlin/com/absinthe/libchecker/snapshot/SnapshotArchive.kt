@@ -1,0 +1,45 @@
+package com.absinthe.libchecker.snapshot
+
+import com.absinthe.libchecker.protocol.Snapshot
+import com.squareup.wire.ProtoReader
+import com.squareup.wire.ProtoWriter
+import okio.Buffer
+import okio.BufferedSink
+import okio.EOFException
+import okio.IOException
+import okio.Source
+
+/** A .lcss payload is a stream of varint-length-prefixed Snapshot records, not a SnapshotList. */
+object SnapshotArchive {
+  private const val MAX_RECORD_BYTES = 16 * 1024 * 1024
+
+  /** The caller owns the source. Read exactly one frame, even on an unbuffered stream. */
+  fun read(source: Source, maxBytes: Int = MAX_RECORD_BYTES): Snapshot? {
+    val frame = Buffer()
+    do {
+      if (source.read(frame, 1) == -1L) {
+        if (frame.size == 0L) return null
+        throw EOFException()
+      }
+      if (frame.size == 10L && frame[9] < 0) throw IOException("Malformed snapshot length")
+    } while (frame[frame.size - 1] < 0)
+
+    val length = ProtoReader(frame).readVarint32()
+    require(length in 0..maxBytes) { "Invalid snapshot length: $length" }
+    frame.write(source, length.toLong())
+    return Snapshot.ADAPTER.decode(StrictSnapshotReader(frame))
+  }
+
+  /** Does not flush or close the destination. */
+  fun write(snapshot: Snapshot, sink: BufferedSink) {
+    val writer = ProtoWriter(sink)
+    writer.writeVarint32(Snapshot.ADAPTER.encodedSize(snapshot))
+    Snapshot.ADAPTER.encode(writer, snapshot)
+  }
+}
+
+// JavaLite rejected invalid UTF-8 in proto3 string fields. Wire normally
+// substitutes replacement characters, which could silently change a package ID.
+private class StrictSnapshotReader(frame: Buffer) : ProtoReader(frame) {
+  override fun readString(): String = readBytes().toByteArray().decodeToString(throwOnInvalidSequence = true)
+}

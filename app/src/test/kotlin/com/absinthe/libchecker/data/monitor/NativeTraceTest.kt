@@ -1,36 +1,43 @@
 package com.absinthe.libchecker.data.monitor
 
-import com.google.protobuf.CodedOutputStream
+import com.squareup.wire.ProtoAdapter
+import com.squareup.wire.ProtoWriter
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.SequenceInputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import okio.Buffer
+import okio.ByteString.Companion.toByteString
 
 class NativeTraceTest {
-  private fun message(write: CodedOutputStream.() -> Unit): ByteArray {
-    val data = ByteArrayOutputStream()
-    CodedOutputStream.newInstance(data).apply(write).flush()
-    return data.toByteArray()
+  private fun message(write: ProtoWriter.() -> Unit): ByteArray {
+    val data = Buffer()
+    ProtoWriter(data).apply(write)
+    return data.readByteArray()
+  }
+
+  private fun ProtoWriter.writeByteArray(tag: Int, bytes: ByteArray) {
+    ProtoAdapter.BYTES.encodeWithTag(this, tag, bytes.toByteString())
   }
 
   private fun trace(vararg markers: String, tid: Int = 456, time: Long = 1234567890, lost: Boolean = false) = message {
     writeByteArray(
       1,
       message {
-        writeUInt64(8, 123)
+        ProtoAdapter.UINT64.encodeWithTag(this, 8, 123)
         writeByteArray(
           1,
           message {
-            if (lost) writeBool(3, true)
+            if (lost) ProtoAdapter.BOOL.encodeWithTag(this, 3, true)
             for (marker in markers) {
               writeByteArray(
                 2,
                 message {
-                  writeUInt32(2, tid) // ftrace records a thread ID. The marker carries the process ID.
-                  writeByteArray(3, message { writeString(2, marker) })
-                  writeUInt64(1, time)
+                  ProtoAdapter.UINT32.encodeWithTag(this, 2, tid) // ftrace records a thread ID. The marker carries the process ID.
+                  writeByteArray(3, message { ProtoAdapter.STRING.encodeWithTag(this, 2, marker) })
+                  ProtoAdapter.UINT64.encodeWithTag(this, 1, time)
                 }
               )
             }
@@ -166,6 +173,31 @@ class NativeTraceTest {
       trace("B|42|dlopen: /data/other/liba.so", time = 1) + constructor + end
     )) {
       readBionicTrace(bytes.inputStream(), onTiming = { _, _, _ -> error("Unreliable duration") }) { _, _, _, _ -> }
+    }
+  }
+
+  @Test
+  fun skipsLargeFieldsAndOversizedMarkersWithoutLosingTheNextEvent() {
+    val path = "/data/libok.so"
+    val ignored = message {
+      writeByteArray(9, ByteArray(128 * 1024))
+      ProtoAdapter.FIXED32.encodeWithTag(this, 10, 12)
+      ProtoAdapter.FIXED64.encodeWithTag(this, 11, 34L)
+    }
+    val bytes = ignored + trace("B|7|calling constructors: /data/" + "a".repeat(4096) + ".so") +
+      trace("B|7|calling constructors: $path")
+    val found = mutableListOf<String>()
+    readBionicTrace(bytes.inputStream(), onTiming = { _, _, _ -> }) { _, _, name, _ -> found += name }
+    assertEquals(listOf(path), found)
+  }
+
+  @Test
+  fun nestedFieldCannotConsumeTheNextPacket() {
+    val next = trace("B|7|calling constructors: /data/libok.so")
+    for (prefix in listOf(byteArrayOf(10, 2, 10, 1), byteArrayOf(10, 1, 8), byteArrayOf(10, 1, 13), byteArrayOf(0))) {
+      assertFailsWith<IOException> {
+        readBionicTrace((prefix + next).inputStream(), onTiming = { _, _, _ -> }) { _, _, _, _ -> error("Unexpected load") }
+      }
     }
   }
 
