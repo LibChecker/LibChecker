@@ -8,8 +8,8 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.PackageUtils
+import com.absinthe.libchecker.utils.dex.DexStats
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.getCompileSdkVersion
@@ -23,26 +23,13 @@ import java.util.zip.ZipEntry
 internal const val SNAPSHOT_COMPONENT_FLAGS = PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or
   PackageManager.GET_PROVIDERS or PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
 
-/** Decoded values from the same package read that produced the serialized snapshot row. */
-class SnapshotFields internal constructor(
-  internal val abi: Int,
-  internal val libraries: List<LibStringItem>,
-  internal val activities: List<String>,
-  internal val services: List<String>,
-  internal val receivers: List<String>,
-  internal val providers: List<String>,
-  internal val permissions: List<String>,
-  internal val metadata: List<LibStringItem>,
-  internal val stats: DexStatsCollector.DexStats
-)
-
 // Only the caller resolves missing package fields. An archive must never borrow installed components.
 internal fun PackageInfo.readSnapshotFields(
   components: PackageInfo = this,
   activityNames: List<String> = PackageUtils.getComponentStringList(this, ACTIVITY, false),
   abi: Int? = null,
   archiveSplits: List<String>? = null,
-  collectStats: (PackageInfo, MutableMap<String, List<ZipEntry>>) -> DexStatsCollector.DexStats = DexStatsCollector::collect
+  collectStats: (PackageInfo, MutableMap<String, List<ZipEntry>>) -> DexStats = DexStatsCollector::collect
 ): SnapshotFields {
   val entries = mutableMapOf<String, List<ZipEntry>>()
   val stats = collectStats(this, entries)

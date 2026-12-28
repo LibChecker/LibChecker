@@ -104,14 +104,14 @@ internal object InstalledApkDirectory {
         first == 'c'.code && nameSize >= 11 && window.matchesAscii(nameStart, "classes") && window.matchesAscii(nameEnd - 4, ".dex") -> {
           val name = window.decodeToString(nameStart, nameEnd)
           if (DexArchiveScanner.isDexEntryName(name)) {
-            if (dex.size >= remainingDexEntries || bytes > DexStatsCollector.MAX_DEX_ENTRY_SIZE) return null
+            if (dex.size >= remainingDexEntries || bytes > StoredStats.MAX_DEX_ENTRY_SIZE) return null
             val classes = readClassCount(file, window, record, name, bytes, offset) ?: return null
             dex.add(DexEntryInfo("$source/$name", bytes, classes, window.readUInt32Le(record + ZipEntry.CENCRC)))
           }
         }
 
         first == 'r'.code && nameSize == "resources.arsc".length && window.matchesAscii(nameStart, "resources.arsc") -> {
-          if (resource != null || bytes > DexStatsCollector.MAX_RESOURCES_SIZE) return null
+          if (resource != null || bytes > StoredStats.MAX_RESOURCES_SIZE) return null
           resource = ResourceEntryInfo("$source/resources.arsc", bytes, window.readUInt32Le(record + ZipEntry.CENCRC))
         }
 

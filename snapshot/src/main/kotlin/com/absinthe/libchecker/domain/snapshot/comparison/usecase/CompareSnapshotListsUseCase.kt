@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.usecase
 
-import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -10,8 +10,8 @@ class CompareSnapshotListsUseCase(
 ) {
 
   suspend operator fun invoke(
-    oldItems: List<SnapshotItem>,
-    newItems: List<SnapshotItem>,
+    oldItems: List<SnapshotRecord>,
+    newItems: List<SnapshotRecord>,
     trackPackageNames: Set<String>
   ): List<SnapshotDiffItem> {
     val oldMap = oldItems.associateBy { it.packageName }
@@ -20,8 +20,8 @@ class CompareSnapshotListsUseCase(
   }
 
   private suspend fun compare(
-    oldMap: Map<String, SnapshotItem>,
-    newMap: Map<String, SnapshotItem>,
+    oldMap: Map<String, SnapshotRecord>,
+    newMap: Map<String, SnapshotRecord>,
     trackPackageNames: Set<String>
   ): List<SnapshotDiffItem> {
     val context = currentCoroutineContext()

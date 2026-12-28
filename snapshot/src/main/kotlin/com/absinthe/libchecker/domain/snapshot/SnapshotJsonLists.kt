@@ -2,19 +2,19 @@ package com.absinthe.libchecker.domain.snapshot
 
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
 import com.absinthe.libchecker.utils.legacyJsonText
+import com.absinthe.libchecker.utils.persistedJson
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
-internal object SnapshotJsonLists {
+object SnapshotJsonLists {
   // Every optional list field declares its own default. No implicit null
   // tracking is needed for these high-volume reads.
-  private val reader = Json(JsonUtil.json) { explicitNulls = true }
+  private val reader = Json(persistedJson) { explicitNulls = true }
   val names = ListCodec(String.serializer())
   val items = ListCodec(LibStringItem.serializer())
   val dex = ListCodec(DexEntryInfo.serializer())
@@ -41,7 +41,7 @@ internal object SnapshotJsonLists {
     }
   }
 
-  class ListCodec<T : Any>(type: KSerializer<T>) {
+  class ListCodec<T : Any> internal constructor(type: KSerializer<T>) {
     private val adapter = ListSerializer(type)
 
     fun read(json: String?): List<T>? {
@@ -55,7 +55,7 @@ internal object SnapshotJsonLists {
     }
 
     // Counts and detail/report rows must agree: both arrays must be readable.
-    fun readPair(node: SnapshotDiffItem.DiffNode<String>, scanned: List<T>? = null): Pair<List<T>, List<T>>? {
+    internal fun readPair(node: SnapshotDiffItem.DiffNode<String>, scanned: List<T>? = null): Pair<List<T>, List<T>>? {
       val current = readCurrent(node.new, scanned) ?: return null
       val previous = if (node.old == node.new) current else read(node.old) ?: return null
       return previous to current
@@ -66,7 +66,7 @@ internal object SnapshotJsonLists {
     fun readCurrent(json: String?, scanned: List<T>?): List<T>? = if (scanned != null && !json.isNullOrEmpty() && '?' !in json && '\uFFFD' !in json) scanned else read(json)
 
     fun write(list: List<T>): String = try {
-      if (list.isEmpty()) "[]" else JsonUtil.json.encodeToString(adapter, list).legacyJsonText()
+      if (list.isEmpty()) "[]" else persistedJson.encodeToString(adapter, list).legacyJsonText()
     } catch (_: IllegalArgumentException) {
       ""
     }

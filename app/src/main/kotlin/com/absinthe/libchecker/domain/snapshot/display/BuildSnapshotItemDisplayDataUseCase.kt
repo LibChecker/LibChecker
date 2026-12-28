@@ -119,13 +119,14 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
       return null
     }
 
+    val newSize = packageSizeDiff.new
     val sizeDiff = SnapshotDiffItem.DiffNode(
       sizes.format(context, packageSizeDiff.old, showBytes = false),
-      packageSizeDiff.new?.let { sizes.format(context, it, showBytes = false) }
+      newSize?.let { sizes.format(context, it, showBytes = false) }
     )
     val bytesDiff = SnapshotDiffItem.DiffNode(
       packageSizeDiff.old,
-      packageSizeDiff.new
+      newSize
     )
     var packageSizeBreakStart = -1
     val diffText = buildSpannedString {
@@ -140,8 +141,8 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
         )
       )
 
-      if (packageSizeDiff.new != null) {
-        val diffSize = packageSizeDiff.new - packageSizeDiff.old
+      if (newSize != null) {
+        val diffSize = newSize - packageSizeDiff.old
         if (diffSize != 0L) {
           append(" ")
           packageSizeBreakStart = length

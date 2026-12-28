@@ -2,7 +2,6 @@ package com.absinthe.libchecker.annotation
 
 import androidx.annotation.IntDef
 
-const val ET_NOT_SET = -2
 const val ET_NOT_ELF = -1
 const val ET_NONE = 0
 const val ET_REL = 1
