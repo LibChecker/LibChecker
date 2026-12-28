@@ -52,6 +52,9 @@ During startup, App prunes unused download directories while no
 reader uses that store. Bundle's separately owned baseline directory is untouched.
 Old App baseline copies and downloads at or below the AAR version are obsolete;
 valid newer current/previous archives remain available for fallback.
+If a pointer still references an archive with an unreadable manifest, keep
+the archive for recovery across client versions. Activation still requires
+successful parsing, checksum, metadata and database validation.
 After v5 opens successfully, obsolete v4 DBs and numeric version markers are removed
 from their dedicated old paths. Other application data remains untouched. Historical
 markers never participate in version selection, even if numerically higher.

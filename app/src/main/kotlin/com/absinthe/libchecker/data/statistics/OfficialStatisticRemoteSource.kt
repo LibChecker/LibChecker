@@ -38,12 +38,7 @@ class HttpOfficialStatisticRemoteSource(
       }
       val bytes = response.body.readBytesWithinLimit(MAX_MANIFEST_BYTES)
         ?: throw IOException("Chart manifest is too large")
-      checkNotNull(
-        JsonUtil.moshi.adapter(StatisticRemoteManifest::class.java)
-          .fromJson(bytes.toString(Charsets.UTF_8))
-      ) {
-        "Chart manifest is empty"
-      }
+      JsonUtil.json.decodeFromString<StatisticRemoteManifest>(bytes.toString(Charsets.UTF_8))
     }
   }
 

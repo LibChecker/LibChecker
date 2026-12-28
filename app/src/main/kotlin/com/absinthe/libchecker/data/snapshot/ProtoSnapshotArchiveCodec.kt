@@ -106,10 +106,7 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
       restored.dexStatsAvailable &&
       restored.dexInfo.length <= DexStatsCollector.MAX_STORED_STATS_JSON_LENGTH
     ) {
-      restored.dexInfo.fromJson<List<DexEntryInfo>>(
-        List::class.java,
-        DexEntryInfo::class.java
-      )?.takeIf(DexStatsCollector::isValidStoredDexStats)
+      restored.dexInfo.fromJson<List<DexEntryInfo>>()?.takeIf(DexStatsCollector::isValidStoredDexStats)
     } else {
       null
     }
@@ -117,10 +114,7 @@ class ProtoSnapshotArchiveCodec : SnapshotArchiveCodec {
       restored.resourceStatsAvailable &&
       restored.resourceInfo.length <= DexStatsCollector.MAX_STORED_STATS_JSON_LENGTH
     ) {
-      restored.resourceInfo.fromJson<List<ResourceEntryInfo>>(
-        List::class.java,
-        ResourceEntryInfo::class.java
-      )?.takeIf { entries ->
+      restored.resourceInfo.fromJson<List<ResourceEntryInfo>>()?.takeIf { entries ->
         DexStatsCollector.isValidStoredResourceStats(entries, restored.resourcesSize)
       }
     } else {

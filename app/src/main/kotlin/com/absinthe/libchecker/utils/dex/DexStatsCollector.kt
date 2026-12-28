@@ -6,11 +6,11 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.toJson
-import com.squareup.moshi.JsonClass
 import java.io.File
 import java.util.zip.ZipEntry
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class DexEntryInfo(
   val name: String,
   val size: Long,
@@ -18,7 +18,7 @@ data class DexEntryInfo(
   val crc32: Long
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class ResourceEntryInfo(
   val name: String,
   val size: Long,
@@ -133,7 +133,7 @@ object DexStatsCollector {
   // Each validated entry has at most three numeric fields (10 digits each). The keys,
   // punctuation and numbers fit in 96 characters; JSON escapes use at most six per UTF-16 unit.
   // Fall back to the exact legacy size check only when the upper bound crosses the limit.
-  private inline fun <T> fitsStoredJson(entries: List<T>, name: (T) -> String): Boolean {
+  private inline fun <reified T> fitsStoredJson(entries: List<T>, name: (T) -> String): Boolean {
     val upperBound = 2L + entries.sumOf { 96L + 6L * name(it).length }
     return upperBound <= MAX_STORED_STATS_JSON_LENGTH || entries.toJson().orEmpty().length <= MAX_STORED_STATS_JSON_LENGTH
   }

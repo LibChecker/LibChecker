@@ -5,15 +5,20 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
-import com.squareup.moshi.JsonDataException
-import com.squareup.moshi.Types
-import java.io.IOException
+import com.absinthe.libchecker.utils.legacyJsonText
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 internal object SnapshotJsonLists {
-  val names = ListCodec(String::class.java)
-  val items = ListCodec(LibStringItem::class.java)
-  val dex = ListCodec(DexEntryInfo::class.java)
-  val resources = ListCodec(ResourceEntryInfo::class.java)
+  // Every optional list field declares its own default. No implicit null
+  // tracking is needed for these high-volume reads.
+  private val reader = Json(JsonUtil.json) { explicitNulls = true }
+  val names = ListCodec(String.serializer())
+  val items = ListCodec(LibStringItem.serializer())
+  val dex = ListCodec(DexEntryInfo.serializer())
+  val resources = ListCodec(ResourceEntryInfo.serializer())
 
   // Component and permission names are usually plain ASCII. The general adapter owns
   // escaping, nulls and Unicode; the fast path emits exactly the same compact JSON.
@@ -36,19 +41,15 @@ internal object SnapshotJsonLists {
     }
   }
 
-  class ListCodec<T : Any>(type: Class<T>) {
-    private val adapter = JsonUtil.moshi.adapter<List<T>>(Types.newParameterizedType(List::class.java, type))
+  class ListCodec<T : Any>(type: KSerializer<T>) {
+    private val adapter = ListSerializer(type)
 
     fun read(json: String?): List<T>? {
       if (json.isNullOrBlank()) return null
       if (json == "[]") return emptyList()
       return try {
-        val values = adapter.fromJson(json) ?: return null
-        val nullable: List<T?> = values
-        values.takeUnless { null in nullable }
-      } catch (_: IOException) {
-        null
-      } catch (_: JsonDataException) {
+        reader.decodeFromString(adapter, json)
+      } catch (_: IllegalArgumentException) {
         null
       }
     }
@@ -65,9 +66,8 @@ internal object SnapshotJsonLists {
     fun readCurrent(json: String?, scanned: List<T>?): List<T>? = if (scanned != null && !json.isNullOrEmpty() && '?' !in json && '\uFFFD' !in json) scanned else read(json)
 
     fun write(list: List<T>): String = try {
-      if (list.isEmpty()) "[]" else adapter.toJson(list)
-    } catch (e: Exception) {
-      e.printStackTrace()
+      if (list.isEmpty()) "[]" else JsonUtil.json.encodeToString(adapter, list).legacyJsonText()
+    } catch (_: IllegalArgumentException) {
       ""
     }
   }

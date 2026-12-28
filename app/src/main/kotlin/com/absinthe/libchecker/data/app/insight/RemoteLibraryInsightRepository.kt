@@ -9,39 +9,32 @@ import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.absinthe.libchecker.domain.app.detail.insight.isSafeLibraryInsightRemotePath
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.squareup.moshi.JsonAdapter
-import com.squareup.moshi.Types
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 
 class RemoteLibraryInsightRepository(
   private val request: RulesDocumentRequest,
   private val rulesRoots: () -> List<String>
 ) : LibraryInsightRepository {
 
-  private val catalogAdapter = JsonUtil.moshi.adapter(LibraryInsightCatalog::class.java)
-  private val definitionAdapter = JsonUtil.moshi.adapter(LibraryInsightDefinition::class.java)
-  private val lookupAdapter: JsonAdapter<Map<String, Any?>> = JsonUtil.moshi.adapter(
-    Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
-  )
-  override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> = fetch(CATALOG_PATH, MAX_CATALOG_BYTES, catalogAdapter)
+  override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> = fetch(CATALOG_PATH, MAX_CATALOG_BYTES)
 
   override suspend fun getDefinition(path: String): RemoteDocumentResult<LibraryInsightDefinition> {
     if (!isSafePath(path)) return RemoteDocumentResult.Failure
-    return fetch(path, MAX_DEFINITION_BYTES, definitionAdapter)
+    return fetch(path, MAX_DEFINITION_BYTES)
   }
 
-  override suspend fun getLookup(path: String): RemoteDocumentResult<Map<String, Any?>> {
+  override suspend fun getLookup(path: String): RemoteDocumentResult<JsonObject> {
     if (!isSafePath(path)) return RemoteDocumentResult.Failure
-    return fetch(path, MAX_LOOKUP_BYTES, lookupAdapter)
+    return fetch(path, MAX_LOOKUP_BYTES)
   }
 
-  private suspend fun <T> fetch(
+  private suspend inline fun <reified T> fetch(
     path: String,
-    maxBytes: Int,
-    adapter: JsonAdapter<T>
+    maxBytes: Int
   ): RemoteDocumentResult<T> = withContext(Dispatchers.IO) {
     if (!isSafePath(path)) return@withContext RemoteDocumentResult.Failure
     var foundFailure = false
@@ -69,7 +62,11 @@ class RemoteLibraryInsightRepository(
         continue
       } ?: return@withContext RemoteDocumentResult.Failure
       coroutineContext.ensureActive()
-      val value = runCatching { adapter.fromJson(bytes.decodeToString()) }.getOrNull()
+      val value = runCatching {
+        val text = bytes.decodeToString()
+        JsonUtil.requireBoundedDepth(text)
+        JsonUtil.json.decodeFromString<T>(text)
+      }.getOrNull()
       if (value != null) return@withContext RemoteDocumentResult.Success(value)
       foundFailure = true
     }

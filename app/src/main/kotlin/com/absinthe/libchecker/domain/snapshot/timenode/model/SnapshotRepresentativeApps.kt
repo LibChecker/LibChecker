@@ -13,7 +13,7 @@ object SnapshotRepresentativeApps {
     val json = value
       ?.removePrefix(FORMAT_PREFIX)
       ?: return emptyList()
-    return json.fromJson<List<String>>(List::class.java, String::class.java).orEmpty()
+    return json.fromJson<List<String>>().orEmpty()
   }
 
   fun needsRefresh(value: String?): Boolean {

@@ -1,8 +1,8 @@
 package com.absinthe.libchecker.domain.statistics.chart.model
 
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticRemoteManifest(
   val schemaVersion: Int,
   val bundleVersion: Int,

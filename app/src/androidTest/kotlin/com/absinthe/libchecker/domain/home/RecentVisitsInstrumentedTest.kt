@@ -159,6 +159,25 @@ class RecentVisitsInstrumentedTest {
       assertTrue(afterRestart.pinned(false).none { it.name == "app.3" })
       restored.remove(provider)
       assertTrue(restored.recent(true).isEmpty())
+      val future = """[{"name":"app.future","type":"future"}]"""
+      preferences.edit { putString("recent_apps_v1", future) }
+      restored.record(RecentVisit("new"))
+      assertEquals(future, preferences.getString("recent_apps_v1", null))
+      val beforePinRemoval = restored.revision.value
+      restored.remove(RecentVisit("app.4"))
+      assertTrue(restored.pinned(false).none { it.name == "app.4" })
+      assertEquals(future, preferences.getString("recent_apps_v1", null))
+      assertEquals(beforePinRemoval + 1, restored.revision.value)
+
+      preferences.edit {
+        putString("pinned_apps_v1", future)
+        putString("recent_apps_v1", """[{"name":"app.5"}]""")
+      }
+      restored.remove(RecentVisit("app.5"))
+      assertEquals("[]", preferences.getString("recent_apps_v1", null))
+      assertEquals(future, preferences.getString("pinned_apps_v1", null))
+      assertEquals(beforePinRemoval + 2, restored.revision.value)
+
       preferences.edit { putString("recent_apps_v1", "{corrupt") }
       assertTrue(restored.recent(false).isEmpty())
       restored.record(RecentVisit("recovered"))

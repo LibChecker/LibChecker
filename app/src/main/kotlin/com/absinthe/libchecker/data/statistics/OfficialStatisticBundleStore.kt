@@ -186,10 +186,9 @@ class OfficialStatisticBundleStore internal constructor(
 
   private fun parseAndValidateCatalog(bytes: ByteArray): StatisticBundle {
     check(bytes.size <= MAX_CATALOG_BYTES) { "Chart catalog is too large" }
-    val bundle = checkNotNull(
-      JsonUtil.moshi.adapter(StatisticBundle::class.java)
-        .fromJson(bytes.toString(Charsets.UTF_8))
-    ) { "Chart catalog is empty" }
+    val text = bytes.decodeToString()
+    JsonUtil.requireBoundedDepth(text)
+    val bundle = JsonUtil.json.decodeFromString<StatisticBundle>(text)
     check(bundle.definitions.size <= MAX_STATISTICS) { "Chart catalog has too many rules" }
     check(bundle.definitions.all { it.source == StatisticSource.OFFICIAL }) {
       "Chart bundle contains a non-official rule"

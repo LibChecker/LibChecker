@@ -1,9 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.model
 
-import com.squareup.moshi.JsonClass
-import java.io.Serializable
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class SnapshotDiffItem(
   val packageName: String,
   val updateTime: Long,
@@ -36,18 +35,19 @@ data class SnapshotDiffItem(
   // A missing new value alone is ambiguous for legacy, added and removed rows.
   var activitiesIncomplete: Boolean = false,
   var otherDetailsIncomplete: Boolean = false
-) : Serializable {
+) : java.io.Serializable {
   // Only the list that produced this row may retry a partial database read.
   // Process-local revisions are never part of a cache or navigation payload.
   @Transient
+  @kotlinx.serialization.Transient
   internal var detailSource: DetailSource? = null
 
   internal class DetailSource(val previous: Long, val current: Long?, val revision: Long)
 
-  @JsonClass(generateAdapter = true)
-  data class DiffNode<T>(val old: T, val new: T? = null) : Serializable {
-    private companion object {
-      const val serialVersionUID = 1L
+  @Serializable
+  data class DiffNode<T>(val old: T, val new: T? = null) : java.io.Serializable {
+    companion object {
+      private const val serialVersionUID = 1L
     }
   }
 
@@ -56,8 +56,8 @@ data class SnapshotDiffItem(
   fun isNothingChanged() = !comparisonIncomplete && added == 0 && removed == 0 && changed == 0 && moved == 0 &&
     (archivedDiff.new == null || archivedDiff.new == archivedDiff.old)
 
-  private companion object {
-    const val serialVersionUID = 1L
+  companion object {
+    private const val serialVersionUID = 1L
   }
 }
 

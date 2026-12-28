@@ -10,10 +10,9 @@
   ],
   packageRules: [
     {
-      groupName: 'Kotlin, KSP and MoshiX',
+      groupName: 'Kotlin and KSP',
       matchPackageNames: [
         'com.google.devtools.ksp{/,}**',
-        'dev.zacsweers.moshix{/,}**',
         '/org.jetbrains.kotlin.*/',
       ],
     },

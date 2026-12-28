@@ -61,6 +61,18 @@ class OfficialStatisticBundleStoreTest {
   }
 
   @Test
+  fun excessiveNestingIsRejectedBeforeDecodingAndKeepsTheActiveChart() {
+    val store = createStore()
+    val valid = createBundle(VALID_SVG, "valid.bundle", extra = JsonUtil.json.encodeToString("\\\"[{".repeat(100)))
+    val installed = store.install(manifestFor(valid), valid)
+    val nested = "[".repeat(65) + "0" + "]".repeat(65)
+    val invalid = createBundle(VALID_SVG, "deep.bundle", extra = nested)
+    assertFailsWith<IllegalArgumentException> { store.install(manifestFor(invalid, 2), invalid) }
+    assertEquals(installed, store.loadCachedStatistics())
+    assertEquals(manifestFor(valid).bundleSha256, store.currentSha256)
+  }
+
+  @Test
   fun repeatedReadsValidateOnceAndDetectSameSizeAndTimestampEdits() {
     val root = temporaryFolder.newFolder("cache")
     val archive = createBundle(VALID_SVG)
@@ -324,7 +336,8 @@ class OfficialStatisticBundleStoreTest {
     svg: String,
     name: String = "chart.bundle",
     includeSecondIcon: Boolean = false,
-    definition: StatisticDefinition = officialDefinition()
+    definition: StatisticDefinition = officialDefinition(),
+    extra: String? = null
   ): File {
     val file = temporaryFolder.newFile(name)
     val definitions = buildList {
@@ -340,6 +353,7 @@ class OfficialStatisticBundleStoreTest {
     }
     val catalog = JsonUtil.toJson(StatisticBundle(1, definitions))
       .orEmpty()
+      .let { if (extra == null) it else """{"extra":$extra,${it.drop(1)}""" }
       .encodeToByteArray()
     ZipOutputStream(file.outputStream()).use { output ->
       output.putNextEntry(ZipEntry("catalog.json"))

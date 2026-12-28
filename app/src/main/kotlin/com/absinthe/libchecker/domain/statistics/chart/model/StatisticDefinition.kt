@@ -1,17 +1,17 @@
 package com.absinthe.libchecker.domain.statistics.chart.model
 
-import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
 const val STATISTIC_SCHEMA_VERSION = 1
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticBundle(
   val schemaVersion: Int,
   val definitions: List<StatisticDefinition>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticDefinition(
   val id: String,
   val revision: Int,
@@ -29,28 +29,28 @@ data class StatisticDefinition(
   fun hasControl(control: StatisticControl): Boolean = control in controls
 }
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticTitleSpec(
   val resource: StatisticTitleResource? = null,
   val translations: Map<String, String> = emptyMap()
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticDetailsSpec(
   val description: StatisticTitleSpec,
   val referenceUrl: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticIconSpec(
   val drawable: StatisticDrawableIcon? = null,
   val asset: String? = null,
   val renderMode: StatisticIconRenderMode = StatisticIconRenderMode.MONOCHROME,
   val tintRole: StatisticIconTintRole = StatisticIconTintRole.ON_SURFACE,
-  @Transient val localPath: String? = null
+  @kotlinx.serialization.Transient val localPath: String? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticCalculationSpec(
   val kind: StatisticCalculationKind,
   val nativeOperator: StatisticNativeOperator? = null,
@@ -58,7 +58,7 @@ data class StatisticCalculationSpec(
   val facets: StatisticFacetsSpec? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticPredicateSpec(
   val matchedTitle: StatisticTitleSpec,
   val unmatchedTitle: StatisticTitleSpec,
@@ -68,14 +68,14 @@ data class StatisticPredicateSpec(
   val condition: StatisticConditionSpec? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticFacetsSpec(
   val matchedTitle: StatisticTitleSpec,
   val unmatchedTitle: StatisticTitleSpec,
   val items: List<StatisticFacetSpec>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticFacetSpec(
   val id: String,
   val title: StatisticTitleSpec,
@@ -83,7 +83,7 @@ data class StatisticFacetSpec(
   val condition: StatisticConditionSpec
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticConditionSpec(
   val evidence: StatisticEvidence? = null,
   val operator: StatisticComparisonOperator? = null,
@@ -93,7 +93,7 @@ data class StatisticConditionSpec(
   val not: StatisticConditionSpec? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticPredicateValue(
   val integer: Long? = null,
   val boolean: Boolean? = null,
@@ -103,266 +103,266 @@ data class StatisticPredicateValue(
   val manifestAttribute: StatisticManifestAttributeQuery? = null
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticManifestAttributeQuery(
   val element: StatisticManifestElement,
   val name: String,
   val boolean: Boolean
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticDexClassQuery(
   val name: StatisticStringPattern? = null,
   val stringConstants: List<String> = emptyList(),
   val methodReferences: List<StatisticDexMethodReference> = emptyList()
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticStringPattern(
   val operator: StatisticStringOperator,
   val value: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 data class StatisticDexMethodReference(
   val definingClass: String,
   val name: String,
   val parameterTypes: List<String>? = null
 )
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticSource {
-  @Json(name = "builtin")
+  @SerialName("builtin")
   BUILTIN,
 
-  @Json(name = "official")
+  @SerialName("official")
   OFFICIAL,
 
-  @Json(name = "custom")
+  @SerialName("custom")
   CUSTOM
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticTitleResource {
-  @Json(name = "abi")
+  @SerialName("abi")
   ABI,
 
-  @Json(name = "kotlin")
+  @SerialName("kotlin")
   KOTLIN,
 
-  @Json(name = "target_sdk")
+  @SerialName("target_sdk")
   TARGET_SDK,
 
-  @Json(name = "min_sdk")
+  @SerialName("min_sdk")
   MIN_SDK,
 
-  @Json(name = "compile_sdk")
+  @SerialName("compile_sdk")
   COMPILE_SDK,
 
-  @Json(name = "jetpack_compose")
+  @SerialName("jetpack_compose")
   JETPACK_COMPOSE,
 
-  @Json(name = "android_distribution")
+  @SerialName("android_distribution")
   ANDROID_DISTRIBUTION,
 
-  @Json(name = "app_bundle")
+  @SerialName("app_bundle")
   APP_BUNDLE,
 
-  @Json(name = "page_size_16kb")
+  @SerialName("page_size_16kb")
   PAGE_SIZE_16_KB
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticIconRenderMode {
-  @Json(name = "monochrome")
+  @SerialName("monochrome")
   MONOCHROME,
 
-  @Json(name = "original")
+  @SerialName("original")
   ORIGINAL
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticDrawableIcon {
-  @Json(name = "abi")
+  @SerialName("abi")
   ABI,
 
-  @Json(name = "kotlin")
+  @SerialName("kotlin")
   KOTLIN,
 
-  @Json(name = "target_sdk")
+  @SerialName("target_sdk")
   TARGET_SDK,
 
-  @Json(name = "min_sdk")
+  @SerialName("min_sdk")
   MIN_SDK,
 
-  @Json(name = "compile_sdk")
+  @SerialName("compile_sdk")
   COMPILE_SDK,
 
-  @Json(name = "jetpack_compose")
+  @SerialName("jetpack_compose")
   JETPACK_COMPOSE,
 
-  @Json(name = "android_distribution")
+  @SerialName("android_distribution")
   ANDROID_DISTRIBUTION,
 
-  @Json(name = "app_bundle")
+  @SerialName("app_bundle")
   APP_BUNDLE,
 
-  @Json(name = "page_size_16kb")
+  @SerialName("page_size_16kb")
   PAGE_SIZE_16_KB
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticIconTintRole {
-  @Json(name = "on_surface")
+  @SerialName("on_surface")
   ON_SURFACE,
 
-  @Json(name = "on_surface_variant")
+  @SerialName("on_surface_variant")
   ON_SURFACE_VARIANT,
 
-  @Json(name = "primary")
+  @SerialName("primary")
   PRIMARY,
 
-  @Json(name = "secondary")
+  @SerialName("secondary")
   SECONDARY,
 
-  @Json(name = "tertiary")
+  @SerialName("tertiary")
   TERTIARY
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticCalculationKind {
-  @Json(name = "native")
+  @SerialName("native")
   NATIVE,
 
-  @Json(name = "predicate")
+  @SerialName("predicate")
   PREDICATE,
 
-  @Json(name = "facets")
+  @SerialName("facets")
   FACETS
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticEvidence {
-  @Json(name = "target_sdk")
+  @SerialName("target_sdk")
   TARGET_SDK,
 
-  @Json(name = "native_library")
+  @SerialName("native_library")
   NATIVE_LIBRARY,
 
-  @Json(name = "dex_class")
+  @SerialName("dex_class")
   DEX_CLASS,
 
-  @Json(name = "archive_entry")
+  @SerialName("archive_entry")
   ARCHIVE_ENTRY,
 
-  @Json(name = "requested_permission")
+  @SerialName("requested_permission")
   REQUESTED_PERMISSION,
 
-  @Json(name = "application_icon_trait")
+  @SerialName("application_icon_trait")
   APPLICATION_ICON_TRAIT,
 
-  @Json(name = "manifest_receiver_action")
+  @SerialName("manifest_receiver_action")
   MANIFEST_RECEIVER_ACTION,
 
-  @Json(name = "manifest_attribute")
+  @SerialName("manifest_attribute")
   MANIFEST_ATTRIBUTE
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticManifestElement {
-  @Json(name = "application")
+  @SerialName("application")
   APPLICATION
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticComparisonOperator {
-  @Json(name = "equal")
+  @SerialName("equal")
   EQUAL,
 
-  @Json(name = "greater_than_or_equal")
+  @SerialName("greater_than_or_equal")
   GREATER_THAN_OR_EQUAL,
 
-  @Json(name = "less_than_or_equal")
+  @SerialName("less_than_or_equal")
   LESS_THAN_OR_EQUAL,
 
-  @Json(name = "contains")
+  @SerialName("contains")
   CONTAINS,
 
-  @Json(name = "contains_any")
+  @SerialName("contains_any")
   CONTAINS_ANY
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticStringOperator {
-  @Json(name = "equal")
+  @SerialName("equal")
   EQUAL,
 
-  @Json(name = "starts_with")
+  @SerialName("starts_with")
   STARTS_WITH
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticNativeOperator {
-  @Json(name = "abi")
+  @SerialName("abi")
   ABI,
 
-  @Json(name = "kotlin")
+  @SerialName("kotlin")
   KOTLIN,
 
-  @Json(name = "target_sdk")
+  @SerialName("target_sdk")
   TARGET_SDK,
 
-  @Json(name = "min_sdk")
+  @SerialName("min_sdk")
   MIN_SDK,
 
-  @Json(name = "compile_sdk")
+  @SerialName("compile_sdk")
   COMPILE_SDK,
 
-  @Json(name = "jetpack_compose")
+  @SerialName("jetpack_compose")
   JETPACK_COMPOSE,
 
-  @Json(name = "android_distribution")
+  @SerialName("android_distribution")
   ANDROID_DISTRIBUTION,
 
-  @Json(name = "app_bundle")
+  @SerialName("app_bundle")
   APP_BUNDLE,
 
-  @Json(name = "page_size_16kb")
+  @SerialName("page_size_16kb")
   PAGE_SIZE_16_KB
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticAvailability {
-  @Json(name = "always")
+  @SerialName("always")
   ALWAYS,
 
-  @Json(name = "page_size_16kb")
+  @SerialName("page_size_16kb")
   PAGE_SIZE_16_KB
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticControl {
-  @Json(name = "detailed_abi")
+  @SerialName("detailed_abi")
   DETAILED_ABI
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticDashboard {
-  @Json(name = "none")
+  @SerialName("none")
   NONE,
 
-  @Json(name = "android_distribution")
+  @SerialName("android_distribution")
   ANDROID_DISTRIBUTION
 }
 
-@JsonClass(generateAdapter = false)
+@Serializable
 enum class StatisticFingerprint {
-  @Json(name = "standard")
+  @SerialName("standard")
   STANDARD,
 
-  @Json(name = "features")
+  @SerialName("features")
   FEATURES,
 
-  @Json(name = "artifact")
+  @SerialName("artifact")
   ARTIFACT
 }

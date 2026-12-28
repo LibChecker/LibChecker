@@ -27,7 +27,7 @@
     public void *(android.view.View);
 }
 
-# App JSON enums are covered by Moshi's @JsonClass rules; other app enums have direct callers.
+# App JSON enums use generated serializers with explicit wire names.
 # Dependency enum reflection and collections need values(), not the generated valueOf(String).
 -keepclassmembers enum !com.absinthe.libchecker.**,!com.github.mikephil.charting.**,** {
     public static **[] values();

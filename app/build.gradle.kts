@@ -4,11 +4,11 @@ import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.parcelize)
+  alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.protobuf)
   alias(libs.plugins.hiddenApiRefine)
   alias(libs.plugins.ksp)
   alias(libs.plugins.androidX.room3)
-  alias(libs.plugins.moshiX)
   alias(libs.plugins.aboutlibraries)
   alias(libs.plugins.gms)
   alias(libs.plugins.firebase.crashlytics)
@@ -152,55 +152,59 @@ androidComponents {
 
 dependencies {
   implementation(projects.compat)
+  compileOnly(projects.hiddenApi)
+
   implementation(libs.kotlinX.coroutines)
+  implementation(libs.kotlinX.serialization.json)
   implementation(platform(libs.koin.bom))
   implementation(libs.koin.android)
-  implementation(libs.androidX.appcompat)
-  implementation(libs.androidX.core)
+
   implementation(libs.androidX.activity)
+  implementation(libs.androidX.appcompat)
   implementation(libs.androidX.appfunctions)
-  implementation(libs.androidX.fragment)
-  implementation(libs.androidX.constraintLayout)
   implementation(libs.androidX.browser)
-  implementation(libs.androidX.viewPager2)
-  implementation(libs.androidX.recyclerView)
-  implementation(libs.androidX.preference)
-  implementation(libs.androidX.window)
+  implementation(libs.androidX.constraintLayout)
+  implementation(libs.androidX.core)
+  implementation(libs.androidX.fragment)
   implementation(libs.bundles.androidX.lifecycle)
+  implementation(libs.androidX.preference)
+  implementation(libs.androidX.recyclerView)
   implementation(libs.androidX.room3.runtime)
+  implementation(libs.androidX.viewPager2)
+  implementation(libs.androidX.window)
+
   implementation(libs.google.material)
+  implementation(libs.appIconLoader)
   implementation(libs.bundles.coil)
+  implementation(libs.fastScroll)
+  implementation(libs.mpAndroidChart)
+  implementation(libs.rikkax.borderview)
+
   implementation(libs.square.okHttp)
   implementation(libs.square.okio)
   implementation(libs.bundles.retrofit)
-  implementation(libs.square.moshi)
-  implementation(libs.google.protobuf.javaLite)
-  implementation(libs.google.dexlib2)
-  implementation(libs.rikka.refine.runtime)
-  implementation(libs.bundles.zhaobozhen)
-  implementation(libs.lc.rules)
-  implementation(libs.aboutlibraries.core)
-  implementation(libs.mpAndroidChart)
-  implementation(libs.timber)
-  implementation(libs.fastScroll)
-  implementation(libs.appIconLoader)
-  implementation(libs.hiddenApiBypass)
+
   implementation(libs.commons.compress)
-  implementation(libs.rikkax.borderview)
+  implementation(libs.google.dexlib2)
+  implementation(libs.google.protobuf.javaLite)
+  implementation(libs.lc.rules)
+  implementation(libs.bundles.zhaobozhen)
+
+  implementation(libs.hiddenApiBypass)
+  implementation(libs.rikka.refine.runtime)
   implementation(libs.bundles.shizuku)
 
-  compileOnly(projects.hiddenApi)
-  ksp(libs.androidX.room3.compiler)
-  ksp(libs.androidX.appfunctions.compiler)
+  implementation(libs.aboutlibraries.core)
+  implementation(libs.timber)
 
-  add(rulesBundleTestData.name, libs.lc.rules)
-  testImplementation(libs.archunit)
-  testImplementation(libs.kotlinTest)
-  androidTestImplementation(libs.androidX.room3.testing)
-  androidTestImplementation(libs.androidX.test.ext.junit)
-  androidTestImplementation(libs.androidX.test.runner)
+  ksp(libs.androidX.appfunctions.compiler)
+  ksp(libs.androidX.room3.compiler)
 
   "marketImplementation"(platform(libs.firebase.bom))
+  "marketImplementation"(libs.bundles.firebase) {
+    exclude(group = "com.google.android.gms", module = "play-services-ads-identifier")
+  }
+
   constraints {
     // Commons Compress would otherwise pull in Commons IO 2.20.0.
     implementation(libs.commons.io)
@@ -208,9 +212,13 @@ dependencies {
     // startup without libdatastore_shared_counter.so, which we exclude above.
     add("marketImplementation", libs.firebase.sessions)
   }
-  "marketImplementation"(libs.bundles.firebase) {
-    exclude(group = "com.google.android.gms", module = "play-services-ads-identifier")
-  }
+
+  add(rulesBundleTestData.name, libs.lc.rules)
+  testImplementation(libs.archunit)
+  testImplementation(libs.kotlinTest)
+  androidTestImplementation(libs.androidX.room3.testing)
+  androidTestImplementation(libs.androidX.test.ext.junit)
+  androidTestImplementation(libs.androidX.test.runner)
 }
 
 aboutLibraries {

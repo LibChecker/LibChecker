@@ -13,7 +13,6 @@ import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.SPDelegates
 import com.absinthe.libchecker.utils.SPUtils
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.squareup.moshi.Types
 import java.io.File
 import java.io.FileNotFoundException
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +33,6 @@ class CachedAndroidDistributionRepository(
 
   @Volatile
   private var currentRead = Read()
-  private val adapter = JsonUtil.moshi.adapter<List<AndroidDistribution>>(
-    Types.newParameterizedType(List::class.java, AndroidDistribution::class.java)
-  )
 
   override suspend fun getDistribution(): List<AndroidDistribution>? {
     val read = currentRead
@@ -52,7 +48,7 @@ class CachedAndroidDistributionRepository(
 
   private suspend fun readDistribution(): List<AndroidDistribution>? {
     val cached = runCatching {
-      adapter.fromJson(localFile.readFully().decodeToString())?.validated()
+      JsonUtil.json.decodeFromString<List<AndroidDistribution>>(localFile.readFully().decodeToString()).validated()
     }.getOrElseRecoverable {
       if (it !is FileNotFoundException) Timber.w(it)
       null
@@ -67,7 +63,7 @@ class CachedAndroidDistributionRepository(
     }
     currentCoroutineContext().ensureActive()
     runCatching {
-      val bytes = adapter.toJson(distributions).encodeToByteArray()
+      val bytes = JsonUtil.json.encodeToString(distributions).encodeToByteArray()
       val stream = localFile.startWrite()
       try {
         stream.write(bytes)

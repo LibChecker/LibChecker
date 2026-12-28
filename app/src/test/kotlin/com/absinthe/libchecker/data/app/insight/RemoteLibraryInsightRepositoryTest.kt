@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -61,7 +62,7 @@ class RemoteLibraryInsightRepositoryTest {
             val request = Retrofit.Builder().baseUrl(root).build().rulesDocumentRequest(client)
             val result = RemoteLibraryInsightRepository(request) { listOf(root) }
               .getLookup("sdk-details/sdks/flutter/data/index.json")
-            assertEquals("3.24.5", (result as RemoteDocumentResult.Success).value["flutter"])
+            assertEquals("3.24.5", (result as RemoteDocumentResult.Success).value["flutter"]?.jsonPrimitive?.content)
             client.connectionPool.evictAll()
             client.dispatcher.executorService.shutdown()
           }
@@ -154,7 +155,7 @@ class RemoteLibraryInsightRepositoryTest {
     )
     assertEquals(
       "3.24.5",
-      (lookup as RemoteDocumentResult.Success).value["flutter"]
+      (lookup as RemoteDocumentResult.Success).value["flutter"]?.jsonPrimitive?.content
     )
   }
 

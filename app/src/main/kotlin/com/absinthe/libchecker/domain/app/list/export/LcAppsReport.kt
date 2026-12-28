@@ -3,9 +3,9 @@ package com.absinthe.libchecker.domain.app.list.export
 import com.absinthe.libchecker.utils.extensions.md5
 import com.absinthe.libchecker.utils.extensions.sha1
 import com.absinthe.libchecker.utils.extensions.sha256
-import com.squareup.moshi.JsonClass
+import kotlinx.serialization.Serializable
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class ExportReport(
   val locale: String,
   val terminalSystem: TerminalSystemExport,
@@ -17,7 +17,7 @@ internal data class ExportReport(
   val apkInfo: ApkInfoExport
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class ApkInfoExport(
   val appName: String,
   val packageName: String,
@@ -36,7 +36,7 @@ internal data class ApkInfoExport(
   val sdkSummary: SdkSummaryExport
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class IconEntry(
   val path: String,
   val size: Long,
@@ -44,7 +44,7 @@ internal data class IconEntry(
   val dataUri: String = ""
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class NativeLibraryExport(
   val abi: String,
   val name: String,
@@ -53,7 +53,7 @@ internal data class NativeLibraryExport(
   val sdk: SdkRuleExport?
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class ComponentsExport(
   val activities: List<ComponentExport>,
   val services: List<ComponentExport>,
@@ -61,7 +61,7 @@ internal data class ComponentsExport(
   val providers: List<ComponentExport>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class ComponentExport(
   val type: String,
   val section: String,
@@ -80,13 +80,13 @@ internal data class ComponentExport(
   val sdk: SdkRuleExport?
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class MetaDataExport(
   val application: List<MetaDataItemExport>,
   val components: List<MetaDataItemExport>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class MetaDataItemExport(
   val name: String,
   val value: String?,
@@ -95,7 +95,7 @@ internal data class MetaDataItemExport(
   val resolvedFromResource: Boolean
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class BuildFeaturesExport(
   val kotlinDetected: Boolean,
   val kotlinVersion: String?,
@@ -106,13 +106,13 @@ internal data class BuildFeaturesExport(
   val appMetadataVersion: String?
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class SignaturesExport(
   val schemes: List<String>,
   val certificates: List<CertificateExport>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class CertificateExport(
   val schemes: List<String>,
   val sourceEntries: List<String>,
@@ -128,19 +128,19 @@ internal data class CertificateExport(
   val charString: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class IntegerValueExport(
   val decimal: String,
   val hex: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class ValidityExport(
   val notBefore: String,
   val notAfter: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class PublicKeyExport(
   val format: String?,
   val algorithm: String?,
@@ -152,26 +152,26 @@ internal data class PublicKeyExport(
   val type: String?
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class SignatureAlgorithmExport(
   val name: String?,
   val oid: String?
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class FingerprintsExport(
   val md5: String,
   val sha1: String,
   val sha256: String
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class SdkSummaryExport(
   val native: List<SdkSummaryItemExport>,
   val components: List<SdkSummaryItemExport>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class SdkSummaryItemExport(
   val key: String,
   val label: String,
@@ -184,7 +184,7 @@ internal data class SdkSummaryItemExport(
   val previewItems: List<String>
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class SdkRuleExport(
   val label: String,
   val iconName: String,
@@ -196,7 +196,7 @@ internal data class SdkRuleExport(
   val type: Int
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class AnalysisProfileExport(
   val id: String,
   val capabilities: List<String>,
@@ -210,19 +210,19 @@ internal data class AnalysisProfileExport(
   val stats: StatsExport
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class RuntimeProfileExport(
   val worker: Boolean,
   val decompressionStream: Boolean,
   val system: TerminalSystemExport
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class StatsExport(
   val components: Int
 )
 
-@JsonClass(generateAdapter = true)
+@Serializable
 internal data class TerminalSystemExport(
   val name: String,
   val version: String,

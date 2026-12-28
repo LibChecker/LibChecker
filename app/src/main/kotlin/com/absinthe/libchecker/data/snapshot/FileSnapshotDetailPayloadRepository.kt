@@ -5,21 +5,24 @@ import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailT
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import java.io.File
+import java.io.IOException
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import okio.Buffer
 import okio.ForwardingSink
 import okio.buffer
 import okio.sink
-import okio.source
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 class FileSnapshotDetailPayloadRepository(
   private val directory: File
 ) : SnapshotDetailPayloadRepository {
-  private val adapter = JsonUtil.moshi.adapter(SnapshotDiffItem::class.java)
   private val mutex = Mutex()
 
   override suspend fun save(item: SnapshotDiffItem): String = withContext(Dispatchers.IO) {
@@ -39,7 +42,7 @@ class FileSnapshotDetailPayloadRepository(
             super.write(source, byteCount)
             written += byteCount
           }
-        }.buffer().use { adapter.toJson(it, item) }
+        }.buffer().use { JsonUtil.json.encodeToStream(item, it.outputStream()) }
         val olderFiles = directory.listFiles().orEmpty().filter { it != file }.sortedBy { it.lastModified() }
         var bytes = olderFiles.sumOf { it.length() } + file.length()
         var count = olderFiles.size + 1
@@ -64,7 +67,11 @@ class FileSnapshotDetailPayloadRepository(
       if (!ID_PATTERN.matches(id)) return@withContext null
       val file = File(directory, id)
       if (!file.isFile) return@withContext null
-      file.source().buffer().use { adapter.fromJson(it) }
+      try {
+        file.inputStream().use { JsonUtil.json.decodeFromStream<SnapshotDiffItem>(it) }
+      } catch (failure: SerializationException) {
+        throw IOException("Invalid snapshot detail payload", failure)
+      }
     }
   }
 

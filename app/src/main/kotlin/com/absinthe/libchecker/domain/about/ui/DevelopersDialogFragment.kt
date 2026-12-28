@@ -18,7 +18,6 @@ import com.absinthe.libchecker.utils.SPUtils
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
-import com.squareup.moshi.Types
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -113,7 +112,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     if (json.isEmpty()) {
       return null
     }
-    val items = runCatching { developerCacheAdapter.fromJson(json) }
+    val items = runCatching { JsonUtil.json.decodeFromString<List<CachedDeveloperInfo>>(json) }
       .getOrNull()
       ?.map { it.toDeveloperInfo() }
       ?.takeIf { it.isNotEmpty() }
@@ -124,7 +123,7 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
   }
 
   private fun cacheItems(items: List<DeveloperInfo>, tokenCacheKey: String) {
-    val json = developerCacheAdapter.toJson(items.map { it.toCachedDeveloperInfo() })
+    val json = JsonUtil.json.encodeToString(items.map { it.toCachedDeveloperInfo() })
     SPUtils.putValue(PREF_DEVELOPERS_CACHE, json)
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_TIMESTAMP, System.currentTimeMillis())
     SPUtils.putValue(PREF_DEVELOPERS_CACHE_TOKEN_KEY, tokenCacheKey)
@@ -186,11 +185,6 @@ class DevelopersDialogFragment : BaseBottomSheetViewDialogFragment<DevelopersDia
     private const val DEVELOPERS_CACHE_VALID_DURATION = 24 * 60 * 60 * 1000L
 
     private var cachedItems: DeveloperInfoCache? = null
-    private val developerCacheAdapter by lazy {
-      JsonUtil.moshi.adapter<List<CachedDeveloperInfo>>(
-        Types.newParameterizedType(List::class.java, CachedDeveloperInfo::class.java)
-      )
-    }
 
     private val fallbackItems = listOf(
       DeveloperInfo(

@@ -1,0 +1,2 @@
+Ð
+com.exampleExample(Î08HP#Z[]b[]j[]r[]z[]‚[]Š[]˜# ¨²@[{"name":"base/classes.dex","size":10,"classCount":1,"crc32":1}]¸Â4[{"name":"base/resources.arsc","size":42,"crc32":2}]È*ÐØ
