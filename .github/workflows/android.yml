@@ -103,15 +103,19 @@ jobs:
 
   android-core:
     if: github.event.deleted != true
-    name: Android core tests (API ${{ matrix.api }})
+    name: Android ${{ matrix.suite }} tests (API ${{ matrix.api }})
     strategy:
       fail-fast: false
       matrix:
         api: [29, 37]
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["core","detail","restore"]' || '["core","restore"]') }}
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"api":29,"suite":"restore"}]' || '[]') }}
     env:
       API: ${{ matrix.api }}
+      LC_PR_EMULATOR: ${{ github.event_name == 'pull_request' }}
+      SHARD: ${{ github.event_name == 'pull_request' && matrix.suite || 'all' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.suite == 'restore' && 20 || 45 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -122,41 +126,78 @@ jobs:
           distribution: zulu
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          # A PR writes only to its own merge ref. Keep the default branch cache warm too.
+          cache-read-only: ${{ github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch }}
+      - name: Record PR emulator revision
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "PR commit \`$HEAD_SHA\` · tested merge \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Enable emulator acceleration
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator"
           sudo chown "$USER" /dev/kvm
           "$ANDROID_HOME/emulator/emulator" -accel-check
-      - name: Run core instrumentation tests
+      - name: Prepare managed device and debug APKs
+        id: prepare
+        if: matrix.suite == 'restore' || matrix.api == 29
         run: |
-          classes=$(python3 .github/scripts/core_android_tests.py "$API")
+          ./gradlew --non-interactive :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}Setup" \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+          image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
+          test -n "$image"
+          echo "avd_home=$(dirname "$image")" >> "$GITHUB_OUTPUT"
+      - name: Check Android 10 process heap before testing
+        id: heap
+        if: matrix.api == 29
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          avds="${{ steps.prepare.outputs.avd_home }}"
+          for attempt in 1 2 3; do
+            code=0
+            ANDROID_AVD_HOME="$avds" python3 .github/scripts/database_restore.py --check-api29-heap || code=$?
+            if [[ $code == 0 ]]; then exit 0; fi
+            # Only regenerate a confirmed 16 MiB snapshot. Never retry tests.
+            if [[ $code != 16 || $attempt == 3 ]]; then exit "$code"; fi
+            mv "$avds"/dev29_*.avd/snapshots/default_boot "$RUNNER_TEMP/invalid-snapshot-$attempt"
+            ./gradlew --non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+          done
+      - name: Run core instrumentation tests
+        if: matrix.suite != 'restore'
+        run: |
+          classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD")
           ./gradlew --non-interactive :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" \
+            -Pandroid.testInstrumentationRunnerArguments.offline=true \
             "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
       - name: Check for missing or skipped tests
-        if: always()
-        run: python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" >> "$GITHUB_STEP_SUMMARY"
+        if: always() && matrix.suite != 'restore'
+        run: python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" --shard "$SHARD" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify first launch and in-process database restore
+        timeout-minutes: 10
+        # The PR detail job reuses its APKs and base AVD, never its installed data.
+        # Still run restore after a failed test, but never after failed setup.
+        if: >-
+          !cancelled() && steps.prepare.outcome == 'success' &&
+          (matrix.api != 29 || steps.heap.outcome == 'success') &&
+          (matrix.suite == 'restore' || (matrix.api == 29 && matrix.suite == 'detail'))
+        env:
+          ANDROID_AVD_HOME: ${{ steps.prepare.outputs.avd_home }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
-          if [[ -n "$image" ]]; then
-            export ANDROID_AVD_HOME="$(dirname "$image")"
-          else
-            export ANDROID_AVD_HOME="$RUNNER_TEMP/restore-avd"
-            mkdir -p "$ANDROID_AVD_HOME"
-            if [[ "$API" == 29 ]]; then
-              package="system-images;android-29;google_apis;x86_64"
-            else
-              package="system-images;android-37.0;google_apis_ps16k;x86_64"
-            fi
-            "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n "dev${API}_restore" -k "$package" <<< no
-          fi
           python3 .github/scripts/database_restore.py --managed "$API"
+      - name: Verify PR emulator version
+        if: github.event_name == 'pull_request'
+        run: |
+          metadata=app/build/outputs/apk/foss/debug/output-metadata.json
+          version=$(jq -er '.elements[0].versionName | select(endswith(".dev.ci"))' "$metadata")
+          echo "FossDebug \`$version\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
-        if: always()
+        if: always() && matrix.suite != 'restore'
         with:
-          name: android-core-reports-api-${{ matrix.api }}
+          name: android-${{ matrix.suite }}-reports-api-${{ matrix.api }}
           path: |
             app/build/outputs/androidTest-results/managedDevice/
             app/build/reports/androidTests/managedDevice/

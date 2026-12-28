@@ -1,6 +1,7 @@
 """Exercise in-process database restore on a disposable emulator with a fresh FOSS debug install."""
 
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -8,29 +9,58 @@ import subprocess
 import time
 
 
-def verify(serial):
+@contextmanager
+def stage(serial, name):
+    started = time.monotonic()
+    print(f"[{serial}] START {name}", flush=True)
+    try:
+        yield
+    except BaseException:
+        print(f"[{serial}] FAILED {name} after {time.monotonic() - started:.1f}s", flush=True)
+        raise
+    print(f"[{serial}] DONE {name} in {time.monotonic() - started:.1f}s", flush=True)
+
+
+def heap_status(result):
+    match = re.search(r"^INSTRUMENTATION_RESULT: heapBytes=(\d+)\s*$", result, re.M)
+    if not match or not result.rstrip().endswith("INSTRUMENTATION_CODE: -1"):
+        raise RuntimeError(f"Missing or failed heap probe: {result}")
+    heap = int(match[1])
+    print(f"API 29 app max heap: {heap} bytes", flush=True)
+    return 16 if heap == 16 * 1024 * 1024 else 0
+
+
+def verify(serial, *, heap_only=False):
     def adb(*args, timeout=120):
         return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=timeout)
 
     package = "com.absinthe.libchecker.debug"
-    if not re.fullmatch(r"emulator-\d+", serial) or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
-        raise ValueError("Use a disposable Android emulator")
-    if adb("shell", "pm", "list", "packages", "-u", package).strip():
-        raise ValueError("Use a fresh emulator without existing LibChecker debug data")
+    with stage(serial, "Check clean emulator"):
+        if not re.fullmatch(r"emulator-\d+", serial) or adb("shell", "getprop", "ro.kernel.qemu").strip() != "1":
+            raise ValueError("Use a disposable Android emulator")
+        if adb("shell", "pm", "list", "packages", "-u", package).strip():
+            raise ValueError("Use a fresh emulator without existing LibChecker debug data")
     root = Path(__file__).resolve().parents[2] / "app/build/outputs/apk"
     for variant in ("foss/debug", "androidTest/foss/debug"):
-        apk, = (root / variant).glob("*.apk")
-        adb("install", "--no-streaming", "-t", str(apk))
+        with stage(serial, f"Install {variant}"):
+            apk, = (root / variant).glob("*.apk")
+            adb("install", "--no-streaming", "-t", str(apk))
+
+    runner = f"{package}.test/com.absinthe.libchecker.CoreTestRunner"
+    if heap_only:
+        with stage(serial, "Probe process heap"):
+            return heap_status(adb("shell", "am", "instrument", "-w", "-r", "-e", "probeHeap", "true", runner))
 
     def run(selector, *arguments, timeout=120):
-        result = adb(
-            "shell", "am", "instrument", "-w", "-r", "-e", "freshEmulatorRestore", "true",
-            *arguments,
-            "-e", "class", f"com.absinthe.libchecker.{selector}", f"{package}.test/androidx.test.runner.AndroidJUnitRunner",
-            timeout=timeout,
-        )
-        if "OK (1 test)" not in result or "INSTRUMENTATION_STATUS_CODE: 0" not in result:
-            raise RuntimeError(result)
+        with stage(serial, f"{selector} (limit {timeout}s)"):
+            result = adb(
+                "shell", "am", "instrument", "-w", "-r", "-e", "freshEmulatorRestore", "true", "-e", "offline", "true",
+                *arguments,
+                "-e", "class", f"com.absinthe.libchecker.{selector}", runner,
+                timeout=timeout,
+            )
+            if "OK (1 test)" not in result or "INSTRUMENTATION_STATUS_CODE: 0" not in result:
+                raise RuntimeError(result)
 
     # Allow five minutes for an advancing cold scan, three one-minute UI waits and runner overhead.
     run("domain.home.HomeSearchJourneyTest#searchOpensMatchingDetailAndBackRestoresResult", timeout=540)
@@ -48,31 +78,37 @@ def verify(serial):
     print("Restored database verified in the running process and on cold open")
 
 
-def verify_managed(api):
+def verify_managed(api, *, heap_only=False):
     home = Path(os.environ.get("ANDROID_USER_HOME", Path.home() / ".android"))
     avds = Path(os.environ.get("ANDROID_AVD_HOME", home / "avd/gradle-managed"))
     image, = avds.glob(f"dev{api}_*.ini")
     emulator = Path(os.environ["ANDROID_HOME"]) / "emulator/emulator"
-    serial = "emulator-5580"
-    if serial in subprocess.check_output(["adb", "devices"], text=True):
+    # adb can briefly retain a stopped probe. Never use its serial for restore.
+    port = "5584" if heap_only else {"29": "5580", "37": "5582"}[api]
+    serial = f"emulator-{port}"
+    if serial in subprocess.check_output(["adb", "devices"], text=True, timeout=15):
         raise RuntimeError(f"{serial} is already in use")
+    # Match the GPU used to create the managed snapshot. Switching renderers forces a cold boot.
+    gpu = "swiftshader_indirect" if os.environ.get("GITHUB_ACTIONS") else "auto"
     process = subprocess.Popen(
         [emulator, "-avd", image.stem, "-read-only", "-no-snapshot-save", "-no-window",
-         "-no-audio", "-gpu", "swiftshader_indirect", "-port", "5580"],
+         "-no-audio", "-gpu", gpu, "-port", port],
         env={**os.environ, "ANDROID_AVD_HOME": str(avds)},
     )
     try:
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline and process.poll() is None:
-            boot = subprocess.run(
-                ["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"],
-                capture_output=True, text=True, timeout=15,
-            )
-            if boot.stdout.strip() == "1":
-                verify(serial)
-                return
-            time.sleep(2)
-        raise RuntimeError(f"Failed to boot {image.stem}")
+        with stage(serial, f"Boot {image.stem}"):
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline and process.poll() is None:
+                boot = subprocess.run(
+                    ["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"],
+                    capture_output=True, text=True, timeout=15,
+                )
+                if boot.stdout.strip() == "1":
+                    break
+                time.sleep(2)
+            else:
+                raise RuntimeError(f"Failed to boot {image.stem}")
+        return verify(serial, heap_only=heap_only)
     except Exception:
         # Capture failures before the disposable emulator and its crash buffers disappear.
         try:
@@ -87,8 +123,9 @@ def verify_managed(api):
             print(f"Could not collect emulator logs: {error}")
         raise
     finally:
-        process.terminate()
-        process.wait(timeout=30)
+        with stage(serial, "Stop emulator"):
+            process.terminate()
+            process.wait(timeout=30)
 
 
 if __name__ == "__main__":
@@ -96,7 +133,10 @@ if __name__ == "__main__":
     device = parser.add_mutually_exclusive_group(required=True)
     device.add_argument("--serial")
     device.add_argument("--managed", choices=("29", "37"))
+    device.add_argument("--check-api29-heap", action="store_true")
     args = parser.parse_args()
+    if args.check_api29_heap:
+        raise SystemExit(verify_managed("29", heap_only=True))
     if args.managed:
         verify_managed(args.managed)
     else:

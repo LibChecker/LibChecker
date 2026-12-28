@@ -56,13 +56,13 @@ class FileLoggingTree(
   }
 
   // Concurrent requests can share a barrier only until the writer takes this batch.
-  internal suspend fun fileForSharing(): File? {
+  internal suspend fun fileForSharing(timeoutMillis: Long = 5_000): File? {
     val ready = synchronized(lock) {
       pending.share ?: CompletableDeferred<File?>().also { pending.share = it }
     }
     wake.trySend(Unit)
     // A completed barrier with no available file is distinct from a timeout.
-    withTimeoutOrNull(5_000) { ready.join() } ?: throw IOException("Timed out waiting for log file")
+    withTimeoutOrNull(timeoutMillis) { ready.join() } ?: throw IOException("Timed out waiting for log file")
     return ready.await()
   }
 

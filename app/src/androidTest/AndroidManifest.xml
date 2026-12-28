@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <instrumentation
+    android:name="com.absinthe.libchecker.CoreTestRunner"
+    android:targetPackage="com.absinthe.libchecker.debug" />
+  <!-- Keep direct adb and performance probes using the stock runner available. -->
+  <instrumentation
+    android:name="androidx.test.runner.AndroidJUnitRunner"
+    android:targetPackage="com.absinthe.libchecker.debug" />
+</manifest>

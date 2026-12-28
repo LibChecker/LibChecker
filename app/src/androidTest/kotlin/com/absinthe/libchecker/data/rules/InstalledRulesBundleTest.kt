@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.data.rules
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.database.sqlite.SQLiteDatabase
@@ -18,6 +20,7 @@ import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
+import com.absinthe.rulesbundle.LCRules
 import com.absinthe.rulesbundle.RuleReader
 import java.io.File
 import java.util.zip.ZipEntry
@@ -132,6 +135,27 @@ class InstalledRulesBundleTest {
 
   @Test fun bundledDatabaseUsesDrawableAndCloudDetails() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
+    if (InstrumentationRegistry.getArguments().getString("developmentPhone") != "true") {
+      return@runBlocking checkBundledRules(context)
+    }
+    // A development install may already have newer rules. Resolve the packaged
+    // database against an empty store without touching the phone's downloaded bundles.
+    val emptyStore = temporary.newFolder()
+    val isolated = object : ContextWrapper(context) {
+      override fun getNoBackupFilesDir() = emptyStore
+    }
+    try {
+      RulesRepository.reinitialize()
+      LCRules.close()
+      checkBundledRules(isolated)
+    } finally {
+      RulesRepository.reinitialize()
+      LCRules.close()
+      RulesRepository.init(context)
+    }
+  }
+
+  private suspend fun checkBundledRules(context: Context) {
     RulesRepository.init(context)
     assertEquals(setOf("rules.db", "metadata.json"), context.assets.list("lcrules/v5")!!.toSet())
     assertTrue(context.assets.list("rules").isNullOrEmpty())

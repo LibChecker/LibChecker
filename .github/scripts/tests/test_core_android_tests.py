@@ -24,7 +24,7 @@ class CoreAndroidLauncherTest(unittest.TestCase):
                     command = run.call_args.args[0]
                     wrapper = "gradlew.bat" if platform == "nt" else "gradlew"
                     self.assertEqual(command[0], str(core.ROOT / wrapper))
-                    expected = [f":app:coreApi{api}FossDebugAndroidTest"]
+                    expected = ["-Pandroid.testInstrumentationRunnerArguments.offline=true", f":app:coreApi{api}FossDebugAndroidTest", "--rerun"]
                     if platform == "nt":
                         self.assertEqual(run.call_args.kwargs["env"][key].split(","), core.selectors(api))
                     else:
@@ -75,6 +75,33 @@ class CoreAndroidReportsTest(unittest.TestCase):
                 "AppearanceSettingsNavigationInstrumentedTest#repositoryWritesUpdateVisibleControlsAndStoppedHomeWithoutRecreation",
             },
         )
+
+    def test_pr_shards_partition_classes_and_required_cases_in_order(self):
+        for api in (29, 37):
+            full = core.selectors(api)
+            groups = [core.selectors(api, shard) for shard in ("core", "detail")]
+            self.assertCountEqual(groups[0] + groups[1], full)
+            classes = [{name.partition("#")[0] for name in group} for group in groups]
+            self.assertTrue(classes[0] and classes[1])
+            self.assertTrue(classes[0].isdisjoint(classes[1]))
+            for group, owners, shard in zip(groups, classes, ("core", "detail")):
+                self.assertEqual(group, [name for name in full if name.partition("#")[0] in owners])
+                expected = {name for name in core.expected_cases(api) if name.partition("#")[0] in owners}
+                self.assertEqual(core.expected_cases(api, shard), expected)
+
+    def test_shard_rejects_wrong_runner_and_duplicate_cases(self):
+        cases = list(self.suite)
+        self.suite.clear()
+        self.suite.extend(case for case in cases if core.in_shard(case.get("classname"), "detail", 37))
+        ET.ElementTree(self.suite).write(self.report)
+        with contextlib.redirect_stdout(io.StringIO()):
+            core.verify(self.root, 37, "detail")
+            for extra in (self.suite[0], next(case for case in cases if core.in_shard(case.get("classname"), "core", 37))):
+                self.suite.append(extra)
+                ET.ElementTree(self.suite).write(self.report)
+                with self.assertRaises(SystemExit):
+                    core.verify(self.root, 37, "detail")
+                self.suite.remove(extra)
 
     def test_complete_report(self):
         ET.ElementTree(self.suite).write(self.report)

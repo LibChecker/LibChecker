@@ -599,9 +599,10 @@ class NativeLibScanReuseInstrumentedTest {
   }
 
   private fun shell(command: String) {
+    // Physical devices can use umask 077. The target process must read the shell-owned fixtures.
     val descriptors = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("sh")
     ParcelFileDescriptor.AutoCloseOutputStream(descriptors[1]).use {
-      it.write("set -e\n$command\necho LC_FIXTURE_OK\n".toByteArray())
+      it.write("set -e\numask 022\n$command\necho LC_FIXTURE_OK\n".toByteArray())
     }
     val output = ParcelFileDescriptor.AutoCloseInputStream(descriptors[0]).use { it.readBytes().decodeToString() }
     assertTrue("Fixture shell command failed: $output", output.trim().endsWith("LC_FIXTURE_OK"))

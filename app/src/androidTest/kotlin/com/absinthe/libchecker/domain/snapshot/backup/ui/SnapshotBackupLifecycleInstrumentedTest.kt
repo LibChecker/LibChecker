@@ -28,6 +28,7 @@ import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabas
 import com.absinthe.libchecker.domain.snapshot.backup.repository.SnapshotDatabaseFileRepository
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.CreateSnapshotDatabaseBackupUseCase
 import com.absinthe.libchecker.domain.snapshot.backup.usecase.GetSnapshotBackupTargetUseCase
+import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.ui.preference.view.PreferenceItemView
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
@@ -90,17 +91,17 @@ class SnapshotBackupLifecycleInstrumentedTest {
         val confirmation = runBlocking {
           withTimeout(10_000) { model.uiState.first { it.confirmation != null }.confirmation!! }
         }
-        scenario.moveToState(Lifecycle.State.CREATED)
-        confirmation.respond(false)
-        val completed = runBlocking {
-          withTimeout(10_000) { model.uiState.first { it.restore is SnapshotBackupViewModel.RestoreState.Completed }.restore }
+        scenario.whileStopped {
+          confirmation.respond(false)
+          val completed = runBlocking {
+            withTimeout(10_000) { model.uiState.first { it.restore is SnapshotBackupViewModel.RestoreState.Completed }.restore }
+          }
+          scenario.onActivity { activity ->
+            (activity.supportFragmentManager.findFragmentByTag(TAG) as SnapshotBackupBottomSheetDialogFragment)
+              .restoreFromLaunchUri(secondUri)
+            assertSame("Queued requests must not discard a completion before it releases the active URI", completed, model.uiState.value.restore)
+          }
         }
-        scenario.onActivity { activity ->
-          (activity.supportFragmentManager.findFragmentByTag(TAG) as SnapshotBackupBottomSheetDialogFragment)
-            .restoreFromLaunchUri(secondUri)
-          assertSame("Queued requests must not discard a completion before it releases the active URI", completed, model.uiState.value.restore)
-        }
-        scenario.moveToState(Lifecycle.State.RESUMED)
         val next = runBlocking {
           withTimeout(10_000) {
             model.uiState.first {
@@ -140,19 +141,18 @@ class SnapshotBackupLifecycleInstrumentedTest {
           original.createDatabaseBackup(destination)
         }
         runBlocking { withTimeout(10_000) { started.await() } }
-        scenario.recreate()
-        scenario.onActivity { activity ->
+        scenario.recreateDuringExport()
+        scenario.whileStopped(beforeStop = { activity ->
           assertSame(original, activity.backupModel())
           assertEquals(SnapshotBackupViewModel.BackupState.Running, original.uiState.value.backup)
-        }
-        scenario.moveToState(Lifecycle.State.CREATED)
-        release.complete(Unit)
-        runBlocking {
-          withTimeout(10_000) {
-            original.uiState.first { it.backup is SnapshotBackupViewModel.BackupState.Completed }
+        }) {
+          release.complete(Unit)
+          runBlocking {
+            withTimeout(10_000) {
+              original.uiState.first { it.backup is SnapshotBackupViewModel.BackupState.Completed }
+            }
           }
         }
-        scenario.moveToState(Lifecycle.State.RESUMED)
         scenario.awaitResultDialog()
         scenario.onActivity {
           assertEquals(SnapshotBackupViewModel.BackupState.Idle, original.uiState.value.backup)
@@ -369,6 +369,53 @@ class SnapshotBackupLifecycleInstrumentedTest {
 
   private fun MainActivity.backupModel(): SnapshotBackupViewModel {
     return (supportFragmentManager.findFragmentByTag(TAG) as SnapshotBackupBottomSheetDialogFragment).getViewModel()
+  }
+
+  // ActivityScenario.recreate waits for an idle queue, but the progress indicator
+  // runs until the test releases the exporter. Wait for the replacement instead.
+  private fun ActivityScenario<MainActivity>.recreateDuringExport() {
+    val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+    try {
+      instrumentation.runOnMainSync { onActivity { it.recreate() } }
+      val replacement = instrumentation.waitForMonitorWithTimeout(monitor, 10_000) as MainActivity
+      replacement.awaitState(Lifecycle.State.RESUMED)
+    } finally {
+      instrumentation.removeMonitor(monitor)
+    }
+  }
+
+  private fun MainActivity.awaitState(state: Lifecycle.State) = runBlocking {
+    withTimeout(10_000) { lifecycle.currentStateFlow.first { it == state } }
+  }
+
+  private fun ActivityScenario<MainActivity>.whileStopped(
+    beforeStop: (MainActivity) -> Unit = {},
+    block: () -> Unit
+  ) {
+    // The test runner's separate empty task can lose focus before Home stops on
+    // a development phone. Cover Home within its own task and observe both transitions.
+    val monitor = instrumentation.addMonitor(TrackActivity::class.java.name, null, false)
+    lateinit var home: MainActivity
+    try {
+      // The progress animation can keep the queue busy until block releases the writer.
+      instrumentation.runOnMainSync {
+        onActivity {
+          home = it
+          beforeStop(it)
+          it.startActivity(Intent(it, TrackActivity::class.java))
+        }
+      }
+      val cover = requireNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 10_000))
+      try {
+        home.awaitState(Lifecycle.State.CREATED)
+        block()
+      } finally {
+        instrumentation.runOnMainSync { cover.finish() }
+      }
+      home.awaitState(Lifecycle.State.RESUMED)
+    } finally {
+      instrumentation.removeMonitor(monitor)
+    }
   }
 
   private fun resultWindow() = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { root ->

@@ -65,10 +65,12 @@ Local verification timing:
   `spotlessCheck`, `:app:checkArchitectureBoundaries` and the full FossDebug
   JVM suite on the combined change.
 - Immediately before executing `git commit` for Android runtime, resource,
-  instrumentation or managed test setup changes, run the complete
-  [managed CI checks](.github/AGENTS.md#managed-android-tests) on API 29 and
-  37 for the final change. Focused tests and physical devices cannot replace
-  these checks. If the user will commit manually, report them as pending.
+  instrumentation or managed test setup changes, run the full local
+  [API 29 checks](.github/AGENTS.md#managed-android-tests) including restore
+  with `python3 .github/scripts/managed_checks.py` on the final change.
+  CI retains both managed API levels. For additional latest-API coverage use
+  the selected development phone. A phone run does not verify the 16 KB image
+  or disposable restore. If the user will commit manually, report pending checks.
 - Reuse successful checks through commit and push while their relevant inputs
   remain unchanged. Avoid repeating full checks for intermediate edits.
 - Report results by suite and API. If a required check is blocked or not run,

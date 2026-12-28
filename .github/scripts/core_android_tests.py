@@ -113,7 +113,22 @@ COMMON = (
 )
 
 
-def selectors(api):
+# Balance the two PR runners by measured suite time, not method count. Match
+# whole packages so class selectors and their required methods always stay together.
+DETAIL_PACKAGES = tuple("com.absinthe.libchecker." + package for package in (
+    "domain.app.detail.", "domain.snapshot.detail.",
+    "utils.extensions.",
+))
+
+
+def in_shard(name, shard, api):
+    # API 29 detail also runs the restore journey. Move its database suites
+    # together to the core runner to balance wall time without splitting classes.
+    detail = name.startswith(DETAIL_PACKAGES) or (api != 29 and name.startswith("com.absinthe.libchecker.database."))
+    return shard == "all" or shard == ("detail" if detail else "core")
+
+
+def selectors(api, shard="all"):
     suites = list(COMMON)
     if api < 30:
         suites.append("domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#legacyLookupExposesOnlyTheInstallerAndDistinguishesMissingTargets")
@@ -132,10 +147,11 @@ def selectors(api):
         suites.append("appfunctions.AppFunctionQueriesTest")
     if api >= 37:
         suites.append("ui.CoreScreenshotTest")
-    return ["com.absinthe.libchecker." + suite for suite in suites]
+    names = ["com.absinthe.libchecker." + suite for suite in suites]
+    return [name for name in names if in_shard(name, shard, api)]
 
 
-def expected_cases(api):
+def expected_cases(api, shard="all"):
     required = set(selectors(api))
     # These suites already run in full. Require their regression cases in the report
     # without also scheduling individual methods in AndroidJUnitRunner.
@@ -183,14 +199,14 @@ def expected_cases(api):
             "com.absinthe.libchecker.database.HistoricalMigrationInstrumentedTest"
             f"#preservesHistoryAcrossUpgradeAndReopen[schema {schema.stem}]"
         )
-    if api == 37:
+    if api >= 37:
         for method in ("homeRow", "detailHeader", "librarySheet", "referenceChart", "snapshotRow"):
             for variant in ("english-light", "chinese-dark-large"):
                 required.add(f"com.absinthe.libchecker.ui.CoreScreenshotTest#{method}[{variant}]")
-    return required
+    return {name for name in required if in_shard(name, shard, api)}
 
 
-def verify(directory, api):
+def verify(directory, api, shard="all"):
     passed = set()
     failures = []
     count = 0
@@ -198,6 +214,10 @@ def verify(directory, api):
         for case in ET.parse(report).iter("testcase"):
             name = case.get("classname", "")
             method = case.get("name", "")
+            if not in_shard(name, shard, api):
+                failures.append(f"Unexpected class in {shard}: {name}")
+            if f"{name}#{method}" in passed:
+                failures.append(f"Duplicate case: {name}#{method}")
             outcome = next(
                 (tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None),
                 None,
@@ -214,7 +234,7 @@ def verify(directory, api):
                 passed.add(name)
                 passed.add(f"{name}#{method}")
                 count += 1
-    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api) - passed))
+    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api, shard) - passed))
     print(f"### Android core tests (API {api})\n\n{count} passed")
     if failures:
         print("\n".join(f"- {failure}" for failure in failures))
@@ -224,29 +244,39 @@ def verify(directory, api):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("api", type=int, choices=(29, 37))
+    parser.add_argument("--shard", choices=("all", "core", "detail"), default="all")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("directory", nargs="?", type=Path, help="Verify JUnit reports under this directory")
     mode.add_argument("--run", nargs=argparse.REMAINDER, help="Run the managed suite; pass remaining arguments to Gradle")
     args = parser.parse_args(argv)
     if args.directory is not None:
-        return verify(args.directory, args.api)
+        return verify(args.directory, args.api, args.shard)
 
-    classes = ",".join(selectors(args.api))
     if args.run is None:
-        print(classes)
+        print(",".join(selectors(args.api, args.shard)))
         return
 
+    if args.shard != "all":
+        parser.error("--run requires the full local suite")
+    return run_gradle([args.api], args.run)
+
+
+def run_gradle(apis, options):
     wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    command = [str(wrapper), f":app:coreApi{args.api}FossDebugAndroidTest"]
-    key = "android.testInstrumentationRunnerArguments.class"
+    command = [str(wrapper), "-Pandroid.testInstrumentationRunnerArguments.offline=true"]
     env = os.environ.copy()
-    if os.name == "nt":
-        # Keep the full filter out of cmd.exe's 8191-character command line.
-        env[f"ORG_GRADLE_PROJECT_{key}"] = classes
-    else:
-        # Some /bin/sh implementations drop environment names containing dots.
-        command.append(f"-P{key}={classes}")
-    return subprocess.run([*command, *args.run], cwd=ROOT, env=env).returncode
+    for api in apis:
+        command.extend([f":app:coreApi{api}FossDebugAndroidTest", "--rerun"])
+        argument = "class" if len(apis) == 1 else f"core{api}"
+        key = f"android.testInstrumentationRunnerArguments.{argument}"
+        classes = ",".join(selectors(api))
+        if os.name == "nt":
+            # Keep the full filters out of cmd.exe's 8191-character command line.
+            env[f"ORG_GRADLE_PROJECT_{key}"] = classes
+        else:
+            # Some /bin/sh implementations drop environment names containing dots.
+            command.append(f"-P{key}={classes}")
+    return subprocess.run([*command, *options], cwd=ROOT, env=env).returncode
 
 
 if __name__ == "__main__":

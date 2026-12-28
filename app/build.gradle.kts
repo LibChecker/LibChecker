@@ -38,6 +38,8 @@ android {
   testOptions.managedDevices.localDevices.create("coreApi29") {
     device = "Pixel 2"
     apiLevel = 29
+    // The x86 API 29 emulator can start with a 16 MiB runtime heap on hosted runners.
+    require64Bit = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
     systemImageSource = "google"
   }
   testOptions.managedDevices.localDevices.create("coreApi37") {
@@ -49,8 +51,12 @@ android {
 
   defaultConfig {
     applicationId = "com.absinthe.libchecker"
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    testInstrumentationRunner = "com.absinthe.libchecker.CoreTestRunner"
   }
+
+  // Run transport contracts on the JVM while preserving both Android runtime checks.
+  sourceSets.getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
+  sourceSets.getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
 
   buildFeatures {
     aidl = true
@@ -140,6 +146,11 @@ registerAppBoundaries(rulesBundleTestData)
 androidComponents {
   onVariants { variant ->
     variant.outputs.forEach { output ->
+      // Only disposable PR emulators use a stable version. Keep real source
+      // revisions in the job summary instead of invalidating BuildConfig on every push.
+      if (variant.name == "fossDebug" && providers.environmentVariable("LC_PR_EMULATOR").orNull == "true") {
+        output.versionName.set("$baseVersionName.dev.ci")
+      }
       output.outputFileName.set(
         output.versionName.zip(output.versionCode) { versionName, versionCode ->
           "LibChecker-$versionName-$versionCode-${variant.buildType}.apk"
@@ -220,6 +231,7 @@ dependencies {
   androidTestImplementation(libs.androidX.room3.testing)
   androidTestImplementation(libs.androidX.test.ext.junit)
   androidTestImplementation(libs.androidX.test.runner)
+  androidTestImplementation(libs.square.mockWebServer)
 }
 
 aboutLibraries {
