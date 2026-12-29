@@ -102,8 +102,8 @@ class AppDetailBenchmark {
       TraceSectionMetric(TRACE_PACKAGE_UTILS_APK_LIBS_MATCH_ENTRIES),
       TraceSectionMetric(TRACE_PACKAGE_UTILS_APK_LIBS_OPEN_ZIP),
       TraceSectionMetric(TRACE_PACKAGE_UTILS_APK_LIBS_PARSE_ELF),
-      TraceSectionMetric(TRACE_ZIP_DATA_OFFSET_APACHE),
-      TraceSectionMetric(TRACE_ZIP_DATA_OFFSET_CENTRAL)
+      TraceSectionMetric(TRACE_ZIP_DATA_OFFSET_CENTRAL),
+      TraceSectionMetric(TRACE_ZIP_DATA_OFFSET_KAPK)
     ),
     compilationMode = CompilationMode.None(),
     iterations = 5,
@@ -363,7 +363,7 @@ class AppDetailBenchmark {
     private const val TRACE_PACKAGE_UTILS_APK_LIBS_MATCH_ENTRIES = "LC PackageUtils apkLibsMatchEntries"
     private const val TRACE_PACKAGE_UTILS_APK_LIBS_OPEN_ZIP = "LC PackageUtils apkLibsOpenZip"
     private const val TRACE_PACKAGE_UTILS_APK_LIBS_PARSE_ELF = "LC PackageUtils apkLibsParseElf"
-    private const val TRACE_ZIP_DATA_OFFSET_APACHE = "LC ZipDataOffset apache"
     private const val TRACE_ZIP_DATA_OFFSET_CENTRAL = "LC ZipDataOffset central"
+    private const val TRACE_ZIP_DATA_OFFSET_KAPK = "LC ZipDataOffset kapk"
   }
 }

@@ -2,8 +2,9 @@
 
 This Kotlin/JVM module owns the Wire schema, delimited archive codec, stored
 JSON formats, DEX and resource statistics validation, and comparison of
-individual packages or entire snapshot lists. Keep it independent of Android,
-Room, Parcelable, application resources and UI models.
+individual packages or entire snapshot lists. It also selects representative
+apps and aggregates update events into local calendar days. Keep it independent
+of Android, Room, Parcelable, application resources and UI models.
 
 ## Reading and comparing
 
@@ -18,6 +19,10 @@ Room, Parcelable, application resources and UI models.
 - Use `SnapshotDiffItem.visitChanges` with a `SnapshotChangeSink` to obtain
   ordered, unformatted details without changing summary counts. Missing or
   unreadable fields are incomplete evidence. A valid empty array is known empty.
+- `SnapshotContributions.calculate` takes the local date, time zone, palette
+  lookup and update readers. Historical intervals use (previous, current].
+  Count a package once per day, processing interval matches before live updates
+  and merging the first snapshot's full local day last.
 - The App owns package scanning, gzip detection, file access, Room transactions,
   cache invalidation, selection, and localized display and report formatting.
 

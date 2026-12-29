@@ -10,6 +10,7 @@ dependencies {
   api(libs.square.okio)
   api(libs.square.wire.runtime)
   api(libs.kotlinX.serialization.json)
+  api(libs.kotlinX.datetime)
   implementation(libs.kotlinX.coroutines.core)
   testImplementation(libs.kotlinTest)
 }

@@ -216,7 +216,7 @@ class LibraryInsightDefinitionValidator {
   }
 }
 
-internal fun isSafeLibraryInsightRemotePath(path: String): Boolean {
+fun isSafeLibraryInsightRemotePath(path: String): Boolean {
   return SAFE_REMOTE_PATH.matches(path) && !path.contains("..")
 }
 

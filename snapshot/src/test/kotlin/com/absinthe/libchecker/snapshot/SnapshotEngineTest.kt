@@ -11,6 +11,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitChanges
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.protocol.Snapshot
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
@@ -95,6 +96,15 @@ class SnapshotEngineTest {
     )
     assertEquals(listOf(1, 0, 3, 1), listOf(diff.added, diff.removed, diff.changed, diff.moved))
     assertEquals(original, diff)
+  }
+
+  @Test fun representativeSelectionUsesTheLastDuplicateAndIgnoresUnavailableStatistics() {
+    val before = records(sample.copy(versionCode = 9), sample, sample.copy(packageName = "other"))
+    val after = records(
+      sample.copy(timeStamp = 2, statsVersion = 0, dexInfo = "[]", resourceInfo = "[]"),
+      sample.copy(timeStamp = 2, packageName = "other", versionCode = 2)
+    )
+    assertEquals(listOf("other"), SelectSnapshotRepresentativeAppsUseCase()(before, after, setOf("sample")))
   }
 
   @Test fun archiveViewRetainsUnsignedFieldsAndUnknownWireData() {

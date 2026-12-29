@@ -330,7 +330,7 @@ class SnapshotDetailNavigationInstrumentedTest {
       assertEquals(item, FileSnapshotDetailPayloadRepository(directory).load(restoredArguments.getString(EXTRA_PAYLOAD_ID)!!))
       val legacyParcel = Parcel.obtain()
       try {
-        legacyParcel.writeSerializable(item)
+        legacyParcel.writeSerializable(item.legacyActivities())
         assertTrue("Fixture must exceed Binder-sized payloads", legacyParcel.dataSize() > 1000000)
       } finally {
         legacyParcel.recycle()
@@ -497,7 +497,7 @@ class SnapshotDetailNavigationInstrumentedTest {
       }
       val legacyParcel = Parcel.obtain()
       try {
-        Intent().putExtra("EXTRA_ENTITY", item).writeToParcel(legacyParcel, 0)
+        Intent().putExtra("EXTRA_ENTITY", item.legacyActivities()).writeToParcel(legacyParcel, 0)
         assertTrue("Fixture must exceed Binder-sized payloads", legacyParcel.dataSize() > 1000000)
       } finally {
         legacyParcel.recycle()
@@ -506,6 +506,11 @@ class SnapshotDetailNavigationInstrumentedTest {
       directory.deleteRecursively()
     }
   }
+
+  // The activity strings alone exceeded Binder's limit under Java serialization.
+  private data class LegacyActivities(val old: String, val new: String?) : java.io.Serializable
+
+  private fun SnapshotDiffItem.legacyActivities() = LegacyActivities(activitiesDiff.old, activitiesDiff.new)
 
   private fun snapshotDiffItem(dexInfo: String = "[]"): SnapshotDiffItem {
     return SnapshotDiffItem(

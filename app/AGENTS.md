@@ -60,7 +60,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Keep package-list synchronization rules here instead of in UI controllers.
   Put feature-specific app-domain use cases and display models in focused
   subpackages instead of growing the root package by default.
-- `domain/statistics/` owns statistics/reference computation rules. Keep
+- `:analysis` owns statistic definitions, validation, staged conditions and SDK
+  insight definitions and binary headers. App supplies package evidence, file
+  and network access, localization and UI state.
+- `domain/statistics/` owns statistics/reference orchestration. Keep
   package scanning, package-info lookups, and rule-matching loops out of
   fragments, ViewModels, and chart data sources. Model built-in and external
   charts through the same definition catalog; built-ins use drawable icon
@@ -212,11 +215,12 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   queries. Reference scans retain package membership independently of rule
   matches. Keep full PackageInfo batches scoped to the scan.
 
-- `domain/app/detail/insight/` owns the bounded generic interpreter for remote
-  SDK details. Keep SDK-specific UUIDs, archive paths, prefixes, artifact
-  coordinates, and fingerprint data in LibChecker-Rules rather than hardcoding
-  them in the client. Fetch fingerprint indexes by stable paths and match them
-  locally; never put locally captured fingerprints in request URLs or logs.
+- App `domain/app/detail/insight/` runs validated SDK probes on selected package
+  sources and resolves results for display. Keep SDK-specific UUIDs, archive
+  paths, prefixes, artifact coordinates, and fingerprint data in LibChecker-Rules
+  rather than hardcoding them in the client. Fetch fingerprint indexes by stable
+  paths and match them locally. Never put locally captured fingerprints in
+  request URLs or logs.
 - Publish client support for a new SDK-details schema, reader, or capture type
   before publishing remote definitions that use it; older clients safely reject
   unknown definitions but cannot display their details.

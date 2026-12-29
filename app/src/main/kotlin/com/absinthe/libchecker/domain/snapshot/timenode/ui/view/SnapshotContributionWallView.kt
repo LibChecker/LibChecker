@@ -36,7 +36,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
 import com.absinthe.libchecker.domain.snapshot.timenode.model.toSnapshotDate
-import com.absinthe.libchecker.domain.snapshot.timenode.usecase.ComputeSnapshotContributionsUseCase
+import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SnapshotContributions
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.styledTextView
@@ -64,7 +64,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     text = context.getString(
       R.string.snapshot_contribution_recent_days,
-      ComputeSnapshotContributionsUseCase.RECENT_DAYS_COUNT
+      SnapshotContributions.RECENT_DAYS_COUNT
     )
   }
 
@@ -280,7 +280,7 @@ class SnapshotContributionWallView(context: Context) : LinearLayout(context) {
 
     // The recent 120 days span 18 columns even after alignment to the first Monday.
     private fun columnCount(): Int {
-      val days = if (data == null) ComputeSnapshotContributionsUseCase.RECENT_DAYS_COUNT else dayCount()
+      val days = if (data == null) SnapshotContributions.RECENT_DAYS_COUNT else dayCount()
       return (days + 6) / 7
     }
 

@@ -3,15 +3,13 @@ package com.absinthe.libchecker.domain.snapshot
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
-import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp
 import kotlinx.coroutines.flow.Flow
-
-data class SnapshotUpdateInterval(val timestamp: Long, val fromInclusive: Long, val toInclusive: Long)
 
 data class SnapshotCaptureSource(val summary: SnapshotItem, val sourceId: Long, val hasPayload: Boolean)
 

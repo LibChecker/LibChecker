@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.database.entity
+package com.absinthe.libchecker.domain.snapshot.timenode.model
 
 data class SnapshotUpdatedApp(
   val packageName: String,

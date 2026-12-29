@@ -51,6 +51,18 @@ class ValidateStatisticCatalogUseCaseTest {
   }
 
   @Test
+  fun `published references require an HTTPS host without embedded credentials`() {
+    fun validateUrl(url: String): List<String> {
+      val details = StatisticDetailsSpec(description = translatedTitle("Documentation"), referenceUrl = url)
+      return validate(StatisticBundle(1, listOf(targetSdkDefinition().copy(details = details))))
+    }
+    assertTrue(validateUrl("HTTPS://example.org:443/path?q=1#details").isEmpty())
+    for (url in listOf("https://user@example.org", "https:///docs", "https://invalid_host/docs", "http://example.org", "https://example.org/%zz")) {
+      assertTrue(validateUrl(url).any { "invalid reference URL" in it }, message = url)
+    }
+  }
+
+  @Test
   fun `rejects unsafe external rule details`() {
     val definition = targetSdkDefinition().copy(
       details = StatisticDetailsSpec(
