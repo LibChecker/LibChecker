@@ -47,7 +47,6 @@ import com.absinthe.libchecker.utils.apk.PackageIconKey
 import com.absinthe.libchecker.utils.timber.FileLoggingTree
 import com.absinthe.libchecker.utils.timber.ReleaseTree
 import com.absinthe.libchecker.utils.timber.ThreadAwareDebugTree
-import com.absinthe.libraries.utils.utils.Utility
 import com.google.android.material.color.DynamicColors
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -107,7 +106,6 @@ class LibCheckerApp : Application() {
     Telemetry.setEnable(PrivacyPreferences().anonymousAnalyticsEnabled)
     appScope.launch(Dispatchers.IO) { RulesRepository.init(this@LibCheckerApp) }
     if (OsUtils.atLeastQ()) observeMonitorRules(appScope)
-    Utility.init(this)
     val appearance = GlobalContext.get().get<AppearanceSettingsRepository>()
     if (OsUtils.atLeastT()) {
       AppCompatDelegate.setApplicationLocales(LocaleListCompat.create(appearance.currentLocale))

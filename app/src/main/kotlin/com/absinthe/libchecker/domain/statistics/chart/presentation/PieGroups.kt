@@ -12,7 +12,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.usecase.MatchGroups
 import com.absinthe.libchecker.domain.statistics.chart.usecase.PageSize16KBChartData
 import com.absinthe.libchecker.utils.OsUtils
-import com.absinthe.libraries.utils.utils.UiUtils
+import com.absinthe.libchecker.utils.UiUtils
 import com.github.mikephil.charting.utils.ColorTemplate
 
 internal fun Context.featurePie(data: MatchGroups, flag: Int): ChartResult.Pie = when (flag) {

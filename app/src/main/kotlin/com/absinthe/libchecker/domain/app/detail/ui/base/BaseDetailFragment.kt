@@ -35,8 +35,8 @@ import com.absinthe.libchecker.ui.base.BaseFragment
 import com.absinthe.libchecker.ui.navigation.showLibraryDetail
 import com.absinthe.libchecker.ui.navigation.showSdkDetail
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.putArguments
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
@@ -97,7 +97,7 @@ abstract class BaseDetailFragment<T : ViewBinding> : BaseFragment<T>() {
         val item = adapter.data.getOrNull(position) ?: return@setOnItemClickListener
         if (actions.click == Click.SIGNATURE) {
           SignatureDetailBSDFragment.showForPage(childFragmentManager, item.item.source.orEmpty())
-        } else if (!AntiShakeUtils.isInvalidClick(view)) {
+        } else if (!view.isRepeatedClick()) {
           openLibDetailDialog(item)
         }
       }

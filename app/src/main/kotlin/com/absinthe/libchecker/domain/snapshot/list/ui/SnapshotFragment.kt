@@ -68,9 +68,9 @@ import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
@@ -212,7 +212,7 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
       isUseStateViewSize = true
       isStateViewEnable = true
       setOnItemClickListener { _, view, position ->
-        if (AntiShakeUtils.isInvalidClick(view)) {
+        if (view.isRepeatedClick()) {
           return@setOnItemClickListener
         }
 

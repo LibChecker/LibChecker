@@ -19,6 +19,7 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.view.app.BottomSheetBackgroundDrawable
+import com.absinthe.libchecker.view.app.BottomSheetHeaderView
 import com.absinthe.libchecker.view.drawable.setG2Shape
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.shape.MaterialShapeDrawable
@@ -31,6 +32,26 @@ import org.junit.Test
 
 @SdkSuppress(minSdkVersion = 31)
 class BottomSheetAppearanceInstrumentedTest {
+  @Test
+  fun dragHandleKeepsTheSameCenterInBothLayoutDirections() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.runOnMainSync {
+      val context = ContextThemeWrapper(instrumentation.targetContext, R.style.AppTheme)
+      for (width in 600..601) {
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+          val header = BottomSheetHeaderView(context)
+          header.layoutDirection = direction
+          header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+          header.layout(0, 0, width, header.measuredHeight)
+          val handle = header.getChildAt(0)
+          assertEquals(direction, handle.layoutDirection)
+          assertTrue(handle.width > 0)
+          assertTrue("width=$width direction=$direction", width - handle.right - handle.left in 0..1)
+        }
+      }
+    }
+  }
+
   @Test
   fun systemCornersAndTopOnlyStrokeWithMissingCornerFallback() {
     val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.AppTheme)

@@ -27,7 +27,7 @@ import com.absinthe.libchecker.ui.home.homeNotificationIntent
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.absinthe.libraries.utils.manager.TimeRecorder
+import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -154,9 +154,7 @@ class ShootService : LifecycleService() {
     dropPrevious: SnapshotDropTarget?,
     onCommitted: (Long) -> Unit
   ) {
-    val timer = TimeRecorder().also {
-      it.start()
-    }
+    val started = TimeSource.Monotonic.markNow()
     captureInstalledSnapshot(
       CaptureInstalledSnapshotUseCase.Request(
         appList = appList,
@@ -183,8 +181,7 @@ class ShootService : LifecycleService() {
         }
       }
     }
-    timer.end()
-    Timber.d("computeSnapshots: $timer")
+    Timber.d("computeSnapshots: Time consumed: ${started.elapsedNow().inWholeMilliseconds}ms.")
   }
 
   private fun finishShooting(timestamp: Long?) {

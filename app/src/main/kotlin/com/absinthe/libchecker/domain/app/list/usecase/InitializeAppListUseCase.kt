@@ -5,7 +5,7 @@ import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.absinthe.libraries.utils.manager.TimeRecorder
+import kotlin.time.TimeSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import timber.log.Timber
@@ -18,8 +18,7 @@ class InitializeAppListUseCase(
 
   suspend operator fun invoke(onProgress: (Int) -> Unit): Boolean {
     Timber.d("initItems: START")
-    val timeRecorder = TimeRecorder()
-    timeRecorder.start()
+    val started = TimeSource.Monotonic.markNow()
 
     val appList = installedAppRepository.getApplicationList(true)
     val progressTotal = appList.size.coerceAtLeast(1)
@@ -39,8 +38,7 @@ class InitializeAppListUseCase(
 
     if (!currentCoroutineContext().isActive) return false
     appListRepository.replaceItems(lcItems)
-    timeRecorder.end()
-    Timber.d("initItems: END, $timeRecorder")
+    Timber.d("initItems: END, Time consumed: ${started.elapsedNow().inWholeMilliseconds}ms.")
     return true
   }
 }

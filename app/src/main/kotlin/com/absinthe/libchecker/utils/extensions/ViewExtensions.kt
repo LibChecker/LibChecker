@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -28,6 +29,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.BuildConfig
+import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.card.MaterialCardView
@@ -264,4 +266,12 @@ fun MaterialCardView.setSmoothRoundCorner(radius: Int) {
     .build()
 
   shapeAppearanceModel = shape
+}
+
+internal fun View.isRepeatedClick(): Boolean {
+  val now = SystemClock.elapsedRealtime()
+  val last = getTag(R.id.last_click_time) as? Long
+  if (last != null && now - last < 1000L) return true
+  setTag(R.id.last_click_time, now)
+  return false
 }

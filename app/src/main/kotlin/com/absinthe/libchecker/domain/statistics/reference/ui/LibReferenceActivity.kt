@@ -26,10 +26,10 @@ import com.absinthe.libchecker.ui.base.BaseActivity
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -207,7 +207,7 @@ class LibReferenceActivity : BaseActivity<ActivityLibReferenceBinding>() {
     }
 
     adapter.setOnItemClickListener { _, view, position ->
-      if (AntiShakeUtils.isInvalidClick(view)) {
+      if (view.isRepeatedClick()) {
         return@setOnItemClickListener
       }
       val state = displayed ?: return@setOnItemClickListener

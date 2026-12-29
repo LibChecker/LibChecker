@@ -11,10 +11,10 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.divider.MaterialDivider
 
@@ -72,12 +72,12 @@ class ComparisonDashboardView(context: Context) : MaterialCardView(context, null
       leftPart.bind(state.left)
       rightPart.bind(state.right)
       leftPart.setOnClickListener {
-        if (!AntiShakeUtils.isInvalidClick(it)) {
+        if (!it.isRepeatedClick()) {
           onAction(ComparisonDashboardAction.SelectSide(SnapshotComparisonSide.LEFT))
         }
       }
       rightPart.setOnClickListener {
-        if (!AntiShakeUtils.isInvalidClick(it)) {
+        if (!it.isRepeatedClick()) {
           onAction(ComparisonDashboardAction.SelectSide(SnapshotComparisonSide.RIGHT))
         }
       }

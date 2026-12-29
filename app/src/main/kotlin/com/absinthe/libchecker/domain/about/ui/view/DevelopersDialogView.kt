@@ -16,9 +16,9 @@ import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
+import com.absinthe.libchecker.view.app.BottomSheetHeaderView
 import com.absinthe.libchecker.view.app.IHeaderView
 import com.absinthe.libchecker.view.app.ToolbarConnectionLoadingView
-import com.absinthe.libraries.utils.view.BottomSheetHeaderView
 
 class DevelopersDialogView(context: Context) :
   LinearLayout(context),

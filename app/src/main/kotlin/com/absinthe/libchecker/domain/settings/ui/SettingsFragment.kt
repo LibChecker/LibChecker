@@ -28,9 +28,8 @@ import com.absinthe.libchecker.utils.ShizukuManager
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
-import com.absinthe.libraries.utils.extensions.getBoolean
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -243,7 +242,7 @@ class SettingsFragment : BaseSettingsFragment() {
       }
     }
     findPreference<TwoStatePreference>(Constants.PREF_ANONYMOUS_ANALYTICS)?.isVisible =
-      getBoolean(R.bool.is_foss).not()
+      !resources.getBoolean(R.bool.is_foss)
 
     bindInlinePreferenceClickListeners()
   }
@@ -270,7 +269,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
   private fun Preference.bindDebouncedClick(action: () -> Unit) {
     setOnPreferenceClickListener {
-      dispatchPreferenceClick(AntiShakeUtils.isInvalidClick(prefRecyclerView), action)
+      dispatchPreferenceClick(prefRecyclerView.isRepeatedClick(), action)
     }
   }
 

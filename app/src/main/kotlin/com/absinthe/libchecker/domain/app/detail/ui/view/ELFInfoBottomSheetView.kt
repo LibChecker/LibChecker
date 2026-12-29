@@ -15,7 +15,7 @@ import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.absinthe.libraries.utils.manager.SystemBarManager
+import com.absinthe.libchecker.view.app.applySheetPadding
 
 class ELFInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
 
@@ -40,13 +40,7 @@ class ELFInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     header.title.text = context.getString(R.string.lib_detail_elf_info)
     addView(icon)
     addView(title)

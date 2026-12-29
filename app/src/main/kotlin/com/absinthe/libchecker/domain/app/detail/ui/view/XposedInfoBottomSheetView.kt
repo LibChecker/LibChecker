@@ -32,7 +32,7 @@ import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIconPlaceholder
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.absinthe.libraries.utils.manager.SystemBarManager
+import com.absinthe.libchecker.view.app.applySheetPadding
 
 class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(context) {
 
@@ -50,13 +50,7 @@ class XposedInfoBottomSheetView(context: Context) : BottomSheetScaffoldView(cont
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     header.title.text = context.getString(R.string.xposed_module)
     addView(setting)
     addFullWidthList(xposedDetailContentView)

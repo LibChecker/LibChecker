@@ -43,9 +43,9 @@ import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
+import com.absinthe.libchecker.view.app.HeightAnimatableViewFlipper
 import com.absinthe.libchecker.view.app.RuleLoadingView
-import com.absinthe.libraries.utils.manager.SystemBarManager
-import com.absinthe.libraries.utils.view.HeightAnimatableViewFlipper
+import com.absinthe.libchecker.view.app.applySheetPadding
 import com.google.android.material.tabs.TabLayout
 import kotlin.math.roundToInt
 
@@ -137,13 +137,7 @@ class LibDetailBottomSheetView(
     gravity = Gravity.CENTER_HORIZONTAL
     clipChildren = false
     clipToPadding = false
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     header.title.text = context.getString(R.string.lib_detail_dialog_title)
     addView(identityAndExtra)
     addView(viewFlipper)
@@ -154,7 +148,7 @@ class LibDetailBottomSheetView(
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
-    if (viewFlipper.displayedChildView == loading) {
+    if (viewFlipper.currentView == loading) {
       loading.start()
     }
   }
@@ -350,9 +344,7 @@ class LibDetailBottomSheetView(
   }
 
   private fun showLoading() {
-    if (viewFlipper.displayedChildView != loading) {
-      viewFlipper.show(loading)
-    }
+    viewFlipper.show(loading)
     if (isAttachedToWindow) {
       loading.start()
     }
@@ -373,9 +365,7 @@ class LibDetailBottomSheetView(
     bindLocale(selectedPosition, notifySelection = false)
 
     loading.stop()
-    if (viewFlipper.displayedChildView != contentView) {
-      viewFlipper.show(contentView)
-    }
+    viewFlipper.show(contentView)
   }
 
   private fun bindLocale(position: Int, notifySelection: Boolean) {
@@ -388,9 +378,7 @@ class LibDetailBottomSheetView(
 
   private fun showNotFound() {
     loading.stop()
-    if (viewFlipper.displayedChildView != notFoundView) {
-      viewFlipper.show(notFoundView)
-    }
+    viewFlipper.show(notFoundView)
   }
 
   private companion object {

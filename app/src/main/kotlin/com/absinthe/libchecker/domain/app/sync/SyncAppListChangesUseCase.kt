@@ -9,7 +9,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
-import com.absinthe.libraries.utils.manager.TimeRecorder
+import kotlin.time.TimeSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import timber.log.Timber
@@ -22,8 +22,7 @@ class SyncAppListChangesUseCase(
 
   suspend operator fun invoke(request: Request): Result {
     Timber.d("Request change: START")
-    val timeRecorder = TimeRecorder()
-    timeRecorder.start()
+    val started = TimeSource.Monotonic.markNow()
 
     return try {
       when (request) {
@@ -31,8 +30,7 @@ class SyncAppListChangesUseCase(
         Request.RefreshAll -> refreshAll(appListRepository.getItems())
       }
     } finally {
-      timeRecorder.end()
-      Timber.d("Request change: END, $timeRecorder")
+      Timber.d("Request change: END, Time consumed: ${started.elapsedNow().inWholeMilliseconds}ms.")
     }
   }
 

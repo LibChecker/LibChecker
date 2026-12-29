@@ -16,7 +16,6 @@ import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
 import com.absinthe.libchecker.ui.statistics.resolve
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
-import com.absinthe.libraries.utils.extensions.paddingEndCompat
 
 class ExpandingView @JvmOverloads constructor(
   context: Context,
@@ -46,7 +45,7 @@ class ExpandingView @JvmOverloads constructor(
       layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).also {
         it.gravity = Gravity.CENTER_VERTICAL
       }
-      paddingEndCompat = 16.dp
+      setPadding(paddingStart, paddingTop, 16.dp, paddingBottom)
       isSingleLine = true
       setTextColor(context.getColorByAttr(com.google.android.material.R.attr.colorOnSurface))
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

@@ -53,10 +53,10 @@ import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.extensions.unsafeLazy
 import com.absinthe.libchecker.utils.showToast
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.R as MaterialR
 import kotlin.math.abs
 import kotlinx.coroutines.flow.filterNotNull
@@ -224,7 +224,7 @@ class SnapshotDetailActivity :
           if (!row.interactionPolicy(entity.packageName).opensDetail) {
             return@setOnItemClickListener
           }
-          if (AntiShakeUtils.isInvalidClick(view)) {
+          if (view.isRepeatedClick()) {
             return@setOnItemClickListener
           }
           val item = row.displayData.item

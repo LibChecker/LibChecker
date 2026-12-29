@@ -14,7 +14,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailItem
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailTitleView
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 
@@ -152,7 +152,7 @@ class SnapshotDetailAdapter(
           null
         } else {
           View.OnClickListener { view ->
-            if (!AntiShakeUtils.isInvalidClick(view)) onRuleChipClick(item.displayData)
+            if (!view.isRepeatedClick()) onRuleChipClick(item.displayData)
           }
         }
         when (val view = holder.itemView) {

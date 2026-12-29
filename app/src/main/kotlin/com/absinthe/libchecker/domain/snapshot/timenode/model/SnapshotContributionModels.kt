@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
-import com.absinthe.libraries.utils.utils.UiUtils
+import com.absinthe.libchecker.utils.UiUtils
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone

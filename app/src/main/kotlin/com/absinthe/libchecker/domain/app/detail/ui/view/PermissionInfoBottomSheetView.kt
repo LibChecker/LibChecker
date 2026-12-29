@@ -16,9 +16,9 @@ import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
+import com.absinthe.libchecker.view.app.BottomSheetHeaderView
 import com.absinthe.libchecker.view.app.IHeaderView
-import com.absinthe.libraries.utils.manager.SystemBarManager
-import com.absinthe.libraries.utils.view.BottomSheetHeaderView
+import com.absinthe.libchecker.view.app.applySheetPadding
 
 class PermissionInfoBottomSheetView(context: Context) :
   AViewGroup(context),
@@ -50,13 +50,7 @@ class PermissionInfoBottomSheetView(context: Context) :
   }
 
   init {
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     addView(header)
     addView(icon)
     addView(title)

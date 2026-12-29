@@ -222,4 +222,8 @@
   <style name="Widget.LibChecker.MaterialSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
     <item name="thumbIcon">@drawable/ic_switch_thumb</item>
   </style>
+  <style name="DialogAnimation">
+    <item name="android:windowEnterAnimation">@anim/anim_bottom_sheet_slide_up</item>
+    <item name="android:windowExitAnimation">@anim/anim_bottom_sheet_slide_down</item>
+  </style>
 </resources>

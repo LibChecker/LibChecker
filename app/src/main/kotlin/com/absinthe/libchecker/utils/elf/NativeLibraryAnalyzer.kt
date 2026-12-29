@@ -43,11 +43,11 @@ import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.extensions.isOverlay
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import com.absinthe.libchecker.utils.traceSection
-import com.absinthe.libraries.utils.manager.TimeRecorder
 import dev.rikka.tools.refine.Refine
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
+import kotlin.time.TimeSource
 import okio.source
 import timber.log.Timber
 
@@ -377,9 +377,8 @@ object NativeLibraryAnalyzer {
       libDir + File.separator + ABI_STRING_MAP[it % MULTI_ARCH] + File.separator
     }
     val map = mutableMapOf<String, MutableList<LibStringItem>>()
-    val timeRecorder = TimeRecorder()
+    val started = TimeSource.Monotonic.markNow()
 
-    if (ENABLE_GET_APK_FILE_LIBS_LOG) timeRecorder.start()
     runCatching {
       traceSection(TRACE_APK_LIBS_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
         val nativeEntries = collectNativeZipEntries(
@@ -459,8 +458,7 @@ object NativeLibraryAnalyzer {
       }
     }
     if (ENABLE_GET_APK_FILE_LIBS_LOG) {
-      timeRecorder.end()
-      Timber.d("${file.absolutePath} Check zipFile cost: $timeRecorder")
+      Timber.d("${file.absolutePath} Check zipFile cost: Time consumed: ${started.elapsedNow().inWholeMilliseconds}ms.")
     }
     return map
   }

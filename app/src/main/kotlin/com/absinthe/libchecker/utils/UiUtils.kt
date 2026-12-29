@@ -2,6 +2,7 @@ package com.absinthe.libchecker.utils
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,14 +17,15 @@ import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import androidx.annotation.ColorInt
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.graphics.withClip
+import com.absinthe.libchecker.LibCheckerApp
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.ui.base.BaseAlertDialogBuilder
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.libraries.utils.utils.UiUtils
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import kotlin.math.max
@@ -33,8 +35,14 @@ import kotlin.math.roundToInt
 object UiUtils {
   private val MAX_CIRCLE_BACKGROUND_SIZE = 48.dp
 
+  fun isDarkMode(): Boolean = when (AppCompatDelegate.getDefaultNightMode()) {
+    AppCompatDelegate.MODE_NIGHT_YES -> true
+    AppCompatDelegate.MODE_NIGHT_NO -> false
+    else -> LibCheckerApp.app.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+  }
+
   fun getRandomColor(): Int {
-    val range = if (UiUtils.isDarkMode()) {
+    val range = if (isDarkMode()) {
       (68..136)
     } else {
       (132..200)

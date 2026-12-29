@@ -6,12 +6,11 @@ import com.absinthe.libchecker.databinding.SheetMonitorIntroBinding
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.absinthe.libraries.utils.manager.SystemBarManager
+import com.absinthe.libchecker.view.app.applySheetPadding
 
 class MonitorIntroDialogFragment : BaseBottomSheetViewDialogFragment<BottomSheetScaffoldView>() {
   override fun initRootView() = BottomSheetScaffoldView(requireContext()).apply {
-    val padding = 16.dp
-    setPadding(padding, padding, padding, (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0))
+    applySheetPadding(16.dp)
     getHeaderView().title.setText(R.string.component_monitor)
   }
 

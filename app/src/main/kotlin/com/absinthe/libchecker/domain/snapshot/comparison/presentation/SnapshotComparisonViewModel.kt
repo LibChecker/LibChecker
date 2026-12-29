@@ -15,7 +15,6 @@ import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUs
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.absinthe.libraries.utils.manager.TimeRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
