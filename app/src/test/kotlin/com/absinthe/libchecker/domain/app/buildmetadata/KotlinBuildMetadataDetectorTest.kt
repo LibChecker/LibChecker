@@ -6,20 +6,15 @@ import android.content.pm.PackageInfo
 import android.content.pm.ServiceInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.fixtures.TestClass
+import com.absinthe.libchecker.fixtures.testDex
 import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
-import com.android.tools.smali.dexlib2.AnnotationVisibility
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableAnnotation
-import com.android.tools.smali.dexlib2.immutable.ImmutableAnnotationElement
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.value.ImmutableArrayEncodedValue
-import com.android.tools.smali.dexlib2.immutable.value.ImmutableIntEncodedValue
-import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -95,10 +90,10 @@ class KotlinBuildMetadataDetectorTest {
   }
 
   @Test
-  fun largeDexProbeKeepsSplitMarkersAndRejectsUnrelatedStrings() {
+  fun largeDexIsReadOnceAndOnlyRealMarkersAndAnnotationsCount() {
     val negative = largeDex()
-    val kotlinText = negative.copyOf().apply { putSignalAcrossWindow(KOTLIN_METADATA_ANNOTATION) }
-    val r8Text = negative.copyOf().apply { putSignalAcrossWindow(R8_MARKER_PREFIX) }
+    val kotlinText = negative.copyOf().apply { putSignalInsideUnrelatedString(KOTLIN_METADATA_ANNOTATION) }
+    val r8Text = negative.copyOf().apply { putSignalInsideUnrelatedString(R8_MARKER_PREFIX) }
     val marker = "~~R8{\"version\":\"9.5.28\"}"
     val genuine = largeDex(marker)
     val annotated = largeDex(fixtures = listOf(DexMetadataFixture("fixture.Annotated", listOf(2, 2, 0))))
@@ -125,14 +120,14 @@ class KotlinBuildMetadataDetectorTest {
         val metadata = KotlinBuildMetadataDetector.detect(counted, onR8Dex = { markers += R8BuildMetadataDetector.detect(it) })
         assertEquals("2.2.x", metadata.kotlinVersion)
         assertEquals(listOf("9.5.28"), markers)
-        assertEquals(listOf(1, 2, 2, 2, 2), reads.values.toList())
+        assertEquals(List(5) { 1 }, reads.values.toList())
 
         reads.clear()
         assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted))
-        assertEquals(listOf(1, 1, 2, 2, 1), reads.values.toList())
+        assertEquals(List(5) { 1 }, reads.values.toList())
         reads.clear()
         assertEquals("2.2.x", KotlinBuildMetadataDetector.detect(counted).kotlinVersion)
-        assertEquals(listOf(1, 2, 1, 1, 2), reads.values.toList())
+        assertEquals(List(5) { 1 }, reads.values.toList())
       }
     }
   }
@@ -160,7 +155,7 @@ class KotlinBuildMetadataDetectorTest {
   }
 
   @Test
-  fun boundedNegativeProbeChecksDeclaredLengthAndClosesOnCancellation() {
+  fun boundedReadChecksDeclaredLengthAndClosesOnCancellation() {
     val data = largeDex()
     val entry = ZipEntry("classes.dex").apply { size = data.size.toLong() }
     var length = data.size
@@ -209,7 +204,182 @@ class KotlinBuildMetadataDetectorTest {
     return createDex(fixtures, marker, padding = "A".repeat(1024 * 1024))
   }
 
-  private fun ByteArray.putSignalAcrossWindow(signal: String) {
+  @Test
+  fun storedMetadataReadsOnlyRequiredRangesAndVisitsEveryDexOnce() {
+    val padding = "A".repeat(4 * 1024 * 1024)
+    val negative = createDex(emptyList(), padding = padding).apply { putSignalInsideUnrelatedString(KOTLIN_METADATA_ANNOTATION) }
+    val marker = createDex(emptyList(), "~~R8{\"version\":\"9.5.28\"}", padding)
+    val annotated = createDex(listOf(DexMetadataFixture("fixture.App", listOf(2, 2, 0))), padding = padding)
+    ZipFileCompat(storedApk(negative, marker, annotated)).use { zip ->
+      val counted = CountingZip(zip)
+      val markers = mutableListOf<List<String>>()
+      val result = KotlinBuildMetadataDetector.detect(
+        counted,
+        onReadFailure = { error("unexpected read failure") },
+        onR8Dex = { markers.add(R8BuildMetadataDetector.detect(it, onReadFailure = { error("unexpected R8 failure") })) }
+      )
+      assertEquals("2.2.x", result.kotlinVersion)
+      assertEquals(listOf(emptyList(), listOf("9.5.28"), emptyList()), markers)
+      assertTrue(counted.bytes.getValue("classes.dex") < negative.size / 4)
+      assertTrue(counted.bytes.getValue("classes2.dex") < marker.size / 4)
+      assertTrue(counted.bytes.getValue("classes3.dex") >= annotated.size)
+      assertEquals(counted.opened, counted.closed)
+
+      counted.bytes.clear()
+      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted))
+      assertEquals(3, counted.bytes.size)
+      assertTrue(counted.bytes.values.all { it < padding.length / 4 })
+      assertEquals(counted.opened, counted.closed)
+    }
+  }
+
+  @Test
+  fun annotationHitUsesFullReadsForLaterStoredEntries() {
+    val padding = "A".repeat(4 * 1024 * 1024)
+    val annotated = createDex(listOf(DexMetadataFixture("fixture.App", listOf(2, 2, 0))), padding = padding)
+    val other = createDex(emptyList(), "~~R8{\"version\":\"9.5.28\"}", padding + "B".repeat(1024))
+    ZipFileCompat(storedApk(annotated, other)).use { zip ->
+      val counted = CountingZip(zip)
+      val seen = mutableListOf<List<String>>()
+      val result = KotlinBuildMetadataDetector.detect(
+        counted,
+        onReadFailure = { error("unexpected failure") },
+        onR8Dex = { seen.add(R8BuildMetadataDetector.detect(it)) }
+      )
+      assertEquals("2.2.x", result.kotlinVersion)
+      assertEquals(listOf(emptyList(), listOf("9.5.28")), seen)
+      assertEquals(other.size, counted.bytes["classes2.dex"])
+      assertEquals(counted.opened, counted.closed)
+    }
+  }
+
+  @Test
+  fun shortSkipsAndCancellationDoNotLoseStoredMarkersOrLeakStreams() {
+    val data = createDex(emptyList(), "~~R8{\"version\":\"9.5.28\"}", "A".repeat(4 * 1024 * 1024))
+    ZipFileCompat(storedApk(data)).use { zip ->
+      for (maxSkip in listOf(0L, 256L * 1024)) {
+        val counted = CountingZip(zip, maxSkip)
+        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted, onReadFailure = { error("failed to resume") }))
+        val read = counted.bytes.getValue("classes.dex")
+        assertTrue(if (maxSkip == 0L) read >= data.size else read < data.size)
+        assertEquals(counted.opened, counted.closed)
+      }
+      // The length probe succeeds, but a later backwards seek reopens a stream without skip.
+      val intermittent = CountingZip(zip, failAfterProbe = true)
+      var visits = 0
+      KotlinBuildMetadataDetector.detect(
+        intermittent,
+        onReadFailure = { error("unexpected failure") },
+        onR8Dex = {
+          visits++
+          assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(it))
+        }
+      )
+      assertEquals(1, visits)
+      assertEquals(intermittent.opened, intermittent.closed)
+      val standalone = CountingZip(zip, failAfterProbe = true)
+      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(standalone))
+      assertTrue(standalone.bytes.getValue("classes.dex") >= data.size)
+      assertEquals(standalone.opened, standalone.closed)
+
+      val counted = CountingZip(zip)
+      assertFailsWith<CancellationException> {
+        KotlinBuildMetadataDetector.detect(counted, checkCancelled = {
+          if (counted.bytes.isNotEmpty()) throw CancellationException()
+        })
+      }
+      assertTrue(counted.bytes.getValue("classes.dex") < data.size)
+      assertEquals(counted.opened, counted.closed)
+    }
+  }
+
+  @Test
+  fun repeatedNamesUseFullReadsAndTruncationDoesNotBecomeAMiss() {
+    val data = createDex(emptyList(), padding = "A".repeat(4 * 1024 * 1024))
+    ZipFileCompat(storedApk(data)).use { zip ->
+      val counted = CountingZip(zip)
+      val repeated = object : IZipFile by counted {
+        override fun getZipEntries() = Collections.enumeration(List(2) { checkNotNull(zip.getEntry("classes.dex")) })
+      }
+      var visits = 0
+      KotlinBuildMetadataDetector.detect(repeated, onR8Dex = { visits++ })
+      assertEquals(2, visits)
+      assertTrue(counted.bytes.getValue("classes.dex") >= 2 * data.size)
+      assertEquals(counted.opened, counted.closed)
+
+      val truncated = object : IZipFile by zip {
+        override fun getInputStream(entry: ZipEntry) = ByteArrayInputStream(data, 0, data.size - 1)
+      }
+      var failures = 0
+      KotlinBuildMetadataDetector.detect(truncated, onReadFailure = { failures++ }, onR8Dex = { visits++ })
+      assertEquals(1, failures)
+      assertEquals(2, visits)
+    }
+  }
+
+  @Test
+  fun storedDexContainerStillVisitsBothLogicalHeadersInOrder() {
+    val data = ByteArray(4 * 1024 * 1024 + 240)
+    val bytes = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+    for (at in listOf(0, 120)) {
+      "dex\n041\u0000".toByteArray().copyInto(data, at)
+      bytes.putInt(at + 32, if (at == 0) 120 else data.size - at).putInt(at + 36, 120)
+      bytes.putInt(at + 40, 0x12345678).putInt(at + 112, data.size).putInt(at + 116, at)
+    }
+    ZipFileCompat(storedApk(data)).use { zip ->
+      val offsets = mutableListOf<Long>()
+      KotlinBuildMetadataDetector.detect(
+        zip,
+        onReadFailure = { error("invalid container") },
+        onR8Dex = { offsets.add(it.header.headerOffset) }
+      )
+      assertEquals(listOf(0L, 120L), offsets)
+    }
+  }
+
+  private fun storedApk(vararg dex: ByteArray): File = temporaryFolder.newFile().apply {
+    ZipOutputStream(outputStream()).use { output ->
+      dex.forEachIndexed { index, data ->
+        val entry = ZipEntry(if (index == 0) "classes.dex" else "classes${index + 1}.dex").apply {
+          method = ZipEntry.STORED
+          size = data.size.toLong()
+          crc = CRC32().apply { update(data) }.value
+        }
+        output.putNextEntry(entry)
+        output.write(data)
+        output.closeEntry()
+      }
+    }
+  }
+
+  private class CountingZip(
+    private val zip: IZipFile,
+    private val maxSkip: Long = Long.MAX_VALUE,
+    private val failAfterProbe: Boolean = false
+  ) : IZipFile by zip {
+    val bytes = mutableMapOf<String, Int>()
+    var opened = 0
+    var closed = 0
+
+    override fun getInputStream(entry: ZipEntry): InputStream {
+      opened++
+      return object : FilterInputStream(zip.getInputStream(entry)) {
+        override fun read(): Int = super.read().also { if (it != -1) bytes.merge(entry.name, 1, Int::plus) }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also {
+          if (it > 0) bytes.merge(entry.name, it, Int::plus)
+        }
+
+        override fun skip(n: Long): Long = if (failAfterProbe && opened > 1) 0L else super.skip(minOf(maxSkip, n))
+
+        override fun close() {
+          super.close()
+          closed++
+        }
+      }
+    }
+  }
+
+  private fun ByteArray.putSignalInsideUnrelatedString(signal: String) {
     val offset = 32 * 1024 - signal.length / 2
     assertEquals('A'.code.toByte(), this[offset])
     signal.toByteArray().copyInto(this, offset)
@@ -567,34 +737,9 @@ class KotlinBuildMetadataDetectorTest {
 
   private fun createDex(fixtures: List<DexMetadataFixture>, r8Marker: String? = null, padding: String? = null): ByteArray {
     val classes = fixtures.map { fixture ->
-      val metadataAnnotation = ImmutableAnnotation(
-        AnnotationVisibility.RUNTIME,
-        "Lkotlin/Metadata;",
-        setOf(
-          ImmutableAnnotationElement(
-            "mv",
-            ImmutableArrayEncodedValue(fixture.metadataVersion.map(::ImmutableIntEncodedValue))
-          )
-        )
-      )
-      ImmutableClassDef(
-        "L${fixture.className.replace('.', '/')};",
-        0x1,
-        "Ljava/lang/Object;",
-        null,
-        null,
-        setOf(metadataAnnotation),
-        null,
-        null
-      )
+      TestClass("L${fixture.className.replace('.', '/')};", metadata = fixture.metadataVersion)
     }
-    val pool = DexPool(Opcodes.getDefault())
-    classes.forEach(pool::internClass)
-    r8Marker?.let(pool.stringSection::intern)
-    padding?.let(pool.stringSection::intern)
-    val store = MemoryDataStore()
-    pool.writeTo(store)
-    return store.data
+    return testDex(classes, listOfNotNull(r8Marker, padding))
   }
 
   private data class DexMetadataFixture(

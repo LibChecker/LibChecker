@@ -2,10 +2,7 @@ package com.absinthe.libchecker.utils.dex
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import com.absinthe.libchecker.fixtures.classDex
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -431,22 +428,5 @@ class DexStatsCollectorTest {
     return file
   }
 
-  private fun createDex(className: String): ByteArray {
-    val dexFile = temporaryFolder.newFile("${className.hashCode()}.dex")
-    val classDef = ImmutableClassDef(
-      className,
-      0x1,
-      "Ljava/lang/Object;",
-      null,
-      null,
-      null,
-      null,
-      null
-    )
-    DexPool.writeTo(
-      dexFile.path,
-      ImmutableDexFile(Opcodes.getDefault(), listOf(classDef))
-    )
-    return dexFile.readBytes()
-  }
+  private fun createDex(className: String) = classDex(className)
 }

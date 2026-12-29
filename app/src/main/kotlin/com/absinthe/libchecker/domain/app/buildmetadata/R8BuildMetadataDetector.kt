@@ -2,9 +2,10 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.utils.JsonUtil
-import com.absinthe.libchecker.utils.dex.readBoundedString
+import com.absinthe.libchecker.utils.dex.StoredDexQuery
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
+import io.github.libchecker.kapk.DexStringView
+import io.github.libchecker.kapk.DexView
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
@@ -17,31 +18,30 @@ internal object R8BuildMetadataDetector {
     checkCancelled: () -> Unit = {}
   ): List<String> {
     val results = linkedSetOf<String>()
-    visitBuildMetadataDexFiles(zip, readKotlin = false, readR8 = true, checkCancelled, onReadFailure) { dex ->
-      results.addAll(detect(dex, onReadFailure, checkCancelled))
+    val query = StoredDexQuery(null) { strings -> results.addAll(detect(strings, onReadFailure, checkCancelled)) }
+    visitBuildMetadataDexFiles(zip, checkCancelled, onReadFailure, query) { dex ->
+      results.addAll(detect(dex.strings, onReadFailure, checkCancelled))
     }
     return results.toList()
   }
 
-  fun detect(
-    dex: DexBackedDexFile,
+  suspend fun detect(
+    dex: DexView,
+    onReadFailure: () -> Unit = {},
+    checkCancelled: () -> Unit = {}
+  ): List<String> = detect(dex.strings, onReadFailure, checkCancelled)
+
+  suspend fun detect(
+    dex: DexStringView,
     onReadFailure: () -> Unit = {},
     checkCancelled: () -> Unit = {}
   ): List<String> {
     val results = linkedSetOf<String>()
     runCatching {
-      val strings = dex.stringSection
-      var low = 0
-      var high = strings.size
-      while (low < high) {
+      checkCancelled()
+      for (marker in dex.stringsWithPrefix(R8_MARKER_PREFIX, MAX_MARKER_LENGTH).getOrThrow()) {
         checkCancelled()
-        val middle = low + (high - low) / 2
-        if (dex.readBoundedString(middle, R8_MARKER_PREFIX.length, prefixOnly = true)!! < R8_MARKER_PREFIX) low = middle + 1 else high = middle
-      }
-      while (low < strings.size) {
-        checkCancelled()
-        if (dex.readBoundedString(low, R8_MARKER_PREFIX.length, prefixOnly = true) != R8_MARKER_PREFIX) break
-        dex.readBoundedString(low++, MAX_MARKER_LENGTH)?.let(::parseMarker)?.let(results::add)
+        parseMarker(marker)?.let(results::add)
       }
     }.getOrElseRecoverable { e ->
       onReadFailure()

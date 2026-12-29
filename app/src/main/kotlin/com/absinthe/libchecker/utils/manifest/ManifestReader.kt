@@ -1,12 +1,15 @@
 package com.absinthe.libchecker.utils.manifest
 
+import android.util.TypedValue
 import androidx.collection.ArrayMap
 import com.absinthe.libchecker.domain.app.detail.model.StaticLibItem
+import io.github.libchecker.kapk.AndroidValue
+import io.github.libchecker.kapk.XmlAttribute
+import io.github.libchecker.kapk.XmlElementVisitor
+import io.github.libchecker.kapk.XmlName
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import pxb.android.Res_value
-import pxb.android.axml.NodeVisitor
 
 internal object ManifestReader {
   const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
@@ -22,19 +25,19 @@ internal object ManifestReader {
       when (name) {
         "package", "split" -> {
           if (ns != null) return@node
-          require(value.type == Res_value.TYPE_STRING) { "Invalid APK identity attribute" }
+          require(value.type == TypedValue.TYPE_STRING) { "Invalid APK identity attribute" }
         }
 
         "versionCode", "versionCodeMajor" -> {
           if (ns != ANDROID_NS) return@node
-          require(value.type == Res_value.TYPE_INT_DEC || value.type == Res_value.TYPE_INT_HEX) { "Invalid APK identity attribute" }
+          require(value.type == TypedValue.TYPE_INT_DEC || value.type == TypedValue.TYPE_INT_HEX) { "Invalid APK identity attribute" }
         }
 
         else -> return@node
       }
-      require(identity.put(name, value.toString()) == null) { "Duplicate APK identity attribute" }
+      require(identity.put(name, requireNotNull(value.manifestText())) == null) { "Duplicate APK identity attribute" }
     })
-    bytes.visitCheckedRoot("manifest", root, requireRoot = false)
+    bytes.visitCheckedRoot("manifest", root)
     return identity
   }
 
@@ -56,9 +59,9 @@ internal object ApplicationReader {
     return result
   }
 
-  fun getCheckedManifestProperties(apk: File): Map<String, Any?> {
+  fun getCheckedManifestProperties(apk: File, checkCancelled: () -> Unit = {}, onIncomplete: () -> Unit = {}): Map<String, Any?> {
     val result = ArrayMap<String, Any?>()
-    apk.visitCheckedManifest(root(result))
+    apk.visitCheckedManifest(root(result), checkCancelled, onIncomplete)
     return result
   }
 
@@ -67,8 +70,34 @@ internal object ApplicationReader {
   }
 }
 
-// Res_value.toString() can return null for a missing string pool entry, despite Kotlin's non-null contract.
-internal fun Res_value.manifestText(): String? = if (type == Res_value.TYPE_STRING && raw == null) null else toString()
+// The legacy maps expose display strings for literals and boxed IDs for references.
+internal fun AndroidValue.manifestText(): String? = when (type) {
+  TypedValue.TYPE_NULL -> if (data == 0) "[undefined]" else "[empty]"
+
+  TypedValue.TYPE_STRING -> text
+
+  TypedValue.TYPE_INT_DEC, TypedValue.TYPE_INT_HEX -> data.toString()
+
+  TypedValue.TYPE_INT_BOOLEAN -> (data != 0).toString()
+
+  TypedValue.TYPE_FLOAT -> Float.fromBits(data).toString()
+
+  TypedValue.TYPE_REFERENCE -> "@0x${data.toHexString()}"
+
+  TypedValue.TYPE_ATTRIBUTE -> "?0x${data.toHexString()}"
+
+  in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT -> {
+    val length = when (type) {
+      TypedValue.TYPE_INT_COLOR_ARGB8 -> 8
+      TypedValue.TYPE_INT_COLOR_RGB8 -> 6
+      TypedValue.TYPE_INT_COLOR_ARGB4 -> 4
+      else -> 3
+    }
+    "#${data.toHexString().takeLast(length)}"
+  }
+
+  else -> "{t=0x${type.toByte().toHexString()} d=0x${data.toHexString()}}"
+}
 
 // Root and application reapply their last matching attribute at end, after child writes.
 // Projected uses-sdk and overlay only write at end. Full uses-sdk writes every value.
@@ -78,14 +107,16 @@ private open class Attributes(
   private val result: ArrayMap<String, Any?>,
   private val demands: Array<String>?,
   private val write: Write = Write.EACH_AND_LAST
-) : NodeVisitor() {
+) : XmlElementVisitor {
   private var lastName: String? = null
   private var lastValue: Any? = null
 
-  override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) {
+  override fun attribute(attribute: XmlAttribute) {
+    val name = attribute.name.local
+    val value = attribute.value
     if (demands != null && name !in demands) return
-    val parsed = if (value.type == Res_value.TYPE_REFERENCE) value.data else value.manifestText()
-    if (name != null && (write == Write.EACH || (write == Write.EACH_AND_LAST && value.type != Res_value.TYPE_NULL))) {
+    val parsed = if (value.type == TypedValue.TYPE_REFERENCE) value.data else value.manifestText()
+    if (write == Write.EACH || (write == Write.EACH_AND_LAST && value.type != TypedValue.TYPE_NULL)) {
       result[name] = parsed
     }
     lastName = name
@@ -98,10 +129,10 @@ private open class Attributes(
   }
 }
 
-internal fun manifestNode(result: ArrayMap<String, Any?>, demands: Array<String>?, full: FullManifestReader? = null): NodeVisitor = object : Attributes(result, demands) {
-  override fun child(ns: String?, name: String?): NodeVisitor? = when (name) {
+internal fun manifestNode(result: ArrayMap<String, Any?>, demands: Array<String>?, full: FullManifestReader? = null): XmlElementVisitor = object : Attributes(result, demands) {
+  override fun child(name: XmlName): XmlElementVisitor? = when (name.local) {
     "application" -> object : Attributes(result, demands) {
-      override fun child(ns: String?, name: String?) = full?.applicationChild(ns, name)
+      override fun child(name: XmlName) = full?.applicationChild(name.namespace, name.local)
     }
 
     "uses-sdk" -> Attributes(result, demands, if (full != null) Write.EACH else Write.LAST)
@@ -125,8 +156,8 @@ internal object HiddenPermissionsReader {
       var maxSdk: Int? = null
       val declaration = node(
         onAttr = { _, name, _, _, value ->
-          if (name == "name" && value.type == Res_value.TYPE_STRING) permission = value.toString()
-          if (name == "maxSdkVersion" && value.type == Res_value.TYPE_INT_DEC) maxSdk = value.data
+          if (name == "name" && value.type == TypedValue.TYPE_STRING) permission = value.text
+          if (name == "maxSdkVersion" && value.type == TypedValue.TYPE_INT_DEC) maxSdk = value.data
         },
         onEnd = {
           permission?.let { key -> maxSdk?.let { result[key] = it } }
@@ -152,16 +183,16 @@ internal object StaticLibraryReader {
     return result
   }
 
-  private fun library(result: ArrayMap<String, StaticLibItem>): NodeVisitor {
+  private fun library(result: ArrayMap<String, StaticLibItem>): XmlElementVisitor {
     var library: String? = null
     var version: Int? = null
     var digest: String? = null
     return node(
       onAttr = { _, name, _, _, value ->
         when (name) {
-          "name" -> if (value.type == Res_value.TYPE_STRING) library = value.toString()
-          "version" -> if (value.type == Res_value.TYPE_INT_DEC) version = value.data
-          "certDigest" -> if (value.type == Res_value.TYPE_STRING) digest = value.toString()
+          "name" -> if (value.type == TypedValue.TYPE_STRING) library = value.text
+          "version" -> if (value.type == TypedValue.TYPE_INT_DEC) version = value.data
+          "certDigest" -> if (value.type == TypedValue.TYPE_STRING) digest = value.text
         }
       },
       onEnd = {

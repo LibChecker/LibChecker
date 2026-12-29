@@ -197,9 +197,9 @@ dependencies {
   implementation(libs.bundles.retrofit)
 
   implementation(libs.commons.compress)
-  implementation(libs.google.dexlib2)
+  implementation(libs.kapk)
   implementation(libs.lc.rules)
-  implementation(libs.bundles.zhaobozhen)
+  implementation(libs.zhaobozhen.utils)
 
   implementation(libs.hiddenApiBypass)
   implementation(libs.rikka.refine.runtime)

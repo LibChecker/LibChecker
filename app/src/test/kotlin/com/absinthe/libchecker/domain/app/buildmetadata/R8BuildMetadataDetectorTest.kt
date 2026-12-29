@@ -1,11 +1,9 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
-import com.android.tools.smali.util.Utf8Utils
+import com.absinthe.libchecker.fixtures.testDex
+import io.github.libchecker.kapk.Dex
+import io.github.libchecker.kapk.tryOpen
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.FutureTask
@@ -15,15 +13,20 @@ import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
 class R8BuildMetadataDetectorTest {
+  private fun detect(bytes: ByteArray, onFailure: () -> Unit = {}) = runBlocking {
+    Dex.tryOpen(bytes).getOrThrow().use { R8BuildMetadataDetector.detect(it, onFailure) }
+  }
+
   @get:Rule
   val temporaryFolder = TemporaryFolder()
 
   @Test
-  fun malformedStringLengthDoesNotGrowDecoderThreadCache() {
+  fun malformedStringLengthFailsBeforeAllocatingTheDeclaredValue() {
     val data = ByteArray(128)
     ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).apply {
       put(byteArrayOf(100, 101, 120, 10, 48, 51, 53, 0))
@@ -33,6 +36,8 @@ class R8BuildMetadataDetectorTest {
       putInt(52, 124)
       putInt(56, 1)
       putInt(60, 112)
+      putInt(104, 12)
+      putInt(108, 116)
       putInt(112, 116)
     }
     var length = 1_000_000
@@ -41,27 +46,22 @@ class R8BuildMetadataDetectorTest {
       data[offset++] = ((length and 127) or if (length > 127) 128 else 0).toByte()
       length = length ushr 7
     } while (length != 0)
-    val task = FutureTask {
-      assertEquals(emptyList<String>(), R8BuildMetadataDetector.detect(DexBackedDexFile(null, data)))
-      val field = Utf8Utils::class.java.getDeclaredField("localBuffer").apply { isAccessible = true }
-      ((field.get(null) as ThreadLocal<*>).get() as? CharArray)?.size ?: 0
-    }
+    var failed = false
+    val task = FutureTask { detect(data) { failed = true } }
     Thread(task).start()
-    assertTrue(task.get(5, TimeUnit.SECONDS) <= 16_384, message = "Malformed lengths must not allocate a large decoder cache")
+    assertEquals(emptyList<String>(), task.get(5, TimeUnit.SECONDS))
+    assertTrue(failed)
   }
 
   @Test
   fun longUnrelatedStringsAndOversizedMarkersDoNotHideValidMarkers() {
-    val pool = DexPool(Opcodes.getDefault())
-    listOf(
+    val strings = listOf(
       "a".repeat(100_000),
       "~~R8{\"padding\":\"${"x".repeat(20_000)}\",\"version\":\"8.0.1\"}",
       "~~R8{\"version\":\"9.5.28\"}",
       "界".repeat(100_000)
-    ).forEach(pool.stringSection::intern)
-    val store = MemoryDataStore()
-    pool.writeTo(store)
-    assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(DexBackedDexFile(null, store.data)))
+    )
+    assertEquals(listOf("9.5.28"), detect(testDex(strings = strings)))
   }
 
   @Test
@@ -69,12 +69,9 @@ class R8BuildMetadataDetectorTest {
     val apk = temporaryFolder.newFile("markers.apk")
     ZipOutputStream(apk.outputStream()).use { zip ->
       listOf("full", "full", "compatibility").forEachIndexed { index, mode ->
-        val pool = DexPool(Opcodes.getDefault())
-        pool.stringSection.intern("~~R8{\"version\":\"9.5.28\",\"r8-mode\":\"$mode\"}")
-        val store = MemoryDataStore()
-        pool.writeTo(store)
+        val marker = "~~R8{\"version\":\"9.5.28\",\"r8-mode\":\"$mode\"}"
         zip.putNextEntry(ZipEntry(if (index == 0) "classes.dex" else "classes${index + 1}.dex"))
-        zip.write(store.data)
+        zip.write(testDex(strings = listOf(marker)))
         zip.closeEntry()
       }
     }
@@ -89,13 +86,8 @@ class R8BuildMetadataDetectorTest {
     val second = "~~R8{\"version\":\"9.5.28\",\"r8-mode\":\"full\"}"
     val surrounding = listOf("", "ordinary", "~~D8{}", "~~R8", "~~R8Partial{}", "~~R8z", "~~R8|", "~~~")
     for (strings in listOf(emptyList(), surrounding, listOf(first), listOf(second), surrounding + first + second)) {
-      val pool = DexPool(Opcodes.getDefault())
-      strings.forEach(pool.stringSection::intern)
-      val store = MemoryDataStore()
-      pool.writeTo(store)
-      val dex = DexBackedDexFile(Opcodes.getDefault(), store.data)
       val expected = strings.sorted().mapNotNull(R8BuildMetadataDetector::parseMarker).distinct()
-      assertEquals(expected, R8BuildMetadataDetector.detect(dex))
+      assertEquals(expected, detect(testDex(strings = strings)))
     }
   }
 

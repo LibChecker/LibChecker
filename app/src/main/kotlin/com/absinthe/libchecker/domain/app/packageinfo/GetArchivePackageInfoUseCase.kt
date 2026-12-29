@@ -24,8 +24,8 @@ import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.FullManifestReader
 import com.absinthe.libchecker.utils.manifest.ManifestReader
 import dev.rikka.tools.refine.Refine
+import io.github.libchecker.kapk.AndroidValue
 import java.io.File
-import pxb.android.Res_value
 import timber.log.Timber
 
 class GetArchivePackageInfoUseCase {
@@ -306,10 +306,10 @@ private inline fun <reified T : ComponentInfo> List<FullManifestReader.Component
   return result.toTypedArray()
 }
 
-private fun Res_value.asBoolean(resources: Lazy<Resources>): Boolean? = when (type) {
-  Res_value.TYPE_INT_BOOLEAN, Res_value.TYPE_INT_DEC, Res_value.TYPE_INT_HEX -> data != 0
+private fun AndroidValue.asBoolean(resources: Lazy<Resources>): Boolean? = when (type) {
+  TypedValue.TYPE_INT_BOOLEAN, TypedValue.TYPE_INT_DEC, TypedValue.TYPE_INT_HEX -> data != 0
 
-  Res_value.TYPE_REFERENCE -> runCatching {
+  TypedValue.TYPE_REFERENCE -> runCatching {
     resources.value.getBoolean(data)
   }.getOrElse { failure ->
     if (failure !is Resources.NotFoundException) throw failure
@@ -340,7 +340,7 @@ private fun Map<String, FullManifestReader.MetadataValue>?.toMetadataBundle(reso
       }
       val data = resolved?.data ?: value.data
       when (resolved?.type ?: value.type) {
-        TypedValue.TYPE_STRING -> putString(name, resolved?.string?.toString() ?: value.raw)
+        TypedValue.TYPE_STRING -> putString(name, resolved?.string?.toString() ?: value.text)
         TypedValue.TYPE_INT_BOOLEAN -> putBoolean(name, data != 0)
         TypedValue.TYPE_FLOAT -> putFloat(name, Float.fromBits(data))
         in TypedValue.TYPE_FIRST_INT..TypedValue.TYPE_LAST_INT -> putInt(name, data)

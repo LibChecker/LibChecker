@@ -28,13 +28,9 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOper
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
+import com.absinthe.libchecker.fixtures.classDex
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.view.app.RingDotsView
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import com.chad.library.adapter.base.BaseQuickAdapter
 import com.chad.library.adapter.base.viewholder.BaseViewHolder
 import java.io.ByteArrayInputStream
@@ -148,10 +144,7 @@ class MissingPackageMetadataInstrumentedTest {
   fun truncatedDexEntrySkipsCorruptedDexWithoutReportingErrorAndContinuesScanning() = runBlocking {
     val corruptedApk = File(context.cacheDir, "truncated-dex-test.apk")
     val descriptor = "Lsample/SecondEntry;"
-    val validDex = MemoryDataStore().also {
-      val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
-      DexPool.writeTo(it, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
-    }.data
+    val validDex = classDex(descriptor)
     ZipOutputStream(corruptedApk.outputStream()).use { zip ->
       zip.putNextEntry(ZipEntry("classes.dex"))
       zip.write(byteArrayOf(0x64, 0x65, 0x78))

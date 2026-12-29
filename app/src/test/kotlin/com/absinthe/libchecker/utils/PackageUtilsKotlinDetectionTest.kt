@@ -6,12 +6,8 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceRea
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinUsageDetector
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageSource
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.immutable.ImmutableField
-import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import com.absinthe.libchecker.fixtures.TestClass
+import com.absinthe.libchecker.fixtures.testDex
 import java.io.File
 import java.io.FilterInputStream
 import java.nio.ByteBuffer
@@ -283,32 +279,7 @@ class PackageUtilsKotlinDetectionTest {
     assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk))
   }
 
-  private fun createDex(vararg markers: String, type: String = "La;"): ByteArray {
-    val dexFile = temporaryFolder.newFile()
-    val fields = markers.mapIndexed { index, marker ->
-      ImmutableField(
-        type,
-        "value$index",
-        "Ljava/lang/String;",
-        STATIC_FINAL_ACCESS_FLAGS,
-        ImmutableStringEncodedValue(marker),
-        null,
-        null
-      )
-    }
-    val classDef = ImmutableClassDef(
-      type,
-      0x1,
-      "Ljava/lang/Object;",
-      null,
-      null,
-      null,
-      fields,
-      null
-    )
-    DexPool.writeTo(dexFile.path, ImmutableDexFile(Opcodes.getDefault(), listOf(classDef)))
-    return dexFile.readBytes()
-  }
+  private fun createDex(vararg markers: String, type: String = "La;") = testDex(listOf(TestClass(type, strings = markers.toList())))
 
   private fun createApk(vararg dexFiles: ByteArray): File {
     return temporaryFolder.newFile().apply {
@@ -354,7 +325,6 @@ class PackageUtilsKotlinDetectionTest {
   }
 
   private companion object {
-    const val STATIC_FINAL_ACCESS_FLAGS = 0x18
     const val DEX_HEADER_SIZE = 0x70
     const val FILE_SIZE_OFFSET = 0x20
     const val HEADER_SIZE_OFFSET = 0x24

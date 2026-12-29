@@ -3,12 +3,11 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
+import com.absinthe.libchecker.utils.dex.StoredDexQuery
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.fromJson
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedClassDef
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
-import com.android.tools.smali.dexlib2.iface.value.IntEncodedValue
+import io.github.libchecker.kapk.DexStringView
+import io.github.libchecker.kapk.visitClassIntArrays
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.InputStreamReader
@@ -82,7 +81,7 @@ internal object KotlinBuildMetadataDetector {
     loadInferenceHints: (() -> KotlinVersionInferenceHints?)? = null,
     checkCancelled: () -> Unit = {},
     onReadFailure: () -> Unit = {},
-    onR8Dex: ((DexBackedDexFile) -> Unit)? = null
+    onR8Dex: (suspend (DexStringView) -> Unit)? = null
   ): KotlinBuildMetadata {
     checkCancelled()
     val toolingMetadata = readToolingMetadata(zip, onReadFailure, checkCancelled)
@@ -174,40 +173,24 @@ internal object KotlinBuildMetadataDetector {
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit,
     readKotlin: Boolean,
-    onR8Dex: ((DexBackedDexFile) -> Unit)?,
+    onR8Dex: (suspend (DexStringView) -> Unit)?,
     hints: KotlinVersionInferenceHints?
   ): ScopedMetadataVersions? {
     val versions = MetadataVersions(hints)
-    val complete = visitBuildMetadataDexFiles(zip, readKotlin, onR8Dex != null, checkCancelled, onReadFailure) { dexFile ->
-      onR8Dex?.invoke(dexFile)
-      if (readKotlin) {
-        val reader = ClassMetadataReader()
-        dexFile.classes.forEachIndexed { index, classDef ->
-          if (index % 256 == 0) checkCancelled()
-          reader.read(classDef)?.let { versions.add(classDef.type, it) }
-        }
+    val query = StoredDexQuery(if (readKotlin) KOTLIN_METADATA_ANNOTATION else null, onR8Dex)
+    val complete = visitBuildMetadataDexFiles(zip, checkCancelled, onReadFailure, query) { dexFile ->
+      onR8Dex?.invoke(dexFile.strings)
+      // String IDs are sorted in a DEX. Only a real class annotation supplies a version.
+      if (readKotlin && dexFile.findString(KOTLIN_METADATA_ANNOTATION).getOrThrow() != null) {
+        dexFile.visitClassIntArrays(KOTLIN_METADATA_ANNOTATION, KOTLIN_METADATA_VERSION_ELEMENT, onClass = { index, _ ->
+          if (index % 64 == 0) checkCancelled()
+        }) { owner, values ->
+          if (values.size >= MIN_VERSION_COMPONENTS) metadataVersion(values[0], values[1])?.let { versions.add(owner, it) }
+        }.getOrThrow()
       }
     }
-    // Partial class metadata must not establish a Kotlin version, but other DEX visitors still run.
+    // A failed member cannot establish a Kotlin version. Other DEX visitors still run.
     return if (complete) versions.select() else null
-  }
-
-  // DEX indices are local to one file. Repeated annotations share their type
-  // and element names, but dexlib decodes the strings on every access.
-  private class ClassMetadataReader {
-    private val kotlinTypes = mutableMapOf<Int, Boolean>()
-    private val versionNames = mutableMapOf<Int, Boolean>()
-
-    fun read(classDef: DexBackedClassDef): MetadataVersion? {
-      val metadata = classDef.annotations.firstOrNull {
-        kotlinTypes.getOrPut(it.typeIndex) { it.type == KOTLIN_METADATA_ANNOTATION }
-      } ?: return null
-      val element = metadata.elements.firstOrNull {
-        versionNames.getOrPut(it.nameIndex) { it.name == KOTLIN_METADATA_VERSION_ELEMENT }
-      } ?: return null
-      val values = element.value as? ArrayEncodedValue ?: return null
-      return values.value.mapNotNull { (it as? IntEncodedValue)?.value }.toMetadataVersion()
-    }
   }
 
   // Retain only distinct versions and namespace counts across DEX files.
@@ -296,10 +279,9 @@ internal object KotlinBuildMetadataDetector {
     }
   }
 
-  private fun List<Int>.toMetadataVersion(): MetadataVersion? {
-    if (size < MIN_VERSION_COMPONENTS) return null
-    val major = this[0]
-    val minor = this[1]
+  private fun List<Int>.toMetadataVersion() = if (size >= MIN_VERSION_COMPONENTS) metadataVersion(this[0], this[1]) else null
+
+  private fun metadataVersion(major: Int, minor: Int): MetadataVersion? {
     if (major !in MIN_VERSION_NUMBER..MAX_VERSION_NUMBER || minor !in 0..MAX_VERSION_NUMBER) {
       return null
     }

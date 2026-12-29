@@ -13,11 +13,8 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
+import com.absinthe.libchecker.fixtures.classDex
 import com.absinthe.libchecker.utils.JsonUtil
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -213,12 +210,7 @@ class ExportBuildFeaturesTest {
     if (primitive.isString) primitive.content else primitive.boolean
   }
 
-  private fun dex(type: String): ByteArray {
-    val file = folder.newFile()
-    val definition = ImmutableClassDef(type, 1, "Ljava/lang/Object;", null, null, null, null, null)
-    DexPool.writeTo(file.path, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
-    return file.readBytes()
-  }
+  private fun dex(type: String) = classDex(type)
 
   private fun archive(vararg entries: Pair<String, ByteArray>): File = folder.newFile().apply {
     ZipOutputStream(outputStream()).use { zip ->

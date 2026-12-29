@@ -11,6 +11,7 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceRea
 import com.absinthe.libchecker.domain.app.buildmetadata.visitBuildMetadataDexFiles
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.JsonUtil
+import io.github.libchecker.kapk.visitAnnotations
 import java.io.File
 import java.io.FilterInputStream
 import java.util.concurrent.atomic.AtomicLong
@@ -49,12 +50,12 @@ class AnalysisMeasurementTest {
       async(Dispatchers.IO) {
         var annotations = 0L
         ZipFileCompat(apk).use { zip ->
-          visitBuildMetadataDexFiles(zip, true, true, {}, { error("Unreadable DEX") }) { dex ->
-            val size = dex.buffer.buf.size.toLong()
+          visitBuildMetadataDexFiles(zip, {}, { error("Unreadable DEX") }) { dex ->
+            val size = dex.containerSize
             val current = active.addAndGet(size)
             try {
               peak.updateAndGet { maxOf(it, current) }
-              for (type in dex.classes) annotations += type.annotations.size
+              dex.visitAnnotations { annotations++ }.getOrThrow()
             } finally {
               active.addAndGet(-size)
             }

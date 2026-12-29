@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.utils.apk
 
 import android.content.pm.PackageInfo
+import android.util.TypedValue
 import android.util.Xml
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
@@ -16,7 +17,6 @@ import java.io.DataInputStream
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
-import pxb.android.Res_value
 
 /** Reads declarations rather than the privileged, device-specific AppFunction registry. */
 internal object AppFunctionReader {
@@ -58,7 +58,7 @@ internal object AppFunctionReader {
           }
           // A malformed declaration does not prevent this member from supplying assets.
           declarations[path] = emptyList()
-          val names = readAssetNames(bytes)
+          val names = readAssetNames(bytes, checkCancelled)
           for (name in names) {
             distinctAssets.add(name)
             checkLimit(distinctAssets.size <= MAX_ASSETS)
@@ -105,16 +105,16 @@ internal object AppFunctionReader {
     }
   }
 
-  internal fun readAssetNames(manifest: ByteArray): List<String> {
+  internal fun readAssetNames(manifest: ByteArray, checkCancelled: () -> Unit = {}): List<String> {
     val assets = mutableListOf<String>()
     var propertyName: String? = null
     var asset: String? = null
     val property = node(
       onAttr = { ns, name, _, _, value ->
-        if (ns == ANDROID_NS && value.type == Res_value.TYPE_STRING) {
+        if (ns == ANDROID_NS && value.type == TypedValue.TYPE_STRING) {
           when (name) {
-            "name" -> propertyName = value.toString()
-            "value" -> asset = value.toString()
+            "name" -> propertyName = value.text
+            "value" -> asset = value.text
           }
         }
       },
@@ -141,7 +141,7 @@ internal object AppFunctionReader {
       }
     }
     val root = node { ns, tag -> if (ns == null && tag == "application") app else null }
-    manifest.visitXml { ns, tag -> if (ns == null && tag == "manifest") root else null }
+    manifest.visitXml(checkCancelled) { ns, tag -> if (ns == null && tag == "manifest") root else null }
     return assets.distinct()
   }
 

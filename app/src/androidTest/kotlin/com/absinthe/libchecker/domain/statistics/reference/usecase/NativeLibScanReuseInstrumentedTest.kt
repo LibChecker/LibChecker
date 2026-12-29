@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.TypedValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,6 +34,8 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
+import com.absinthe.libchecker.fixtures.XmlFixture
+import com.absinthe.libchecker.fixtures.XmlValue
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import java.io.ByteArrayOutputStream
@@ -53,8 +56,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
-import pxb.android.Res_value
-import pxb.android.axml.AxmlWriter
 
 @RunWith(AndroidJUnit4::class)
 class NativeLibScanReuseInstrumentedTest {
@@ -188,24 +189,18 @@ class NativeLibScanReuseInstrumentedTest {
 
     fun writeApk(file: String, library: String, owner: String = info.packageName) {
       val ns = "http://schemas.android.com/apk/res/android"
-      val writer = AxmlWriter()
-      writer.ns("android", ns, 1)
+      val writer = XmlFixture()
+      writer.namespace("android", ns)
       val manifest = writer.child(null, "manifest")
-      manifest.attr(null, "package", -1, owner, Res_value.newStringValue(owner))
-      manifest.attr(ns, "versionCode", android.R.attr.versionCode, null, Res_value(Res_value.TYPE_INT_DEC, 1, null, null))
-      if (file != "base.apk") manifest.attr(null, "split", -1, "feature", Res_value.newStringValue("feature"))
+      manifest.attr(null, "package", -1, owner, XmlValue.text(owner))
+      manifest.attr(ns, "versionCode", android.R.attr.versionCode, null, XmlValue(TypedValue.TYPE_INT_DEC, 1))
+      if (file != "base.apk") manifest.attr(null, "split", -1, "feature", XmlValue.text("feature"))
       val app = manifest.child(null, "application")
       val receiver = app.child(null, "receiver")
-      receiver.attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Receiver"))
+      receiver.attr(ns, "name", android.R.attr.name, null, XmlValue.text(".Receiver"))
       val filter = receiver.child(null, "intent-filter")
       val action = filter.child(null, "action")
-      action.attr(ns, "name", android.R.attr.name, "test.RECOVERED", Res_value.newStringValue("test.RECOVERED"))
-      action.end()
-      filter.end()
-      receiver.end()
-      app.end()
-      manifest.end()
-      writer.end()
+      action.attr(ns, "name", android.R.attr.name, "test.RECOVERED", XmlValue.text("test.RECOVERED"))
       val bytes = ByteArrayOutputStream()
       ZipOutputStream(bytes).use { zip ->
         zip.putNextEntry(ZipEntry("AndroidManifest.xml"))

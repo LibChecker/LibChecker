@@ -1,9 +1,11 @@
 package com.absinthe.libchecker.utils.manifest
 
+import android.util.TypedValue
 import androidx.collection.ArrayMap
+import io.github.libchecker.kapk.AndroidValue
+import io.github.libchecker.kapk.XmlAttribute
+import io.github.libchecker.kapk.XmlElementVisitor
 import java.io.File
-import pxb.android.Res_value
-import pxb.android.axml.NodeVisitor
 
 internal class FullManifestReader private constructor() {
   val properties = ArrayMap<String, Any?>()
@@ -14,7 +16,7 @@ internal class FullManifestReader private constructor() {
   val declaredProviders = ArrayList<Component>()
   val metadata = ArrayMap<String, MetadataValue>()
 
-  class MetadataValue(val value: Res_value, val resourceId: Boolean)
+  class MetadataValue(val value: AndroidValue, val resourceId: Boolean)
 
   class Component {
     var parsedName: String? = null
@@ -23,8 +25,8 @@ internal class FullManifestReader private constructor() {
     var targetActivity: String? = null
     var authorities: String? = null
     var icon = 0
-    var enabled: Res_value? = null
-    var exported: Res_value? = null
+    var enabled: AndroidValue? = null
+    var exported: AndroidValue? = null
     var hasIntentFilter = false
     var metadata: ArrayMap<String, MetadataValue>? = null
   }
@@ -39,7 +41,7 @@ internal class FullManifestReader private constructor() {
     get() = metadata.mapValuesTo(ArrayMap<String, Any?>()) { (_, entry) ->
       when {
         entry.resourceId -> entry.value.data.toLong()
-        entry.value.type == Res_value.TYPE_REFERENCE -> entry.value.data
+        entry.value.type == TypedValue.TYPE_REFERENCE -> entry.value.data
         else -> entry.value.manifestText()
       }
     }
@@ -47,7 +49,7 @@ internal class FullManifestReader private constructor() {
   private var permissionName: String? = null
   internal val permission = node(
     onAttr = { _, name, _, _, value ->
-      if (name == "name" && value.type == Res_value.TYPE_STRING) permissionName = value.toString()
+      if (name == "name" && value.type == TypedValue.TYPE_STRING) permissionName = value.text
     },
     onEnd = {
       permissionName?.let(permissionList::add)
@@ -65,16 +67,16 @@ internal class FullManifestReader private constructor() {
   }
   private val component = node(
     onAttr = { ns, name, _, _, value ->
-      if (name == "name" && value.type == Res_value.TYPE_STRING && (ns == null || ns == ANDROID_NS)) {
+      if (name == "name" && value.type == TypedValue.TYPE_STRING && (ns == null || ns == ANDROID_NS)) {
         current.parsedName = value.manifestText()
       } else if (ns == ANDROID_NS) {
         when (name) {
           "enabled" -> current.enabled = value
           "exported" -> current.exported = value
-          "icon" -> if (value.type == Res_value.TYPE_REFERENCE) current.icon = value.data
-          "process" -> if (value.type == Res_value.TYPE_STRING) current.process = value.toString()
-          "targetActivity" -> if (value.type == Res_value.TYPE_STRING) current.targetActivity = value.toString()
-          "authorities" -> if (value.type == Res_value.TYPE_STRING) current.authorities = value.toString()
+          "icon" -> if (value.type == TypedValue.TYPE_REFERENCE) current.icon = value.data
+          "process" -> if (value.type == TypedValue.TYPE_STRING) current.process = value.text
+          "targetActivity" -> if (value.type == TypedValue.TYPE_STRING) current.targetActivity = value.text
+          "authorities" -> if (value.type == TypedValue.TYPE_STRING) current.authorities = value.text
         }
       }
     },
@@ -95,7 +97,7 @@ internal class FullManifestReader private constructor() {
     }
   }
 
-  internal fun applicationChild(ns: String?, tag: String?): NodeVisitor? {
+  internal fun applicationChild(ns: String?, tag: String?): XmlElementVisitor? {
     destination = when (tag) {
       "service" -> declaredServices
       "activity", "activity-alias" -> declaredActivities
@@ -110,22 +112,25 @@ internal class FullManifestReader private constructor() {
 
   private val metadataVisitor = MetadataVisitor()
 
-  private fun metadataNode(target: ArrayMap<String, MetadataValue>): NodeVisitor {
+  private fun metadataNode(target: ArrayMap<String, MetadataValue>): XmlElementVisitor {
     metadataVisitor.target = target
     return metadataVisitor
   }
 
-  private class MetadataVisitor : NodeVisitor() {
+  private class MetadataVisitor : XmlElementVisitor {
     lateinit var target: ArrayMap<String, MetadataValue>
     private var key: String? = null
-    private var literal: Res_value? = null
-    private var resource: Res_value? = null
+    private var literal: AndroidValue? = null
+    private var resource: AndroidValue? = null
 
-    override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) {
+    override fun attribute(attribute: XmlAttribute) {
+      val name = attribute.name.local
+      val ns = attribute.name.namespace
+      val value = attribute.value
       if (ns != ANDROID_NS) return
       when (name) {
-        "name" -> if (value.type == Res_value.TYPE_STRING) key = value.toString()
-        "resource" -> if (value.type == Res_value.TYPE_REFERENCE && value.data != 0) resource = value
+        "name" -> if (value.type == TypedValue.TYPE_STRING) key = value.text
+        "resource" -> if (value.type == TypedValue.TYPE_REFERENCE && value.data != 0) resource = value
         "value" -> literal = value
       }
     }
