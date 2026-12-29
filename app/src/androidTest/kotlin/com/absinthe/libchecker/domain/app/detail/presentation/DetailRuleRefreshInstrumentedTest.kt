@@ -33,10 +33,11 @@ import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupin
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.utils.elf.ElfInfo
-import com.absinthe.rulesbundle.Rule
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,13 +68,13 @@ class DetailRuleRefreshInstrumentedTest {
     override var preferredRuleLanguage = "en"
   }
   private val catalog = object : RuleCatalog by RulesRepository {
-    override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+    override suspend fun getRule(name: String, type: Int, regex: Boolean): RuleInfo? {
       val hit = when (version.value) {
         2 -> type == SERVICE && regex && name == "sdk.Service"
         3 -> type == ACTION_IN_RULES && !regex && name == "sdk.ACTION"
         else -> false
       }
-      return if (hit) Rule(name, type, "SDK " + language.value, 42, null, null, false) else null
+      return if (hit) RuleInfo(name, type, "SDK " + language.value, AndroidRuleIcon(42, false)) else null
     }
   }
   private val resolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, koin.get(), koin.get(), catalog)
@@ -109,10 +110,10 @@ class DetailRuleRefreshInstrumentedTest {
       }
       val rows = listOf(
         LibStringItemChip(LibStringItem(name, size.toLong(), path, file.name, ElfInfo(ET_DYN)), null),
-        LibStringItemChip(LibStringItem(known, header.size.toLong(), knownPath, file.name, ElfInfo(ET_DYN)), Rule(known, NATIVE, "Test", 1, null, null, false))
+        LibStringItemChip(LibStringItem(known, header.size.toLong(), knownPath, file.name, ElfInfo(ET_DYN)), RuleInfo(known, NATIVE, "Test", AndroidRuleIcon(1, false)))
       )
       val localCatalog = object : RuleCatalog by catalog {
-        override suspend fun alternateLabels(rules: Set<Rule>) = rules.associateWith { it.label }
+        override suspend fun alternateLabels(rules: Set<RuleInfo>) = rules.associateWith { it.label }
       }
       val localResolver = DetailContentResolver(InstrumentationRegistry.getInstrumentation().targetContext, koin.get(), koin.get(), localCatalog)
       val source = AnalysisSource.Archive(info)
@@ -138,7 +139,7 @@ class DetailRuleRefreshInstrumentedTest {
     val source = AnalysisSource.Archive(info)
     val revision = source.resolveApks({}).revision
     val rows = listOf("libknown.so", "libunknown.so").mapIndexed { index, name ->
-      val rule = if (index == 0) Rule(name, NATIVE, "SDK", 1, null, null, false) else null
+      val rule = if (index == 0) RuleInfo(name, NATIVE, "SDK", AndroidRuleIcon(1, false)) else null
       LibStringItemChip(LibStringItem(name, 100, "lib/$ARMV8_STRING/$name", File(context.applicationInfo.sourceDir).name, ElfInfo(ET_DYN)), rule)
     }
     info.lastUpdateTime++
@@ -150,12 +151,12 @@ class DetailRuleRefreshInstrumentedTest {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val calls = AtomicInteger()
     val transient = object : RuleCatalog by catalog {
-      override suspend fun getNativeRules(names: Collection<String>, source: AnalysisSource, onIncomplete: () -> Unit): Map<String, Rule?> {
+      override suspend fun getNativeRules(names: Collection<String>, source: AnalysisSource, onIncomplete: () -> Unit): Map<String, RuleInfo?> {
         if (calls.incrementAndGet() == 1) {
           onIncomplete()
           return emptyMap()
         }
-        return names.associateWith { Rule(it, NATIVE, "SDK", 1, null, null, false) }
+        return names.associateWith { RuleInfo(it, NATIVE, "SDK", AndroidRuleIcon(1, false)) }
       }
     }
     val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive(context.applicationInfo.sourceDir))
@@ -189,13 +190,13 @@ class DetailRuleRefreshInstrumentedTest {
     val tabs = DetailTabsStateHolder(session, loader, DetailFilterController(preferences), settings)
     val calls = AtomicInteger()
     val transient = object : RuleCatalog by catalog {
-      override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> {
+      override suspend fun alternateLabels(rules: Set<RuleInfo>): Map<RuleInfo, String> {
         if (calls.incrementAndGet() == 1) error("Catalog temporarily unavailable")
         return rules.associateWith { "Alternate" }
       }
     }
     val rows = listOf("sdk.One", "sdk.Two").map {
-      LibStringItemChip(LibStringItem(it), Rule(it, SERVICE, "SDK", 42, null, null, false))
+      LibStringItemChip(LibStringItem(it), RuleInfo(it, SERVICE, "SDK", AndroidRuleIcon(42, false)))
     }
     try {
       loader.contentState.componentsMap[SERVICE]!!.value = rows
@@ -246,9 +247,9 @@ class DetailRuleRefreshInstrumentedTest {
       }
     }
     val rules = object : RuleCatalog by catalog {
-      override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+      override suspend fun getRule(name: String, type: Int, regex: Boolean): RuleInfo? {
         if (type != ACTION_IN_RULES || name != Intent.ACTION_MAIN) return null
-        return Rule(name, type, "Launcher", 42, null, null, false)
+        return RuleInfo(name, type, "Launcher", AndroidRuleIcon(42, false))
       }
     }
     val loader = DetailContentLoader(DetailContentResolver(context, koin.get(), installed, rules), koin.get())

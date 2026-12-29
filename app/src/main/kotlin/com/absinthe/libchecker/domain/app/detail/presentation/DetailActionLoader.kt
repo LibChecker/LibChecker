@@ -43,6 +43,7 @@ import com.absinthe.libchecker.domain.app.detail.related.buildRelatedAppDisplayD
 import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.iconRes
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

@@ -40,7 +40,7 @@ data class RuleBundleManifest(
   }
 
   companion object {
-    internal val SHA256 = Regex("[a-f0-9]{64}")
+    val SHA256 = Regex("[a-f0-9]{64}")
   }
 }
 

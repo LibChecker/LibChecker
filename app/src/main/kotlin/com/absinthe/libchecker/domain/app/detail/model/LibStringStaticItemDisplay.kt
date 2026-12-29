@@ -2,13 +2,13 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.fromJson
-import com.absinthe.rulesbundle.Rule
 
 data class LibStringStaticItemDisplay(
   override val name: LibStringItemNameDisplay,
   val detail: Detail?,
-  val rule: Rule?,
+  val rule: RuleInfo?,
   override val contentDescription: String
 ) : LibStringItemDisplay {
 

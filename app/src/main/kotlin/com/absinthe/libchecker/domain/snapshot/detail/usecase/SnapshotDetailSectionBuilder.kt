@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.SnapshotChangeSink
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitChanges
 import com.absinthe.libchecker.domain.snapshot.detail.model.SNAPSHOT_DETAIL_DIFF_ARROW
@@ -44,7 +45,6 @@ import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.LCAppUtils
 import com.absinthe.libchecker.utils.dex.DexEntryInfo
 import com.absinthe.libchecker.utils.dex.ResourceEntryInfo
-import com.absinthe.rulesbundle.Rule
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -73,7 +73,7 @@ class SnapshotDetailSectionBuilder(
   ): Report<T> = withContext(Dispatchers.IO) {
     require(limit >= 0)
     val changes = readChanges(item)
-    val rules = mutableMapOf<String, Rule?>()
+    val rules = mutableMapOf<String, RuleInfo?>()
     val rows = buildList<T> {
       for (type in orderedTypes) {
         if (size == limit) break
@@ -96,7 +96,7 @@ class SnapshotDetailSectionBuilder(
     rows.items
   }
 
-  private suspend fun MutableMap<String, Rule?>.lookup(item: SnapshotDetailItem): Rule? {
+  private suspend fun MutableMap<String, RuleInfo?>.lookup(item: SnapshotDetailItem): RuleInfo? {
     val key = "${item.itemType}:${item.name}"
     if (containsKey(key)) return this[key]
     return ruleCatalog.getRule(item.name, item.itemType, true).also { this[key] = it }
@@ -107,7 +107,7 @@ class SnapshotDetailSectionBuilder(
     diffTextStyle: SnapshotDetailDiffTextStyle
   ): List<SnapshotDetailSection> = withContext(Dispatchers.IO) {
     val colorfulRuleIcon = appListSettingsRepository.colorfulRuleIcon
-    val ruleCache = mutableMapOf<String, Rule?>()
+    val ruleCache = mutableMapOf<String, RuleInfo?>()
 
     orderedTypes.mapNotNull { type ->
       val sectionItems = orderSnapshotDetailSectionItems(items, type)

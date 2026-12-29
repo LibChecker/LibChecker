@@ -5,9 +5,9 @@ import com.absinthe.libchecker.domain.app.detail.content.NativeSdkScan
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.groupBySdk
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.absinthe.rulesbundle.Rule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -20,12 +20,12 @@ import timber.log.Timber
 internal class SdkGroupingSource(
   private val catalog: RuleCatalog,
   private val rows: Map<Int, List<LibStringItemChip>>,
-  private val nativeScan: (suspend (suspend () -> Map<Rule, String>?) -> NativeSdkScan.Result?)? = null,
-  private val infer: suspend (Map<Rule, String>) -> Result? = { Result(rows, it) }
+  private val nativeScan: (suspend (suspend () -> Map<RuleInfo, String>?) -> NativeSdkScan.Result?)? = null,
+  private val infer: suspend (Map<RuleInfo, String>) -> Result? = { Result(rows, it) }
 ) {
   class Result(
     val rows: Map<Int, List<LibStringItemChip>>,
-    val otherLabels: Map<Rule, String>,
+    val otherLabels: Map<RuleInfo, String>,
     val revisions: List<ArtifactRevision> = emptyList(),
     val complete: Boolean = true
   ) {
@@ -79,11 +79,11 @@ internal class SdkGroupingSource(
     }
   }
 
-  private suspend fun resolveLabels(rules: Set<Rule>): Map<Rule, String>? {
+  private suspend fun resolveLabels(rules: Set<RuleInfo>): Map<RuleInfo, String>? {
     if (rules.isEmpty()) return emptyMap()
     // Regex hits carry the input name. Reuse their translation only within the same
     // category and primary label, and never collapse unrelated exact matches.
-    val representatives = mutableMapOf<Triple<Int, String, String>, Rule>()
+    val representatives = mutableMapOf<Triple<Int, String, String>, RuleInfo>()
     val queries = rules.associateWith { rule ->
       val regex = rule.regexName
       if (regex.isNullOrBlank()) rule else representatives.getOrPut(Triple(rule.libType, regex, rule.label)) { rule }

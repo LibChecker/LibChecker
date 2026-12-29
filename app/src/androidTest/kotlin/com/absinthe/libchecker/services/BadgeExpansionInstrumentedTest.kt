@@ -20,8 +20,9 @@ import com.absinthe.libchecker.data.monitor.BadgeExpansion
 import com.absinthe.libchecker.data.monitor.ComponentOverlay
 import com.absinthe.libchecker.data.monitor.NativeLoad
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
@@ -33,7 +34,7 @@ import org.junit.Test
 class BadgeExpansionInstrumentedTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val renderer = BadgeRenderer(context)
-  private val rule = Rule("liba.so", NATIVE, "SDK", RuleR.drawable.ic_sdk_placeholder, null, null, true)
+  private val rule = RuleInfo("liba.so", NATIVE, "SDK", AndroidRuleIcon(RuleR.drawable.ic_sdk_placeholder, true))
   private val badge = ComponentBadge(
     ComponentName(context.packageName, rule.libName),
     rule,

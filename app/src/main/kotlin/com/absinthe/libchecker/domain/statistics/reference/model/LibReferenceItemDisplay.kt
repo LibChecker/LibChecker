@@ -10,7 +10,8 @@ import com.absinthe.libchecker.annotation.PACKAGE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.annotation.isComponentType
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.iconRes
 
 data class LibReferenceSearchLabels(
   val notMarkedLabel: String = "",
@@ -100,7 +101,7 @@ data class LibReferenceItemDisplay(
 }
 
 @DrawableRes
-fun resolveReferenceIcon(name: String, type: Int, rule: Rule?): Int {
+fun resolveReferenceIcon(name: String, type: Int, rule: RuleInfo?): Int {
   val isAndroidPermission = type == PERMISSION && name.startsWith("android.permission")
   val isAndroidAction = type == ACTION && name.startsWith("android.intent.action")
   return rule?.iconRes ?: if (isAndroidPermission || isAndroidAction) {

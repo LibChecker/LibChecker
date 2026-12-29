@@ -2,13 +2,13 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 data class LibStringNativeItemDisplay(
   override val name: LibStringItemNameDisplay,
   val sizeText: String,
   val labels: List<String>,
-  val rule: Rule?,
+  val rule: RuleInfo?,
   override val contentDescription: String
 ) : LibStringItemDisplay {
 

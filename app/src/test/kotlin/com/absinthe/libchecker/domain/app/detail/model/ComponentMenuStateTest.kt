@@ -2,9 +2,10 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,9 +13,9 @@ import kotlinx.coroutines.runBlocking
 
 class ComponentMenuStateTest {
   private val catalog = object : RuleCatalog by EmptyRuleCatalog {
-    override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule {
+    override suspend fun getRule(name: String, type: Int, regex: Boolean): RuleInfo {
       val label = if (name.startsWith("androidx.work.")) "Work from catalog" else "Messaging from catalog"
-      return Rule(name, type, label, 1, null, null, false)
+      return RuleInfo(name, type, label, AndroidRuleIcon(1, false))
     }
   }
 

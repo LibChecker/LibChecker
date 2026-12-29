@@ -7,13 +7,13 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.NativeSdkDetector
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.apk.ZipDataOffsetReader
 import com.absinthe.libchecker.utils.elf.ElfLinkEvidence
 import com.absinthe.libchecker.utils.elf.ElfSlice
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.elf.SymbolTable
-import com.absinthe.rulesbundle.Rule
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -37,7 +37,7 @@ internal class NativeSdkScan(
     tab: String,
     rows: List<LibStringItemChip>,
     revision: ArtifactRevision,
-    resolveLabels: suspend () -> Map<Rule, String>?,
+    resolveLabels: suspend () -> Map<RuleInfo, String>?,
     excluded: Set<String>
   ): Result? {
     if (source is AnalysisSource.Preview || tab !in NativeLibraryAnalyzer.STRING_ABI_MAP) return Result(rows, emptyList())

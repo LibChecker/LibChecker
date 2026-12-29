@@ -7,12 +7,13 @@ import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDetailItem
-import com.absinthe.rulesbundle.Rule
 
 data class SnapshotDetailSection(
   @LibType val type: Int,
@@ -90,7 +91,7 @@ fun buildSnapshotDetailSectionDescription(
   .joinToString()
 
 fun buildSnapshotDetailRuleChipDisplayData(
-  rule: Rule?,
+  rule: RuleInfo?,
   colorfulRuleIcon: Boolean
 ): SnapshotDetailRuleChipDisplayData? {
   return rule?.let {

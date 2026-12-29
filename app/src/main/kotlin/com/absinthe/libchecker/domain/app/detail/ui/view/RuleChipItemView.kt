@@ -4,10 +4,10 @@ import android.content.Context
 import android.text.TextUtils
 import android.view.ViewGroup
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.extensions.displayWidth
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.view.AViewGroup
-import com.absinthe.rulesbundle.Rule
 import com.google.android.material.chip.Chip
 
 abstract class RuleChipItemView(context: Context) : AViewGroup(context) {
@@ -15,7 +15,7 @@ abstract class RuleChipItemView(context: Context) : AViewGroup(context) {
   protected var ruleChip: Chip? = null
     private set
 
-  private var chipRule: Rule? = null
+  private var chipRule: RuleInfo? = null
   private var chipColorfulIcon: Boolean? = null
 
   init {
@@ -27,7 +27,7 @@ abstract class RuleChipItemView(context: Context) : AViewGroup(context) {
     setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
   }
 
-  protected fun bindRuleChip(rule: Rule?, colorfulIcon: Boolean) {
+  protected fun bindRuleChip(rule: RuleInfo?, colorfulIcon: Boolean) {
     if (chipRule == rule && chipColorfulIcon == colorfulIcon) {
       return
     }

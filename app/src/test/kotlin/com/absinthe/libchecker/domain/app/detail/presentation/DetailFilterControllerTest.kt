@@ -9,7 +9,8 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.NativeLibraryItemDisplayData
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -79,7 +80,7 @@ class DetailFilterControllerTest {
   @Test
   fun `grouping persists and follows visible components only`() {
     val rows = listOf("Z", "A", "B").map { name ->
-      row(name, if (name == "Z") "other" else "worker").copy(rule = Rule(name, SERVICE, "One", 1, null, null, false))
+      row(name, if (name == "Z") "other" else "worker").copy(rule = RuleInfo(name, SERVICE, "One", AndroidRuleIcon(1, false)))
     }
     controller.setSortMode(MODE_SORT_BY_SDK)
     controller.setProcessMode(true)
@@ -102,7 +103,7 @@ class DetailFilterControllerTest {
   @Test
   fun `native grouping uses validated rules in the current ABI and preserves each library`() {
     fun native(name: String, size: Long, label: String?) = row(name, size = size).copy(
-      rule = label?.let { Rule(name, NATIVE, it, 1, null, null, false) },
+      rule = label?.let { RuleInfo(name, NATIVE, it, AndroidRuleIcon(1, false)) },
       nativeDisplayData = NativeLibraryItemDisplayData("$size B", listOf("16 KB"))
     )
     val core = native("libalpha.so", 100, "Media")

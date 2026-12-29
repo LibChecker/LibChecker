@@ -23,9 +23,10 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.data.monitor.NativeLoad
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.rulesbundle.Rule
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -33,10 +34,10 @@ import kotlinx.coroutines.withContext
 
 internal data class ComponentBadge(
   val component: ComponentName,
-  val rule: Rule,
+  val rule: RuleInfo,
   val type: Int,
   val userId: Int,
-  val others: List<Rule> = emptyList(),
+  val others: List<RuleInfo> = emptyList(),
   val privateCopy: Boolean = false,
   val durationNs: Long? = null,
   val earlierLoads: List<NativeLoad> = emptyList()
@@ -119,7 +120,7 @@ internal class BadgeRenderer(private val context: Context) {
     }.getOrNull() ?: normal
   }
 
-  private fun icon(rule: Rule, small: Boolean = false): Drawable? {
+  private fun icon(rule: RuleInfo, small: Boolean = false): Drawable? {
     val key = IconKey(rule.iconRes, rule.isSimpleColorIcon, small)
     icons.get(key)?.let { return it }
     val drawable = rule.iconRes.takeIf { it > 0 }?.let { context.getDrawable(it)?.mutate() }
@@ -235,7 +236,7 @@ internal class BadgeRenderer(private val context: Context) {
     canvas.drawText(text.toString(), x, y - (paint.ascent() + paint.descent()) / 2, paint)
   }
 
-  private fun drawRowText(canvas: Canvas, right: Int, rule: Rule, subtitleText: String, kind: String, native: Boolean, duration: Long?) {
+  private fun drawRowText(canvas: Canvas, right: Int, rule: RuleInfo, subtitleText: String, kind: String, native: Boolean, duration: Long?) {
     val start = 54.dp.toFloat()
     val kindWidth = tag.measureText(kind)
     val tagWidth = minOf(kindWidth + 16.dp, (right - start) * 0.6f)

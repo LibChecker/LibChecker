@@ -4,8 +4,9 @@ import android.content.Context
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.Drawable
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.extensions.getDrawable
-import com.absinthe.rulesbundle.Rule
 
 internal object RuleChipIconCache {
   private val iconStates = mutableMapOf<Int, Drawable.ConstantState?>()
@@ -13,14 +14,14 @@ internal object RuleChipIconCache {
     ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
   }
 
-  fun preload(context: Context, rules: Sequence<Rule>) {
+  fun preload(context: Context, rules: Sequence<RuleInfo>) {
     rules
       .map { it.iconRes }
       .distinct()
       .forEach { getOrLoadConstantState(context, it) }
   }
 
-  fun newDrawable(context: Context, rule: Rule, colorfulIcon: Boolean): Drawable? {
+  fun newDrawable(context: Context, rule: RuleInfo, colorfulIcon: Boolean): Drawable? {
     val drawable = getOrLoadConstantState(context, rule.iconRes)?.newDrawable(context.resources, context.theme)
       ?: rule.iconRes.getDrawable(context)
 

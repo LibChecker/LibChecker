@@ -9,13 +9,13 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.matchComponentRule
 import com.absinthe.libchecker.utils.IntentFilterUtils
 import com.absinthe.libchecker.utils.actionsByComponent
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
-import com.absinthe.rulesbundle.Rule
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -43,7 +43,7 @@ internal class MonitorRuleResolver(
   inner class NativeBatch {
     private val packages = mutableMapOf<Pair<Int, String?>, PackageInfo>()
 
-    suspend fun match(uid: Int, hint: String?, name: String): Pair<String, Rule>? {
+    suspend fun match(uid: Int, hint: String?, name: String): Pair<String, RuleInfo>? {
       if (uid / 100000 != user) return null
       val candidate = rules.find(name, NATIVE, true) ?: return null
       val info = packages.getOrPut(uid to hint) {
@@ -66,7 +66,7 @@ internal class MonitorRuleResolver(
     }
   }
 
-  suspend fun resolve(component: ComponentName, userId: Int, @LibType type: Int): Rule? = withContext(Dispatchers.IO) {
+  suspend fun resolve(component: ComponentName, userId: Int, @LibType type: Int): RuleInfo? = withContext(Dispatchers.IO) {
     // Only allow profiles visible to the unprivileged app, never the shell's full user list.
     if (userId != user && UserHandle.getUserHandleForUid(userId * 100000) !in profiles) return@withContext null
     matchComponentRule(component.className, type, rules::find) {

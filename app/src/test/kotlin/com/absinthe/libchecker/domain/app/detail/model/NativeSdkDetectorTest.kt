@@ -3,10 +3,11 @@ package com.absinthe.libchecker.domain.app.detail.model
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.app.detail.content.NativeSdkScan
 import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupingSource
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
-import com.absinthe.rulesbundle.Rule
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +30,7 @@ class NativeSdkDetectorTest {
     known: Map<String, String> = mapOf(root to "Aurora", codec to "Aurora", foreign to "Other")
   ): List<LibStringItemChip> {
     val rows = dependencies.keys.map { name ->
-      LibStringItemChip(LibStringItem(name), known[name]?.let { Rule(name, NATIVE, it, 1, null, null, false) })
+      LibStringItemChip(LibStringItem(name), known[name]?.let { RuleInfo(name, NATIVE, it, AndroidRuleIcon(1, false)) })
     }
     return NativeSdkDetector(rows, emptyMap(), dependencies).detect(rows, excluded, { selected -> signatures.filterKeys { it in selected } })
   }
@@ -51,8 +52,8 @@ class NativeSdkDetectorTest {
     val wrapper = "libwaveV2JNI.so"
     val core = "libwave.so"
     val rows = listOf(
-      LibStringItemChip(LibStringItem(core), Rule(core, NATIVE, "Wave", 1, null, null, false)),
-      LibStringItemChip(LibStringItem(foreign), Rule(foreign, NATIVE, "Other", 2, null, null, false)),
+      LibStringItemChip(LibStringItem(core), RuleInfo(core, NATIVE, "Wave", AndroidRuleIcon(1, false))),
+      LibStringItemChip(LibStringItem(foreign), RuleInfo(foreign, NATIVE, "Other", AndroidRuleIcon(2, false))),
       LibStringItemChip(LibStringItem(wrapper), null)
     )
     val partial = mapOf(core to emptySet(), wrapper to setOf(core, foreign))
@@ -65,12 +66,12 @@ class NativeSdkDetectorTest {
     for ((primary, alternate) in listOf("极光" to "Aurora", "Aurora" to "极光")) {
       val core = "libaurora.so"
       val rows = listOf(
-        LibStringItemChip(LibStringItem(core), Rule(core, NATIVE, primary, 1, null, null, false)),
+        LibStringItemChip(LibStringItem(core), RuleInfo(core, NATIVE, primary, AndroidRuleIcon(1, false))),
         LibStringItemChip(LibStringItem(child), null)
       )
       var available = false
       val catalog = object : RuleCatalog by EmptyRuleCatalog {
-        override suspend fun alternateLabels(rules: Set<Rule>) = if (available) rules.associateWith { alternate } else emptyMap()
+        override suspend fun alternateLabels(rules: Set<RuleInfo>) = if (available) rules.associateWith { alternate } else emptyMap()
       }
       val source = SdkGroupingSource(
         catalog,
@@ -256,7 +257,7 @@ class NativeSdkDetectorTest {
     val name = "libviewer_jni.so"
     val candidate = "libvoice_jni.so"
     val rows = listOf(
-      LibStringItemChip(LibStringItem(name), Rule(name, NATIVE, "Demo Viewer", 1, null, null, false)),
+      LibStringItemChip(LibStringItem(name), RuleInfo(name, NATIVE, "Demo Viewer", AndroidRuleIcon(1, false))),
       LibStringItemChip(LibStringItem(candidate), null)
     )
     val graph = rows.associate { it.item.name to emptySet<String>() }

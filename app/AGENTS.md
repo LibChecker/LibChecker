@@ -53,7 +53,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Architecture tests reject domain dependencies on data implementations and
   UI dependencies in use cases and APK, DEX, and ELF readers.
 - Rule lookups in domain flows go through `domain.rules.RuleCatalog`; do not
-  import `database.RulesRepository` from `domain`.
+  import `database.RulesRepository` from `domain`. Use `RuleInfo` across features.
+  Keep the Bundle Parcelable conversion in `compat/BundleRule.kt` so existing
+  reference parcels keep their original layout.
 - UI controllers must not switch to `Dispatchers.IO`; keep suspend entry points
   main-safe and move IO into use cases or repositories.
 - `domain/app/` owns app-list use cases and repository/factory interfaces.
@@ -61,8 +63,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Put feature-specific app-domain use cases and display models in focused
   subpackages instead of growing the root package by default.
 - `:analysis` owns statistic definitions, validation, staged conditions and SDK
-  insight definitions and binary headers. App supplies package evidence, file
-  and network access, localization and UI state.
+  insight definitions, binary headers, rule policy and reference membership.
+  App supplies package evidence, file and network access, localization and
+  UI state.
 - `domain/statistics/` owns statistics/reference orchestration. Keep
   package scanning, package-info lookups, and rule-matching loops out of
   fragments, ViewModels, and chart data sources. Model built-in and external

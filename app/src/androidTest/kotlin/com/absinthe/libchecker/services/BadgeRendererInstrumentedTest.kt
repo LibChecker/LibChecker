@@ -11,9 +11,11 @@ import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.data.monitor.MonitorCatalog
 import com.absinthe.libchecker.data.monitor.monitorSnapshot
 import com.absinthe.libchecker.domain.monitor.MonitorRuleResolver
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.rulesbundle.LCRules
-import com.absinthe.rulesbundle.Rule
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,7 +56,7 @@ class BadgeRendererInstrumentedTest {
   fun lateTimingChangesOnlyTheNativeSubtitleWithoutResizing() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val renderer = BadgeRenderer(context)
-    val rule = Rule("liba.so", NATIVE, "SDK", RuleR.drawable.ic_sdk_placeholder, null, null, true)
+    val rule = RuleInfo("liba.so", NATIVE, "SDK", AndroidRuleIcon(RuleR.drawable.ic_sdk_placeholder, true))
     val badge = ComponentBadge(ComponentName(context.packageName, rule.libName), rule, NATIVE, 0)
     val width = 240.dp
     val plain = renderer.render(badge, width)
@@ -89,8 +91,8 @@ class BadgeRendererInstrumentedTest {
   fun movingAnIconFromTheMainRowToTheHeaderPreservesPixels() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val renderer = BadgeRenderer(context)
-    val first = Rule("libxml2.so", NATIVE, "libxml2", RuleR.drawable.ic_sdk_placeholder, null, null, true)
-    val next = Rule("libsample.so", NATIVE, "Sample", RuleR.drawable.ic_lib_firebase, null, null, false)
+    val first = RuleInfo("libxml2.so", NATIVE, "libxml2", AndroidRuleIcon(RuleR.drawable.ic_sdk_placeholder, true))
+    val next = RuleInfo("libsample.so", NATIVE, "Sample", AndroidRuleIcon(RuleR.drawable.ic_lib_firebase, false))
     val badge = ComponentBadge(ComponentName(context.packageName, first.libName), first, NATIVE, android.os.Process.myUid() / 100000)
     val grouped = badge.copy(
       component = ComponentName(context.packageName, next.libName),
@@ -101,7 +103,7 @@ class BadgeRendererInstrumentedTest {
     val sequence = listOf(
       badge,
       grouped,
-      grouped.copy(others = listOf(first.copy(isSimpleColorIcon = false))),
+      grouped.copy(others = listOf(first.copy(icon = AndroidRuleIcon(first.iconRes, false)))),
       grouped.copy(component = ComponentName(context.packageName, "veryLongLibraryName".repeat(12) + ".so")),
       badge
     )

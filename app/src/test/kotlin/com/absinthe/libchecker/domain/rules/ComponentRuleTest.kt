@@ -3,13 +3,14 @@ package com.absinthe.libchecker.domain.rules
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertSame
 import kotlinx.coroutines.runBlocking
 
 class ComponentRuleTest {
-  private val rule = Rule("sdk.View", ACTIVITY, "SDK", 42, null, null, false)
+  private val rule = RuleInfo("sdk.View", ACTIVITY, "SDK", AndroidRuleIcon(42, false))
 
   @Test
   fun classMatchAvoidsReadingManifest() = runBlocking {

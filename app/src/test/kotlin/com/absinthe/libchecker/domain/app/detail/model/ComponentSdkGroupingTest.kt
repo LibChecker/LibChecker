@@ -3,9 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.model
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupingSource
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -18,7 +19,7 @@ class ComponentSdkGroupingTest {
 
   private fun row(name: String, label: String? = null, process: String? = null) = LibStringItemChip(
     LibStringItem(name, process = process),
-    label?.let { Rule(name, SERVICE, it, 1, null, null, false) }
+    label?.let { RuleInfo(name, SERVICE, it, AndroidRuleIcon(1, false)) }
   )
 
   private fun detect(vararg rows: LibStringItemChip) = ComponentSdkDetector.detect(mapOf(SERVICE to rows.toList()), host, emptyMap()).getValue(SERVICE)
@@ -30,7 +31,7 @@ class ComponentSdkGroupingTest {
       item.copy(rule = requireNotNull(item.rule).copy(regexName = if (name in listOf("A", "B")) "common" else null))
     }
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> {
+      override suspend fun alternateLabels(rules: Set<RuleInfo>): Map<RuleInfo, String> {
         assertEquals(3, rules.size)
         return rules.associateWith { it.regexName ?: it.libName }
       }
@@ -45,7 +46,7 @@ class ComponentSdkGroupingTest {
     val items = listOf(row("$pkg.A", "Shared"), row("$pkg.B", "Shared"))
     var calls = 0
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> {
+      override suspend fun alternateLabels(rules: Set<RuleInfo>): Map<RuleInfo, String> {
         calls++
         return rules.take(calls).associateWith { "Alternate" }
       }
@@ -137,7 +138,7 @@ class ComponentSdkGroupingTest {
     val single = row("A", "First")
     val one = row("B", "Shared")
     val two = row("C", "Shared")
-    val differentIcon = two.copy(rule = requireNotNull(two.rule).copy(iconRes = 7))
+    val differentIcon = two.copy(rule = requireNotNull(two.rule).copy(icon = AndroidRuleIcon(7, false)))
     val possible = detect(row("$pkg.A"), row("$pkg.B"), row("$pkg.C"))
     val list = listOf(single, one, differentIcon, row("Other")) + possible
     val grouped = list.groupBySdk()
@@ -164,7 +165,7 @@ class ComponentSdkGroupingTest {
     val rows = mapOf(SERVICE to listOf(service, row("$pkg.Other")), ACTIVITY to listOf(activity))
     var lookups = 0
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> {
+      override suspend fun alternateLabels(rules: Set<RuleInfo>): Map<RuleInfo, String> {
         lookups++
         return rules.associateWith { "Alternative" }
       }

@@ -28,6 +28,7 @@ import com.absinthe.libchecker.domain.app.detail.resource.AppResourceReference
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.DateUtils
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.ElfParser

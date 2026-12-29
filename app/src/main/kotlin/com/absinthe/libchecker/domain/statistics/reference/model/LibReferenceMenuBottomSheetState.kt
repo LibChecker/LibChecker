@@ -14,8 +14,9 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.ui.app.MenuOptionItem
-import com.absinthe.rulesbundle.Rule
 
 data class LibReferenceMenuBottomSheetState(
   val demoItems: List<LibReference>,
@@ -179,7 +180,7 @@ private fun markedDemoReference(
 ): LibReference {
   return LibReference(
     libName = libName,
-    rule = Rule(libName, ruleType, label, iconRes, null, null, false),
+    rule = RuleInfo(libName, ruleType, label, AndroidRuleIcon(iconRes, false)),
     referredList = demoReferredPackages(count),
     type = type
   )

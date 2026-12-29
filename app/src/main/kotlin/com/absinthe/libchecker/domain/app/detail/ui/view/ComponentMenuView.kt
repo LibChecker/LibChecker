@@ -27,6 +27,7 @@ import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_LIB
 import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SDK
 import com.absinthe.libchecker.domain.app.detail.presentation.MODE_SORT_BY_SIZE
 import com.absinthe.libchecker.domain.app.detail.ui.adapter.LibStringAdapter
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
@@ -36,7 +37,6 @@ import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
 import com.absinthe.libchecker.view.app.CheckableChipView
 import com.absinthe.libchecker.view.app.WrappingRowLayout
-import com.absinthe.rulesbundle.Rule
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
 class ComponentMenuView(
   context: Context,
   private val onHeightAnimationChanged: (Boolean) -> Unit,
-  onSdkClick: (Rule) -> Unit
+  onSdkClick: (RuleInfo) -> Unit
 ) : BottomSheetScaffoldView(context) {
   private val itemAdapter = LibStringAdapter(
     type = SERVICE,

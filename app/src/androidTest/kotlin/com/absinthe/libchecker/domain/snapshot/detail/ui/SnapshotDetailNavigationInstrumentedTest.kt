@@ -31,7 +31,9 @@ import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragme
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import com.absinthe.libchecker.domain.home.ui.MainActivity
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
@@ -41,7 +43,6 @@ import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotNoDiffBSDFragment
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.ui.navigation.showLibraryDetail
-import com.absinthe.rulesbundle.Rule
 import com.google.android.material.tabs.TabLayout
 import java.io.File
 import kotlin.uuid.Uuid
@@ -233,9 +234,9 @@ class SnapshotDetailNavigationInstrumentedTest {
     val koin = GlobalContext.get()
     var lookups = 0
     val catalog = object : RuleCatalog by RulesRepository {
-      override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+      override suspend fun getRule(name: String, type: Int, regex: Boolean): RuleInfo? {
         lookups++
-        return if (type == ACTIVITY) Rule(name, type, "Known SDK", 42, null, null, false) else null
+        return if (type == ACTIVITY) RuleInfo(name, type, "Known SDK", AndroidRuleIcon(42, false)) else null
       }
     }
     val plain = object : AppListSettingsRepository by koin.get<AppListSettingsRepository>() {
@@ -280,9 +281,9 @@ class SnapshotDetailNavigationInstrumentedTest {
       override val ruleLanguage = MutableStateFlow("en")
     }
     val catalog = object : RuleCatalog by RulesRepository {
-      override suspend fun getRule(name: String, type: Int, regex: Boolean): Rule? {
+      override suspend fun getRule(name: String, type: Int, regex: Boolean): RuleInfo? {
         check(type == ACTIVITY && name == "sdk.Activity")
-        return if (version.value == 2) Rule(name, type, "New SDK", 42, null, null, false) else null
+        return if (version.value == 2) RuleInfo(name, type, "New SDK", AndroidRuleIcon(42, false)) else null
       }
     }
     val builder = SnapshotDetailSectionBuilder(ApplicationProvider.getApplicationContext(), koin.get(), koin.get(), catalog)

@@ -2,7 +2,8 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -116,15 +117,7 @@ class LibStringComponentItemDisplayTest {
     assertEquals("com.example.SyncService", display.contentDescription)
   }
 
-  private fun newRule(label: String): Rule {
-    return Rule(
-      "com.example.SyncService",
-      SERVICE,
-      label,
-      42,
-      "https://example.com",
-      "com.example.*",
-      false
-    )
+  private fun newRule(label: String): RuleInfo {
+    return RuleInfo("com.example.SyncService", SERVICE, label, AndroidRuleIcon(42, false), "https://example.com", "com.example.*")
   }
 }

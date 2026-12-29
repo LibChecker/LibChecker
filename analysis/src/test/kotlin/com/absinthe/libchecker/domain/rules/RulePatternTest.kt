@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.data.monitor
+package com.absinthe.libchecker.domain.rules
 
 import java.util.regex.Pattern
 import kotlin.test.Test

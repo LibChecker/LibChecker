@@ -28,6 +28,7 @@ import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveComponentFlags
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.matchComponentRule
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ApkPreviewInfo
@@ -40,7 +41,6 @@ import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.getStatefulPermissionsList
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
 import com.absinthe.libchecker.utils.traceSuspendSection
-import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -91,7 +91,7 @@ class DetailContentResolver(
     tab: String,
     items: List<LibStringItemChip>,
     revision: ArtifactRevision,
-    labels: suspend () -> Map<Rule, String>?
+    labels: suspend () -> Map<RuleInfo, String>?
   ): NativeSdkScan.Result? = withContext(Dispatchers.IO) {
     val check = currentCoroutineContext()::ensureActive
     runCatching {
@@ -183,7 +183,7 @@ class DetailContentResolver(
   internal suspend fun matchComponents(components: AppDetailComponents, packageName: String): AppDetailComponentChips = coroutineScope {
     val ruleCache = ConcurrentHashMap<String, RuleBox>()
 
-    suspend fun getRuleCached(name: String, @LibType type: Int, regex: Boolean): Rule? {
+    suspend fun getRuleCached(name: String, @LibType type: Int, regex: Boolean): RuleInfo? {
       val key = "$type:$regex:$name"
       ruleCache[key]?.let { return it.rule }
       val resolved = ruleCatalog.getRule(name, type, regex)
@@ -235,7 +235,7 @@ class DetailContentResolver(
     )
   }
 
-  private class RuleBox(val rule: Rule?)
+  private class RuleBox(val rule: RuleInfo?)
 
   internal fun readDex(packageInfo: PackageInfo): Collection<LibStringItem> {
     return runCatching {

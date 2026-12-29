@@ -1,13 +1,13 @@
 package com.absinthe.libchecker.domain.monitor
 
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 internal data class NativeProcess(val uid: Int, val pid: Int, val started: Long)
 
 internal data class NativeGroup(
   val pkg: String,
   val uid: Int,
-  val rules: List<Rule>,
+  val rules: List<RuleInfo>,
   val opened: Long,
   val expires: Long
 )
@@ -20,7 +20,7 @@ internal class NativeSession {
   private var muted: Pair<Int, String>? = null
   private var mutedUntil = 0L
 
-  fun accept(process: NativeProcess, pkg: String, rule: Rule, now: Long): NativeGroup? {
+  fun accept(process: NativeProcess, pkg: String, rule: RuleInfo, now: Long): NativeGroup? {
     val labels = seen.getOrPut(process) { mutableSetOf() }
     if (seen.size > 128) seen.remove(seen.keys.first())
     if (!labels.add(rule.label)) return null
@@ -32,7 +32,7 @@ internal class NativeSession {
     return NativeGroup(pkg, process.uid, rules, opened, minOf(opened + 7000, now + 3000)).also { group = it }
   }
 
-  fun dismiss(pkg: String, rule: Rule, now: Long): Boolean {
+  fun dismiss(pkg: String, rule: RuleInfo, now: Long): Boolean {
     val current = group ?: return false
     if (current.pkg != pkg || rule !in current.rules) return false
     muted = current.uid to current.pkg

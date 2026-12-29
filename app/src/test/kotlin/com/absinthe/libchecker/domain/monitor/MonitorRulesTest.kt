@@ -2,14 +2,15 @@ package com.absinthe.libchecker.domain.monitor
 
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.runBlocking
 
 class MonitorRulesTest {
-  private val rule = Rule("liba.so", NATIVE, "SDK", 1, null, null, false)
+  private val rule = RuleInfo("liba.so", NATIVE, "SDK", AndroidRuleIcon(1, false))
 
   @Test
   fun cachesMatchesAndMissesByModeWithinEachSnapshot() = runBlocking {
