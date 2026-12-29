@@ -27,8 +27,8 @@ import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
 import com.absinthe.libchecker.view.app.AppItemView
+import com.absinthe.libchecker.view.app.BottomSheetHeaderView
 import com.absinthe.libchecker.view.app.IHeaderView
-import com.absinthe.libraries.utils.view.BottomSheetHeaderView
 import com.google.android.material.button.MaterialButton
 import me.zhanghai.android.appiconloader.AppIconLoader
 

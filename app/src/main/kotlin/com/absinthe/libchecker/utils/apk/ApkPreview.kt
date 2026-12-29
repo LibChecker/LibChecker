@@ -6,13 +6,13 @@ import com.absinthe.libchecker.utils.apk.PreviewZipReader.Companion.EOCD_PROBE_B
 import com.absinthe.libchecker.utils.apk.PreviewZipReader.Companion.MAX_RANGE_BYTES
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.manifest.FullManifestReader
-import com.absinthe.libraries.utils.manager.TimeRecorder
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +88,7 @@ class ApkPreview internal constructor(
     if (httpUrl == null) {
       throw IllegalArgumentException("Invalid preview URL")
     }
-    val recorder = TimeRecorder().apply { start() }
+    val started = TimeSource.Monotonic.markNow()
     val metadata = fetchMetadata()
 
     val archive = fetchArchive(metadata)
@@ -97,8 +97,7 @@ class ApkPreview internal constructor(
     val manifestReader = FullManifestReader(archive.manifest)
     val manifestProperties = manifestReader.properties
 
-    recorder.end()
-    Timber.d("Parsed manifest preview in %s", recorder)
+    Timber.d("Parsed manifest preview in %dms", started.elapsedNow().inWholeMilliseconds)
     Timber.d("Parsed manifest preview  %s", manifestProperties["minSdkVersion"])
 
     return ApkPreviewInfo(

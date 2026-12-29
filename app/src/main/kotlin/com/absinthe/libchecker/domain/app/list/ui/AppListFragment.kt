@@ -34,13 +34,13 @@ import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.ui.home.installRecentVisitDrag
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.utils.Telemetry
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import com.absinthe.libchecker.utils.extensions.matchParentParams
 import com.absinthe.libchecker.utils.extensions.setSpaceFooterView
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.AppItemView
 import com.absinthe.libchecker.view.app.EmptyListView
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.launchIn
@@ -89,7 +89,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
 
     appAdapter.also {
       it.setOnItemClickListener { _, view, position ->
-        if (AntiShakeUtils.isInvalidClick(view)) {
+        if (view.isRepeatedClick()) {
           return@setOnItemClickListener
         }
         suppressImeOnNextSearchRestore = searchDelegate.expanded

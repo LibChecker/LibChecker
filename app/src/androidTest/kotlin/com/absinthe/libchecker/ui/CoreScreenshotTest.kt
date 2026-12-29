@@ -29,7 +29,7 @@ import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.LibReferenceTreemapView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
 import com.absinthe.libchecker.view.app.AppItemView
-import com.absinthe.libraries.utils.view.HeightAnimatableViewFlipper
+import com.absinthe.libchecker.view.app.HeightAnimatableViewFlipper
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.util.Locale

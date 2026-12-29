@@ -25,7 +25,7 @@ import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator.
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
 import com.absinthe.libchecker.services.CaptureState
-import com.absinthe.libraries.utils.manager.TimeRecorder
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -199,7 +199,7 @@ internal class SnapshotListViewModel(
     if (timestamp != selectedSnapshotTimestamp) return
     runCatching {
       val source = SnapshotWrites.target(timestamp)
-      val timer = TimeRecorder().apply { start() }
+      val started = TimeSource.Monotonic.markNow()
       val result = withContext(Dispatchers.IO) {
         var lastPercent = -1
         compareSnapshotDiffs(timestamp, shouldClearDiff = target.clearCache) { percent ->
@@ -211,8 +211,7 @@ internal class SnapshotListViewModel(
         }
       }
       if (selectedSnapshotTimestamp != timestamp || !SnapshotWrites.isCurrent(source, timestamp)) return
-      timer.end()
-      Timber.d("compareDiff: $timer")
+      Timber.d("compareDiff: Time consumed: ${started.elapsedNow().inWholeMilliseconds}ms.")
       comparedTarget = source.takeIf { timestamp > 0 }
       items = result.orEmpty()
       currentTimeStamp = timestamp

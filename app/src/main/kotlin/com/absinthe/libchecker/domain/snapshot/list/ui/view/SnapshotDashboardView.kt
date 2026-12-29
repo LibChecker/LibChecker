@@ -24,12 +24,12 @@ import com.absinthe.libchecker.utils.extensions.getColorStateListByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
 import com.absinthe.libchecker.utils.extensions.getDrawable
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.isRtl
 import com.absinthe.libchecker.utils.extensions.setSmoothRoundCorner
 import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.absinthe.libchecker.utils.extensions.wrapContentParams
 import com.absinthe.libchecker.view.AViewGroup
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import com.google.android.material.card.MaterialCardView
 
 class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, R.style.AlbumMaterialCard) {
@@ -140,7 +140,7 @@ class SnapshotDashboardView(context: Context) : MaterialCardView(context, null, 
       tvSnapshotTimestampText.contentDescription = data.timestampContentDescription
       arrow.contentDescription = data.timestampContentDescription
       val timestampClickListener = View.OnClickListener {
-        if (!AntiShakeUtils.isInvalidClick(it)) {
+        if (!it.isRepeatedClick()) {
           onChangeTimestamp()
         }
       }

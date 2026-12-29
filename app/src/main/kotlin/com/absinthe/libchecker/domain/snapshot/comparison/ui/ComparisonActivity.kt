@@ -52,11 +52,11 @@ import com.absinthe.libchecker.utils.extensions.applySystemBarsPadding
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.launchDocument
 import com.absinthe.libchecker.utils.showToast
 import com.absinthe.libchecker.view.app.BlurCoordinatorLayout
 import com.absinthe.libchecker.view.app.installAppbarBlur
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
@@ -209,7 +209,7 @@ class ComparisonActivity :
       isStateViewEnable = true
       setHeaderView(dashboardView)
       setOnItemClickListener { _, view, position ->
-        if (AntiShakeUtils.isInvalidClick(view)) {
+        if (view.isRepeatedClick()) {
           return@setOnItemClickListener
         }
 

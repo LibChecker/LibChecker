@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.libraries.utils.view.BottomSheetHeaderView
 
 open class BottomSheetScaffoldView(context: Context) :
   LinearLayout(context),
@@ -58,4 +57,9 @@ open class BottomSheetScaffoldView(context: Context) :
   fun addContentView(content: View) {
     addView(content)
   }
+}
+
+internal fun View.applySheetPadding(padding: Int) {
+  // Preserve the extra pixel from the previous unmeasured navigation bar offset (-1).
+  setPadding(padding, padding, padding, padding + 1)
 }

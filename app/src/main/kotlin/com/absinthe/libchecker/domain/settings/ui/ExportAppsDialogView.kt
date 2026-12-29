@@ -14,7 +14,7 @@ import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.openUrlInBrowser
 import com.absinthe.libchecker.view.app.BottomSheetScaffoldView
-import com.absinthe.libraries.utils.manager.SystemBarManager
+import com.absinthe.libchecker.view.app.applySheetPadding
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
@@ -57,13 +57,7 @@ class ExportAppsDialogView(context: Context) : BottomSheetScaffoldView(context) 
 
   init {
     gravity = Gravity.CENTER_HORIZONTAL
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     header.title.text = context.getString(R.string.export_apps)
     addView(webUiPreview)
     addView(

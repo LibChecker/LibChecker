@@ -20,7 +20,6 @@ spotless = "8.12.0"
 square-okHttp = "5.5.1"
 square-retrofit = "3.0.0"
 square-wire = "7.2.2"
-zhaobozhen = "1.1.8"
 
 [plugins]
 aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutlibraries" }
@@ -116,7 +115,6 @@ hiddenApiBypass = "org.lsposed.hiddenapibypass:hiddenapibypass:6.2"
 lc-rules = "com.github.LibChecker:LibChecker-Rules-Bundle:48"
 mpAndroidChart = "com.github.PhilJay.MPAndroidChart:MPChartLib:4.0.1"
 timber = "com.jakewharton.timber:timber:5.0.1"
-zhaobozhen-utils = { module = "com.github.zhaobozhen.libraries:utils", version.ref = "zhaobozhen" }
 
 archunit = "com.tngtech.archunit:archunit:1.5.1"
 kotlinTest = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }

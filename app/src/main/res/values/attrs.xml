@@ -34,4 +34,6 @@
     <attr name="icvSideBlurRadius" format="dimension" />
     <attr name="icvVisibleSlots" format="float" />
   </declare-styleable>
+  <attr name="bottomSheetHeaderHandlerColor" format="color" />
+  <attr name="bottomSheetHeaderHandlerColorActivated" format="color" />
 </resources>

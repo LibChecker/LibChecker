@@ -24,11 +24,11 @@ import com.absinthe.libchecker.domain.app.detail.header.DetailHeaderRenderState
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDrawable
+import com.absinthe.libchecker.utils.extensions.isRepeatedClick
 import com.absinthe.libchecker.utils.extensions.setLongClickCopiedToClipboard
 import com.absinthe.libchecker.view.CollapsedToolbarView
 import com.absinthe.libchecker.view.app.AppIdentityHeaderRenderState
 import com.absinthe.libchecker.view.span.CenterAlignImageSpan
-import com.absinthe.libraries.utils.utils.AntiShakeUtils
 import me.zhanghai.android.appiconloader.AppIconLoader
 import timber.log.Timber
 
@@ -91,7 +91,7 @@ class DetailHeaderBinder(
       setIcon(icon)
       tooltipText = context.getString(R.string.further_operation)
       setTitleClickListener {
-        if (!AntiShakeUtils.isInvalidClick(it)) onAppInfoClick(title.packageName)
+        if (!it.isRepeatedClick()) onAppInfoClick(title.packageName)
       }
     }
     detailsTitleView.renderIdentity(
@@ -106,7 +106,7 @@ class DetailHeaderBinder(
       load(icon)
       if (title.isAppInfoAvailable) {
         setOnClickListener {
-          if (AntiShakeUtils.isInvalidClick(it)) {
+          if (it.isRepeatedClick()) {
             return@setOnClickListener
           }
           onAppInfoClick(title.packageName)

@@ -3,12 +3,14 @@ package com.absinthe.libchecker.ui.base
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Dialog
+import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
+import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.view.WindowCompat
@@ -17,12 +19,11 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.updatePadding
 import androidx.fragment.app.FragmentManager
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.absinthe.libchecker.R as AppR
+import com.absinthe.libchecker.R
 import com.absinthe.libchecker.utils.OsUtils
+import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.view.app.BottomSheetBackgroundDrawable
 import com.absinthe.libchecker.view.app.IHeaderView
-import com.absinthe.libraries.utils.R
-import com.absinthe.libraries.utils.utils.UiUtils
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -98,7 +99,20 @@ abstract class BaseBottomSheetViewDialogFragment<T> :
   abstract fun initRootView(): T
   abstract fun init()
   protected open fun getHeaderContentSpacing(): Int {
-    return resources.getDimensionPixelSize(AppR.dimen.bottom_sheet_header_content_spacing)
+    return resources.getDimensionPixelSize(R.dimen.bottom_sheet_header_content_spacing)
+  }
+
+  @Suppress("DEPRECATION")
+  private fun configureSystemBars(window: Window) {
+    window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    window.statusBarColor = Color.TRANSPARENT
+    window.navigationBarColor = Color.TRANSPARENT
+    val light = !UiUtils.isDarkMode()
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      isAppearanceLightStatusBars = light
+      isAppearanceLightNavigationBars = light
+    }
   }
 
   override fun onCreateDialog(savedInstanceState: Bundle?): Dialog = object : BottomSheetDialog(requireContext(), theme) {
@@ -109,9 +123,7 @@ abstract class BaseBottomSheetViewDialogFragment<T> :
         dialogWindow = it
         it.attributes?.windowAnimations = R.style.DialogAnimation
         WindowCompat.setDecorFitsSystemWindows(it, false)
-        UiUtils.setSystemBarStyle(it)
-        WindowInsetsControllerCompat(it, it.decorView)
-          .isAppearanceLightNavigationBars = !UiUtils.isDarkMode()
+        configureSystemBars(it)
         maxDimAmount = it.attributes.dimAmount
 
         if (supportsBlur) {

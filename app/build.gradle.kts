@@ -199,7 +199,6 @@ dependencies {
   implementation(libs.commons.compress)
   implementation(libs.kapk)
   implementation(libs.lc.rules)
-  implementation(libs.zhaobozhen.utils)
 
   implementation(libs.hiddenApiBypass)
   implementation(libs.rikka.refine.runtime)

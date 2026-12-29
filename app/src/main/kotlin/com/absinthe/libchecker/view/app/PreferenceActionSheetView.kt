@@ -14,19 +14,13 @@ import com.absinthe.libchecker.ui.preference.model.PreferenceItemGroupPosition
 import com.absinthe.libchecker.ui.preference.model.PreferenceItemRenderState
 import com.absinthe.libchecker.ui.preference.view.PreferenceItemView
 import com.absinthe.libchecker.utils.extensions.dp
-import com.absinthe.libraries.utils.manager.SystemBarManager
+import com.absinthe.libchecker.view.app.applySheetPadding
 
 class PreferenceActionSheetView(context: Context, @StringRes title: Int) : BottomSheetScaffoldView(context) {
   private val items = LinearLayout(context).apply { orientation = VERTICAL }
 
   init {
-    val padding = 16.dp
-    setPadding(
-      padding,
-      padding,
-      padding,
-      (padding - SystemBarManager.navigationBarSize).coerceAtLeast(0)
-    )
+    applySheetPadding(16.dp)
     header.title.setText(title)
     addView(
       NestedScrollView(context).apply {
