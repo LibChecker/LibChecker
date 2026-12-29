@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.architecture
 
 import com.tngtech.archunit.core.domain.JavaClass
+import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.Location
 import java.net.URI
@@ -143,14 +144,7 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
 }
 
 class ArchitectureTest {
-  @Test fun productionBoundaries() {
-    val anchors = listOf(
-      "domain.home.ui.MainActivity",
-      "utils.manifest.ManifestReader",
-      "view.app.ResourcePreviewButton",
-      "database.LCDao",
-      "appfunctions.BaseAppFunctionService"
-    )
+  private fun productionClasses(anchors: List<String>): JavaClasses {
     // Resolve production jars or IDE class directories without importing test fixtures.
     val locations = anchors.map {
       val resource = (ROOT + it).replace('.', '/') + ".class"
@@ -160,6 +154,32 @@ class ArchitectureTest {
     val classes = ClassFileImporter().importLocations(locations)
     check(classes.isNotEmpty()) { "No production classes imported from $locations" }
     anchors.forEach { classes.get(ROOT + it) }
+    return classes
+  }
+
+  @Test fun sharedEnginesKeepPlatformAdaptersOutsideTheirModelsAndAlgorithms() {
+    val anchors = listOf("snapshot.SnapshotArchive", "domain.statistics.chart.usecase.StatisticConditionEvaluator")
+    val classes = productionClasses(anchors)
+    val forbidden = listOf("android.", "androidx.room", "com.absinthe.rulesbundle.", "timber.", "retrofit2.", "okhttp3.", "java.net.")
+    val leaks = classes.filter { it.name.startsWith(ROOT) }.flatMap { type ->
+      type.directDependenciesFromSelf.filter { edge ->
+        val target = edge.targetClass.name
+        val urlParser = type.simpleName == "JvmReferenceUrlKt" && target == "java.net.URI"
+        !urlParser && (forbidden.any(target::startsWith) || target == "java.io.Serializable")
+      }
+    }
+    assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
+  }
+
+  @Test fun productionBoundaries() {
+    val anchors = listOf(
+      "domain.home.ui.MainActivity",
+      "utils.manifest.ManifestReader",
+      "view.app.ResourcePreviewButton",
+      "database.LCDao",
+      "appfunctions.BaseAppFunctionService"
+    )
+    val classes = productionClasses(anchors)
     check(classes.get(ROOT + anchors.first()).isController())
     check(classes.none { it.name == javaClass.name })
     val actual = classes.filter { it.name.startsWith(ROOT) }.flatMap(::violations)

@@ -20,10 +20,10 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
 import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
-import com.absinthe.libchecker.database.entity.SnapshotUpdatedApp
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp
 import kotlinx.coroutines.flow.Flow
 
 // Leave room for the key columns and for text converted to UTF-16 by older framework cursors.

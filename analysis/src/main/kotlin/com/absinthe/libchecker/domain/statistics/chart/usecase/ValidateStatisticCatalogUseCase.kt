@@ -14,7 +14,6 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateV
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticSource
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticTitleSpec
-import java.net.URI
 
 class ValidateStatisticCatalogUseCase {
 
@@ -205,11 +204,7 @@ class ValidateStatisticCatalogUseCase {
 
   private fun isSafeReferenceUrl(url: String): Boolean {
     if (url.length > MAX_REFERENCE_URL_LENGTH || url.any(Char::isWhitespace)) return false
-    return runCatching { URI(url) }.getOrNull()?.let { uri ->
-      uri.scheme.equals("https", ignoreCase = true) &&
-        !uri.host.isNullOrBlank() &&
-        uri.userInfo == null
-    } == true
+    return isHttpsReference(url)
   }
 
   private fun validateTitle(

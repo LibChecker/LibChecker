@@ -35,10 +35,9 @@ data class SnapshotDiffItem(
   // A missing new value alone is ambiguous for legacy, added and removed rows.
   var activitiesIncomplete: Boolean = false,
   var otherDetailsIncomplete: Boolean = false
-) : java.io.Serializable {
+) {
   // Only the list that produced this row may retry a partial database read.
   // Process-local revisions are never part of a cache or navigation payload.
-  @Transient
   @kotlinx.serialization.Transient
   var detailSource: DetailSource? = null
     internal set
@@ -46,20 +45,12 @@ data class SnapshotDiffItem(
   class DetailSource internal constructor(val previous: Long, val current: Long?, val revision: Long)
 
   @Serializable
-  data class DiffNode<T>(val old: T, val new: T? = null) : java.io.Serializable {
-    companion object {
-      private const val serialVersionUID = 1L
-    }
-  }
+  data class DiffNode<T>(val old: T, val new: T? = null)
 
   val comparisonIncomplete: Boolean get() = activitiesIncomplete || otherDetailsIncomplete
 
   fun isNothingChanged() = !comparisonIncomplete && added == 0 && removed == 0 && changed == 0 && moved == 0 &&
     (archivedDiff.new == null || archivedDiff.new == archivedDiff.old)
-
-  companion object {
-    private const val serialVersionUID = 1L
-  }
 }
 
 fun List<SnapshotDiffItem>.rememberDetailSource(previous: Long, current: Long?, revision: Long) {

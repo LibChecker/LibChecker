@@ -1,13 +1,13 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.usecase
 
-import com.absinthe.libchecker.database.entity.SnapshotItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import kotlin.math.abs
 
 class SelectSnapshotRepresentativeAppsUseCase {
 
   operator fun invoke(
-    previousItems: List<SnapshotItem>,
-    currentItems: List<SnapshotItem>,
+    previousItems: List<SnapshotRecord>,
+    currentItems: List<SnapshotRecord>,
     trackPackageNames: Set<String>
   ): List<String> {
     if (currentItems.isEmpty()) {
@@ -17,7 +17,7 @@ class SelectSnapshotRepresentativeAppsUseCase {
       return selectLandmarks(currentItems, trackPackageNames)
     }
 
-    val previousByPackageName = previousItems.associateBy(SnapshotItem::packageName)
+    val previousByPackageName = previousItems.associateBy(SnapshotRecord::packageName)
     val candidates = currentItems.mapNotNull { currentItem ->
       buildCandidate(
         previousItem = previousByPackageName[currentItem.packageName],
@@ -36,21 +36,21 @@ class SelectSnapshotRepresentativeAppsUseCase {
     val orderedCandidates = (diverseCandidates + sortedCandidates)
       .distinctBy { it.item.packageName }
     return takeWithSystemAppLimit(orderedCandidates.map(Candidate::item))
-      .map(SnapshotItem::packageName)
+      .map(SnapshotRecord::packageName)
   }
 
   private fun isComparable(
-    previousItems: List<SnapshotItem>,
-    currentItems: List<SnapshotItem>
+    previousItems: List<SnapshotRecord>,
+    currentItems: List<SnapshotRecord>
   ): Boolean {
     if (previousItems.isEmpty()) {
       return false
     }
     val previousPackageNames = previousItems.asSequence()
-      .map(SnapshotItem::packageName)
+      .map(SnapshotRecord::packageName)
       .toSet()
     val currentPackageNames = currentItems.asSequence()
-      .map(SnapshotItem::packageName)
+      .map(SnapshotRecord::packageName)
       .toSet()
     val smallerSnapshotSize = minOf(previousPackageNames.size, currentPackageNames.size)
     if (smallerSnapshotSize == 0) {
@@ -61,8 +61,8 @@ class SelectSnapshotRepresentativeAppsUseCase {
   }
 
   private fun buildCandidate(
-    previousItem: SnapshotItem?,
-    currentItem: SnapshotItem,
+    previousItem: SnapshotRecord?,
+    currentItem: SnapshotRecord,
     isTracked: Boolean
   ): Candidate? {
     if (previousItem == null) {
@@ -128,26 +128,26 @@ class SelectSnapshotRepresentativeAppsUseCase {
   }
 
   private fun selectLandmarks(
-    currentItems: List<SnapshotItem>,
+    currentItems: List<SnapshotRecord>,
     trackPackageNames: Set<String>
   ): List<String> {
     val trackedItems = currentItems
       .filter { it.packageName in trackPackageNames }
       .sortedWith(landmarkComparator)
     val userItems = currentItems
-      .filterNot(SnapshotItem::isSystem)
+      .filterNot(SnapshotRecord::isSystem)
     val recentUserItems = userItems
       .sortedWith(
-        compareByDescending<SnapshotItem>(SnapshotItem::lastUpdatedTime)
-          .thenBy(SnapshotItem::packageName)
+        compareByDescending<SnapshotRecord>(SnapshotRecord::lastUpdatedTime)
+          .thenBy(SnapshotRecord::packageName)
       )
     val largeUserItems = userItems
       .sortedWith(
-        compareByDescending<SnapshotItem>(SnapshotItem::packageSize)
-          .thenBy(SnapshotItem::packageName)
+        compareByDescending<SnapshotRecord>(SnapshotRecord::packageSize)
+          .thenBy(SnapshotRecord::packageName)
       )
     val systemItems = currentItems
-      .filter(SnapshotItem::isSystem)
+      .filter(SnapshotRecord::isSystem)
       .sortedWith(landmarkComparator)
     val orderedItems = (
       trackedItems +
@@ -156,13 +156,13 @@ class SelectSnapshotRepresentativeAppsUseCase {
         recentUserItems +
         largeUserItems +
         systemItems
-      ).distinctBy(SnapshotItem::packageName)
+      ).distinctBy(SnapshotRecord::packageName)
     return takeWithSystemAppLimit(orderedItems)
-      .map(SnapshotItem::packageName)
+      .map(SnapshotRecord::packageName)
   }
 
-  private fun takeWithSystemAppLimit(orderedItems: List<SnapshotItem>): List<SnapshotItem> {
-    val selectedItems = mutableListOf<SnapshotItem>()
+  private fun takeWithSystemAppLimit(orderedItems: List<SnapshotRecord>): List<SnapshotRecord> {
+    val selectedItems = mutableListOf<SnapshotRecord>()
     var selectedSystemAppCount = 0
 
     orderedItems.forEach { item ->
@@ -187,7 +187,7 @@ class SelectSnapshotRepresentativeAppsUseCase {
   }
 
   private data class Candidate(
-    val item: SnapshotItem,
+    val item: SnapshotRecord,
     val tier: CandidateTier,
     val changeBreadth: Int,
     val packageSizeDelta: Long
@@ -215,9 +215,9 @@ class SelectSnapshotRepresentativeAppsUseCase {
       .thenByDescending { it.item.lastUpdatedTime }
       .thenBy { it.item.packageName }
 
-    val landmarkComparator = compareBy<SnapshotItem>(SnapshotItem::isSystem)
-      .thenByDescending(SnapshotItem::lastUpdatedTime)
-      .thenByDescending(SnapshotItem::packageSize)
-      .thenBy(SnapshotItem::packageName)
+    val landmarkComparator = compareBy<SnapshotRecord>(SnapshotRecord::isSystem)
+      .thenByDescending(SnapshotRecord::lastUpdatedTime)
+      .thenByDescending(SnapshotRecord::packageSize)
+      .thenBy(SnapshotRecord::packageName)
   }
 }

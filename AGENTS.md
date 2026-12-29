@@ -8,7 +8,8 @@ For cross-module work, load each affected guide. More specific instructions
 apply within their directory. All commands use the repository root.
 
 - [app](app/AGENTS.md) — product code, UI, analysis, snapshots, Rules, resources and local app tests.
-- [snapshot](snapshot/README.md) — JVM snapshot archive, validation, models and comparison engine.
+- [snapshot](snapshot/README.md) — JVM snapshot archive, comparison and timeline algorithms.
+- [analysis](analysis/README.md) — JVM statistic rules and SDK insight definitions.
 - [compat](compat/AGENTS.md) — compatibility shims and shaded APIs.
 - [hidden-api](hidden-api/AGENTS.md) — compile-only platform stubs and Refine.
 - [build-logic](build-logic/AGENTS.md) — Gradle conventions, SDK and version settings, release builds and R8, including root build changes.

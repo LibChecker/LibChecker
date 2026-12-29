@@ -6,7 +6,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticEvidence
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateSpec
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
 
-internal class StatisticConditionEvaluator {
+class StatisticConditionEvaluator {
 
   /** Resolve cheap facts first, then batch only evidence still needed by unresolved branches. */
   fun evaluateStaged(
@@ -97,7 +97,7 @@ internal class StatisticConditionEvaluator {
   }
 }
 
-internal fun StatisticPredicateSpec.toConditionSpec(): StatisticConditionSpec {
+fun StatisticPredicateSpec.toConditionSpec(): StatisticConditionSpec {
   return condition ?: StatisticConditionSpec(
     evidence = evidence,
     operator = operator,

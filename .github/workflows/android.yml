@@ -92,7 +92,7 @@ jobs:
           distribution: zulu
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6.5.0
-      - run: ./gradlew --non-interactive -PunitCoverage :snapshot:test :app:createFossDebugUnitTestCoverageReport
+      - run: ./gradlew --non-interactive -PunitCoverage :analysis:test :snapshot:test :app:createFossDebugUnitTestCoverageReport
       - name: Summarize JVM tests
         if: always()
         env:
@@ -103,6 +103,7 @@ jobs:
         with:
           name: foss-jvm-reports
           path: |
+            analysis/build/test-results/test/*.xml
             snapshot/build/test-results/test/*.xml
             app/build/test-results/testFossDebugUnitTest/*.xml
             app/build/reports/tests/

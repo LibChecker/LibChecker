@@ -3,7 +3,7 @@ package com.absinthe.libchecker.domain.app.detail.insight
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition.Check
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightDefinition.Layout
 
-internal object BinaryHeaderReader {
+object BinaryHeaderReader {
   private const val MAX_PREFIX = 512
   private const val MAX_CAPTURE = 128
   private const val MAX_MASK = 80
@@ -27,7 +27,7 @@ internal object BinaryHeaderReader {
       val nul = (start until minOf(bytes.size, start + MAX_CAPTURE + 1)).firstOrNull { bytes[it] == 0.toByte() } ?: continue
       if (start == nul || (start until nul).any { bytes[it].toInt() !in 32..126 }) continue
       if (!layout.checks.all { matches(it, bytes, size, nul + 1) }) continue
-      val value = String(bytes, start, nul - start, Charsets.US_ASCII)
+      val value = bytes.decodeToString(start, nul)
       if (masks.isNotEmpty() && masks.none { matchesMask(it, value) }) continue
       if (result != null && result != value) return null
       result = value

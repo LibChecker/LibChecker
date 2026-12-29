@@ -74,6 +74,13 @@ class BinaryHeaderReaderTest {
   }
 
   @Test
+  fun rejectsNonAsciiEvenWhenTheEncodingIsValidUtf8AndNoMaskIsRequired() {
+    val layout = Layout(1, listOf(Check("end", "eq", "size")))
+    val bytes = "x1.2β\u0000".encodeToByteArray()
+    assertNull(BinaryHeaderReader.read(bytes, bytes.size.toLong(), listOf(layout), emptyList()))
+  }
+
+  @Test
   fun rejectsUnsupportedExpressionsAndInvalidBounds() {
     for (term in listOf("", "-1", "9223372036854775808", "u64le@0", "u8@512", "1++2", "1+2+3", "u8@-1", "size ")) {
       assertFalse(BinaryHeaderReader.validLayout(Layout(0, listOf(Check(term, "eq", "0")))), message = term)
