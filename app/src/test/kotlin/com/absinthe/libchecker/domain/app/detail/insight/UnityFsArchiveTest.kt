@@ -8,7 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorOutputStream
 
 class UnityFsArchiveTest {
   @Test
@@ -44,6 +43,26 @@ class UnityFsArchiveTest {
     }
   }
 
+  @Test
+  fun readsOverlappingMatchesAndRejectsInvalidDistanceBeyondRequestedPrefix() {
+    val member = ByteArray(49) { 65 }
+    // One A, a 26-byte overlapping match and five final literals.
+    val block = byteArrayOf(0x1f, 65, 1, 0, 7, 0x50, 65, 65, 65, 65, 65)
+    val bundle = archive(3, false, member, block)
+    assertContentEquals(member, read(bundle, "member.bin", 49)?.bytes)
+    block[2] = 0
+    assertNull(read(archive(3, false, member, block), "member.bin", 18))
+  }
+
+  @Test
+  fun validatesTailAfterPrefixAndReadsAcrossHistoryWrap() {
+    val data = ByteArray(70000) { it.toByte() }
+    val result = read(archive(2, false, data, skip = 65536), "member.bin", 512)
+    assertContentEquals(data.copyOfRange(65536, 66048), result?.bytes)
+    val badTail = byteArrayOf(0x40, 1, 2, 3, 4, 0, 0, 0x50, 1, 2, 3, 4, 5)
+    assertNull(read(archive(2, false, ByteArray(30), badTail), "member.bin", 18))
+  }
+
   private fun read(bytes: ByteArray, entry: String, limit: Int, reopen: Boolean = false) = UnityFsArchive.readEntryPrefix(
     bytes.inputStream(),
     bytes.size.toLong(),
@@ -52,15 +71,29 @@ class UnityFsArchiveTest {
     if (reopen) ({ bytes.inputStream() }) else null
   )
 
-  private fun archive(method: Int, tail: Boolean, member: ByteArray): ByteArray {
+  private fun archive(
+    method: Int,
+    tail: Boolean,
+    member: ByteArray,
+    lastBlock: ByteArray? = null,
+    skip: Int = 0
+  ): ByteArray {
     val blocks = listOf(ByteArray(12), ByteArray(7) + member.copyOf(17), member.copyOfRange(17, member.size))
     fun pack(data: ByteArray): ByteArray {
       if (method == 0) return data
       val out = ByteArrayOutputStream()
-      BlockLZ4CompressorOutputStream(out).use { it.write(data) }
+      // One literal-only LZ4 sequence, independent of the production decoder.
+      out.write(minOf(15, data.size) shl 4)
+      var extra = data.size - 15
+      while (extra >= 255) {
+        out.write(255)
+        extra -= 255
+      }
+      if (extra >= 0) out.write(extra)
+      out.write(data)
       return out.toByteArray()
     }
-    val packed = blocks.map(::pack)
+    val packed = blocks.map { if (it === blocks.last() && lastBlock != null) lastBlock else pack(it) }
     val info = ByteArrayOutputStream()
     DataOutputStream(info).use { out ->
       out.write(ByteArray(16))
@@ -71,8 +104,8 @@ class UnityFsArchiveTest {
         out.writeShort(method)
       }
       out.writeInt(1)
-      out.writeLong(19)
-      out.writeLong(member.size.toLong())
+      out.writeLong(19L + skip)
+      out.writeLong(member.size.toLong() - skip)
       out.writeInt(4)
       out.writeBytes("member.bin\u0000")
     }

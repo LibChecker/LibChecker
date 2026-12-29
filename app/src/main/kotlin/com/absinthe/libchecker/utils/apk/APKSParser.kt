@@ -19,7 +19,7 @@ class APKSParser(private val file: File, private val flags: Int = 0) {
   }
 
   private fun parse(): PackageInfo {
-    ZipFileCompat(file).use { zipFile ->
+    ApkArchiveStager.open(file).use { zipFile ->
       val apkFiles = dumpApks(zipFile)
       val baseApkFile = apkFiles.single { it.name == BASE_APK }
       return PackageManagerCompat.getPackageArchiveInfo(baseApkFile.path, flags)

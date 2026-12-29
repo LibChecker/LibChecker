@@ -1,13 +1,18 @@
 package com.absinthe.libchecker.compat
 
+import io.github.libchecker.kapk.Apk
+import io.github.libchecker.kapk.ApkOptions
+import io.github.libchecker.kapk.KapkZipFile
 import java.io.File
 import java.io.InputStream
 import java.util.Enumeration
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile as JavaZipFile
 
-class ZipFileCompat(file: File) : IZipFile {
-  private val zipFile = openZipFile(file)
+class ZipFileCompat internal constructor(file: File, fallbackOptions: ApkOptions) : IZipFile {
+  private val zipFile = openZipFile(file, fallbackOptions)
+
+  constructor(file: File) : this(file, Apk.defaultOptions)
 
   override val supportsStoredReads: Boolean get() = zipFile.supportsStoredReads
 
@@ -30,7 +35,7 @@ class ZipFileCompat(file: File) : IZipFile {
   }
 
   private companion object {
-    private fun openZipFile(file: File): IZipFile {
+    private fun openZipFile(file: File, fallbackOptions: ApkOptions): IZipFile {
       val javaZipFile = runCatching {
         JavaZipFile(file)
       }.getOrElse { javaZipFailure ->
@@ -39,10 +44,10 @@ class ZipFileCompat(file: File) : IZipFile {
         }
 
         return runCatching {
-          ApacheZipFileDelegate(file)
-        }.getOrElse { apacheZipFailure ->
-          apacheZipFailure.addSuppressed(javaZipFailure)
-          throw apacheZipFailure
+          KapkZipFileDelegate(file, fallbackOptions)
+        }.getOrElse { kapkFailure ->
+          kapkFailure.addSuppressed(javaZipFailure)
+          throw kapkFailure
         }
       }
 
@@ -71,4 +76,16 @@ private class JavaZipFileDelegate(
   override fun close() {
     javaZipFile.close()
   }
+}
+
+private class KapkZipFileDelegate(file: File, options: ApkOptions) : IZipFile {
+  private val zip = KapkZipFile(file, options = options)
+
+  override fun getZipEntries(): Enumeration<out ZipEntry> = zip.entries()
+
+  override fun getInputStream(entry: ZipEntry): InputStream = zip.getInputStream(entry)
+
+  override fun getEntry(name: String): ZipEntry? = zip.getEntry(name)
+
+  override fun close() = zip.close()
 }

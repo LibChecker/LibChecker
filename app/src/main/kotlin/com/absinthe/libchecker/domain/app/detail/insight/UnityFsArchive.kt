@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.domain.app.detail.insight
 
-import java.io.ByteArrayInputStream
+import io.github.libchecker.kapk.Lz4Block
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.InputStream
-import org.apache.commons.compress.compressors.lz4.BlockLZ4CompressorInputStream
+import okio.Buffer
 
 internal data class ArchiveEntryPrefix(val bytes: ByteArray, val size: Long)
 
@@ -140,7 +140,7 @@ internal object UnityFsArchive {
           payload.readFully(prefix, copied, take)
         } else {
           if (block.size > MAX_BLOCK || block.packed > MAX_BLOCK) return null
-          copyCompressed(payload, block, offset.toInt(), take, prefix, copied)
+          payload.copyPrefix(block, offset.toInt(), prefix, copied, take)
         }
         copied += take
         if (copied == prefix.size) return ArchiveEntryPrefix(prefix, length)
@@ -152,34 +152,82 @@ internal object UnityFsArchive {
     return null
   }
 
-  private fun copyCompressed(
-    payload: DataInputStream,
-    block: Block,
-    offset: Int,
-    take: Int,
-    target: ByteArray,
-    targetOffset: Int
-  ) {
-    val compressed = BoundedInput(payload, block.packed)
-    val decoder = BlockLZ4CompressorInputStream(compressed)
-    try {
-      decoder.discardDecoded(offset.toLong())
-      decoder.readFully(target, targetOffset, take)
-      decoder.discardDecoded((block.size - offset - take).toLong())
-      require(decoder.read() == -1)
-    } finally {
-      decoder.close()
-      if (compressed.remaining > 0) payload.discard(compressed.remaining.toLong())
+  // kapk 0.2.0 expands the entire block even for a short range. Keep only the history
+  // up to the requested prefix, then validate the remaining tokens without expanding them.
+  private fun DataInputStream.copyPrefix(block: Block, start: Int, target: ByteArray, offset: Int, count: Int) {
+    val end = start + count
+    val history = ByteArray(minOf(end, 65536))
+    val input = Buffer()
+    var packedLeft = block.packed
+    var written = 0
+
+    fun fill() {
+      if (input.exhausted()) {
+        val bytes = minOf(packedLeft, 8192)
+        if (bytes == 0) throw EOFException()
+        input.readFrom(this, bytes.toLong())
+        packedLeft -= bytes
+      }
     }
+
+    fun next(): Int {
+      fill()
+      return input.readByte().toInt() and 255
+    }
+
+    fun length(nibble: Int, base: Int): Int {
+      var size = base + nibble
+      val limit = block.size - written
+      require(size <= limit)
+      if (nibble == 15) {
+        do {
+          val extra = next()
+          require(extra <= limit - size)
+          size += extra
+        } while (extra == 255)
+      }
+      return size
+    }
+
+    while (true) {
+      val token = next()
+      var literals = length(token ushr 4, 0)
+      while (literals > 0) {
+        fill()
+        val n = if (written < end) {
+          val at = written and 65535
+          input.read(history, at, minOf(literals, end - written, history.size - at))
+        } else {
+          minOf(literals, input.size.toInt()).also { input.skip(it.toLong()) }
+        }
+        written += n
+        literals -= n
+      }
+      if (packedLeft == 0 && input.exhausted()) {
+        require(token and 15 == 0 && written == block.size)
+        break
+      }
+      var distance = next() or (next() shl 8)
+      require(distance in 1..written)
+      val matchEnd = written + length(token and 15, 4)
+      val copyEnd = minOf(end, matchEnd)
+      while (written < copyEnd) {
+        val from = (written - distance) and 65535
+        val to = written and 65535
+        val n = minOf(copyEnd - written, distance, history.size - maxOf(from, to))
+        history.copyInto(history, to, from, from + n)
+        written += n
+        // Double a fully copied period to avoid one copy per byte for a repeated value.
+        if (n == distance && distance < 32768) distance *= 2
+      }
+      written = matchEnd
+    }
+    repeat(count) { target[offset + it] = history[(start + it) and 65535] }
   }
 
   private fun decode(bytes: ByteArray, size: Int, method: Int): ByteArray = when (method) {
     0 -> bytes.also { require(it.size == size) }
-
-    2, 3 -> BlockLZ4CompressorInputStream(ByteArrayInputStream(bytes)).use { lz4 ->
-      DataInputStream(lz4).bytes(size).also { require(lz4.read() < 0) }
-    }
-
+    2, 3 -> ByteArray(size).also { Lz4Block.decodeInto(bytes, it) }
     else -> throw IllegalArgumentException("Unsupported block encoding")
   }
 
@@ -194,32 +242,7 @@ internal object UnityFsArchive {
 
   private fun DataInputStream.bytes(size: Int): ByteArray = ByteArray(size).also(::readFully)
 
-  private fun InputStream.readFully(target: ByteArray, offset: Int, length: Int) {
-    var copied = offset
-    val end = offset + length
-    while (copied < end) {
-      val count = read(target, copied, end - copied)
-      if (count < 0) throw EOFException()
-      copied += count
-    }
-  }
-
   private fun InputStream.discard(count: Long) {
-    discardBytes(count)
-  }
-
-  private fun InputStream.discardDecoded(count: Long) {
-    if (count <= 0) return
-    val buffer = ByteArray(minOf(8192L, count).toInt())
-    var left = count
-    while (left > 0) {
-      val wanted = minOf(left, buffer.size.toLong()).toInt()
-      readFully(buffer, 0, wanted)
-      left -= wanted
-    }
-  }
-
-  private fun InputStream.discardBytes(count: Long) {
     var left = count
     while (left > 0) {
       val skipped = skip(left)
@@ -234,32 +257,4 @@ internal object UnityFsArchive {
   }
 
   private fun DataInputStream.pad(position: Long): Long = ((16 - position % 16) % 16).also { discard(it) }
-
-  private fun DataInputStream.discard(count: Long) {
-    (this as InputStream).discardBytes(count)
-  }
-
-  private class BoundedInput(
-    private val input: InputStream,
-    private var limit: Int
-  ) : InputStream() {
-    val remaining: Int get() = limit
-
-    override fun read(): Int {
-      if (limit == 0) return -1
-      val value = input.read()
-      if (value >= 0) limit--
-      return value
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-      if (length == 0) return 0
-      if (limit == 0) return -1
-      val count = input.read(buffer, offset, minOf(length, limit))
-      if (count > 0) limit -= count
-      return count
-    }
-
-    override fun close() = Unit
-  }
 }
