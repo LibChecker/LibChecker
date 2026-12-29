@@ -14,6 +14,7 @@ hiddenApiRefine = "4.4.0"
 koin-bom = "4.2.2"
 kotlin = "2.5.0"
 kotlinX-coroutines = "1.11.0"
+kotlinX-serialization = "1.11.0"
 ktlint = "1.8.0"
 shizuku = "13.1.5"
 spotless = "8.12.0"
@@ -46,7 +47,8 @@ gradlePlugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle
 kotlinX-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinX-coroutines" }
 kotlinX-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinX-coroutines" }
 kotlinX-datetime = "org.jetbrains.kotlinx:kotlinx-datetime:0.9.1"
-kotlinX-serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0"
+kotlinX-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinX-serialization" }
+kotlinX-serialization-jsonOkio = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json-okio", version.ref = "kotlinX-serialization" }
 
 koin-android = { module = "io.insert-koin:koin-android" }
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }

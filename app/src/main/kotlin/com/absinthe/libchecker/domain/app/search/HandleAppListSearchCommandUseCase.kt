@@ -2,10 +2,8 @@ package com.absinthe.libchecker.domain.app.search
 
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.list.export.ExportAppListUseCase
+import com.absinthe.libchecker.domain.app.list.export.formatAppListTime
 import com.absinthe.libchecker.domain.settings.repository.DeveloperSettingsRepository
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.time.Clock
 
 class HandleAppListSearchCommandUseCase(
@@ -31,25 +29,9 @@ class HandleAppListSearchCommandUseCase(
         Result.UserModeEnabled
       }
 
-      query == Constants.COMMAND_DUMP_APPS_INFO_TXT -> {
-        Result.DumpAppsInfo(
-          format = ExportAppListUseCase.Format.PlainText,
-          fileName = buildDumpAppsInfoFileName(
-            timestampMillis = timestampMillis,
-            extension = "txt"
-          )
-        )
-      }
+      query == Constants.COMMAND_DUMP_APPS_INFO_TXT -> dump(ExportAppListUseCase.Format.PlainText, timestampMillis)
 
-      query == Constants.COMMAND_DUMP_APPS_INFO_MD -> {
-        Result.DumpAppsInfo(
-          format = ExportAppListUseCase.Format.Markdown,
-          fileName = buildDumpAppsInfoFileName(
-            timestampMillis = timestampMillis,
-            extension = "md"
-          )
-        )
-      }
+      query == Constants.COMMAND_DUMP_APPS_INFO_MD -> dump(ExportAppListUseCase.Format.Markdown, timestampMillis)
 
       else -> {
         Result.None
@@ -57,13 +39,8 @@ class HandleAppListSearchCommandUseCase(
     }
   }
 
-  private fun buildDumpAppsInfoFileName(
-    timestampMillis: Long,
-    extension: String
-  ): String {
-    val formattedTime = SimpleDateFormat(DUMP_TIMESTAMP_PATTERN, Locale.getDefault())
-      .format(Date(timestampMillis))
-    return "LibChecker-Dump-Apps-Info-$formattedTime.$extension"
+  private fun dump(format: ExportAppListUseCase.Format, timestampMillis: Long): Result.DumpAppsInfo {
+    return Result.DumpAppsInfo(format, format.fileName(formatAppListTime(timestampMillis)))
   }
 
   sealed interface Result {
@@ -80,6 +57,5 @@ class HandleAppListSearchCommandUseCase(
 
   private companion object {
     private const val EASTER_EGG_QUERY = "Easter Egg"
-    private const val DUMP_TIMESTAMP_PATTERN = "yyyy-MM-dd, HH:mm:ss"
   }
 }

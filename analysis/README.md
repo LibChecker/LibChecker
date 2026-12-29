@@ -4,9 +4,15 @@ The library owns the statistic catalog models, validation and staged condition
 evaluation, plus SDK insight documents, their validation and binary header
 reading. It also owns the v5 rule models, component and native matching policy,
 monitor pattern matching and reference aggregation. APK member selection,
-build metadata and feature evidence are shared here too. Keep the library
-independent of Android, Room, Rules Bundle, UI and networking.
+build metadata, feature evidence and app list report encoding are shared here
+too. Keep the library independent of Android, Room, Rules Bundle, UI and networking.
 
+- `ExportAppListUseCase` writes Markdown and plain text from read-only items.
+  Supply the display timestamp, line endings and ABI formatter at the boundary.
+- `LcApps.writeReports` writes the UTF-8 array one report at a time. Keep
+  omitted nulls, explicit defaults, wire timestamps and paths compatible.
+  The caller owns the sink, ZIP entries and icons. See the
+  [archive contract](../docs/lcapps-export.md).
 - `selectApkMembers` selects a base and eligible splits. Validate untrusted
   members in path order but keep declaration order for Android resources.
   The caller retains the revision of all candidates, including rejected ones.

@@ -163,12 +163,16 @@ class ArchitectureTest {
   @Test fun sharedEnginesKeepPlatformAdaptersOutsideTheirModelsAndAlgorithms() {
     val anchors = listOf("snapshot.SnapshotArchive", "domain.statistics.chart.usecase.StatisticConditionEvaluator")
     val classes = productionClasses(anchors)
+    val export = ROOT + "domain.app.list.export."
+    listOf("ExportReport", "LcApps", "ExportAppListUseCase").forEach { classes.get(export + it) }
     val forbidden = listOf("android.", "androidx.room", "com.absinthe.rulesbundle.", "timber.", "retrofit2.", "okhttp3.", "java.net.")
     val leaks = classes.filter { it.name.startsWith(ROOT) }.flatMap { type ->
       type.directDependenciesFromSelf.filter { edge ->
         val target = edge.targetClass.name
         val urlParser = type.simpleName == "JvmReferenceUrlKt" && target == "java.net.URI"
-        !urlParser && (forbidden.any(target::startsWith) || target == "java.io.Serializable")
+        val platformExport = type.name.startsWith(export) &&
+          (target.startsWith("java.io.") || target.startsWith("java.text.") || target.startsWith(ROOT + "database."))
+        platformExport || (!urlParser && (forbidden.any(target::startsWith) || target == "java.io.Serializable"))
       }
     }
     assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
