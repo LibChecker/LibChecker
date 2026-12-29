@@ -3,6 +3,8 @@ package com.absinthe.libchecker.domain.app.detail.insight
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.fixtures.XmlFixture
+import com.absinthe.libchecker.fixtures.XmlValue
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -20,8 +22,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import pxb.android.Res_value
-import pxb.android.axml.AxmlWriter
 
 class LibraryInsightFeatureTest {
 
@@ -727,12 +727,10 @@ class LibraryInsightFeatureTest {
   }
 
   private fun ZipOutputStream.manifest(split: String? = null, owner: String = "example.app") {
-    val writer = AxmlWriter()
+    val writer = XmlFixture()
     val root = writer.child(null, "manifest")
-    root.attr(null, "package", -1, owner, Res_value.newStringValue(owner))
-    if (split != null) root.attr(null, "split", -1, split, Res_value.newStringValue(split))
-    root.end()
-    writer.end()
+    root.attr(null, "package", -1, owner, XmlValue.text(owner))
+    if (split != null) root.attr(null, "split", -1, split, XmlValue.text(split))
     putNextEntry(ZipEntry("AndroidManifest.xml"))
     write(writer.toByteArray())
     closeEntry()

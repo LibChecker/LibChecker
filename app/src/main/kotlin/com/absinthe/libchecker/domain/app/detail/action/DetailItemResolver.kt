@@ -43,7 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import pxb.android.axml.ValueWrapper
 import timber.log.Timber
 
 class DetailItemResolver(
@@ -166,7 +165,7 @@ class DetailItemResolver(
 
     propertyMap.orEmpty()
       .map { property ->
-        val value = property.value.toPropertyValue()
+        val value = property.value?.toString().orEmpty()
         val resourceId = value.takeIf(String::maybeResourceId)?.toIntOrNull()
         val resourceName = resourceId?.let { id ->
           runCatching {
@@ -262,13 +261,6 @@ class DetailItemResolver(
     }
 
     result
-  }
-
-  private fun Any?.toPropertyValue(): String {
-    return when (this) {
-      is ValueWrapper -> ref.toString()
-      else -> this?.toString().orEmpty()
-    }
   }
 
   private fun findElfDetailInApk(

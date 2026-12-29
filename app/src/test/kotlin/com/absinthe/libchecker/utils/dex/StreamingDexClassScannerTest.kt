@@ -1,11 +1,7 @@
 package com.absinthe.libchecker.utils.dex
 
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.immutable.ImmutableField
-import com.android.tools.smali.dexlib2.immutable.value.ImmutableStringEncodedValue
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import com.absinthe.libchecker.fixtures.TestClass
+import com.absinthe.libchecker.fixtures.testDex
 import java.io.ByteArrayInputStream
 import java.io.FilterInputStream
 import java.io.IOException
@@ -14,20 +10,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
 
 class StreamingDexClassScannerTest {
-
-  @get:Rule
-  val temporaryFolder = TemporaryFolder()
 
   @Test
   fun obfuscatedInnerClassesMatchOnlyTheirExactPackageBoundary() {
     val descriptors = listOf("La/b\$1;", "La/b\$c;", "Laa/b;", "La/工具;")
     val dex = createDex(
       *descriptors.map {
-        ImmutableClassDef(it, 1, "Lmissing/Parent;", null, null, null, null, null)
+        TestClass(it, "Lmissing/Parent;")
       }.toTypedArray()
     )
     val found = StreamingDexClassScanner.findClasses(
@@ -43,7 +34,7 @@ class StreamingDexClassScannerTest {
     val longName = "La/${"x".repeat(512)};"
     val dex = createDex(
       *listOf(longName, "Lb;", "L工具/类;").map {
-        ImmutableClassDef(it, 1, "Ljava/lang/Object;", null, null, null, null, null)
+        TestClass(it, "Ljava/lang/Object;")
       }.toTypedArray()
     )
     val patterns = listOf(longName, "Lb;", "Lb;x*", "L工具/*", "*")
@@ -56,16 +47,7 @@ class StreamingDexClassScannerTest {
   @Test
   fun findsDefinedExactAndPrefixClassesButNotReferencedTypes() {
     val dex = createDex(
-      ImmutableClassDef(
-        "Lcom/example/Defined;",
-        0x1,
-        "Lcom/reference/Only;",
-        null,
-        null,
-        null,
-        null,
-        null
-      )
+      TestClass("Lcom/example/Defined;", "Lcom/reference/Only;")
     )
 
     val found = StreamingDexClassScanner.findClasses(
@@ -84,16 +66,7 @@ class StreamingDexClassScannerTest {
   @Test
   fun stopsReadingAfterARequestedClassIsFound() {
     val dex = createDex(
-      ImmutableClassDef(
-        "Lcom/example/Defined;",
-        0x1,
-        "Ljava/lang/Object;",
-        null,
-        null,
-        null,
-        null,
-        null
-      )
+      TestClass("Lcom/example/Defined;", "Ljava/lang/Object;")
     )
     val paddedDex = dex + ByteArray(8 * 1024 * 1024)
     val input = CountingInputStream(ByteArrayInputStream(paddedDex))
@@ -147,8 +120,8 @@ class StreamingDexClassScannerTest {
   fun stoppingStringProbeStillVisitsLaterClassDefinitionsInTheSameDex() {
     val dex = createDex(
       classWithStringConstants(listOf("!before", "tail")),
-      ImmutableClassDef("Lkotlin/Defined;", 1, "Ljava/lang/Object;", null, null, null, null, null),
-      ImmutableClassDef("Lz/Other;", 1, "Ljava/lang/Object;", null, null, null, null, null)
+      TestClass("Lkotlin/Defined;", "Ljava/lang/Object;"),
+      TestClass("Lz/Other;", "Ljava/lang/Object;")
     )
     val probe = StreamingDexClassScanner.StringPatterns(listOf("!before", "tail")).Probe(listOf("Lkotlin/*"))
     val classes = StreamingDexClassScanner.findClasses(
@@ -386,38 +359,9 @@ class StreamingDexClassScannerTest {
     assertTrue(bytesRead < 17_000)
   }
 
-  private fun createDex(vararg classDefs: ImmutableClassDef): ByteArray {
-    val dexFile = temporaryFolder.newFile()
-    DexPool.writeTo(
-      dexFile.path,
-      ImmutableDexFile(Opcodes.getDefault(), classDefs.toList())
-    )
-    return dexFile.readBytes()
-  }
+  private fun createDex(vararg classDefs: TestClass) = testDex(classDefs.toList())
 
-  private fun classWithStringConstants(values: List<String>): ImmutableClassDef {
-    val fields = values.mapIndexed { index, value ->
-      ImmutableField(
-        "Lcom/example/Obfuscated;",
-        "value$index",
-        "Ljava/lang/String;",
-        STATIC_FINAL_ACCESS_FLAGS,
-        ImmutableStringEncodedValue(value),
-        null,
-        null
-      )
-    }
-    return ImmutableClassDef(
-      "Lcom/example/Obfuscated;",
-      0x1,
-      "Ljava/lang/Object;",
-      null,
-      null,
-      null,
-      fields,
-      null
-    )
-  }
+  private fun classWithStringConstants(values: List<String>) = TestClass("Lcom/example/Obfuscated;", strings = values)
 
   private fun createDex41(descriptor: String): ByteArray {
     val descriptorBytes = descriptor.toByteArray()
@@ -510,7 +454,6 @@ class StreamingDexClassScannerTest {
     const val ENDIAN_CONSTANT = 0x12345678
     const val UINT_SIZE = 4
     const val CLASS_DEF_ITEM_SIZE = 32
-    const val STATIC_FINAL_ACCESS_FLAGS = 0x18
     const val MAX_DESCRIPTOR_BYTES = 1024 * 1024
     val KOTLIN_RUNTIME_MARKERS = listOf(
       "kotlin.jvm.functions.Function1",

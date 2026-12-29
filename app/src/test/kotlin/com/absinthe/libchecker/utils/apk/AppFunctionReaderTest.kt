@@ -1,14 +1,14 @@
 package com.absinthe.libchecker.utils.apk
 
 import com.absinthe.libchecker.compat.IZipFile
+import com.absinthe.libchecker.fixtures.XmlFixture
+import com.absinthe.libchecker.fixtures.XmlTag
+import com.absinthe.libchecker.fixtures.XmlValue
 import java.io.EOFException
 import java.util.zip.ZipEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import pxb.android.Res_value
-import pxb.android.axml.AxmlWriter
-import pxb.android.axml.NodeVisitor
 
 class AppFunctionReaderTest {
   @Test
@@ -41,8 +41,8 @@ class AppFunctionReaderTest {
 
   @Test
   fun readsApplicationAndServiceAssetsWithTheAndroidNamespace() {
-    val writer = AxmlWriter()
-    writer.ns("android", ANDROID, 1)
+    val writer = XmlFixture()
+    writer.namespace("android", ANDROID)
     val root = writer.child(null, "manifest")
     val app = root.child(null, "application")
     app.property("android.app.appfunctions.v2", "runtime.xml, second.xml")
@@ -50,20 +50,14 @@ class AppFunctionReaderTest {
     service.property("android.app.appfunctions.v2", "custom.xml")
     service.property("android.app.appfunctions", "legacy.xml")
     service.child(null, "property").apply {
-      attr(ANDROID, "value", android.R.attr.value, null, Res_value.newStringValue("orphan.xml"))
-      end()
+      attr(ANDROID, "value", android.R.attr.value, null, XmlValue.text("orphan.xml"))
     }
     service.child(null, "property").apply {
-      attr(ANDROID, "name", android.R.attr.name, null, Res_value.newStringValue("android.app.appfunctions"))
-      end()
+      attr(ANDROID, "name", android.R.attr.name, null, XmlValue.text("android.app.appfunctions"))
     }
     service.property("other", "unrelated.xml")
     service.property("android.app.appfunctions.v2", "../outside.xml")
     service.property("android.app.appfunctions.v2", "spoof.xml", "urn:other")
-    service.end()
-    app.end()
-    root.end()
-    writer.end()
     assertEquals(listOf("runtime.xml", "second.xml", "custom.xml", "legacy.xml"), AppFunctionReader.readAssetNames(writer.toByteArray()))
   }
 
@@ -77,14 +71,11 @@ class AppFunctionReaderTest {
         opened++
         return ZipEntry(name)
       }
-      override fun getInputStream(entry: ZipEntry) = AxmlWriter().apply {
-        ns("android", ANDROID, 1)
+      override fun getInputStream(entry: ZipEntry) = XmlFixture().apply {
+        namespace("android", ANDROID)
         val root = child(null, "manifest")
         val app = root.child(null, "application")
         app.property("android.app.appfunctions", range.joinToString(",") { "$it.xml" })
-        app.end()
-        root.end()
-        end()
       }.toByteArray().inputStream()
       override fun close() = error("Borrowed archive closed")
     }
@@ -108,14 +99,11 @@ class AppFunctionReaderTest {
         lookups.add(name)
         return null
       }
-      override fun getInputStream(entry: ZipEntry) = AxmlWriter().apply {
-        ns("android", ANDROID, 1)
+      override fun getInputStream(entry: ZipEntry) = XmlFixture().apply {
+        namespace("android", ANDROID)
         val root = child(null, "manifest")
         val app = root.child(null, "application")
         if (asset != null) app.property("android.app.appfunctions", asset)
-        app.end()
-        root.end()
-        end()
       }.toByteArray().inputStream()
       override fun close() = error("Borrowed archive closed")
     }
@@ -128,11 +116,10 @@ class AppFunctionReaderTest {
     assertEquals(listOf("assets/z.xml", "assets/a.xml"), lookups)
   }
 
-  private fun NodeVisitor.property(name: String, asset: String, namespace: String = ANDROID) {
+  private fun XmlTag.property(name: String, asset: String, namespace: String = ANDROID) {
     child(null, "property").apply {
-      attr(namespace, "name", 0x01010003, null, Res_value(Res_value.TYPE_STRING, 0, name, null))
-      attr(namespace, "value", 0x01010024, null, Res_value(Res_value.TYPE_STRING, 0, asset, null))
-      end()
+      attr(namespace, "name", 0x01010003, null, XmlValue.text(name))
+      attr(namespace, "value", 0x01010024, null, XmlValue.text(asset))
     }
   }
 

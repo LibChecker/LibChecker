@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.FileProvider
@@ -75,11 +76,10 @@ import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtif
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceAppsUseCase
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import com.absinthe.libchecker.fixtures.XmlFixture
+import com.absinthe.libchecker.fixtures.XmlTag
+import com.absinthe.libchecker.fixtures.XmlValue
+import com.absinthe.libchecker.fixtures.classDex
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.CRC32
@@ -100,9 +100,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.GlobalContext
-import pxb.android.Res_value
-import pxb.android.axml.AxmlWriter
-import pxb.android.axml.NodeVisitor
 
 @SdkSuppress(minSdkVersion = 31)
 class ComposeResourcesApkSetTest {
@@ -162,20 +159,17 @@ class ComposeResourcesApkSetTest {
     assertEquals(1, lookups)
   }
 
-  private fun NodeVisitor.declare(ns: String, tag: String, vararg actions: String) {
+  private fun XmlTag.declare(ns: String, tag: String, vararg actions: String) {
     child(null, tag).apply {
-      attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Shared"))
-      attr(ns, "exported", android.R.attr.exported, null, Res_value(Res_value.TYPE_INT_BOOLEAN, -1, null, null))
+      attr(ns, "name", android.R.attr.name, null, XmlValue.text(".Shared"))
+      attr(ns, "exported", android.R.attr.exported, null, XmlValue(TypedValue.TYPE_INT_BOOLEAN, -1))
       child(null, "intent-filter").apply {
         for (action in actions) {
           child(null, "action").apply {
-            attr(ns, "name", android.R.attr.name, action, Res_value.newStringValue(action))
-            end()
+            attr(ns, "name", android.R.attr.name, action, XmlValue.text(action))
           }
         }
-        end()
       }
-      end()
     }
   }
 
@@ -272,9 +266,7 @@ class ComposeResourcesApkSetTest {
   @Test
   fun invalidArchiveMembersContributeNeitherComponentsNorNativeOrDexEvidence() = runBlocking {
     val descriptor = "Lsample/Rejected;"
-    val dex = MemoryDataStore()
-    val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
-    DexPool.writeTo(dex, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
+    val dex = classDex(descriptor)
     val entries = mapOf("lib/arm64-v8a/librejected.so" to "rejected")
     val queries = setOf(
       StatisticArtifactQuery.ManifestReceiverActions(listOf("rejected")),
@@ -291,7 +283,7 @@ class ComposeResourcesApkSetTest {
     }
     for (xapk in listOf(false, true)) {
       for ((owner, version) in listOf("foreign.app" to 1, packageName to 2)) {
-        val split = apk(owner, "config.resources", version, provider = true, extraEntries = entries, dex = dex.data) {
+        val split = apk(owner, "config.resources", version, provider = true, extraEntries = entries, dex = dex) {
           declare(it, "receiver", "rejected")
         }
         val info = archive(xapk, split, base = apk(packageName))
@@ -413,7 +405,7 @@ class ComposeResourcesApkSetTest {
     assertNull(answer(write("missing-manifest.apk", zip(mapOf("assets/marker" to byteArrayOf(1))))))
     assertNull(answer(write("malformed.apk", zip(mapOf("AndroidManifest.xml" to byteArrayOf(1, 2, 3))))))
     val valid = apk(packageName) { ns ->
-      attr(ns, "debuggable", android.R.attr.debuggable, null, Res_value(Res_value.TYPE_INT_BOOLEAN, -1, null, null))
+      attr(ns, "debuggable", android.R.attr.debuggable, null, XmlValue(TypedValue.TYPE_INT_BOOLEAN, -1))
     }
     val target = write("repair.apk", ByteArray(valid.size))
     shell("touch -t 202601020304.05 ${target.path}")
@@ -726,10 +718,8 @@ class ComposeResourcesApkSetTest {
   }
 
   private fun flutterSplit(owner: String): ByteArray {
-    val definition = ImmutableClassDef("Lio/flutter/FlutterInjector;", 1, "Ljava/lang/Object;", null, null, null, null, null)
-    val dex = MemoryDataStore()
-    DexPool.writeTo(dex, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
-    return apk(owner, "feature", dex = dex.data)
+    val dex = classDex("Lio/flutter/FlutterInjector;")
+    return apk(owner, "feature", dex = dex)
   }
 
   @Test
@@ -803,7 +793,7 @@ class ComposeResourcesApkSetTest {
 
   @Test
   fun disabledXapkCountsFeatureWithItsOriginalFilename() = runBlocking {
-    val base = apk(packageName) { ns -> attr(ns, "enabled", android.R.attr.enabled, null, Res_value.newFalse()) }
+    val base = apk(packageName) { ns -> attr(ns, "enabled", android.R.attr.enabled, null, XmlValue.flag(false)) }
     val feature = apk(packageName, "feature")
     val archive = archive(xapk = true, split = feature, base = base, splitName = "feature.apk")
     assertFalse(archive.applicationInfo!!.enabled)
@@ -857,9 +847,8 @@ class ComposeResourcesApkSetTest {
     }
     fun feature(owner: String): ByteArray = apk(owner, "feature") { ns ->
       child(null, "activity").apply {
-        attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Target"))
-        attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(targetIcon))
-        end()
+        attr(ns, "name", android.R.attr.name, null, XmlValue.text(".Target"))
+        attr(ns, "icon", android.R.attr.icon, null, XmlValue.reference(targetIcon))
       }
       launcherActivity(ns, ".Explicit", target = ".Target", icon = aliasIcon)
       launcherActivity(ns, ".Inherited", target = ".Target")
@@ -878,7 +867,7 @@ class ComposeResourcesApkSetTest {
     assertEquals(setOf(filterIcon), standalone.archiveLauncherIconIds {})
   }
 
-  private fun NodeVisitor.launcherActivity(
+  private fun XmlTag.launcherActivity(
     ns: String,
     name: String,
     target: String? = null,
@@ -887,23 +876,19 @@ class ComposeResourcesApkSetTest {
     category: String = Intent.CATEGORY_LAUNCHER
   ) {
     child(null, if (target == null) "activity" else "activity-alias").apply {
-      attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(name))
-      attr(ns, "exported", android.R.attr.exported, null, Res_value.newTrue())
-      if (target != null) attr(ns, "targetActivity", android.R.attr.targetActivity, null, Res_value.newStringValue(target))
-      if (icon != 0) attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(icon))
+      attr(ns, "name", android.R.attr.name, null, XmlValue.text(name))
+      attr(ns, "exported", android.R.attr.exported, null, XmlValue.flag(true))
+      if (target != null) attr(ns, "targetActivity", android.R.attr.targetActivity, null, XmlValue.text(target))
+      if (icon != 0) attr(ns, "icon", android.R.attr.icon, null, XmlValue.reference(icon))
       child(null, "intent-filter").apply {
-        if (filterIcon != 0) attr(ns, "icon", android.R.attr.icon, null, Res_value.newReference(filterIcon))
+        if (filterIcon != 0) attr(ns, "icon", android.R.attr.icon, null, XmlValue.reference(filterIcon))
         child(null, "action").apply {
-          attr(ns, "name", android.R.attr.name, Intent.ACTION_MAIN, Res_value.newStringValue(Intent.ACTION_MAIN))
-          end()
+          attr(ns, "name", android.R.attr.name, Intent.ACTION_MAIN, XmlValue.text(Intent.ACTION_MAIN))
         }
         child(null, "category").apply {
-          attr(ns, "name", android.R.attr.name, category, Res_value.newStringValue(category))
-          end()
+          attr(ns, "name", android.R.attr.name, category, XmlValue.text(category))
         }
-        end()
       }
-      end()
     }
   }
 
@@ -943,25 +928,22 @@ class ComposeResourcesApkSetTest {
     val file = write(
       "flags.apk",
       apk(context.packageName, "feature", targetSdk = 29) { ns ->
-        val missing = Res_value.newReference(R.bool.app_functions_enabled)
+        val missing = XmlValue.reference(R.bool.app_functions_enabled)
         for (componentName in listOf(".ResourceFlags", ".Disabled", ".Exported", ".Defaults")) {
           child(null, "activity").apply {
-            attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(componentName))
+            attr(ns, "name", android.R.attr.name, null, XmlValue.text(componentName))
             if (componentName != ".Defaults") {
               // This resource belongs to the installed app, not the selected APK.
-              val enabled = if (componentName == ".Disabled") Res_value.newFalse() else missing
-              val exported = if (componentName == ".Exported") Res_value.newTrue() else missing
+              val enabled = if (componentName == ".Disabled") XmlValue.flag(false) else missing
+              val exported = if (componentName == ".Exported") XmlValue.flag(true) else missing
               attr(ns, "enabled", android.R.attr.enabled, null, enabled)
               attr(ns, "exported", android.R.attr.exported, null, exported)
             }
             child(null, "intent-filter").apply {
               child(null, "action").apply {
-                attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("example.ACTION"))
-                end()
+                attr(ns, "name", android.R.attr.name, null, XmlValue.text("example.ACTION"))
               }
-              end()
             }
-            end()
           }
         }
       }
@@ -995,24 +977,22 @@ class ComposeResourcesApkSetTest {
     val file = write(
       "metadata.apk",
       apk(packageName, "module", extraEntries = libraries) { ns ->
-        fun NodeVisitor.metadata(name: String, value: Res_value, resource: Int? = null) {
+        fun XmlTag.metadata(name: String, value: XmlValue, resource: Int? = null) {
           child(null, "meta-data").apply {
-            attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(name))
+            attr(ns, "name", android.R.attr.name, null, XmlValue.text(name))
             attr(ns, "value", android.R.attr.value, null, value)
-            if (resource != null) attr(ns, "resource", android.R.attr.resource, null, Res_value.newReference(resource))
-            end()
+            if (resource != null) attr(ns, "resource", android.R.attr.resource, null, XmlValue.reference(resource))
           }
         }
-        metadata("xposedmodule", Res_value.newTrue())
-        metadata("integer", Res_value.newDecInt(11))
-        metadata("float", Res_value.newFloat(1.25f))
-        metadata("stringResource", Res_value.newReference(android.R.string.ok))
-        metadata("resourceId", Res_value.newFalse(), resource = android.R.string.ok)
-        metadata("android.app.lib_name", Res_value.newStringValue("application"))
+        metadata("xposedmodule", XmlValue.flag(true))
+        metadata("integer", XmlValue.number(11))
+        metadata("float", XmlValue.float(1.25f))
+        metadata("stringResource", XmlValue.reference(android.R.string.ok))
+        metadata("resourceId", XmlValue.flag(false), resource = android.R.string.ok)
+        metadata("android.app.lib_name", XmlValue.text("application"))
         child(null, "activity").apply {
-          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("android.app.NativeActivity"))
-          metadata("android.app.lib_name", Res_value.newStringValue("selected"))
-          end()
+          attr(ns, "name", android.R.attr.name, null, XmlValue.text("android.app.NativeActivity"))
+          metadata("android.app.lib_name", XmlValue.text("selected"))
         }
       }
     )
@@ -1059,29 +1039,24 @@ class ComposeResourcesApkSetTest {
       "split_feature.apk",
       apk(owner, "feature", provider = true, majorVersion = 1, targetSdk = 29) { ns ->
         child(null, "activity").apply {
-          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Feature"))
-          attr(ns, "process", android.R.attr.process, null, Res_value.newStringValue(":feature"))
-          end()
+          attr(ns, "name", android.R.attr.name, null, XmlValue.text(".Feature"))
+          attr(ns, "process", android.R.attr.process, null, XmlValue.text(":feature"))
         }
         child(null, "activity-alias").apply {
-          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".Launcher"))
-          attr(ns, "targetActivity", android.R.attr.targetActivity, null, Res_value.newStringValue(".Feature"))
-          attr(ns, "enabled", android.R.attr.enabled, null, Res_value(Res_value.TYPE_INT_BOOLEAN, 0, null, null))
-          attr(ns, "icon", android.R.attr.icon, null, Res_value(Res_value.TYPE_REFERENCE, android.R.drawable.ic_menu_camera, null, null))
+          attr(ns, "name", android.R.attr.name, null, XmlValue.text(".Launcher"))
+          attr(ns, "targetActivity", android.R.attr.targetActivity, null, XmlValue.text(".Feature"))
+          attr(ns, "enabled", android.R.attr.enabled, null, XmlValue(TypedValue.TYPE_INT_BOOLEAN, 0))
+          attr(ns, "icon", android.R.attr.icon, null, XmlValue(TypedValue.TYPE_REFERENCE, android.R.drawable.ic_menu_camera))
           child(null, "intent-filter").apply {
             child(null, "action").apply {
-              attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue("android.intent.action.MAIN"))
-              end()
+              attr(ns, "name", android.R.attr.name, null, XmlValue.text("android.intent.action.MAIN"))
             }
-            end()
           }
-          end()
         }
         child(null, "service").apply {
-          attr(ns, "name", android.R.attr.name, null, Res_value.newStringValue(".PrivateService"))
-          attr(ns, "exported", android.R.attr.exported, null, Res_value(Res_value.TYPE_INT_BOOLEAN, 0, null, null))
-          child(null, "intent-filter").end()
-          end()
+          attr(ns, "name", android.R.attr.name, null, XmlValue.text(".PrivateService"))
+          attr(ns, "exported", android.R.attr.exported, null, XmlValue(TypedValue.TYPE_INT_BOOLEAN, 0))
+          child(null, "intent-filter")
         }
       }
     )
@@ -1317,40 +1292,35 @@ class ComposeResourcesApkSetTest {
     extraEntries: Map<String, String> = emptyMap(),
     resourceTable: ByteArray? = null,
     dex: ByteArray? = null,
-    configureApplication: NodeVisitor.(String) -> Unit = {}
+    configureApplication: XmlTag.(String) -> Unit = {}
   ): ByteArray {
     val android = "http://schemas.android.com/apk/res/android"
-    val writer = AxmlWriter()
-    writer.ns("android", android, 1)
+    val writer = XmlFixture()
+    writer.namespace("android", android)
     val root = writer.child(null, "manifest")
-    root.attr(null, "package", -1, name, Res_value.newStringValue(name))
-    root.attr(android, "versionCode", 0x0101021b, null, Res_value(Res_value.TYPE_INT_DEC, version, null, null))
-    root.attr(android, "versionCodeMajor", 0x01010576, null, Res_value(Res_value.TYPE_INT_DEC, majorVersion, null, null))
-    if (split != null) root.attr(null, "split", -1, split, Res_value.newStringValue(split))
+    root.attr(null, "package", -1, name, XmlValue.text(name))
+    root.attr(android, "versionCode", 0x0101021b, null, XmlValue(TypedValue.TYPE_INT_DEC, version))
+    root.attr(android, "versionCodeMajor", 0x01010576, null, XmlValue(TypedValue.TYPE_INT_DEC, majorVersion))
+    if (split != null) root.attr(null, "split", -1, split, XmlValue.text(split))
     root.child(null, "uses-sdk").apply {
-      attr(android, "minSdkVersion", 0x0101020c, null, Res_value(Res_value.TYPE_INT_DEC, 24, null, null))
+      attr(android, "minSdkVersion", 0x0101020c, null, XmlValue(TypedValue.TYPE_INT_DEC, 24))
       if (targetSdk != null) {
-        attr(android, "targetSdkVersion", 0x01010270, null, Res_value(Res_value.TYPE_INT_DEC, targetSdk, null, null))
+        attr(android, "targetSdkVersion", 0x01010270, null, XmlValue(TypedValue.TYPE_INT_DEC, targetSdk))
       }
-      end()
     }
     root.child(null, "application").apply {
       if (applicationPackage != null) {
-        attr(null, "package", -1, applicationPackage, Res_value.newStringValue(applicationPackage))
+        attr(null, "package", -1, applicationPackage, XmlValue.text(applicationPackage))
       }
       if (provider) {
         child(null, "provider").apply {
-          attr(android, "name", 0x01010003, null, Res_value(Res_value.TYPE_STRING, 0, "org.jetbrains.compose.resources.AndroidContextProvider", null))
-          attr(android, "authorities", 0x01010018, null, Res_value(Res_value.TYPE_STRING, 0, "$name.resources", null))
-          attr(android, "exported", 0x01010010, null, Res_value(Res_value.TYPE_INT_BOOLEAN, 0, null, null))
-          end()
+          attr(android, "name", 0x01010003, null, XmlValue.text("org.jetbrains.compose.resources.AndroidContextProvider"))
+          attr(android, "authorities", 0x01010018, null, XmlValue.text("$name.resources"))
+          attr(android, "exported", 0x01010010, null, XmlValue(TypedValue.TYPE_INT_BOOLEAN, 0))
         }
       }
       configureApplication(android)
-      end()
     }
-    root.end()
-    writer.end()
     return zip(
       buildMap {
         if (dex != null) put("classes.dex", dex)

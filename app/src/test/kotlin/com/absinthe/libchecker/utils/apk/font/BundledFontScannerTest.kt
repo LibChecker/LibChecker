@@ -1,6 +1,9 @@
 package com.absinthe.libchecker.utils.apk.font
 
+import android.util.TypedValue
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.fixtures.XmlFixture
+import com.absinthe.libchecker.fixtures.XmlValue
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.ZipEntry
@@ -9,8 +12,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import pxb.android.Res_value
-import pxb.android.axml.AxmlWriter
 
 class BundledFontScannerTest {
   @get:Rule val folder = TemporaryFolder()
@@ -72,14 +73,12 @@ class BundledFontScannerTest {
 
   private fun manifest(packageName: String, version: Int, split: String? = null): ByteArray {
     val android = "http://schemas.android.com/apk/res/android"
-    val writer = AxmlWriter()
-    writer.ns("android", android, 1)
+    val writer = XmlFixture()
+    writer.namespace("android", android)
     val root = writer.child(null, "manifest")
-    root.attr(null, "package", -1, packageName, Res_value.newStringValue(packageName))
-    root.attr(android, "versionCode", 0x0101021b, null, Res_value(Res_value.TYPE_INT_DEC, version, null, null))
-    if (split != null) root.attr(null, "split", -1, split, Res_value.newStringValue(split))
-    root.end()
-    writer.end()
+    root.attr(null, "package", -1, packageName, XmlValue.text(packageName))
+    root.attr(android, "versionCode", 0x0101021b, null, XmlValue(TypedValue.TYPE_INT_DEC, version))
+    if (split != null) root.attr(null, "split", -1, split, XmlValue.text(split))
     return writer.toByteArray()
   }
 }

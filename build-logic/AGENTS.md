@@ -12,6 +12,18 @@
   `projects.hiddenApi`; trace warnings to their owner before changing build
   configuration.
 
+## kapk dependency
+
+The version catalog pins the published Maven coordinate. GitHub Packages requires
+authentication even for public Maven modules. Set `githubPackagesUsername` and
+`githubPackagesPassword` in `~/.gradle/gradle.properties` to a GitHub login and a
+classic token with `read:packages`. CI supplies its job token through the matching
+`ORG_GRADLE_PROJECT_` variables.
+
+Without a configured username, Gradle looks up only kapk and its platform modules
+in Maven Local. For a local build, run `./gradlew publishToMavenLocal` from the
+matching kapk tag first. A sibling source checkout never overrides the dependency.
+
 ## Local release validation
 
 - For R8 rule validation, inspect generated

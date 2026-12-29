@@ -5,17 +5,20 @@ import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
 import com.absinthe.libchecker.utils.dex.openDexArchive
 import com.absinthe.libchecker.utils.fromJson
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
-import com.android.tools.smali.dexlib2.iface.value.IntEncodedValue
+import io.github.libchecker.kapk.Dex
+import io.github.libchecker.kapk.DexAnnotationQuery
+import io.github.libchecker.kapk.DexFileVisit
+import io.github.libchecker.kapk.DexValue
+import io.github.libchecker.kapk.annotations
+import io.github.libchecker.kapk.visitFiles
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.File
 import java.io.InputStreamReader
+import kotlinx.coroutines.runBlocking
 import okio.Buffer
 
-// Frozen pre-optimization detector used only for same-build performance comparisons.
+// Isolate the unshared archive and version aggregation costs using the same DEX decoder.
 internal object BaselineKotlinBuildMetadataDetector {
 
   fun detect(
@@ -90,22 +93,19 @@ internal object BaselineKotlinBuildMetadataDetector {
   private fun readDexMetadataVersions(apk: File): List<ClassMetadataVersion> {
     return runCatching {
       val container = BaselineDexContainer { openDexArchive(apk) }
-      buildList {
-        container.dexEntryNames.forEach entryLoop@{ entryName ->
-          val dexFile = container.read(entryName) ?: return@entryLoop
-          dexFile.classes.forEach classLoop@{ classDef ->
-            val metadata = classDef.annotations.firstOrNull { annotation ->
-              annotation.type == KOTLIN_METADATA_ANNOTATION
-            } ?: return@classLoop
-            val metadataVersion = metadata.elements
-              .firstOrNull { element -> element.name == KOTLIN_METADATA_VERSION_ELEMENT }
-              ?.value as? ArrayEncodedValue
-            metadataVersion?.value
-              ?.mapNotNull { value -> (value as? IntEncodedValue)?.value }
-              ?.toMetadataVersion()
-              ?.let { version ->
-                add(ClassMetadataVersion(classDef.type.toClassName(), version))
+      runBlocking {
+        val query = DexAnnotationQuery(types = setOf(KOTLIN_METADATA_ANNOTATION), elements = setOf(KOTLIN_METADATA_VERSION_ELEMENT))
+        buildList {
+          container.dexEntryNames.forEach entryLoop@{ entryName ->
+            val bytes = container.read(entryName) ?: return@entryLoop
+            Dex.visitFiles(bytes) { view ->
+              for (annotation in view.annotations(query).getOrThrow()) {
+                val mv = annotation.elements[KOTLIN_METADATA_VERSION_ELEMENT] as? DexValue.ArrayValue ?: continue
+                val version = mv.values.mapNotNull { (it as? DexValue.IntValue)?.value }.toMetadataVersion() ?: continue
+                add(ClassMetadataVersion(annotation.owner.toClassName(), version))
               }
+              DexFileVisit.CONTINUE
+            }.getOrThrow()
           }
         }
       }
@@ -255,12 +255,11 @@ internal object BaselineKotlinBuildMetadataDetector {
 // Preserve the original reopen-per-entry and unbounded Okio copy only for baseline measurements.
 internal class BaselineDexContainer(private val open: () -> IZipFile) {
   private val suffix = Regex("""(?<=classes)\d*\.dex$""")
-  private val opcodes = Opcodes.getDefault()
   val dexEntryNames get() = open().use { zip ->
     zip.getZipEntries().asSequence().map { it.name }.filter(suffix::containsMatchIn).toList()
   }
 
-  fun read(name: String): DexBackedDexFile? = open().use { zip ->
+  fun read(name: String): ByteArray? = open().use { zip ->
     val entry = zip.getEntry(name) ?: return null
     zip.getInputStream(entry).use { input ->
       val output = Buffer()
@@ -276,7 +275,7 @@ internal class BaselineDexContainer(private val open: () -> IZipFile) {
           output.write(block, 0, count)
         }
       }
-      DexBackedDexFile(opcodes, output.readByteArray())
+      output.readByteArray()
     }
   }
 }

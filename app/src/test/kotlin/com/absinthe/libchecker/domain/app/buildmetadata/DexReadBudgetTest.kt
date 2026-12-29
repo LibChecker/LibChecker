@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -32,6 +33,60 @@ class DexReadBudgetTest {
       budget.withEntry(10, { throw CancellationException() }) { error("Cancelled read started") }
     }
     budget.withEntry(10, {}) {}
+  }
+
+  @Test(timeout = 5000)
+  fun retainedBuffersKeepTheirReservationAndReleaseItBeforeGrowing() {
+    budget.Workspace().use { workspace ->
+      val first = workspace.borrow(6) {}
+      assertSame(first, workspace.borrow(3) {})
+      assertBlocked(5)
+      budget.withEntry(4, {}) {}
+      assertTrue(workspace.borrow(8) {}.size >= 8)
+      assertBlocked(3)
+      assertFailsWith<IOException> { workspace.borrow(-1) {} }
+      assertFailsWith<CancellationException> { workspace.borrow(4) { throw CancellationException() } }
+      assertBlocked(3)
+    }
+    budget.withEntry(10, {}) {}
+  }
+
+  @Test(timeout = 5000)
+  fun cancelledResizeLeavesNoReservationOrStaleBytes() {
+    budget.Workspace().use { workspace ->
+      workspace.borrow(6) {}.fill(1)
+      whileReading(4) {
+        assertFailsWith<CancellationException> { workspace.borrow(7) { throw CancellationException() } }
+      }
+      budget.withEntry(10, {}) {}
+      assertTrue(workspace.borrow(3) {}.all { it == 0.toByte() })
+    }
+  }
+
+  @Test(timeout = 5000)
+  fun idleBufferHasOneBorrowerAndChargesItsWholeCapacity() {
+    val spare = budget.Workspace().use { it.borrow(5) {} }
+    budget.Workspace().use { first ->
+      assertSame(spare, first.borrow(1) {})
+      assertBlocked(6)
+      budget.Workspace().use { second ->
+        assertTrue(spare !== second.borrow(4) {})
+        assertBlocked(2)
+      }
+    }
+    budget.withEntry(10, {}) {}
+  }
+
+  @Test(timeout = 5000)
+  fun smallerReadDoesNotWaitForAnOversizedSpareAndCancellationReturnsItsPermit() {
+    val spare = budget.Workspace().use { it.borrow(5) {} }
+    whileReading(7) {
+      budget.Workspace().use { assertTrue(spare !== it.borrow(3) {}) }
+    }
+    budget.Workspace().use { workspace ->
+      assertFailsWith<CancellationException> { workspace.borrow(1) { throw CancellationException() } }
+      budget.withEntry(10, {}) {}
+    }
   }
 
   private fun assertBlocked(size: Long) {

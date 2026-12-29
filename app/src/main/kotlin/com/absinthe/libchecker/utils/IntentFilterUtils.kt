@@ -4,6 +4,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageParser
+import android.util.TypedValue
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.PROVIDER
@@ -14,12 +15,15 @@ import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.utils.extensions.declaredApkPaths
 import com.absinthe.libchecker.utils.manifest.ANDROID_NS
 import com.absinthe.libchecker.utils.manifest.ManifestReader
+import com.absinthe.libchecker.utils.manifest.manifestText
 import com.absinthe.libchecker.utils.manifest.node
 import com.absinthe.libchecker.utils.manifest.visitXml
+import io.github.libchecker.kapk.AndroidValue
+import io.github.libchecker.kapk.XmlAttribute
+import io.github.libchecker.kapk.XmlElementVisitor
+import io.github.libchecker.kapk.XmlName
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import pxb.android.Res_value
-import pxb.android.axml.NodeVisitor
 import timber.log.Timber
 
 data class ParsedComponent(
@@ -85,7 +89,7 @@ object IntentFilterUtils {
     onIncomplete: () -> Unit = {},
     requireProviders: Boolean = true,
     readFallback: (String) -> List<ParsedComponent>? = ::parseComponentsWithPackageParser,
-    readApk: (String) -> List<ParsedComponent>? = ::parseComponentsFromManifest
+    readApk: (String) -> List<ParsedComponent>? = { parseComponentsFromManifest(it, checkCancellation, onIncomplete) }
   ): Sequence<ParsedComponent> = paths.asSequence().flatMap { path ->
     checkCancellation()
     var usedFallback = false
@@ -109,17 +113,17 @@ object IntentFilterUtils {
     components.orEmpty()
   }
 
-  private fun parseComponentsFromManifest(apkPath: String): List<ParsedComponent>? {
+  internal fun parseComponentsFromManifest(apkPath: String, checkCancelled: () -> Unit = {}, onIncomplete: () -> Unit = {}): List<ParsedComponent>? {
     val bytes = ZipFileCompat(File(apkPath)).use { zip ->
       val entry = zip.getEntry("AndroidManifest.xml") ?: return null
       zip.getInputStream(entry).use { requireNotNull(ManifestReader.getBytesFromInputStream(it, entry.size)) }
     }
-    return parseComponentsFromManifest(bytes).filter { it.intentFilters.isNotEmpty() }
+    return parseComponentsFromManifest(bytes, checkCancelled, onIncomplete).filter { it.intentFilters.isNotEmpty() }
   }
 
-  internal fun parseComponentsFromManifest(bytes: ByteArray): List<ParsedComponent> {
+  internal fun parseComponentsFromManifest(bytes: ByteArray, checkCancelled: () -> Unit = {}, onIncomplete: () -> Unit = {}): List<ParsedComponent> {
     val result = mutableListOf<ParsedComponent>()
-    bytes.visitXml { _, tag -> if (tag == "manifest") ComponentFilters(result).root else null }
+    bytes.visitXml(checkCancelled, onIncomplete) { _, tag -> if (tag == "manifest") ComponentFilters(result).root else null }
     return result
   }
 
@@ -160,7 +164,7 @@ object IntentFilterUtils {
     return parsedComponents
   }
 
-  private class ComponentFilters(private val result: MutableList<ParsedComponent>) : NodeVisitor() {
+  private class ComponentFilters(private val result: MutableList<ParsedComponent>) : XmlElementVisitor {
     private var pkg = ""
     private var type = 0
     private var className: String? = null
@@ -169,16 +173,19 @@ object IntentFilterUtils {
     private val filters = mutableListOf<ParsedIntentFilter>()
     private val filter = FilterVisitor(filters)
 
-    override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) {
+    override fun attribute(attribute: XmlAttribute) {
+      val name = attribute.name.local
+      val ns = attribute.name.namespace
+      val value = attribute.value
       when {
-        name == "name" -> className = value.asString(raw)
+        name == "name" -> className = value.asString(attribute.raw)
         ns != ANDROID_NS -> return
-        name == "targetActivity" -> target = value.asString(raw)
-        name == "icon" && value.type == Res_value.TYPE_REFERENCE -> icon = value.data
+        name == "targetActivity" -> target = value.asString(attribute.raw)
+        name == "icon" && value.type == TypedValue.TYPE_REFERENCE -> icon = value.data
       }
     }
 
-    override fun child(ns: String?, name: String?): NodeVisitor? = if (name == "intent-filter") filter else null
+    override fun child(name: XmlName): XmlElementVisitor? = if (name.local == "intent-filter") filter else null
 
     override fun end() {
       // An activity without filters can supply the icon of a launcher alias.
@@ -208,7 +215,7 @@ object IntentFilterUtils {
     }) { _, tag -> if (tag == "application") application else null }
   }
 
-  private class FilterVisitor(private val filters: MutableList<ParsedIntentFilter>) : NodeVisitor() {
+  private class FilterVisitor(private val filters: MutableList<ParsedIntentFilter>) : XmlElementVisitor {
     private var icon = 0
     private val actions = mutableListOf<String>()
     private val categories = mutableListOf<String>()
@@ -222,11 +229,14 @@ object IntentFilterUtils {
     private val category = values("name", categories)
     private val data = values("scheme", schemes)
 
-    override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) {
-      if (ns == ANDROID_NS && name == "icon" && value.type == Res_value.TYPE_REFERENCE) icon = value.data
+    override fun attribute(attribute: XmlAttribute) {
+      val name = attribute.name.local
+      val ns = attribute.name.namespace
+      val value = attribute.value
+      if (ns == ANDROID_NS && name == "icon" && value.type == TypedValue.TYPE_REFERENCE) icon = value.data
     }
 
-    override fun child(ns: String?, name: String?): NodeVisitor? = when (name) {
+    override fun child(name: XmlName): XmlElementVisitor? = when (name.local) {
       "action" -> action
       "category" -> category
       "data" -> data
@@ -287,14 +297,14 @@ object IntentFilterUtils {
     )
   }
 
-  private fun Res_value?.asString(raw: String?): String? {
-    if (this == null || type == Res_value.TYPE_NULL) {
+  private fun AndroidValue?.asString(raw: String?): String? {
+    if (this == null || type == TypedValue.TYPE_NULL) {
       return raw
     }
-    return if (type == Res_value.TYPE_STRING) {
-      toString()
+    return if (type == TypedValue.TYPE_STRING) {
+      text
     } else {
-      raw ?: toString()
+      raw ?: manifestText()
     }
   }
 }

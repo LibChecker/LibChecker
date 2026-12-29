@@ -37,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && github.run_id || github.ref }}
@@ -48,6 +49,9 @@ jobs:
     outputs:
       distribute: ${{ !inputs.verify_only && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') && github.repository == 'LibChecker/LibChecker' }}
     name: Check
+    env:
+      ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
+      ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -73,6 +77,9 @@ jobs:
   unit:
     if: github.event.deleted != true
     name: JVM tests and coverage
+    env:
+      ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
+      ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -111,6 +118,8 @@ jobs:
         suite: ${{ fromJSON(github.event_name == 'pull_request' && '["core","detail","restore"]' || '["core","restore"]') }}
         exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"api":29,"suite":"restore"}]' || '[]') }}
     env:
+      ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
+      ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
       API: ${{ matrix.api }}
       LC_PR_EMULATOR: ${{ github.event_name == 'pull_request' }}
       SHARD: ${{ github.event_name == 'pull_request' && matrix.suite || 'all' }}
@@ -206,6 +215,9 @@ jobs:
     needs: check
     if: github.event_name != 'schedule'
     name: Build (${{ matrix.flavor }})
+    env:
+      ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
+      ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

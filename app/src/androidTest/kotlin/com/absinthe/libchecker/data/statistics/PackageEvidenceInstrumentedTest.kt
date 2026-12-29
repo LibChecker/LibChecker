@@ -15,15 +15,11 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQu
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
+import com.absinthe.libchecker.fixtures.classDex
 import com.absinthe.libchecker.utils.dex.MAX_BUFFERED_DEX_BYTES
 import com.absinthe.libchecker.utils.dex.sharedDexReadBudget
 import com.absinthe.libchecker.utils.extensions.getVersionCode
-import com.android.tools.smali.dexlib2.Opcodes
-import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile
-import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
-import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
-import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
-import com.android.tools.smali.dexlib2.writer.pool.DexPool
+import io.github.libchecker.kapk.Dex
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CancellationException
@@ -32,6 +28,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -56,10 +53,7 @@ class PackageEvidenceInstrumentedTest {
     constructor(count: Int) : this(Collections.nCopies(count, dex("Lsample/Found;")))
 
     companion object {
-      fun dex(descriptor: String) = MemoryDataStore().also {
-        val definition = ImmutableClassDef(descriptor, 1, "Ljava/lang/Object;", null, null, null, null, null)
-        DexPool.writeTo(it, ImmutableDexFile(Opcodes.getDefault(), listOf(definition)))
-      }.data
+      fun dex(descriptor: String) = classDex(descriptor)
     }
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -107,7 +101,7 @@ class PackageEvidenceInstrumentedTest {
     val unshared = DexFixture(20)
     val legacy = BaselineDexContainer(unshared::open)
     for (entry in legacy.dexEntryNames) {
-      assertEquals("Lsample/Found;", checkNotNull(legacy.read(entry)).classes.single().type)
+      assertEquals("Lsample/Found;", runBlocking { Dex.read(checkNotNull(legacy.read(entry))).getOrThrow().classes!!.single() })
     }
     assertEquals(21, unshared.opens)
     assertEquals(unshared.opens, unshared.closes)
@@ -159,9 +153,8 @@ class PackageEvidenceInstrumentedTest {
     val middle = "Lsample/Middle;"
     val original = DexFixture.dex(middle)
     val damaged = original.copyOf()
-    val dex = DexBackedDexFile(null, damaged)
-    val index = dex.stringSection.indexOf(middle)
-    val offset = dex.buffer.readSmallUint(dex.stringSection.getOffset(index))
+    val offset = damaged.asList().windowed(middle.length).indexOf(middle.toByteArray().asList()) - 1
+    check(offset > 0)
     // These ASCII descriptors have a one-byte length. Leave the terminator one byte too far away.
     damaged[offset] = (middle.length - 1).toByte()
     val fixture = DexFixture(listOf(DexFixture.dex("Lsample/First;"), damaged, DexFixture.dex("Lsample/Last;")))

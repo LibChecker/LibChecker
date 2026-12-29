@@ -16,6 +16,22 @@ pluginManagement {
 dependencyResolutionManagement {
   repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
   repositories {
+    exclusiveContent {
+      forRepository {
+        if (providers.gradleProperty("githubPackagesUsername").isPresent) {
+          maven("https://maven.pkg.github.com/libchecker/kapk") {
+            name = "githubPackages"
+            credentials(PasswordCredentials::class)
+          }
+        } else {
+          // Offline builds can install the same version in Maven Local.
+          mavenLocal()
+        }
+      }
+      filter {
+        includeModuleByRegex("io[.]github[.]libchecker", "kapk(-.*)?")
+      }
+    }
     google {
       content {
         includeGroupByRegex(".*google.*")

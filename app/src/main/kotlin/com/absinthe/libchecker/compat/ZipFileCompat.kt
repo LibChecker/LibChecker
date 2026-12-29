@@ -9,6 +9,8 @@ import java.util.zip.ZipFile as JavaZipFile
 class ZipFileCompat(file: File) : IZipFile {
   private val zipFile = openZipFile(file)
 
+  override val supportsStoredReads: Boolean get() = zipFile.supportsStoredReads
+
   constructor(path: String) : this(File(path))
 
   override fun getZipEntries(): Enumeration<out ZipEntry> {
@@ -52,6 +54,8 @@ class ZipFileCompat(file: File) : IZipFile {
 private class JavaZipFileDelegate(
   private val javaZipFile: JavaZipFile
 ) : IZipFile {
+  override val supportsStoredReads: Boolean get() = true
+
   override fun getZipEntries(): Enumeration<out ZipEntry> {
     return javaZipFile.entries()
   }

@@ -1,11 +1,12 @@
 package com.absinthe.libchecker.utils.apk.locale
 
+import android.util.TypedValue
 import com.absinthe.libchecker.utils.manifest.ANDROID_NS
 import com.absinthe.libchecker.utils.manifest.node
 import com.absinthe.libchecker.utils.manifest.visitCheckedRoot
+import io.github.libchecker.kapk.AndroidValue
 import java.util.IllformedLocaleException
 import java.util.Locale
-import pxb.android.Res_value
 
 internal object PackagedLocaleXml {
   private const val MAX_ENTRIES = 4096
@@ -27,7 +28,7 @@ internal object PackagedLocaleXml {
     var id: Int? = null
     val application = node(onAttr = { ns, name, resourceId, _, value ->
       if (matches(ns, name, resourceId, "localeConfig", android.R.attr.localeConfig)) {
-        require(id == null && value.type == Res_value.TYPE_REFERENCE && value.data != 0)
+        require(id == null && value.type == TypedValue.TYPE_REFERENCE && value.data != 0)
         id = value.data
       }
     })
@@ -39,8 +40,8 @@ internal object PackagedLocaleXml {
     val tags = mutableSetOf<String>()
     val stringIds = mutableSetOf<Int>()
     var incomplete = false
-    var defaultLocale: Res_value? = null
-    var nameValue: Res_value? = null
+    var defaultLocale: AndroidValue? = null
+    var nameValue: AndroidValue? = null
     var duplicate = false
     val locale = node(
       onAttr = { ns, name, id, _, value ->
@@ -51,12 +52,12 @@ internal object PackagedLocaleXml {
       },
       onEnd = {
         val value = nameValue
-        val tag = if (value?.type == Res_value.TYPE_STRING) canonicalLanguageTag(value.toString()) else null
+        val tag = if (value?.type == TypedValue.TYPE_STRING) value.text?.let(::canonicalLanguageTag) else null
         val canAdd = tags.size + stringIds.size < MAX_ENTRIES
         when {
           duplicate -> incomplete = true
           tag != null && (canAdd || tag in tags) -> tags.add(tag)
-          value?.type == Res_value.TYPE_REFERENCE && value.data != 0 && (canAdd || value.data in stringIds) -> stringIds.add(value.data)
+          value?.type == TypedValue.TYPE_REFERENCE && value.data != 0 && (canAdd || value.data in stringIds) -> stringIds.add(value.data)
           else -> incomplete = true
         }
         nameValue = null
@@ -69,10 +70,10 @@ internal object PackagedLocaleXml {
         defaultLocale = value
       }
     }) { ns, tag -> if (ns == null && tag == "locale") locale else null }
-    bytes.visitCheckedRoot("locale-config", root)
+    bytes.visitCheckedRoot("locale-config", root, onIncomplete = { incomplete = true })
     val value = defaultLocale
-    val defaultTag = value?.takeIf { it.type == Res_value.TYPE_STRING }?.let { canonicalLanguageTag(it.toString()) }
-    val defaultStringId = value?.takeIf { it.type == Res_value.TYPE_REFERENCE && it.data != 0 }?.data
+    val defaultTag = value?.takeIf { it.type == TypedValue.TYPE_STRING }?.text?.let(::canonicalLanguageTag)
+    val defaultStringId = value?.takeIf { it.type == TypedValue.TYPE_REFERENCE && it.data != 0 }?.data
     if (value != null && defaultTag == null && defaultStringId == null) incomplete = true
     return Declarations(tags, stringIds, incomplete, defaultTag, defaultStringId)
   }

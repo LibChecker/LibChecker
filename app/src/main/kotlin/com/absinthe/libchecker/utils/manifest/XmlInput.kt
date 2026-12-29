@@ -3,21 +3,24 @@ package com.absinthe.libchecker.utils.manifest
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.copyToLimited
 import com.absinthe.libchecker.utils.manifest.ManifestReader.MAX_MANIFEST_BYTES
+import io.github.libchecker.kapk.AndroidValue
+import io.github.libchecker.kapk.BinaryXml
+import io.github.libchecker.kapk.ParseResult
+import io.github.libchecker.kapk.XmlAttribute
+import io.github.libchecker.kapk.XmlElementVisitor
+import io.github.libchecker.kapk.XmlName
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Callable
+import kotlin.coroutines.cancellation.CancellationException
 import okio.Buffer
 import okio.source
-import pxb.android.Res_value
-import pxb.android.axml.AxmlReader
-import pxb.android.axml.AxmlVisitor
-import pxb.android.axml.NodeVisitor
 import timber.log.Timber
 
 private inline fun <T> readManifestOrNull(read: () -> T): T? = runCatching(read).getOrElse { failure ->
-  if (failure !is Exception) throw failure
+  if (failure !is Exception || failure is CancellationException) throw failure
   Timber.w(failure)
   null
 }
@@ -51,50 +54,61 @@ internal fun readArchiveManifest(apk: File?): ByteArray? = readManifestOrNull {
 
 internal const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
-// AxmlReader owns the traversal stack and skips attributes below an unhandled child.
-// Inline handlers keep primitive IDs unboxed and preserve both raw and typed values.
 internal inline fun node(
-  crossinline onAttr: (String?, String?, Int, String?, Res_value) -> Unit = { _, _, _, _, _ -> },
+  crossinline onAttr: (String?, String, Int, String?, AndroidValue) -> Unit = { _, _, _, _, _ -> },
   crossinline onEnd: () -> Unit = {},
-  crossinline onChild: (String?, String?) -> NodeVisitor? = { _, _ -> null }
-): NodeVisitor = object : NodeVisitor() {
-  override fun attr(ns: String?, name: String?, resourceId: Int, raw: String?, value: Res_value) = onAttr(ns, name, resourceId, raw, value)
+  crossinline onChild: (String?, String) -> XmlElementVisitor? = { _, _ -> null }
+): XmlElementVisitor = object : XmlElementVisitor {
+  override fun attribute(attribute: XmlAttribute) = with(attribute) {
+    onAttr(name.namespace, name.local, resourceId ?: -1, raw, value)
+  }
+
   override fun end() = onEnd()
-  override fun child(ns: String?, name: String?) = onChild(ns, name)
+  override fun child(name: XmlName) = onChild(name.namespace, name.local)
 }
 
-internal inline fun ByteArray.visitXml(crossinline root: (String?, String?) -> NodeVisitor?) {
-  AxmlReader(this).accept(object : AxmlVisitor() {
-    override fun child(ns: String?, name: String?) = root(ns, name)
-  })
+internal fun ByteArray.visitXml(
+  checkCancelled: () -> Unit = {},
+  onIncomplete: () -> Unit = {},
+  validateStringPool: Boolean = false,
+  root: (String?, String) -> XmlElementVisitor?
+) {
+  // Preserve a key with a broken optional string. Structural errors still fail strict reads.
+  val result = BinaryXml.visitElements(this, checkCancelled, validateStringPool) { root(it.namespace, it.local) }
+  when (result) {
+    is ParseResult.Complete -> Unit
+    is ParseResult.Partial -> onIncomplete()
+    is ParseResult.Failure -> result.getOrThrow()
+  }
 }
 
-internal fun ByteArray?.visitManifest(root: () -> NodeVisitor) {
+internal fun ByteArray?.visitManifest(root: () -> XmlElementVisitor) {
   if (this == null || size > MAX_MANIFEST_BYTES) return
   readManifestOrNull { visitXml { _, _ -> root() } }
 }
 
 // Strict reads must propagate malformed input so missing evidence remains unknown.
-internal fun ByteArray.visitCheckedRoot(tag: String, visitor: NodeVisitor, requireRoot: Boolean = true) {
-  validateBinaryXml(this)
-  var seen = false
-  visitXml { ns, name ->
-    require(!seen && ns == null && name == tag) { "Invalid $tag root" }
-    seen = true
+internal fun ByteArray.visitCheckedRoot(
+  tag: String,
+  visitor: XmlElementVisitor,
+  checkCancelled: () -> Unit = {},
+  onIncomplete: () -> Unit = {}
+) {
+  visitXml(checkCancelled, onIncomplete, validateStringPool = true) { ns, name ->
+    require(ns == null && name == tag) { "Invalid $tag root" }
     visitor
   }
-  require(seen || !requireRoot) { "Missing $tag root" }
 }
 
-internal fun File.visitCheckedManifest(root: NodeVisitor) {
+internal fun File.visitCheckedManifest(root: XmlElementVisitor, checkCancelled: () -> Unit = {}, onIncomplete: () -> Unit = {}) {
   val bytes = readArchiveManifest(this) ?: throw IOException("Cannot read AndroidManifest.xml")
-  bytes.visitCheckedRoot("manifest", root)
+  bytes.visitCheckedRoot("manifest", root, checkCancelled, onIncomplete)
 }
 
 internal fun renderResourceOrNull(render: Callable<CharSequence>): CharSequence? = runCatching {
   render.call()
 }.getOrElse { failure ->
-  if (failure !is Exception) throw failure
+  if (failure !is Exception || failure is CancellationException) throw failure
   Timber.e(failure.toString())
   null
 }
