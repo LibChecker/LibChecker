@@ -96,6 +96,7 @@ class DetailItemLongClickController(
         ELFDetailDialogFragment.newInstance(
           packageName = elfInfo.packageName,
           elfPath = elfInfo.elfPath,
+          apkName = elfInfo.apkName,
           ruleIcon = elfInfo.ruleIcon
         ).show(fragment.childFragmentManager, ELFDetailDialogFragment::class.java.name)
       }

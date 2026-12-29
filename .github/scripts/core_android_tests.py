@@ -184,6 +184,7 @@ def expected_cases(api, shard="all"):
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#archiveHeaderUsesOnlyValidatedSplits")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#archiveComparisonUsesOnlyValidatedSplits")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#invalidArchiveMembersContributeNeitherComponentsNorNativeOrDexEvidence")
+        required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#elfDetailUsesTheSelectedMemberEvenWhenAnInstallationOrSiblingHasTheSameName")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#splitActionsRejectInvalidAndUnknownMembers")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#nativeTabsRetryIncompleteSelectedAbiAndKeepBaseLibraries")
         required.add("com.absinthe.libchecker.utils.extensions.ComposeResourcesApkSetTest#declaredSplitActionsAgreeAcrossDetailExportStatisticsAndReferences")

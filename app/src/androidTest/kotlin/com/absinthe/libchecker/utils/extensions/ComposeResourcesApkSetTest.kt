@@ -36,6 +36,7 @@ import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
+import com.absinthe.libchecker.domain.app.detail.action.DetailItemResolver
 import com.absinthe.libchecker.domain.app.detail.content.DetailContentResolver
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
 import com.absinthe.libchecker.domain.app.detail.feature.archiveLauncherIconIds
@@ -673,6 +674,41 @@ class ComposeResourcesApkSetTest {
     assertTrue(matches(AnalysisSource.Archive(info)))
     assertTrue(matches(AnalysisSource.Installed(info)))
     assertFalse(matches(AnalysisSource.Preview(info)))
+  }
+
+  @Test
+  fun elfDetailUsesTheSelectedMemberEvenWhenAnInstallationOrSiblingHasTheSameName() = runBlocking {
+    val owner = instrumentation.targetContext.packageName
+    val path = "lib/arm64-v8a/libshared.so"
+
+    // Two minimal ELF64 headers, only the second carries an SHT_SYMTAB.
+    fun entry(symbols: Boolean): Map<String, String> {
+      val bytes = ByteArray(128)
+      "\u007fELF".toByteArray().copyInto(bytes)
+      bytes[4] = 2
+      bytes[5] = 1
+      bytes[6] = 1
+      bytes[16] = 3
+      bytes[20] = 1
+      bytes[40] = 64
+      bytes[52] = 64
+      bytes[58] = 64
+      bytes[60] = 1
+      if (symbols) bytes[68] = 2
+      return mapOf(path to bytes.decodeToString())
+    }
+    val info = packageInfo(write("base.apk", apk(owner, extraEntries = entry(false))))
+    val feature = write("feature.apk", apk(owner, "feature", extraEntries = entry(true)))
+    val other = write("other.apk", apk("another.app", "foreign", extraEntries = entry(true)))
+    info.applicationInfo!!.splitSourceDirs = arrayOf(other.path, feature.path)
+    val archive = AnalysisSource.Archive(info)
+    val reader = GlobalContext.get().get<DetailItemResolver>()
+    assertEquals(true, reader.getElfDetail(archive, path, "base.apk")?.isStripped)
+    assertEquals(false, reader.getElfDetail(archive, path, feature.name)?.isStripped)
+    assertEquals(true, reader.getElfDetail(archive, path, null)?.isStripped)
+    assertNull(reader.getElfDetail(archive, path, other.name))
+    assertNull(reader.getElfDetail(archive, path, "../feature.apk"))
+    assertNull(reader.getElfDetail(AnalysisSource.Preview(info), path, feature.name))
   }
 
   @Test

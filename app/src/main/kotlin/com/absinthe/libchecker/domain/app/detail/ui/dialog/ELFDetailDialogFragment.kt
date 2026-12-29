@@ -16,6 +16,7 @@ import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 const val EXTRA_ELF_PATH = "EXTRA_ELF_PATH"
+private const val EXTRA_ELF_APK = "EXTRA_ELF_APK"
 const val EXTRA_RULE_ICON = "EXTRA_RULE_ICON"
 
 class ELFDetailDialogFragment : BaseBottomSheetViewDialogFragment<ELFInfoBottomSheetView>() {
@@ -23,6 +24,7 @@ class ELFDetailDialogFragment : BaseBottomSheetViewDialogFragment<ELFInfoBottomS
   private val viewModel: DetailViewModel by activityViewModel()
   private val packageName by lazy { arguments?.getString(EXTRA_PACKAGE_NAME).orEmpty() }
   private val elfPath by lazy { arguments?.getString(EXTRA_ELF_PATH).orEmpty() }
+  private val apkName by lazy { arguments?.getString(EXTRA_ELF_APK) }
   private val elfTitle by lazy { elfPath.substringAfterLast('/') }
   private val ruleIcon by lazy {
     arguments?.getInt(EXTRA_RULE_ICON) ?: com.absinthe.lc.rulesbundle.R.drawable.ic_sdk_placeholder
@@ -45,11 +47,11 @@ class ELFDetailDialogFragment : BaseBottomSheetViewDialogFragment<ELFInfoBottomS
 
   override fun onStart() {
     super.onStart()
-    viewModel.loadElfDetail(packageName, elfPath)
+    viewModel.loadElfDetail(packageName, elfPath, apkName)
   }
 
   private fun handleElfDetailResult(loadResult: ElfDetailResult) {
-    if (loadResult.analysisId != viewModel.analysisId || loadResult.packageName != packageName || loadResult.elfPath != elfPath) {
+    if (loadResult.analysisId != viewModel.analysisId || loadResult.packageName != packageName || loadResult.elfPath != elfPath || loadResult.apkName != apkName) {
       return
     }
     loadResult.result.onFailure {
@@ -84,10 +86,11 @@ class ELFDetailDialogFragment : BaseBottomSheetViewDialogFragment<ELFInfoBottomS
   }
 
   companion object {
-    fun newInstance(packageName: String, elfPath: String, ruleIcon: Int): ELFDetailDialogFragment {
+    fun newInstance(packageName: String, elfPath: String, ruleIcon: Int, apkName: String? = null): ELFDetailDialogFragment {
       return ELFDetailDialogFragment().putArguments(
         EXTRA_PACKAGE_NAME to packageName,
         EXTRA_ELF_PATH to elfPath,
+        EXTRA_ELF_APK to apkName,
         EXTRA_RULE_ICON to ruleIcon
       )
     }

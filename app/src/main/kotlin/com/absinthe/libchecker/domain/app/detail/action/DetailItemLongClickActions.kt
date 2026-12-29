@@ -18,6 +18,7 @@ data class DetailItemLongClickActions(
 data class DetailItemElfInfoAction(
   val packageName: String,
   val elfPath: String,
+  val apkName: String?,
   @DrawableRes val ruleIcon: Int
 )
 

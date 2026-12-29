@@ -12,6 +12,7 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.isComponentType
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.action.AppInstallSourceDisplayRequest
 import com.absinthe.libchecker.domain.app.detail.action.DetailAppInfoResolver
 import com.absinthe.libchecker.domain.app.detail.action.DetailItemDialogRequest
@@ -157,7 +158,7 @@ class DetailActionLoader(
     return itemResolver.getAppManifestProperties(packageInfo, properties)
   }
 
-  suspend fun getElfDetail(packageName: String, elfPath: String) = itemResolver.getElfDetail(packageName, elfPath)
+  suspend fun getElfDetail(source: AnalysisSource, elfPath: String, apkName: String?) = itemResolver.getElfDetail(source, elfPath, apkName)
 
   suspend fun getOverlayDetailBottomSheetResult(item: LCItem): OverlayDetailBottomSheetResult {
     return when (val result = appInfoResolver.getOverlayDetail(item)) {
@@ -216,6 +217,7 @@ class DetailActionLoader(
       DetailItemElfInfoAction(
         packageName = packageName,
         elfPath = item.item.source.orEmpty(),
+        apkName = item.item.process,
         ruleIcon = item.rule?.iconRes ?: com.absinthe.lc.rulesbundle.R.drawable.ic_sdk_placeholder
       )
     }
