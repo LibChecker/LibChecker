@@ -133,6 +133,57 @@ class RestoreTimingTest(unittest.TestCase):
 
 
 class SnapshotHeapTest(unittest.TestCase):
+    def test_windows_shutdown_targets_only_the_launched_avd(self):
+        import database_restore as db
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ANDROID_AVD_HOME=tmp, ANDROID_HOME=tmp), \
+                patch("sys.platform", "win32"), patch("subprocess.Popen") as emulator, \
+                patch("subprocess.check_output", return_value=""), patch("subprocess.run") as run, \
+                patch.object(db, "verify", return_value=0):
+            (Path(tmp) / "dev29_test.ini").touch()
+            emulator.return_value.poll.return_value = None
+            for avd in ("dev29_test", "another_device"):
+                run.reset_mock()
+                run.side_effect = [
+                    subprocess.CompletedProcess([], 0, "1"),
+                    subprocess.CompletedProcess([], 0, f"{avd}\nOK\n"),
+                    subprocess.CompletedProcess([], 0),
+                ]
+                self.assertEqual(db.verify_managed("29", heap_only=True), 0)
+                commands = [call.args[0] for call in run.call_args_list if call.args[0][-1] == "kill"]
+                expected = [["adb", "-s", "emulator-5584", "emu", "kill"]] if avd == "dev29_test" else []
+                self.assertEqual(commands, expected)
+
+    def test_install_failure_requires_system_server_16_mib_crash_during_heap_preflight(self):
+        import database_restore as db
+        import subprocess
+
+        crash = ("12-29 11:17:14.224  1905  2712 I am_crash: [1905,0,system_server,-1,"
+                 "java.lang.OutOfMemoryError,Failed to allocate a 40 byte allocation, "
+                 "target footprint 15728664, growth limit 16777216,TransportStats.java,37]")
+        failed = subprocess.CalledProcessError(224, ["adb", "install"])
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ANDROID_AVD_HOME=tmp, ANDROID_HOME=tmp), \
+                patch("subprocess.Popen") as emulator, patch("subprocess.check_output") as adb, \
+                patch("subprocess.run") as boot, patch.object(db, "verify", side_effect=failed):
+            (Path(tmp) / "dev29_test.ini").touch()
+            emulator.return_value.poll.return_value = None
+            boot.return_value.stdout = "1"
+            adb.side_effect = ["", crash]
+            self.assertEqual(db.verify_managed("29", heap_only=True), 16)
+            emulator.return_value.terminate.assert_called_once()
+            for heap_only, log in [
+                (False, crash),
+                (True, crash.replace("system_server", "com.absinthe.libchecker.debug")),
+                (True, crash.replace("16777216", "167772160")),
+                (True, crash.replace("OutOfMemoryError", "IllegalStateException")),
+                (True, "INSTALL_FAILED_INSUFFICIENT_STORAGE"),
+            ]:
+                with self.subTest(heap_only=heap_only, log=log):
+                    adb.side_effect = ["", log]
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        db.verify_managed("29", heap_only=heap_only)
+
     def test_only_confirmed_fallback_heap_allows_snapshot_replacement(self):
         from database_restore import heap_status
 

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
 
@@ -119,11 +120,29 @@ def verify_managed(api, *, heap_only=False):
                 text=True, errors="replace", timeout=15,
             )
             print("\n".join(logs.splitlines()[-300:]))
+            # On a bad API 29 snapshot system_server can die during installation,
+            # before the app has a chance to report Runtime.maxMemory().
+            if heap_only and api == "29" and re.search(
+                r"\bam_crash\s*:\s*\[\d+,\d+,system_server,-?\d+,java\.lang\.OutOfMemoryError,"
+                r".*\bgrowth limit 16777216\b", logs
+            ):
+                print("API 29 system_server hit the 16 MiB fallback heap", flush=True)
+                return 16
         except (OSError, subprocess.SubprocessError) as error:
             print(f"Could not collect emulator logs: {error}")
         raise
     finally:
         with stage(serial, "Stop emulator"):
+            # On Windows terminate() kills the launcher, leaving QEMU on the
+            # probe port. Address only the disposable AVD we just started.
+            if sys.platform == "win32" and process.poll() is None:
+                try:
+                    console = ["adb", "-s", serial, "emu"]
+                    name = subprocess.run([*console, "avd", "name"], capture_output=True, text=True, timeout=10)
+                    if name.returncode == 0 and name.stdout.splitlines()[:1] == [image.stem]:
+                        subprocess.run([*console, "kill"], check=True, timeout=10)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"Could not stop emulator through its console: {error}")
             process.terminate()
             process.wait(timeout=30)
 
