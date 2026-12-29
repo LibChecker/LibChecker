@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.utils.apk
 
 import com.absinthe.libchecker.utils.traceSection
+import io.github.libchecker.kapk.KapkZipFile
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
 import kotlinx.coroutines.CancellationException
-import org.apache.commons.compress.archivers.zip.ZipFile
 import timber.log.Timber
 
 internal object ZipDataOffsetReader {
@@ -88,7 +88,7 @@ internal object ZipDataOffsetReader {
     if (offsets.keys.containsAll(entryNames)) {
       return offsets
     }
-    return readWithApache(file, entryNames, checkCancelled)
+    return readWithKapk(file, entryNames, checkCancelled)
   }
 
   internal fun readFromCentralDirectory(file: File, entryNames: Set<String>, checkCancelled: () -> Unit = {}): Map<String, Long> {
@@ -104,25 +104,24 @@ internal object ZipDataOffsetReader {
     }.getOrDefault(emptyMap())
   }
 
-  private fun readWithApache(file: File, entryNames: Set<String>, checkCancelled: () -> Unit): Map<String, Long> {
-    return traceSection(TRACE_ZIP_DATA_OFFSET_APACHE) {
+  private fun readWithKapk(file: File, entryNames: Set<String>, checkCancelled: () -> Unit): Map<String, Long> {
+    return traceSection(TRACE_ZIP_DATA_OFFSET_KAPK) {
       runCatching {
-        // The default builder resolves local headers and initializes each entry's data offset.
-        ZipFile.Builder().setFile(file).get().use { zipFile ->
+        KapkZipFile(file).use { zipFile ->
           entryNames.associateWith { entryName ->
             checkCancelled()
             val entry = zipFile.getEntry(entryName)
               ?: throw IllegalArgumentException("ZIP entry $entryName was not found in ${file.absolutePath}")
-            entry.dataOffset
+            zipFile.dataOffset(entry)
           }
         }
       }.onFailure {
         if (it is CancellationException) throw it
-        Timber.w(it, "Failed to read ZIP data offsets with Commons Compress from ${file.absolutePath}")
+        Timber.w(it, "Failed to read ZIP data offsets with kapk from ${file.absolutePath}")
       }.getOrDefault(emptyMap())
     }
   }
 
-  private const val TRACE_ZIP_DATA_OFFSET_APACHE = "LC ZipDataOffset apache"
+  private const val TRACE_ZIP_DATA_OFFSET_KAPK = "LC ZipDataOffset kapk"
   private const val TRACE_ZIP_DATA_OFFSET_CENTRAL_DIRECTORY = "LC ZipDataOffset central"
 }

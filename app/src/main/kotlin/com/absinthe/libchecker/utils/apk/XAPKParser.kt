@@ -22,7 +22,7 @@ class XAPKParser(private val file: File, private val flags: Int = 0) {
   }
 
   private fun parse(): PackageInfo {
-    ZipFileCompat(file).use { zipFile ->
+    ApkArchiveStager.open(file).use { zipFile ->
       val entry =
         zipFile.getEntry("manifest.json") ?: throw Exception("Failed to get manifest.json entry")
       val manifestIS = zipFile.getInputStream(entry)

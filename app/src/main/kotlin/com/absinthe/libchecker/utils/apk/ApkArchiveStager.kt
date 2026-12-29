@@ -2,6 +2,7 @@ package com.absinthe.libchecker.utils.apk
 
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.utils.copyToLimited
+import io.github.libchecker.kapk.Apk
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -19,6 +20,14 @@ internal object ApkArchiveStager {
   private const val MAX_TOTAL_BYTES = 8L * 1024 * 1024 * 1024
   private const val MAX_CACHE_BYTES = 12L * 1024 * 1024 * 1024
   private const val CACHE_MAX_AGE_MILLIS = 7L * 24 * 60 * 60 * 1000
+
+  // The fallback charges directory reads and XAPK metadata in addition to the staged members.
+  private val importOptions = Apk.defaultOptions.copy(
+    inputBytes = MAX_TOTAL_BYTES + Apk.defaultOptions.inputBytes,
+    outputBytes = MAX_TOTAL_BYTES + Apk.defaultOptions.outputBytes
+  )
+
+  fun open(file: File): ZipFileCompat = ZipFileCompat(file, importOptions)
 
   @Synchronized
   fun stage(

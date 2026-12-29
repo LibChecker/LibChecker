@@ -13,8 +13,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
-import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
@@ -159,23 +157,27 @@ class ZipDataOffsetReaderTest {
   }
 
   @Test
-  fun `falls back to Commons for Unicode extra field names`() {
+  fun `falls back to kapk for Unicode extra field names`() {
     val entryName = "lib/arm64-v8a/lib库.so"
     val content = "unicode-entry".toByteArray()
     val archive = temporaryFolder.newFile("unicode.zip")
-    ZipArchiveOutputStream(archive).use { zip ->
-      zip.setEncoding("US-ASCII")
-      zip.setUseLanguageEncodingFlag(false)
-      zip.setCreateUnicodeExtraFields(ZipArchiveOutputStream.UnicodeExtraFieldPolicy.ALWAYS)
-      zip.putArchiveEntry(
-        ZipArchiveEntry(entryName).apply {
+    val alias = "lib/arm64-v8a/alias.so"
+    val name = entryName.toByteArray()
+    // Info-ZIP Unicode Path extra field, bound to the ASCII name by its CRC.
+    val unicode = ByteBuffer.allocate(9 + name.size).order(ByteOrder.LITTLE_ENDIAN)
+      .putShort(0x7075).putShort((name.size + 5).toShort()).put(1)
+      .putInt(CRC32().apply { update(alias.toByteArray()) }.value.toInt()).put(name).array()
+    ZipOutputStream(archive.outputStream(), Charsets.US_ASCII).use { zip ->
+      zip.putNextEntry(
+        ZipEntry(alias).apply {
           method = ZipEntry.STORED
           size = content.size.toLong()
           crc = CRC32().apply { update(content) }.value
+          extra = unicode
         }
       )
       zip.write(content)
-      zip.closeArchiveEntry()
+      zip.closeEntry()
     }
 
     assertEquals(emptyMap<String, Long>(), ZipDataOffsetReader.readFromCentralDirectory(archive, setOf(entryName)))

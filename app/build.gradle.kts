@@ -196,7 +196,6 @@ dependencies {
   implementation(libs.square.okio)
   implementation(libs.bundles.retrofit)
 
-  implementation(libs.commons.compress)
   implementation(libs.kapk)
   implementation(libs.lc.rules)
 
@@ -216,8 +215,6 @@ dependencies {
   }
 
   constraints {
-    // Commons Compress would otherwise pull in Commons IO 2.20.0.
-    implementation(libs.commons.io)
     // Sessions 4.0.3 removed the single-process DataStore fallback and crashes at
     // startup without libdatastore_shared_counter.so, which we exclude above.
     add("marketImplementation", libs.firebase.sessions)
