@@ -43,7 +43,7 @@ internal suspend fun buildReport(
   val sourceFileName = "${packageInfo.packageName}.apk"
 
   val nativeLibraries = profiler.measure(ExportStage.NATIVE_LIBS, packageProfile) {
-    issues.read("native libraries") { buildNativeLibraries(buildAppExportNativeLibraries, packageInfo) }.orEmpty()
+    issues.read("native libraries") { buildAppExportNativeLibraries(packageInfo) }.orEmpty()
   }
   val parsedActions = profiler.measure(ExportStage.INTENT_ACTIONS, packageProfile) {
     parseIntentActions(packageInfo, issues)
@@ -58,8 +58,9 @@ internal suspend fun buildReport(
   val signatures = profiler.measure(ExportStage.SIGNATURES, packageProfile) {
     buildSignatures(reader.signing() ?: packageInfo, issues)
   }
+  val system = buildTerminalSystem()
   val analysisProfile = profiler.measure(ExportStage.ANALYSIS_PROFILE, packageProfile) {
-    buildAnalysisProfile(components)
+    installedAppProfile(components, system)
   }
 
   val durationMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0)
@@ -69,7 +70,7 @@ internal suspend fun buildReport(
 
   val report = ExportReport(
     locale = Locale.getDefault().toLanguageTag(),
-    terminalSystem = buildTerminalSystem(),
+    terminalSystem = system,
     analysisProfile = analysisProfile,
     durationMs = durationMs,
     fileName = sourceFileName,
@@ -115,47 +116,6 @@ internal suspend fun buildReport(
   return CollectedReport(report, issues.missing.isNotEmpty() || iconEntry == null)
 }
 
-private fun buildNativeLibraries(
-  buildAppExportNativeLibraries: BuildAppExportNativeLibrariesUseCase,
-  packageInfo: PackageInfo
-): List<NativeLibraryExport> {
-  return buildAppExportNativeLibraries(packageInfo).map {
-    NativeLibraryExport(
-      abi = it.abi,
-      name = it.name,
-      path = it.path,
-      size = it.size,
-      sdk = null
-    )
-  }
-}
-
-private fun buildAnalysisProfile(components: ComponentsExport): AnalysisProfileExport {
-  return AnalysisProfileExport(
-    id = "libchecker-installed-app-exporter",
-    capabilities = listOf(
-      "package-manager",
-      "manifest",
-      "native-libraries",
-      "apk-signatures",
-      "installed-app-icons"
-    ),
-    ruleCount = 0,
-    iconCount = 0,
-    uniqueSdkCount = 0,
-    sdkMarkerCount = 0,
-    nativeSdkMarkerCount = 0,
-    componentSdkMarkerCount = 0,
-    runtime = RuntimeProfileExport(
-      worker = false,
-      decompressionStream = false,
-      system = buildTerminalSystem()
-    ),
-    stats = StatsExport(
-      components = components.activities.size + components.services.size + components.receivers.size + components.providers.size
-    )
-  )
-}
 private fun buildTerminalSystem(): TerminalSystemExport {
   return TerminalSystemExport(
     name = "Android",

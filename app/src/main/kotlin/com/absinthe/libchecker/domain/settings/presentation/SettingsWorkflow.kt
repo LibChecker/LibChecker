@@ -9,6 +9,7 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.constant.URLManager
+import com.absinthe.libchecker.domain.app.list.export.LcApps
 import com.absinthe.libchecker.domain.app.update.AppSelfUpdatePolicy
 import com.absinthe.libchecker.domain.app.update.AppUpdateChannel
 import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
@@ -254,7 +255,7 @@ class SettingsWorkflow(
   fun buildInstalledAppsExportFileName(timestampMillis: Long = Clock.System.now().toEpochMilliseconds()): String {
     val timestamp = SimpleDateFormat(EXPORT_APPS_TIMESTAMP_PATTERN, Locale.US)
       .format(Date(timestampMillis))
-    return "LibChecker-$timestamp.lcapps"
+    return LcApps.fileName(timestamp)
   }
 
   private fun Locale.displayNameFor(displayLocale: Locale): String {

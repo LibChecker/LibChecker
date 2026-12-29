@@ -4,15 +4,23 @@ import com.absinthe.libchecker.utils.JsonUtil
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipInputStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.Buffer
+import okio.ForwardingSink
+import okio.buffer
 
 class LcAppsSerializationTest {
   @Test
@@ -38,6 +46,48 @@ class LcAppsSerializationTest {
     }
   }
 
+  @OptIn(ExperimentalSerializationApi::class)
+  @Test
+  fun sharesTheLegacyUtf8EncodingWithoutClosingOrCollectingReports() = runBlocking {
+    val json = JsonUtil.json
+    val row = json.decodeFromString<ExportReport>(javaClass.getResource("/lcapps/full.json")!!.readText())
+    val label = "应用🐾\n\u2028\u2029\u0000\uD800\"".repeat(4096)
+    val large = row.copy(apkInfo = row.apkInfo.copy(appName = label, icon = IconEntry("icons/x.png", 12)))
+    val reference = ByteArrayOutputStream().apply {
+      write('['.code)
+      json.encodeToStream(large, this)
+      write(','.code)
+      json.encodeToStream(row, this)
+      write(']'.code)
+    }
+
+    val output = Buffer()
+    val sink = object : ForwardingSink(output) {
+      override fun close() = error("closed borrowed sink")
+      override fun flush() = error("flushed borrowed sink")
+    }.buffer()
+    LcApps.writeReports(sink) { write ->
+      write(large)
+      assertTrue(output.size > 0)
+      write(row)
+    }
+    sink.emit()
+    assertContentEquals(reference.toByteArray(), output.readByteArray())
+  }
+
+  @Test
+  fun emptyArrayAndProducerFailureAreNotConfused() {
+    val sink = Buffer()
+    runBlocking { LcApps.writeReports(sink) {} }
+    assertEquals("[]", sink.readUtf8())
+    assertFailsWith<CancellationException> {
+      runBlocking {
+        LcApps.writeReports(sink) { throw CancellationException("cancelled") }
+      }
+    }
+    assertEquals("[", sink.readUtf8())
+  }
+
   @Test
   fun keepsProductionEntryOrderAndReportOrderAcrossBatches() {
     val input = javaClass.getResource("/lcapps/nullable.json")!!.readText()
@@ -58,13 +108,13 @@ class LcAppsSerializationTest {
     }
     ZipInputStream(ByteArrayInputStream(bytes.toByteArray())).use { zip ->
       assertEquals("icons/example.17.png", zip.nextEntry.name)
-      kotlin.test.assertContentEquals(png, zip.readBytes())
+      assertContentEquals(png, zip.readBytes())
       assertEquals("apps.json", zip.nextEntry.name)
       val reports = JsonUtil.json.parseToJsonElement(zip.readBytes().decodeToString()).jsonArray
       // Synthetic package data serialized by the hand-written writer at 2806dcf6.
       ZipInputStream(requireNotNull(javaClass.getResourceAsStream("/lcapps/legacy-2806dcf6.lcapps"))).use { legacy ->
         assertEquals("icons/example.17.png", legacy.nextEntry.name)
-        kotlin.test.assertContentEquals(png, legacy.readBytes())
+        assertContentEquals(png, legacy.readBytes())
         assertEquals("apps.json", legacy.nextEntry.name)
         assertEquals(JsonUtil.json.parseToJsonElement(legacy.readBytes().decodeToString()), reports)
       }

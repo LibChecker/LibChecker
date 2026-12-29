@@ -66,8 +66,8 @@ val appListModule = module {
   factory { ExecuteAppIconPrefetchUseCase() }
   factory { ObserveAppListLoadingUseCase(get()) }
   factory { SyncAppListChangesUseCase(get(), get(), get()) }
-  factory { ExportAppListUseCase(get(), get()) }
-  factory { ExportAppListToUriUseCase(androidContext().contentResolver, get()) }
+  factory { ExportAppListUseCase(get()) }
+  factory { ExportAppListToUriUseCase(androidContext().contentResolver, get(), get()) }
   factory { FilterAppListItemsUseCase(get()) }
   factory { GetAppListContentUseCase(androidContext(), get(), get(), get()) }
   factory { HandleAppListSearchCommandUseCase(get()) }

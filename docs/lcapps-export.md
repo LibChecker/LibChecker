@@ -10,6 +10,15 @@ A failed or cancelled export can leave an empty picker-created document. SAF
 cannot guarantee atomic replacement across providers. Transfer errors and
 process death can leave a partial destination. Tell the user to check it.
 
+## Encoding boundary
+
+The `:analysis` library writes Markdown and plain text from read-only
+`AppListExportItem` values. Android supplies ABI labels and the localized
+timestamp used in the header and suggested text filenames. The archive name
+uses local time with US digits; timestamps inside `apps.json` are UTC with
+three fractional digits. The shared writers borrow their Okio sink: the caller
+emits pending bytes before closing a ZIP entry or the destination stream.
+
 ## Archive contract
 
 - Write PNG entries first, then a UTF-8 report array in `apps.json`. Keep one ZIP
@@ -45,12 +54,12 @@ packed with the current ZIP writer. It contains 17 reports and one small PNG.
 Compare parsed reports and exact integer tokens, entry order and icon bytes.
 ZIP timestamps and compression output may differ.
 
-Run `LcAppsSerializationTest`, `ExportComponentReaderTest`, `ExportBuildFeaturesTest`, `ExportDocumentTest`
+Run `:analysis:test`, `LcAppsSerializationTest`, `ExportComponentReaderTest`, `ExportBuildFeaturesTest`, `ExportDocumentTest`
 and the device suite `com.absinthe.libchecker.domain.app.list.export.LcAppsExportInstrumentedTest`.
 For reader changes, also import both the fixture and fresh output through
 `packages/apk-webui/src/app/lcapps-reader.js` in tgbot. Check missing icons
-separately because historical readers may reuse the only available image. The current
-WebUI leaves ambiguous images unassigned.
+separately: readers may reuse a single image or fall back to entry order.
+Verify the actual icon paths and omissions in the JSON, not just rendered images.
 
 The device method `exportedEvidenceMatchesListDetailAndStatistics` compares
 serialized build fields with a fresh list scan, detail features and the Kotlin

@@ -15,10 +15,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.interfaces.DSAPublicKey
 import java.security.interfaces.RSAPublicKey
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 internal fun buildSignatures(packageInfo: PackageInfo, issues: ExportIssues): SignaturesExport {
   val schemes = packageInfo.readSignatureSchemes(issues)
@@ -67,8 +64,8 @@ private fun Signature.toCertificateExport(schemes: List<String>): CertificateExp
     issuer = certificate.issuerX500Principal.name,
     subject = certificate.subjectX500Principal.name,
     validity = ValidityExport(
-      notBefore = certificate.notBefore.toIsoString(),
-      notAfter = certificate.notAfter.toIsoString()
+      notBefore = LcApps.timestamp(certificate.notBefore.time),
+      notAfter = LcApps.timestamp(certificate.notAfter.time)
     ),
     publicKey = PublicKeyExport(
       format = publicKey.format,
@@ -107,15 +104,4 @@ private fun BigInteger.toPositiveByteArray(): ByteArray {
   } else {
     bytes
   }
-}
-
-private val isoDateFormat = object : ThreadLocal<SimpleDateFormat>() {
-  override fun initialValue(): SimpleDateFormat {
-    return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
-      timeZone = TimeZone.getTimeZone("UTC")
-    }
-  }
-}
-internal fun Date.toIsoString(): String {
-  return isoDateFormat.get()!!.format(this)
 }

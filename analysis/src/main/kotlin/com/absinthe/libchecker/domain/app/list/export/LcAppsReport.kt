@@ -1,12 +1,9 @@
 package com.absinthe.libchecker.domain.app.list.export
 
-import com.absinthe.libchecker.utils.extensions.md5
-import com.absinthe.libchecker.utils.extensions.sha1
-import com.absinthe.libchecker.utils.extensions.sha256
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class ExportReport(
+data class ExportReport(
   val locale: String,
   val terminalSystem: TerminalSystemExport,
   val analysisProfile: AnalysisProfileExport,
@@ -18,7 +15,7 @@ internal data class ExportReport(
 )
 
 @Serializable
-internal data class ApkInfoExport(
+data class ApkInfoExport(
   val appName: String,
   val packageName: String,
   val versionName: String,
@@ -37,7 +34,7 @@ internal data class ApkInfoExport(
 )
 
 @Serializable
-internal data class IconEntry(
+data class IconEntry(
   val path: String,
   val size: Long,
   val mimeType: String = "image/png",
@@ -45,7 +42,7 @@ internal data class IconEntry(
 )
 
 @Serializable
-internal data class NativeLibraryExport(
+data class NativeLibraryExport(
   val abi: String,
   val name: String,
   val path: String,
@@ -54,7 +51,7 @@ internal data class NativeLibraryExport(
 )
 
 @Serializable
-internal data class ComponentsExport(
+data class ComponentsExport(
   val activities: List<ComponentExport>,
   val services: List<ComponentExport>,
   val receivers: List<ComponentExport>,
@@ -62,7 +59,7 @@ internal data class ComponentsExport(
 )
 
 @Serializable
-internal data class ComponentExport(
+data class ComponentExport(
   val type: String,
   val section: String,
   val name: String,
@@ -81,13 +78,13 @@ internal data class ComponentExport(
 )
 
 @Serializable
-internal data class MetaDataExport(
+data class MetaDataExport(
   val application: List<MetaDataItemExport>,
   val components: List<MetaDataItemExport>
 )
 
 @Serializable
-internal data class MetaDataItemExport(
+data class MetaDataItemExport(
   val name: String,
   val value: String?,
   val resourceId: Int?,
@@ -96,7 +93,7 @@ internal data class MetaDataItemExport(
 )
 
 @Serializable
-internal data class BuildFeaturesExport(
+data class BuildFeaturesExport(
   val kotlinDetected: Boolean,
   val kotlinVersion: String?,
   val gradleVersion: String?,
@@ -107,13 +104,13 @@ internal data class BuildFeaturesExport(
 )
 
 @Serializable
-internal data class SignaturesExport(
+data class SignaturesExport(
   val schemes: List<String>,
   val certificates: List<CertificateExport>
 )
 
 @Serializable
-internal data class CertificateExport(
+data class CertificateExport(
   val schemes: List<String>,
   val sourceEntries: List<String>,
   val derLength: Long,
@@ -129,19 +126,19 @@ internal data class CertificateExport(
 )
 
 @Serializable
-internal data class IntegerValueExport(
+data class IntegerValueExport(
   val decimal: String,
   val hex: String
 )
 
 @Serializable
-internal data class ValidityExport(
+data class ValidityExport(
   val notBefore: String,
   val notAfter: String
 )
 
 @Serializable
-internal data class PublicKeyExport(
+data class PublicKeyExport(
   val format: String?,
   val algorithm: String?,
   val algorithmOid: String?,
@@ -153,26 +150,26 @@ internal data class PublicKeyExport(
 )
 
 @Serializable
-internal data class SignatureAlgorithmExport(
+data class SignatureAlgorithmExport(
   val name: String?,
   val oid: String?
 )
 
 @Serializable
-internal data class FingerprintsExport(
+data class FingerprintsExport(
   val md5: String,
   val sha1: String,
   val sha256: String
 )
 
 @Serializable
-internal data class SdkSummaryExport(
+data class SdkSummaryExport(
   val native: List<SdkSummaryItemExport>,
   val components: List<SdkSummaryItemExport>
 )
 
 @Serializable
-internal data class SdkSummaryItemExport(
+data class SdkSummaryItemExport(
   val key: String,
   val label: String,
   val iconName: String,
@@ -185,7 +182,7 @@ internal data class SdkSummaryItemExport(
 )
 
 @Serializable
-internal data class SdkRuleExport(
+data class SdkRuleExport(
   val label: String,
   val iconName: String,
   val iconUrl: String,
@@ -197,7 +194,7 @@ internal data class SdkRuleExport(
 )
 
 @Serializable
-internal data class AnalysisProfileExport(
+data class AnalysisProfileExport(
   val id: String,
   val capabilities: List<String>,
   val ruleCount: Int,
@@ -211,22 +208,49 @@ internal data class AnalysisProfileExport(
 )
 
 @Serializable
-internal data class RuntimeProfileExport(
+data class RuntimeProfileExport(
   val worker: Boolean,
   val decompressionStream: Boolean,
   val system: TerminalSystemExport
 )
 
 @Serializable
-internal data class StatsExport(
+data class StatsExport(
   val components: Int
 )
 
 @Serializable
-internal data class TerminalSystemExport(
+data class TerminalSystemExport(
   val name: String,
   val version: String,
   val sdkInt: Int,
   val manufacturer: String,
   val model: String
 )
+
+fun installedAppProfile(components: ComponentsExport, system: TerminalSystemExport): AnalysisProfileExport {
+  return AnalysisProfileExport(
+    id = "libchecker-installed-app-exporter",
+    capabilities = listOf(
+      "package-manager",
+      "manifest",
+      "native-libraries",
+      "apk-signatures",
+      "installed-app-icons"
+    ),
+    ruleCount = 0,
+    iconCount = 0,
+    uniqueSdkCount = 0,
+    sdkMarkerCount = 0,
+    nativeSdkMarkerCount = 0,
+    componentSdkMarkerCount = 0,
+    runtime = RuntimeProfileExport(
+      worker = false,
+      decompressionStream = false,
+      system = system
+    ),
+    stats = StatsExport(
+      components = components.activities.size + components.services.size + components.receivers.size + components.providers.size
+    )
+  )
+}

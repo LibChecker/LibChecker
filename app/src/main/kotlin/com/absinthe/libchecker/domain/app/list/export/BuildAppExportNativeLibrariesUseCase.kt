@@ -5,7 +5,7 @@ import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 
 class BuildAppExportNativeLibrariesUseCase {
 
-  operator fun invoke(packageInfo: PackageInfo): List<AppExportNativeLibrary> {
+  operator fun invoke(packageInfo: PackageInfo): List<NativeLibraryExport> {
     val sourceLibs = NativeLibraryAnalyzer.getSourceLibs(
       packageInfo = packageInfo,
       includeNativeLibsDir = true,
@@ -14,20 +14,14 @@ class BuildAppExportNativeLibrariesUseCase {
 
     return sourceLibs.flatMap { (abi, libs) ->
       libs.map { item ->
-        AppExportNativeLibrary(
+        NativeLibraryExport(
           abi = abi,
           name = item.name,
           path = "lib/$abi/${item.name}",
-          size = item.size
+          size = item.size,
+          sdk = null
         )
       }
-    }.sortedWith(compareBy<AppExportNativeLibrary> { it.abi }.thenBy { it.name }.thenBy { it.path })
+    }.sortedWith(compareBy<NativeLibraryExport> { it.abi }.thenBy { it.name }.thenBy { it.path })
   }
 }
-
-data class AppExportNativeLibrary(
-  val abi: String,
-  val name: String,
-  val path: String,
-  val size: Long
-)

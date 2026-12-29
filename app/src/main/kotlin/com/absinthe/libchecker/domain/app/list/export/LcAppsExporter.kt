@@ -7,7 +7,6 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.processInOrder
 import java.io.OutputStream
-import java.util.Date
 import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -56,7 +55,7 @@ object LcAppsExporter {
       }
 
       archive.writeReports { writeReport ->
-        val analyzedAt = Date(Clock.System.now().toEpochMilliseconds()).toIsoString()
+        val analyzedAt = LcApps.timestamp(Clock.System.now().toEpochMilliseconds())
         processInOrder(packages, parallelism, { index, packageInfo ->
           buildReport(
             context = appContext,
