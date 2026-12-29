@@ -15,8 +15,8 @@ import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.api.bean.LibDetailBean
-import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.URLManager
+import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.model.AppPropItem
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoItemDisplay
 import com.absinthe.libchecker.domain.app.detail.model.DetailInfoTextStyle
@@ -30,8 +30,9 @@ import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.DateUtils
-import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.elf.ElfParser
+import com.absinthe.libchecker.utils.elf.NativeArchive
+import com.absinthe.libchecker.utils.elf.readDetail
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
@@ -188,26 +189,32 @@ class DetailItemResolver(
   }
 
   suspend fun getElfDetail(
-    packageName: String,
-    elfPath: String
+    source: AnalysisSource,
+    elfPath: String,
+    apkName: String?
   ): AppElfDetail? = withContext(Dispatchers.IO) {
-    val coroutineContext = currentCoroutineContext()
-    val checkCancellation = Runnable { coroutineContext.ensureActive() }
-    val packageInfo = installedAppRepository.getPackageInfo(packageName) ?: return@withContext null
-    val nativePath = packageInfo.applicationInfo?.nativeLibraryDir
-    if (nativePath != null) {
-      File(nativePath).listFiles()
-        ?.find { it.path.endsWith(elfPath) }
-        ?.let { return@withContext ElfParser(it, checkCancellation).readElfDetail() }
+    if (source is AnalysisSource.Preview || elfPath.isBlank()) return@withContext null
+    val checkCancelled = currentCoroutineContext()::ensureActive
+    if (source is AnalysisSource.Installed && apkName == null) {
+      source.info.applicationInfo?.nativeLibraryDir?.let { directory ->
+        File(directory).listFiles()?.find { it.path == elfPath }
+          ?.let { return@withContext ElfParser(it, checkCancelled).readDetail() }
+      }
     }
 
-    val sourceDir = packageInfo.applicationInfo?.sourceDir ?: return@withContext null
-    findElfDetailInApk(File(sourceDir), elfPath, checkCancellation)?.let { return@withContext it }
-
-    PackageUtils.getSplitsSourceDir(packageInfo)?.forEach { split ->
-      findElfDetailInApk(File(split), elfPath, checkCancellation)?.let { return@withContext it }
+    val members = source.resolveApks(checkCancelled)
+    // A restored pre-migration sheet has no member name. Only in that case
+    // search the selected set in order. Never resolve a path from the argument.
+    val files = if (apkName == null) {
+      members.files
+    } else {
+      listOf(members.files.singleOrNull { it.name == apkName } ?: return@withContext null)
     }
-    null
+    val result = files.firstNotNullOfOrNull { apk ->
+      NativeArchive.open(apk, indexForLayout = false, checkCancelled).use { it.detail(elfPath) }
+    }
+    checkCancelled()
+    result?.takeIf { members.revision.isCurrent(requireReadable = false) }
   }
 
   suspend fun getPermissionDetail(permissionName: String): PermissionDetailContent = withContext(Dispatchers.IO) {
@@ -262,27 +269,6 @@ class DetailItemResolver(
     }
 
     result
-  }
-
-  private fun findElfDetailInApk(
-    apk: File,
-    elfPath: String,
-    checkCancellation: Runnable
-  ): AppElfDetail? {
-    ZipFileCompat(apk).use { zipFile ->
-      val entry = zipFile.getEntry(elfPath) ?: return null
-      return ElfParser(zipFile.getInputStream(entry), checkCancellation).readElfDetail()
-    }
-  }
-
-  private fun ElfParser.readElfDetail(): AppElfDetail {
-    return use {
-      AppElfDetail(
-        deps = parseNeededDependencies(),
-        entryPoints = parseEntryPoints(),
-        isStripped = isSymbolTableStripped()
-      )
-    }
   }
 
   private fun PermissionInfo.loadIconOrNull(): Drawable? {

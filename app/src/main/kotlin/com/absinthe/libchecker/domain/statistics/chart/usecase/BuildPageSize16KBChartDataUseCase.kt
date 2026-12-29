@@ -1,15 +1,13 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import android.content.pm.PackageInfo
-import com.absinthe.libchecker.compat.IZipFile
-import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
-import com.absinthe.libchecker.utils.apk.ZipDataOffsetReader
 import com.absinthe.libchecker.utils.elf.ElfParser
+import com.absinthe.libchecker.utils.elf.NativeArchive
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_VALUE_TO_INSTRUCTION_SET_MAP
@@ -82,7 +80,7 @@ class BuildPageSize16KBChartDataUseCase(
     )
   }
 
-  private fun is16KBAligned(packageInfo: PackageInfo, abi: Int, checkCancellation: () -> Unit): Boolean {
+  private suspend fun is16KBAligned(packageInfo: PackageInfo, abi: Int, checkCancellation: () -> Unit): Boolean {
     val sourceDir = packageInfo.applicationInfo?.sourceDir ?: return false
     val sourceFile = File(sourceDir)
     if (sourceFile.exists().not()) {
@@ -102,7 +100,7 @@ class BuildPageSize16KBChartDataUseCase(
     return aligned
   }
 
-  private fun checkSource16KBAlignment(
+  private suspend fun checkSource16KBAlignment(
     packageInfo: PackageInfo,
     abi: Int,
     sourceFile: File,
@@ -148,7 +146,7 @@ class BuildPageSize16KBChartDataUseCase(
       .orEmpty()
   }
 
-  private fun checkApk16KBAlignment(
+  private suspend fun checkApk16KBAlignment(
     file: File,
     abi: Int,
     checkCancellation: () -> Unit,
@@ -165,28 +163,12 @@ class BuildPageSize16KBChartDataUseCase(
       var hasNativeLibs = false
 
       runCatching {
-        traceSection(TRACE_OPEN_ZIP) { ZipFileCompat(file) }.use { zipFile ->
-          val nativeEntries = traceSection(TRACE_MATCH_ZIP_ENTRIES) {
-            zipFile.getZipEntries().asSequence()
-              .filter { entry ->
-                checkCancellation()
-                !entry.isDirectory &&
-                  entry.name.endsWith(".so") &&
-                  entry.name.startsWith(sourceDir)
-              }
-              .toList()
-          }
-          val storedEntryNames = nativeEntries
-            .asSequence()
-            .filter { it.method == ZipEntry.STORED }
-            .map { it.name }
-            .toSet()
-          val storedEntryOffsets by lazy {
-            getZipDataOffsets(file, storedEntryNames, checkCancellation)
-          }
+        traceSection(TRACE_OPEN_ZIP) { NativeArchive.open(file, indexForLayout = true, checkCancellation) }.use { zip ->
+          val nativeEntries = traceSection(TRACE_MATCH_ZIP_ENTRIES) { zip.entries(sourceDir) }
+          var offsets: Map<String, Long>? = null
           nativeEntries.forEach { entry ->
             checkCancellation()
-            val pageSize = parseElfMinPageSize(zipFile, entry, checkCancellation)
+            val pageSize = traceSection(TRACE_PARSE_ELF) { zip.layout(entry).pageSize }
             if (pageSize <= 0) {
               onIncomplete()
               return@forEach
@@ -196,11 +178,14 @@ class BuildPageSize16KBChartDataUseCase(
               return@traceSection PageSize16KBScanResult.Incompatible
             }
             val zipAlignment = if (entry.method == ZipEntry.STORED) {
-              val dataOffset = storedEntryOffsets[entry.name] ?: run {
+              val stored = offsets ?: traceSection(TRACE_ZIP_DATA_OFFSET) {
+                zip.offsets(nativeEntries.filter { it.method == ZipEntry.STORED })
+              }.also { offsets = it }
+              val dataOffset = stored[entry.name] ?: run {
                 onIncomplete()
                 return@traceSection PageSize16KBScanResult.Incompatible
               }
-              getZipAlignment(dataOffset)
+              traceSection(TRACE_ZIP_ALIGNMENT) { NativeArchive.alignment(dataOffset) }
             } else {
               -1L
             }
@@ -234,36 +219,6 @@ class BuildPageSize16KBChartDataUseCase(
         PageSize16KBScanResult.Compatible
       } else {
         PageSize16KBScanResult.NoNativeLibs
-      }
-    }
-  }
-
-  private fun parseElfMinPageSize(zipFile: IZipFile, entry: ZipEntry, checkCancellation: () -> Unit): Int {
-    return traceSection(TRACE_PARSE_ELF) {
-      runCatching {
-        ElfParser(zipFile.getInputStream(entry), checkCancellation).use { parser ->
-          parser.parseHeader()
-          parser.getMinPageSize()
-        }
-      }.onFailure { if (it is CancellationException) throw it }.getOrDefault(-1)
-    }
-  }
-
-  private fun getZipDataOffsets(file: File, entryNames: Set<String>, checkCancellation: () -> Unit): Map<String, Long> {
-    if (entryNames.isEmpty()) {
-      return emptyMap()
-    }
-    return traceSection(TRACE_ZIP_DATA_OFFSET) {
-      ZipDataOffsetReader.read(file, entryNames, checkCancellation)
-    }
-  }
-
-  private fun getZipAlignment(offset: Long): Long {
-    return traceSection(TRACE_ZIP_ALIGNMENT) {
-      if (offset > 0L) {
-        java.lang.Long.lowestOneBit(offset)
-      } else {
-        -1L
       }
     }
   }

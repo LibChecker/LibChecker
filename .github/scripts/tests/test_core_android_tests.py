@@ -199,6 +199,7 @@ class CoreAndroidReportsTest(unittest.TestCase):
             "frozenReferencesRejectForeignSplitsAndRetryRepairedLibraries",
             "missingActionIsRetriedAfterManifestRepairWithoutRescanning",
             "invalidArchiveMembersContributeNeitherComponentsNorNativeOrDexEvidence",
+            "elfDetailUsesTheSelectedMemberEvenWhenAnInstallationOrSiblingHasTheSameName",
             "splitActionsRejectInvalidAndUnknownMembers",
             "nativeTabsRetryIncompleteSelectedAbiAndKeepBaseLibraries",
             "oneSidedMalformedDataAndUnavailableStatsSurviveListAndExactReports",

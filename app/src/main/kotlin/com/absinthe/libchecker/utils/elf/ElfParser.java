@@ -24,6 +24,7 @@ import com.absinthe.libchecker.utils.elf.source.FileChannelDataSource;
 import com.absinthe.libchecker.utils.elf.source.InputStreamDataSource;
 
 import java.io.Closeable;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -59,6 +60,24 @@ public final class ElfParser implements Closeable {
   public ElfParser(InputStream input, Runnable checkCancellation) throws IOException {
     this.checkCancellation = checkCancellation;
     source = new InputStreamDataSource(input, checkCancellation);
+  }
+
+  // Borrow the same entry bytes as kapk. No second inflation or stream buffer.
+  ElfParser(byte[] bytes, Runnable checkCancellation) {
+    this.checkCancellation = checkCancellation;
+    source = new DataSource() {
+      final ByteBuffer data = ByteBuffer.wrap(bytes);
+
+      @Override
+      public ByteBuffer read(long offset, int length) throws IOException {
+        checkCancellation.run();
+        if (offset < 0 || length < 0 || offset > bytes.length - length) throw new EOFException();
+        data.position((int) offset);
+        return data.order(order);
+      }
+
+      @Override public void close() {}
+    };
   }
 
   public Elf.Header parseHeader() throws IOException {

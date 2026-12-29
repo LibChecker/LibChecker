@@ -367,17 +367,22 @@ class DetailViewModel(
     return packageOperations.extract(info, isApkPreview, item, session.archiveFile?.retainApkAnalysisCache())
   }
 
-  fun loadElfDetail(packageName: String, elfPath: String) {
+  fun loadElfDetail(packageName: String, elfPath: String, apkName: String?) {
     val id = analysisId
     session.elf?.cancel()
     session.elf = session.scope.launch {
+      // A restored sheet can start before its archive has finished loading.
+      val loaded = analysisState.first { it !is DetailAnalysisState.Loading }
+      if (loaded !is DetailAnalysisState.Ready || loaded.info.packageName != packageName) return@launch
+      val source = packageState.analysisSource()
       _elfDetailResults.emit(
         ElfDetailResult(
           analysisId = id,
           packageName = packageName,
           elfPath = elfPath,
+          apkName = apkName,
           result = runCatching {
-            detailActionLoader.getElfDetail(packageName, elfPath)
+            detailActionLoader.getElfDetail(source, elfPath, apkName)
           }.onFailure { if (it is CancellationException) throw it }
         )
       )
@@ -388,6 +393,7 @@ class DetailViewModel(
     val analysisId: Long,
     val packageName: String,
     val elfPath: String,
+    val apkName: String?,
     val result: Result<AppElfDetail?>
   )
 
