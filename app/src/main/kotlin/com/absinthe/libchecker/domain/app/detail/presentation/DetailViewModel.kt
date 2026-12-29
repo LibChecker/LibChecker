@@ -188,7 +188,9 @@ class DetailViewModel(
     val next = DetailAnalysisTarget.Installed(packageName)
     if (attach && !session.refreshRequired && session.target == next) return
     val id = beginPackageLoad(next)
-    session.scope.launch {
+    // A fast PM miss can complete inline on Main.immediate and finish the host
+    // before a later request in the same callback replaces this session.
+    session.scope.launch(Dispatchers.Main) {
       val result = detailPackageLoader.loadAppDetailPackage(packageName)
       ensureActive()
       if (analysisId != id) return@launch

@@ -780,23 +780,23 @@ class AppDetailIntentInstrumentedTest {
         features = model.featureState
       }
       scenario.recreate()
-      awaitPackage(scenario, second)
+      val recreated = awaitPackage(scenario, second)
       scenario.onActivity {
         val model = ViewModelProvider(it)[DetailViewModel::class.java]
         assertEquals(id, model.analysisId)
         assertSame(original, model.packageInfo)
         assertSame(content, model.contentState)
         assertSame(features, model.featureState)
-        // Queue a failing destination between two requests for the original package.
-        // The main thread cannot deliver either earlier result until this callback returns.
+        // Even a fast negative lookup must not finish the host mid-navigation.
         model.loadAppDetailPackage(second)
         model.loadAppDetailPackage("missing.libchecker.test")
+        assertFalse(it.isFinishing)
         model.loadAppDetailPackage(second)
-        assertTrue(model.analysisId > id)
+        assertEquals(id + 3, model.analysisId)
         assertFalse(content === model.contentState)
         assertFalse(features === model.featureState)
       }
-      awaitPackage(scenario, second)
+      assertSame(recreated, awaitPackage(scenario, second))
     }
   }
 

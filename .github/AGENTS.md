@@ -40,7 +40,8 @@
   by the PR head and merge SHA in the job summary. Never use this flag for
   release builds, JVM tests, local installs or nightly runs.
   API 29 checks the app process heap on a read-only copy (port 5584) before
-  testing. Only the 16 MiB fallback warrants recreating the boot snapshot.
+  testing. Only a confirmed 16 MiB fallback (app heap probe or a system_server
+  OOM with that growth limit during preflight) warrants recreating the boot snapshot.
   Do not retry an actual test failure. Standalone restore jobs have a 20-minute budget
   including build and setup, with 10 minutes for the restore step. Check the
   last START without DONE in the job log to identify a stalled stage.
