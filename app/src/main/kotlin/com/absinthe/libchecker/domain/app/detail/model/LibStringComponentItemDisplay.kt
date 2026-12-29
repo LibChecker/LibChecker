@@ -2,11 +2,11 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 data class LibStringComponentItemDisplay(
   override val name: LibStringItemNameDisplay,
-  val rule: Rule?,
+  val rule: RuleInfo?,
   val processName: String?,
   val processIndicatorColor: Int?,
   override val contentDescription: String

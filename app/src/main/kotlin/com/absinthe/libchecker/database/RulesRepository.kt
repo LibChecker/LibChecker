@@ -11,19 +11,21 @@ import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.compat.toRuleInfo
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.BatchRuleCatalog
+import com.absinthe.libchecker.domain.rules.NativeRuleValidation
 import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
 import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
-import com.absinthe.libchecker.utils.extensions.toClassDefType
+import com.absinthe.libchecker.domain.rules.isChineseRuleLanguage
 import com.absinthe.rulesbundle.LCRemoteRepo
 import com.absinthe.rulesbundle.LCRules
-import com.absinthe.rulesbundle.Rule
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -38,6 +40,7 @@ import timber.log.Timber
 object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
   private val ruleSettings: RuleSettingsRepository by inject()
 
+  private val confirmedMiss = ReferenceRuleResult(null, true)
   private const val MISSING_RULES_TABLE_MESSAGE = "no such table: rules_table"
   private const val RECOVERY_THROTTLE_MS = 2_000L
   private val recoveryLock = Any()
@@ -139,10 +142,16 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     return stack.contains(MISSING_RULES_TABLE_MESSAGE)
   }
 
-  override suspend fun getReferenceRule(name: String, @LibType type: Int, onIncomplete: () -> Unit): Rule? {
-    if (type == PERMISSION || type == METADATA) return null
+  private fun referenceRuleType(@LibType type: Int): Int? = when (type) {
+    PERMISSION, METADATA -> null
+    ACTION -> ACTION_IN_RULES
+    else -> type
+  }
+
+  override suspend fun getReferenceRule(name: String, @LibType type: Int, onIncomplete: () -> Unit): RuleInfo? {
+    val ruleType = referenceRuleType(type) ?: return null
     return withContext(Dispatchers.IO) {
-      lookup(name, if (type == ACTION) ACTION_IN_RULES else type, true, ruleSettings.preferredRuleLanguage, onIncomplete)
+      lookup(name, ruleType, true, ruleSettings.preferredRuleLanguage, onIncomplete)
     }
   }
 
@@ -150,31 +159,25 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     if (queries.isEmpty()) return emptyList()
     return withContext(Dispatchers.IO) {
       val language = ruleSettings.preferredRuleLanguage
+      var complete = true
+      val onIncomplete = { complete = false }
       queries.map { query ->
-        if (query.type == PERMISSION || query.type == METADATA) {
-          ReferenceRuleResult(null, true)
-        } else {
-          var complete = true
-          val rule = lookup(
-            query.name,
-            if (query.type == ACTION) ACTION_IN_RULES else query.type,
-            true,
-            language
-          ) { complete = false }
-          ReferenceRuleResult(rule, complete)
-        }
+        val ruleType = referenceRuleType(query.type) ?: return@map confirmedMiss
+        complete = true
+        val rule = lookup(query.name, ruleType, true, language, onIncomplete)
+        if (rule == null && complete) confirmedMiss else ReferenceRuleResult(rule, complete)
       }
     }
   }
 
-  override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
+  override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): RuleInfo? {
     return withContext(Dispatchers.IO) { lookup(name, type, regex, ruleSettings.preferredRuleLanguage) }
   }
 
-  override suspend fun alternateLabels(rules: Set<Rule>): Map<Rule, String> = withContext(Dispatchers.IO) {
-    val preferred = ruleSettings.preferredRuleLanguage.substringBefore('-').substringBefore('_')
-    val language = if (preferred.equals("zh", ignoreCase = true)) "en" else "zh"
-    val labels = mutableMapOf<Rule, String>()
+  override suspend fun alternateLabels(rules: Set<RuleInfo>): Map<RuleInfo, String> = withContext(Dispatchers.IO) {
+    val preferred = ruleSettings.preferredRuleLanguage
+    val language = if (isChineseRuleLanguage(preferred)) "en" else "zh"
+    val labels = mutableMapOf<RuleInfo, String>()
     for (rule in rules) {
       currentCoroutineContext().ensureActive()
       val match = lookup(rule.libName, rule.libType, rule.libType != ACTION_IN_RULES, language) ?: continue
@@ -183,16 +186,16 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     labels
   }
 
-  private suspend fun lookup(name: String, @LibType type: Int, regex: Boolean, language: String, onIncomplete: () -> Unit = {}): Rule? {
+  private suspend fun lookup(name: String, @LibType type: Int, regex: Boolean, language: String, onIncomplete: () -> Unit = {}): RuleInfo? {
     init(LibCheckerApp.app)
     return runCatching {
-      LCRules.getRule(name, type, regex, language)
+      LCRules.getRule(name, type, regex, language)?.toRuleInfo()
     }.getOrElse { e ->
       if (e !is SQLiteException) throw e
       if (!e.isRecoverableRulesDatabaseFailure()) throw e
       recover(e)
       runCatching {
-        LCRules.getRule(name, type, regex, language)
+        LCRules.getRule(name, type, regex, language)?.toRuleInfo()
       }.getOrElse { retryFailure ->
         if (retryFailure !is SQLiteException) throw retryFailure
         if (!retryFailure.isRecoverableRulesDatabaseFailure()) throw retryFailure
@@ -207,7 +210,7 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     names: Collection<String>,
     source: AnalysisSource,
     onIncomplete: () -> Unit
-  ): Map<String, Rule?> {
+  ): Map<String, RuleInfo?> {
     val distinctNames = if (names is Set<String>) names else names.toSet()
     val rules = distinctNames.associateWith { getRule(it, NATIVE, true) }
     val namesToValidate = rules
@@ -230,32 +233,7 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     }
   }
 
-  private val NATIVE_SET_QIHOO = setOf("libjiagu.so", "libjiagu_a64.so", "libjiagu_x86.so", "libjiagu_x64.so")
-  private val NATIVE_SET_SECNEO = setOf("libDexHelper.so", "libDexHelper-x86.so", "libdexjni.so")
-  private val NATIVE_SET_FLUTTER = setOf("libapp.so")
-  private val NATIVE_SET_UNITY = setOf("libmain.so")
-  private val NATIVE_ALL = NATIVE_SET_QIHOO + NATIVE_SET_SECNEO + NATIVE_SET_FLUTTER + NATIVE_SET_UNITY
-  private val CLASS_PATTERNS_QIHOO = setOf(
-    "com.qihoo.util.*".toClassDefType(),
-    "com.tianyu.util.*".toClassDefType()
-  )
-  private val CLASS_PATTERNS_SECNEO = setOf("com.secneo.apkwrapper.*".toClassDefType())
-  private val CLASS_PATTERNS_FLUTTER = setOf("io.flutter.FlutterInjector".toClassDefType())
-
-  override fun requiresNativeLibValidation(nativeLib: String): Boolean {
-    return nativeLib in NATIVE_ALL
-  }
-
-  private fun hasCompanionNativeLibValidation(
-    nativeLib: String,
-    otherNativeLibNames: Collection<String>?
-  ): Boolean {
-    return when {
-      nativeLib in NATIVE_SET_FLUTTER -> otherNativeLibNames?.contains("libflutter.so") == true
-      nativeLib in NATIVE_SET_UNITY -> otherNativeLibNames?.contains("libunity.so") == true
-      else -> false
-    }
-  }
+  override fun requiresNativeLibValidation(nativeLib: String): Boolean = NativeRuleValidation.requiresNativeLibValidation(nativeLib)
 
   override fun checkNativeLibValidations(
     source: AnalysisSource,
@@ -263,38 +241,8 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
     otherNativeLibNames: Collection<String>?,
     onIncomplete: () -> Unit,
     checkCancelled: () -> Unit
-  ): Map<String, Boolean> = validateNativeLibraries(nativeLibs, otherNativeLibNames) { patterns ->
+  ): Map<String, Boolean> = NativeRuleValidation.validateNativeLibraries(nativeLibs, otherNativeLibNames) { patterns ->
     source.findClasses(patterns, checkCancelled, onIncomplete)
-  }
-
-  internal fun validateNativeLibraries(
-    nativeLibs: Collection<String>,
-    otherNativeLibNames: Collection<String>? = null,
-    findClasses: (Set<String>) -> Set<String>
-  ): Map<String, Boolean> {
-    val patterns = buildSet {
-      nativeLibs.forEach { nativeLib ->
-        if (!hasCompanionNativeLibValidation(nativeLib, otherNativeLibNames)) {
-          when {
-            nativeLib in NATIVE_SET_QIHOO -> addAll(CLASS_PATTERNS_QIHOO)
-            nativeLib in NATIVE_SET_SECNEO -> addAll(CLASS_PATTERNS_SECNEO)
-            nativeLib in NATIVE_SET_FLUTTER -> addAll(CLASS_PATTERNS_FLUTTER)
-          }
-        }
-      }
-    }
-    val foundClasses = if (patterns.isEmpty()) emptySet() else findClasses(patterns)
-
-    return nativeLibs.associateWith { nativeLib ->
-      when {
-        hasCompanionNativeLibValidation(nativeLib, otherNativeLibNames) -> true
-        nativeLib in NATIVE_SET_QIHOO -> foundClasses.any(CLASS_PATTERNS_QIHOO::contains)
-        nativeLib in NATIVE_SET_SECNEO -> foundClasses.any(CLASS_PATTERNS_SECNEO::contains)
-        nativeLib in NATIVE_SET_FLUTTER -> foundClasses.any(CLASS_PATTERNS_FLUTTER::contains)
-        nativeLib in NATIVE_SET_UNITY -> false
-        else -> true
-      }
-    }
   }
 
   private fun SQLiteException.isRecoverableRulesDatabaseFailure(): Boolean {

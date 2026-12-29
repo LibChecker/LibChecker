@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 data class LibStringItemChip(
   val item: LibStringItem,
-  val rule: Rule?,
+  val rule: RuleInfo?,
   val labels: List<String> = emptyList(),
   val nativeDisplayData: NativeLibraryItemDisplayData? = null,
   val suggestion: SdkSuggestion? = null,

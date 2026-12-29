@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.dp
 import kotlinx.coroutines.runBlocking

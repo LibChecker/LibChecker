@@ -2,8 +2,17 @@
 
 The library owns the statistic catalog models, validation and staged condition
 evaluation, plus SDK insight documents, their validation and binary header
-reading. Keep it independent of Android, Room, Rules Bundle, UI and networking.
+reading. It also owns the v5 rule models, component and native matching policy,
+monitor pattern matching and reference aggregation. Keep it independent of
+Android, Room, Rules Bundle, UI and networking.
 
+- Match references by type and name. Preserve catalog priority within each
+  type, prefer exact matches and use ASCII digit classes in monitor patterns.
+- Reference membership belongs to a scan revision. A language or active
+  catalog change invalidates hits and misses without dropping membership.
+  Retry incomplete lookups and never cache them as confirmed misses.
+- The Android app provides installation identity, package evidence, icons,
+  parcel compatibility, database activation and the published Bundle reader.
 - A missing query result is unknown, even under negation. Resolve cheaper
   evidence first and request each artifact query at most once per evaluation.
 - Keep the HTTPS reference parser isolated in `JvmReferenceUrl.kt`. Preserve

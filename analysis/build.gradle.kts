@@ -7,5 +7,6 @@ plugins {
 
 dependencies {
   api(libs.kotlinX.serialization.json)
+  implementation(libs.kotlinX.coroutines.core)
   testImplementation(libs.kotlinTest)
 }

@@ -6,7 +6,8 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PACKAGE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SHARED_UID
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,15 +23,7 @@ class LibReferenceItemDisplayTest {
 
   @Test
   fun buildsMarkedReferenceDisplay() {
-    val rule = Rule(
-      "libsample.so",
-      NATIVE,
-      "Sample SDK",
-      42,
-      null,
-      null,
-      false
-    )
+    val rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false))
 
     val display = LibReferenceItemDisplay.create(
       reference = LibReference(
@@ -61,7 +54,7 @@ class LibReferenceItemDisplayTest {
   fun disablesDetailActionForNonInteractiveDemoDisplay() {
     val reference = LibReference(
       libName = "libsample.so",
-      rule = Rule("libsample.so", NATIVE, "Sample SDK", 42, null, null, false),
+      rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false)),
       referredList = setOf("one"),
       type = NATIVE
     )
@@ -86,7 +79,7 @@ class LibReferenceItemDisplayTest {
     val display = LibReferenceItemDisplay.create(
       reference = LibReference(
         libName = "libsample.so",
-        rule = Rule("libsample.so", NATIVE, "Sample SDK", 42, null, null, false),
+        rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false)),
         referredList = setOf("one"),
         type = NATIVE
       ),

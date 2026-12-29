@@ -12,7 +12,7 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,10 +67,12 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
 
   @Test
   fun matchingProgressCountsCompletedReferences() = runBlocking {
-    val index = ComputeLibReferenceUseCase.ReferenceIndexBuilder().apply {
-      addReference("test.permission.ONE", "test.package", PERMISSION)
-      addReference("test.permission.TWO", "test.package", PERMISSION)
-    }.build()
+    val index = ComputeLibReferenceUseCase.ReferenceIndex(
+      ReferenceMembership.Builder().apply {
+        addReference("test.permission.ONE", "test.package", PERMISSION)
+        addReference("test.permission.TWO", "test.package", PERMISSION)
+      }.build()
+    )
     val progress = mutableListOf<Int>()
     val result = ComputeLibReferenceUseCase(RecordingInstalledAppRepository(), RulesRepository).matchRules(
       index,
@@ -87,7 +89,7 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
     val expected = requireNotNull(RulesRepository.getReferenceRule(library, NATIVE))
     val calls = mutableListOf<String>()
     val catalog = object : RuleCatalog by RulesRepository {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         calls.add(name)
         if (name == library && calls.count { it == library } == 1) {
           onIncomplete()
@@ -97,10 +99,12 @@ class ComputeLibReferenceUseCaseInstrumentedTest {
       }
     }
     val useCase = ComputeLibReferenceUseCase(RecordingInstalledAppRepository(), catalog)
-    val index = ComputeLibReferenceUseCase.ReferenceIndexBuilder().apply {
-      addReference(library, "test.app", NATIVE)
-      addReference("test.permission.MISSING", "test.app", PERMISSION)
-    }.build()
+    val index = ComputeLibReferenceUseCase.ReferenceIndex(
+      ReferenceMembership.Builder().apply {
+        addReference(library, "test.app", NATIVE)
+        addReference("test.permission.MISSING", "test.app", PERMISSION)
+      }.build()
+    )
     val config = ComputeLibReferenceUseCase.MatchConfig(1, false)
     suspend fun match() = checkNotNull(useCase.matchRules(index, config) {}).single { it.libName == library }.rule
     assertEquals(null, match())

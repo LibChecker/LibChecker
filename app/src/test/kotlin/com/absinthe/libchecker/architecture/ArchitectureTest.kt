@@ -100,6 +100,9 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
       )
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
+      domain && target.startsWith("com.absinthe.rulesbundle.") ->
+        violation("ARCH-016", "Keep Rules Bundle types behind the Android adapter: ${edge.description}")
+
       !transport && target.startsWith("retrofit2.") ->
         violation("ARCH-015", "Keep Retrofit inside the API implementation: ${edge.description}")
 

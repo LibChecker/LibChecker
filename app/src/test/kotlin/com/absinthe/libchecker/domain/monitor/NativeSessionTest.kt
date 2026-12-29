@@ -1,7 +1,8 @@
 package com.absinthe.libchecker.domain.monitor
 
 import com.absinthe.libchecker.annotation.NATIVE
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -9,7 +10,7 @@ import kotlin.test.assertNull
 class NativeSessionTest {
   private val session = NativeSession()
   private val process = NativeProcess(10070, 70, 10)
-  private fun hit(label: String, now: Long, owner: NativeProcess = process, lib: String = "lib$label.so") = session.accept(owner, "app", Rule(lib, NATIVE, label, 1, null, null, false), now)
+  private fun hit(label: String, now: Long, owner: NativeProcess = process, lib: String = "lib$label.so") = session.accept(owner, "app", RuleInfo(lib, NATIVE, label, AndroidRuleIcon(1, false)), now)
 
   @Test
   fun duplicateRulesDoNotExtendCardAndRestartAllowsAnotherMatch() {

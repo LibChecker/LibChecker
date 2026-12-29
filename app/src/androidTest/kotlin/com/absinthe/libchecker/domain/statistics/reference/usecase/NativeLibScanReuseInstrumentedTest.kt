@@ -149,7 +149,7 @@ class NativeLibScanReuseInstrumentedTest {
           it.name to it.packageNames.toList()
         }
         assertEquals(members(full), members(next))
-        assertEquals(full.failures, next.failures)
+        assertEquals(full.membership.failures, next.membership.failures)
         assertEquals(names.toSet(), members(next).filterValues { target.packageName in it }.keys)
         previous = next
       }

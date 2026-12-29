@@ -8,15 +8,16 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceConfigUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceIconPackagesUseCase
-import com.absinthe.rulesbundle.Rule
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -135,14 +136,14 @@ class LibReferenceComputationControllerTest {
     val lookups = mutableListOf<String>()
     var failures = 2
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         lookups.add(name)
         if (name == "unknown.sdk") return null
         if (failures-- > 0) {
           onIncomplete()
           return null
         }
-        return Rule(name, type, "Recovered", 42, null, null, false)
+        return RuleInfo(name, type, "Recovered", AndroidRuleIcon(42, false))
       }
     }
     val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
@@ -181,9 +182,9 @@ class LibReferenceComputationControllerTest {
     val repository = FakeInstalledAppRepository(listOf(app("common.sdk.one"), app("common.sdk.two"), app("rare.sdk.one"))) { scans++ }
     val lookups = mutableListOf<String>()
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         lookups.add(name)
-        return if (name == "common.sdk") Rule(name, type, "SDK", 42, null, null, false) else null
+        return if (name == "common.sdk") RuleInfo(name, type, "SDK", AndroidRuleIcon(42, false)) else null
       }
     }
     val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }
@@ -236,13 +237,13 @@ class LibReferenceComputationControllerTest {
     val release = CountDownLatch(1)
     var lookups = 0
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         if (++lookups == 1) {
           entered.countDown()
           check(release.await(5, TimeUnit.SECONDS))
           return null
         }
-        return Rule(name, type, "Updated", 42, null, null, false)
+        return RuleInfo(name, type, "Updated", AndroidRuleIcon(42, false))
       }
     }
     val settings = FakeLibReferenceSettingsRepository().apply { options = LibReferenceOptions.PACKAGES }

@@ -12,14 +12,16 @@ import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.database.RulesRepository
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.rules.RuleMatcher
+import com.absinthe.libchecker.domain.rules.isChineseRuleLanguage
 import com.absinthe.rulesbundle.IconResMap
-import com.absinthe.rulesbundle.Rule
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
 // in the same priority order as the active Rules reader. No writable shared files.
 internal suspend fun monitorSnapshot(context: Context, language: String): SharedMemory = withContext(Dispatchers.IO) {
   val bytes = ByteArrayOutputStream()
-  val zh = language.substringBefore('-').substringBefore('_').equals("zh", true)
+  val zh = isChineseRuleLanguage(language)
   val types = listOf(NATIVE, ACTIVITY, SERVICE, RECEIVER, PROVIDER, ACTION_IN_RULES).joinToString()
   DataOutputStream(bytes).use { out ->
     val path = RulesRepository.getDatabaseFile(context).path
@@ -68,8 +70,7 @@ internal suspend fun monitorSnapshot(context: Context, language: String): Shared
 
 // Only the pure native companion validation is shared with RulesRepository.
 internal class MonitorCatalog private constructor(input: DataInputStream) : RuleCatalog by RulesRepository {
-  private val exact = mutableMapOf<Int, MutableMap<String, Rule>>()
-  private val patterns = mutableMapOf<Int, MutableList<Pair<RulePattern, Rule>>>()
+  private val matcher = RuleMatcher()
 
   init {
     repeat(input.readInt()) {
@@ -77,19 +78,12 @@ internal class MonitorCatalog private constructor(input: DataInputStream) : Rule
       val name = input.readUTF()
       val label = input.readUTF()
       val icon = input.readInt()
-      val rule = Rule(name, type, label, IconResMap.getIconRes(icon), null, null, IconResMap.isSingleColorIcon(icon))
-      exact.getOrPut(type) { hashMapOf() }[name] = rule
-      if (input.readBoolean()) {
-        patterns.getOrPut(type) { mutableListOf() }.add(RulePattern(portablePattern(name)) to rule)
-      }
+      val rule = RuleInfo(name, type, label, AndroidRuleIcon(IconResMap.getIconRes(icon), IconResMap.isSingleColorIcon(icon)))
+      matcher.add(rule, input.readBoolean())
     }
   }
 
-  override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): Rule? {
-    exact[type]?.get(name)?.let { return it }
-    if (!regex || name.any { it in "\n\r\u0085\u2028\u2029" }) return null
-    return patterns[type]?.firstOrNull { it.first.matches(name) }?.second?.copy(libName = name)
-  }
+  override suspend fun getRule(name: String, @LibType type: Int, regex: Boolean): RuleInfo? = matcher.match(name, type, regex)
 
   companion object {
     fun read(memory: SharedMemory): MonitorCatalog {
@@ -101,54 +95,5 @@ internal class MonitorCatalog private constructor(input: DataInputStream) : Rule
       }
       return MonitorCatalog(DataInputStream(ByteArrayInputStream(bytes)))
     }
-
-    // Match Rules' ASCII digit semantics on Android ICU, including character classes.
-    private fun portablePattern(pattern: String) = buildString {
-      var inClass = false
-      var i = 0
-      while (i < pattern.length) {
-        val c = pattern[i++]
-        if (c == '\\' && i < pattern.length) {
-          val escaped = pattern[i++]
-          if (escaped == 'd') append(if (inClass) "0-9" else "[0-9]") else append(c).append(escaped)
-        } else {
-          if (c == '[') inClass = true
-          if (c == ']') inClass = false
-          append(c)
-        }
-      }
-    }
-  }
-}
-
-// Only reject impossible matches. Keep the original regex and priority for all candidates.
-internal class RulePattern(expression: String) {
-  private val pattern = Pattern.compile(expression)
-  private val prefix = requiredPrefix(expression)
-
-  fun matches(name: String): Boolean = name.startsWith(prefix) && pattern.matcher(name).matches()
-
-  private fun requiredPrefix(expression: String): String {
-    // Alternatives and inline options can bypass a literal or change case sensitivity.
-    if ('|' in expression || "(?" in expression) return ""
-    val literal = StringBuilder()
-    var i = if (expression.startsWith('^')) 1 else 0
-    while (i < expression.length) {
-      val c = expression[i++]
-      when {
-        c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "_-/" -> literal.append(c)
-
-        c == '\\' && expression.getOrNull(i) == '.' -> {
-          literal.append('.')
-          i++
-        }
-
-        else -> {
-          if (c in "?*{" && literal.isNotEmpty()) literal.deleteCharAt(literal.lastIndex)
-          break
-        }
-      }
-    }
-    return literal.toString()
   }
 }

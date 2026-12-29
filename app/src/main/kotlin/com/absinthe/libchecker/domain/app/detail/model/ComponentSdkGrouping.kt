@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 data class SdkGroup(
-  val rule: Rule?,
+  val rule: RuleInfo?,
   val label: String,
   val count: Int,
   val index: Int
@@ -11,10 +11,10 @@ data class SdkGroup(
 
 enum class SdkEvidence { MULTIPLE_MATCHES, PRIVATE_PROCESS, CUSTOM_ACTION, COMMON_PACKAGE, ELF_LINK, ELF_FAMILY, ELF_MULTIPLE, ELF_CONSUMERS, ELF_PEERS, ELF_JNI, ELF_WRAPPER, ELF_NAMESPACE, ELF_PRODUCT }
 
-data class SdkSuggestion(val anchor: Rule?, val namespace: String, val evidence: SdkEvidence)
+data class SdkSuggestion(val anchor: RuleInfo?, val namespace: String, val evidence: SdkEvidence)
 
 // Android v5 has no UUID column. Compare both translations, independent of display language and artwork.
-internal fun Rule.sdkKey(otherLabels: Map<Rule, String>) = label to (otherLabels[this] ?: label)
+internal fun RuleInfo.sdkKey(otherLabels: Map<RuleInfo, String>) = label to (otherLabels[this] ?: label)
 
 // Work on one complete application snapshot. Only catalog matches can be anchors.
 internal object ComponentSdkDetector {
@@ -34,7 +34,7 @@ internal object ComponentSdkDetector {
     host: String,
     actions: Map<Pair<Int, String>, Set<String>>,
     applicationClass: String? = null,
-    otherLabels: Map<Rule, String> = emptyMap()
+    otherLabels: Map<RuleInfo, String> = emptyMap()
   ): Map<Int, List<LibStringItemChip>> {
     val candidates = rows.flatMap { (type, items) ->
       items.mapNotNull { row ->
@@ -103,7 +103,7 @@ internal object ComponentSdkDetector {
 }
 
 // Group only visible rows. Confirmed members lead each group and supply the detail action.
-internal fun List<LibStringItemChip>.groupBySdk(otherLabels: Map<Rule, String> = emptyMap()): List<LibStringItemChip> {
+internal fun List<LibStringItemChip>.groupBySdk(otherLabels: Map<RuleInfo, String> = emptyMap()): List<LibStringItemChip> {
   val ordered = sortedWith(compareByDescending<LibStringItemChip> { it.rule != null }.thenBy { it.item.name })
   val groups = ordered.groupBy { row ->
     (row.rule ?: row.suggestion?.anchor)?.sdkKey(otherLabels) ?: row.suggestion?.namespace?.let { it to null }

@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.domain.app.detail.model
 
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 // The graph is local to one ABI. Only original catalog hits vote; inferred rows never become anchors.
 internal class NativeSdkDetector(
   rows: List<LibStringItemChip>,
-  private val labels: Map<Rule, String>,
+  private val labels: Map<RuleInfo, String>,
   private val needed: Map<String, Set<String>>
 ) {
   // A missing ELF must never remove a competing catalog match from the graph.

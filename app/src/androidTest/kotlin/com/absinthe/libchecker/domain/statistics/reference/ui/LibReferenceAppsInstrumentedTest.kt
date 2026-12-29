@@ -24,6 +24,7 @@ import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUs
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel.Query
@@ -36,7 +37,6 @@ import com.absinthe.libchecker.domain.statistics.reference.usecase.GetNativeLibr
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ObserveNativeReferenceAppsUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ResolveNativeReferenceItemsUseCase
 import com.absinthe.libchecker.utils.extensions.getVersionCode
-import com.absinthe.rulesbundle.Rule
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -417,7 +417,7 @@ class LibReferenceAppsInstrumentedTest {
       }
     }
     val catalog = object : RuleCatalog by koin.get<RuleCatalog>() {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         labels.incrementAndGet()
         return null
       }

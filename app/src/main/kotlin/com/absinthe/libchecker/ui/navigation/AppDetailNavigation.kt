@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIG
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LABEL
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LIST
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_NAME
@@ -26,7 +27,6 @@ import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_TYPE
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.putArguments
-import com.absinthe.rulesbundle.Rule
 
 fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, refType: Int = NATIVE, forceDetail: Boolean = false) {
   if (item.isArchived) {
@@ -57,7 +57,7 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
   }
 }
 
-internal fun FragmentManager.showSdkDetail(rule: Rule, enableLibraryInsight: Boolean = true) {
+internal fun FragmentManager.showSdkDetail(rule: RuleInfo, enableLibraryInsight: Boolean = true) {
   showLibraryDetail(
     libName = rule.libName,
     type = if (rule.libType == ACTION_IN_RULES) ACTION else rule.libType,

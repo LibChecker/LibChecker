@@ -2,8 +2,9 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.utils.toJson
-import com.absinthe.rulesbundle.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -12,7 +13,7 @@ class LibStringStaticItemDisplayTest {
 
   @Test
   fun parsesStaticLibraryDetailIntoSemanticFields() {
-    val rule = Rule("sample", STATIC, "Sample SDK", 42, null, null, false)
+    val rule = RuleInfo("sample", STATIC, "Sample SDK", AndroidRuleIcon(42, false))
     val source = StaticLibItem(
       name = "sample",
       version = 12,

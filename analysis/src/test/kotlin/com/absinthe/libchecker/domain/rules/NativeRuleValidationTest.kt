@@ -1,13 +1,13 @@
-package com.absinthe.libchecker.database
+package com.absinthe.libchecker.domain.rules
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class RulesRepositoryNativeValidationTest {
+class NativeRuleValidationTest {
 
   @Test
   fun acceptsNativeLibsThatDoNotRequireValidationWithoutResolvingPackage() {
-    val result = RulesRepository.validateNativeLibraries(
+    val result = NativeRuleValidation.validateNativeLibraries(
       nativeLibs = listOf("libexample.so", "libanother.so"),
       findClasses = { error("Source should not be resolved") }
     )
@@ -20,7 +20,7 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun preservesValidationFailureWhenPackageCannotBeResolved() {
-    val result = RulesRepository.validateNativeLibraries(
+    val result = NativeRuleValidation.validateNativeLibraries(
       nativeLibs = listOf("libexample.so", "libjiagu.so"),
       findClasses = { emptySet() }
     )
@@ -33,7 +33,7 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun acceptsCompanionValidatedNativeLibWithoutResolvingSource() {
-    val result = RulesRepository.validateNativeLibraries(
+    val result = NativeRuleValidation.validateNativeLibraries(
       nativeLibs = listOf("libapp.so", "libflutter.so"),
       otherNativeLibNames = listOf("libapp.so", "libflutter.so"),
       findClasses = { error("Source should not be resolved") }
@@ -47,7 +47,7 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun preservesCompanionValidationWhenAnotherNativeLibNeedsMissingSource() {
-    val result = RulesRepository.validateNativeLibraries(
+    val result = NativeRuleValidation.validateNativeLibraries(
       nativeLibs = listOf("libapp.so", "libflutter.so", "libjiagu.so"),
       otherNativeLibNames = listOf("libapp.so", "libflutter.so", "libjiagu.so"),
       findClasses = { emptySet() }
@@ -61,7 +61,7 @@ class RulesRepositoryNativeValidationTest {
 
   @Test
   fun rejectsUnityMarkerWithoutCompanionWithoutResolvingSource() {
-    val result = RulesRepository.validateNativeLibraries(
+    val result = NativeRuleValidation.validateNativeLibraries(
       nativeLibs = listOf("libmain.so"),
       findClasses = { error("Source should not be resolved") }
     )

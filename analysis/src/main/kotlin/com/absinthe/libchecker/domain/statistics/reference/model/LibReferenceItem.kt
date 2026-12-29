@@ -1,11 +1,10 @@
 package com.absinthe.libchecker.domain.statistics.reference.model
 
-import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 
 data class LibReferenceItem(
   val libName: String,
-  val rule: Rule?,
+  val rule: RuleInfo?,
   val referredList: Set<String>,
-  @LibType val type: Int
+  val type: Int
 )

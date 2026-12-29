@@ -14,12 +14,13 @@ import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.BatchRuleCatalog
 import com.absinthe.libchecker.domain.rules.EmptyRuleCatalog
 import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
 import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleCatalog
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -225,7 +226,7 @@ class ComputeLibReferenceUseCaseTest {
           if (query.name == "second" && failSecond) {
             ReferenceRuleResult(null, false)
           } else {
-            ReferenceRuleResult(Rule(query.name, query.type, query.name, 1, null, null, false), true)
+            ReferenceRuleResult(RuleInfo(query.name, query.type, query.name, AndroidRuleIcon(1, false)), true)
           }
         }
       }
@@ -257,13 +258,13 @@ class ComputeLibReferenceUseCaseTest {
       FakeInstalledAppRepository(emptyList(), loadBatch = { emptyList() }),
       EmptyRuleCatalog
     )
-    val builder = ComputeLibReferenceUseCase.ReferenceIndexBuilder()
+    val builder = ReferenceMembership.Builder()
     builder.addReference("shared", "one", PERMISSION)
     builder.addReference("shared", "one", PERMISSION)
     builder.addReference("shared", "two", METADATA)
     builder.addReference("shared", "three", METADATA)
 
-    val index = builder.build()
+    val index = ComputeLibReferenceUseCase.ReferenceIndex(builder.build())
     suspend fun match(threshold: Int) = useCase.matchRules(index, ComputeLibReferenceUseCase.MatchConfig(threshold, false)) {}!!
     assertEquals(
       mapOf(PERMISSION to setOf("one"), METADATA to setOf("two", "three")),
@@ -375,10 +376,10 @@ class ComputeLibReferenceUseCaseTest {
     val lookups = mutableListOf<String>()
     var updated = false
     val catalog = object : RuleCatalog by EmptyRuleCatalog {
-      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): Rule? {
+      override suspend fun getReferenceRule(name: String, type: Int, onIncomplete: () -> Unit): RuleInfo? {
         lookups.add(name)
         if (name != "hit.sdk" && !updated) return null
-        return Rule(name, type, if (updated) "New" else "Old", 42, null, null, false)
+        return RuleInfo(name, type, if (updated) "New" else "Old", AndroidRuleIcon(42, false))
       }
     }
     val repository = FakeInstalledAppRepository(apps)
@@ -435,7 +436,7 @@ class ComputeLibReferenceUseCaseTest {
     repository.applicationRevision.value++
     val failed = useCase.refreshIndex(delta, config, 2) {}
     assertFalse(failed.complete)
-    assertEquals(setOf(SERVICE, PERMISSION), failed.failures.keys)
+    assertEquals(setOf(SERVICE, PERMISSION), failed.membership.failures.keys)
     available = true
     val repaired = useCase.refreshIndex(failed, config, 2) {}
     assertTrue(repaired.complete)
@@ -583,7 +584,7 @@ class ComputeLibReferenceUseCaseTest {
   @Test
   fun repeatedMembersKeepTypeAndPreviewOrderWhenPromoted() {
     val packages = List(24) { "app.$it" }
-    val builder = ComputeLibReferenceUseCase.ReferenceIndexBuilder()
+    val builder = ReferenceMembership.Builder()
     builder.addReference("shared", packages.first(), ACTIVITY)
     val expected = HashSet<String>()
     for (name in packages) {

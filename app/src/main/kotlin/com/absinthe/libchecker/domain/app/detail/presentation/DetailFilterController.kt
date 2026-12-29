@@ -8,7 +8,7 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.groupBySdk
 import com.absinthe.libchecker.domain.app.detail.model.sortedForDetail
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -79,7 +79,7 @@ class DetailFilterController(
     items: List<LibStringItemChip>,
     @LibType type: Int,
     state: DetailFilterState,
-    otherLabels: Map<Rule, String> = emptyMap()
+    otherLabels: Map<RuleInfo, String> = emptyMap()
   ): List<LibStringItemChip> {
     val filter = state.forTab(type)
     val matches = items.asSequence().filter { row ->

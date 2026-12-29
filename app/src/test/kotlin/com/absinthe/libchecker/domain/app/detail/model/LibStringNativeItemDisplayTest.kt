@@ -2,7 +2,8 @@ package com.absinthe.libchecker.domain.app.detail.model
 
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.rulesbundle.Rule
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.RuleInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -11,15 +12,7 @@ class LibStringNativeItemDisplayTest {
 
   @Test
   fun buildsCompleteNativeRowDisplay() {
-    val rule = Rule(
-      "libsample.so",
-      NATIVE,
-      "Sample SDK",
-      42,
-      null,
-      null,
-      false
-    )
+    val rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false))
     val display = LibStringNativeItemDisplay.create(
       item = LibStringItemChip(
         item = LibStringItem(name = "libsample.so", size = 1024L),
@@ -44,7 +37,7 @@ class LibStringNativeItemDisplayTest {
     val display = LibStringNativeItemDisplay.create(
       item = LibStringItemChip(
         item = LibStringItem(name = "libsample.so"),
-        rule = Rule("libsample.so", NATIVE, "Sample SDK", 42, null, null, false),
+        rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false)),
         nativeDisplayData = NativeLibraryItemDisplayData("0 B", emptyList())
       ),
       itemDisplayOptions = 0
