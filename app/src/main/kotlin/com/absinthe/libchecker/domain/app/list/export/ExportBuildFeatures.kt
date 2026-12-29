@@ -8,6 +8,7 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
 import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
@@ -29,13 +30,14 @@ internal suspend fun readExportBuildFeatures(
     val versions = PackageBuildVersions(loadHints, checkCancelled)
     var usage = KotlinComposeUsage()
     fun read(zip: IZipFile) {
-      usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
+      val input = ZipBuildInput(zip)
+      usage = KotlinComposeEvidenceReader.readUsage(input, usage, checkCancelled)
       versions.readKotlin(
-        zip,
+        input,
         inferVersion = usage.kotlinDetected || splits.isNotEmpty(),
         onReadFailure = { issues.missing.add("Kotlin metadata") }
       )
-      versions.readCompose(zip) { issues.missing.add("Compose version") }
+      versions.readCompose(input) { issues.missing.add("Compose version") }
     }
     ZipFileCompat(apk).use { zip ->
       read(zip)
@@ -43,7 +45,7 @@ internal suspend fun readExportBuildFeatures(
       if (UsageFailure.READ in usage.failures) issues.missing.add("usage")
       if (UsageFailure.BUDGET in usage.failures) issues.missing.add("usage scan budget")
       val kotlin = versions.kotlin
-      val agp = zip.readAgpVersion(checkCancelled)
+      val agp = ZipBuildInput(zip).readAgpVersion(checkCancelled)
       if (!agp.complete) issues.missing.add("AGP version")
       BuildFeaturesExport(
         kotlinDetected = usage.kotlinDetected,

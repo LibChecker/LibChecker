@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart
 
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import com.absinthe.libchecker.domain.statistics.chart.usecase.KotlinVersionChartGroup
 import kotlinx.coroutines.Dispatchers

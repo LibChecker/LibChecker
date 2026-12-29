@@ -31,9 +31,6 @@ import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.usesComposeMultiplatformResources
@@ -54,6 +51,9 @@ import com.absinthe.libchecker.domain.app.detail.presentation.DetailPresentation
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.ui.ApkDetailActivity
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.list.export.ExportIssues

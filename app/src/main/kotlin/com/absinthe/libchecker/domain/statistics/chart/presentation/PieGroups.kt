@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.graphics.toColorInt
 import com.absinthe.lc.rulesbundle.R as Rules
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartGroup
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec

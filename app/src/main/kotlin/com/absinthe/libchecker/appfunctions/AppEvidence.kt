@@ -8,9 +8,9 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
 import com.absinthe.libchecker.domain.app.feature.readPackageFeatures
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository

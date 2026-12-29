@@ -3,8 +3,20 @@
 The library owns the statistic catalog models, validation and staged condition
 evaluation, plus SDK insight documents, their validation and binary header
 reading. It also owns the v5 rule models, component and native matching policy,
-monitor pattern matching and reference aggregation. Keep it independent of
-Android, Room, Rules Bundle, UI and networking.
+monitor pattern matching and reference aggregation. APK member selection,
+build metadata and feature evidence are shared here too. Keep the library
+independent of Android, Room, Rules Bundle, UI and networking.
+
+- `selectApkMembers` selects a base and eligible splits. Validate untrusted
+  members in path order but keep declaration order for Android resources.
+  The caller retains the revision of all candidates, including rejected ones.
+- `ApkBuildInput` borrows a single archive. Consume entries and kapk DEX views
+  within their read scope. Reuse the DEX directory pass for usage detection
+  and the Kotlin annotation pass for R8 strings when requested.
+- `BuildFeatureScan` consumes the base before validated splits. Keep the first
+  version at equal strength. Missing evidence, exhausted scan budgets and
+  cancellation have different meanings. Preserve stored flag values and the
+  scan marker when changing only the input adapter.
 
 - Match references by type and name. Preserve catalog priority within each
   type, prefer exact matches and use ASCII digit classes in monitor patterns.

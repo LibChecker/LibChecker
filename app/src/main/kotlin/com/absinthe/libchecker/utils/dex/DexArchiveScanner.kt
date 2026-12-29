@@ -3,6 +3,7 @@ package com.absinthe.libchecker.utils.dex
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.isDexEntryName
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
@@ -105,15 +106,5 @@ object DexArchiveScanner {
       checkCancelled()
       isDexEntryName(it.name)
     }
-  }
-
-  internal fun isDexEntryName(name: String): Boolean {
-    val len = name.length
-    if (len < 11 || !name.startsWith("classes") || !name.endsWith(".dex")) return false
-    for (i in 7 until len - 4) {
-      val c = name[i]
-      if (c < '0' || c > '9') return false
-    }
-    return true
   }
 }

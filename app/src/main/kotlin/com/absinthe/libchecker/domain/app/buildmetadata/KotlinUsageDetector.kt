@@ -2,20 +2,18 @@ package com.absinthe.libchecker.domain.app.buildmetadata
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinRuntimeEvidence.KOTLIN_DEX_PATTERNS
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinRuntimeEvidence.KOTLIN_RUNTIME_ALL_MARKERS
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinRuntimeEvidence.MAX_KOTLIN_RUNTIME_SCAN_BYTES
+import com.absinthe.libchecker.domain.app.buildmetadata.KotlinRuntimeEvidence.hasSufficientKotlinRuntimeEvidence
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner.dexEntries
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner.findDexClasses
 import com.absinthe.libchecker.utils.dex.StreamingDexClassScanner
-import com.absinthe.libchecker.utils.extensions.toClassDefType
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.zip.ZipEntry
 
 object KotlinUsageDetector {
-  internal val KOTLIN_DEX_PATTERNS = listOf(
-    "kotlin.*".toClassDefType(),
-    "kotlinx.*".toClassDefType()
-  )
-
   /**
    * Check if an app uses Kotlin language from classes.dex
    * @param file APK file of the app
@@ -94,30 +92,6 @@ object KotlinUsageDetector {
     }
   }
 
-  internal fun hasSufficientKotlinRuntimeEvidence(markers: Set<String>): Boolean {
-    return KOTLIN_RUNTIME_STRING_MARKERS.count(markers::contains) >= KOTLIN_RUNTIME_STRING_THRESHOLD ||
-      KOTLIN_RUNTIME_STRING_PAIRS.any { (first, second) -> first in markers && second in markers }
-  }
-
-  private const val KOTLIN_RUNTIME_STRING_THRESHOLD = 2
-  private const val MAX_KOTLIN_RUNTIME_SCAN_BYTES = 32 * 1024 * 1024
-  private val KOTLIN_RUNTIME_STRING_MARKERS = listOf(
-    "kotlin.jvm.functions.Function1",
-    "kotlin.coroutines.jvm.internal.BaseContinuationImpl",
-    "kotlinx.coroutines.internal.StackTraceRecoveryKt",
-    "COROUTINE_SUSPENDED"
-  )
-
-  // Exact pairs from Kotlin's reflection runtime, Intrinsics/collections and
-  // suspend state machines. Keep these separate from the legacy two-marker rule:
-  // unrelated messages or one legacy marker plus one new message are insufficient.
-  private val KOTLIN_RUNTIME_STRING_PAIRS = listOf(
-    " (Kotlin reflection is not available)" to "kotlin.reflect.jvm.internal.ReflectionFactoryImpl",
-    "Parameter specified as non-null is null: method " to "Operation is not supported for read-only collection",
-    "call to 'resume' before 'invoke' with coroutine" to "This continuation is already complete"
-  )
-  private val KOTLIN_RUNTIME_ALL_MARKERS = KOTLIN_RUNTIME_STRING_MARKERS +
-    KOTLIN_RUNTIME_STRING_PAIRS.flatMap { (first, second) -> listOf(first, second) }
   private val runtimePatterns = StreamingDexClassScanner.StringPatterns(KOTLIN_RUNTIME_ALL_MARKERS)
 
   internal fun runtimeProbe(entries: List<ZipEntry>?): StreamingDexClassScanner.StringPatterns.Probe? {

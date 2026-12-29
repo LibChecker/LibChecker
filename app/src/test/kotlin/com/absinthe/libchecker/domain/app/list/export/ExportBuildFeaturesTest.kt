@@ -7,10 +7,11 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.fixtures.classDex
@@ -119,7 +120,7 @@ class ExportBuildFeaturesTest {
     assertTrue(scan.flags and Features.AGP != 0)
 
     ZipFileCompat(apk).use { zip ->
-      val agp = zip.readAgpVersion()
+      val agp = ZipBuildInput(zip).readAgpVersion()
       val borrowed = object : IZipFile by zip {
         override fun getEntry(name: String): ZipEntry? {
           if (name.endsWith("app-metadata.properties") || name.endsWith("MANIFEST.MF")) throw AssertionError("AGP metadata read twice")

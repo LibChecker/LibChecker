@@ -1,25 +1,25 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
-import com.absinthe.libchecker.compat.IZipFile
-import com.absinthe.libchecker.utils.JsonUtil
-import com.absinthe.libchecker.utils.dex.StoredDexQuery
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.requireBoundedJsonDepth
 import io.github.libchecker.kapk.DexStringView
 import io.github.libchecker.kapk.DexView
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
-internal object R8BuildMetadataDetector {
+const val R8_MARKER_PREFIX = "~~R8{"
+
+object R8BuildMetadataDetector {
   private const val MAX_MARKER_LENGTH = 16_384
 
   fun detect(
-    zip: IZipFile,
+    zip: ApkBuildInput<*>,
     onReadFailure: () -> Unit = {},
     checkCancelled: () -> Unit = {}
   ): List<String> {
     val results = linkedSetOf<String>()
-    val query = StoredDexQuery(null) { strings -> results.addAll(detect(strings, onReadFailure, checkCancelled)) }
-    visitBuildMetadataDexFiles(zip, checkCancelled, onReadFailure, query) { dex ->
+    val query: suspend (DexStringView) -> Unit = { strings -> results.addAll(detect(strings, onReadFailure, checkCancelled)) }
+    zip.visitDex(null, query, checkCancelled, onReadFailure) { dex ->
       results.addAll(detect(dex.strings, onReadFailure, checkCancelled))
     }
     return results.toList()
@@ -49,12 +49,12 @@ internal object R8BuildMetadataDetector {
     return results.toList()
   }
 
-  internal fun parseMarker(string: String): String? {
+  fun parseMarker(string: String): String? {
     if (!string.startsWith(R8_MARKER_PREFIX) || string.length > MAX_MARKER_LENGTH) return null
     return runCatching {
       val text = string.substring(4)
-      JsonUtil.requireBoundedDepth(text)
-      val fields = JsonUtil.json.parseToJsonElement(text).jsonObject
+      requireBoundedJsonDepth(text)
+      val fields = kotlinx.serialization.json.Json.parseToJsonElement(text).jsonObject
       fun stringField(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
       val version = stringField("version")?.takeIf {
         it.length <= 128 && it.matches(Regex("[0-9][A-Za-z0-9._+\\-]*"))

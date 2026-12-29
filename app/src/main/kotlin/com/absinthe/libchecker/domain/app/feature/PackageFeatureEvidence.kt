@@ -4,22 +4,18 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.ResolvedApks
-import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.COMPOSE_RESOURCES_ASSET_PREFIX
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourceEvidence
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.confirmComposeResources
-import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposePayload
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadataDetector.isKotlinModuleMetadataEntry
-import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
-import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
-import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
-import com.absinthe.libchecker.domain.app.buildmetadata.R8BuildMetadataDetector
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
+import com.absinthe.libchecker.domain.app.buildmetadata.from
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.collectFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getNonArchiveFeatures
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
@@ -94,8 +90,10 @@ private fun readArchiveEvidence(
 ): PackageFeatureEvidence {
   val apk = File(requireNotNull(packageInfo.applicationInfo?.sourceDir))
   val splits = members.files.drop(1).sorted()
-  val scan = previous and CURRENT_FEATURE_SCAN == 0
-  val versions = PackageBuildVersions(
+  val build = BuildFeatureScan(
+    previous = previous,
+    hasSplits = splits.isNotEmpty(),
+    includeR8 = includeR8,
     loadHints = {
       checkCancelled()
       val components = if (isApk) {
@@ -111,31 +109,16 @@ private fun readArchiveEvidence(
     },
     checkCancelled = checkCancelled
   )
-  val r8 = linkedSetOf<String>()
   val functions = AppFunctionReader.Scan(checkCancelled)
   val baseEntries = base.featureEntries(checkCancelled)
   val fonts = readOptional { BundledFontScanner(packageInfo.packageName, apk.path, baseEntries, checkCancelled) }
-  var usage = KotlinComposeUsage()
   var failed = !members.complete
   var hasPayload = false
-  // A later split may supply usage for a version in an earlier member.
-  val inspectSet = scan && splits.isNotEmpty()
   fun read(file: File, zip: IZipFile) {
+    val input = ZipBuildInput(zip)
     functions.collect(file.path, zip)
-    if (!hasPayload) hasPayload = readOptional { zip.hasComposePayload(checkCancelled) } == true
-    if (scan) usage = KotlinComposeEvidenceReader.readUsage(zip, usage, checkCancelled)
-    if (inspectSet || usage.kotlinDetected || previous and Features.KOTLIN_USED != 0) {
-      if (includeR8) {
-        versions.readKotlin(zip, onR8Dex = { dex -> r8.addAll(R8BuildMetadataDetector.detect(dex, checkCancelled = checkCancelled)) })
-      } else {
-        versions.readKotlin(zip)
-      }
-    } else if (includeR8) {
-      readOptional { r8.addAll(R8BuildMetadataDetector.detect(zip, checkCancelled = checkCancelled)) }
-    }
-    if (inspectSet || usage.composeDetected || previous and Features.JETPACK_COMPOSE != 0) {
-      versions.readCompose(zip)
-    }
+    if (!hasPayload) hasPayload = readOptional { ComposeResourceEvidence.hasPayload(input, checkCancelled) } == true
+    build.read(input)
   }
   read(apk, baseEntries)
   for (file in splits) {
@@ -149,21 +132,21 @@ private fun readArchiveEvidence(
     }.getOrElseRecoverable { failed = true }
   }
   checkCancelled()
-  val agp = base.readAgpVersion(checkCancelled)
-  val update = if (scan) packageInfo.collectFeatures(base, usage, failed, checkCancelled, agp) else null
+  val agp = ZipBuildInput(base).readAgpVersion(checkCancelled)
+  val update = if (build.scan) packageInfo.collectFeatures(base, build.usage, failed, checkCancelled, agp) else null
   val flags = when {
     update == null -> previous
     update.complete -> update.flags
     else -> update.flags or previous
   }
-  val xposed = if (!scan && readOptional { base.getEntry(XPOSED_MODULE_PROP_ENTRY) != null } == true) Features.XPOSED_MODULE else 0
+  val xposed = if (!build.scan && readOptional { base.getEntry(XPOSED_ENTRY) != null } == true) Features.XPOSED_MODULE else 0
   return PackageFeatureEvidence(
     flags = flags or packageInfo.getNonArchiveFeatures() or xposed,
     update = update,
-    kotlin = versions.kotlin,
-    compose = versions.compose,
+    kotlin = build.versions.kotlin,
+    compose = build.versions.compose,
     agp = agp.version,
-    r8 = r8,
+    r8 = build.r8,
     fonts = fonts?.entries.orEmpty(),
     appFunctions = functions.finish(members.files.map(File::getPath), base),
     hasComposeResources = hasPayload && !failed && readOptional { packageInfo.confirmComposeResources(baseEntries, splits, checkCancelled) } == true,
@@ -182,7 +165,7 @@ internal fun IZipFile.featureEntries(checkCancelled: () -> Unit): IZipFile = rea
     checkCancelled()
     if (entry.isDirectory) continue
     val name = entry.name
-    if (!payloadFound && name.startsWith(COMPOSE_RESOURCES_ASSET_PREFIX)) {
+    if (!payloadFound && name.startsWith(ComposeResourceEvidence.ASSET_PREFIX)) {
       payloadFound = true
     } else if (!BundledFontScanner.isFontName(name) && !name.endsWith(".version") &&
       !name.isKotlinModuleMetadataEntry() && !name.contains(".dex")
@@ -204,8 +187,6 @@ private inline fun <T> readOptional(read: () -> T): T? = runCatching {
 }.getOrElseRecoverable { e ->
   null
 }
-
-private const val XPOSED_MODULE_PROP_ENTRY = "META-INF/xposed/module.prop"
 
 private const val KOTLIN_INFERENCE_PACKAGE_FLAGS = PackageManager.GET_ACTIVITIES or
   PackageManager.GET_SERVICES or

@@ -7,10 +7,9 @@ import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveDeclarations
 import com.absinthe.libchecker.utils.FreezeUtils
-import com.absinthe.libchecker.utils.apk.ApkSetIdentity
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.apk.readApkIdentity
-import com.absinthe.libchecker.utils.apk.resolveApksSplitNames
+import com.absinthe.libchecker.utils.apk.selectApkMembers
 import com.absinthe.libchecker.utils.dex.DexArchiveScanner
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
@@ -58,31 +57,17 @@ sealed class AnalysisSource(val info: PackageInfo) {
     val candidates = if (base == null) emptyList() else listOf(base) + info.evidenceSplits(this is Installed, preserveOrder = true)
     val revision = ArtifactRevision.capture(info.lastUpdateTime, candidates)
     cachedApks?.takeIf { it.revision == revision }?.let { return it }
-    var splitNames: Array<String>? = null
-    var identitiesRead = true
-    val files = if (candidates.size < 2 || trustedInstallation()) {
-      candidates
-    } else {
-      val identity = runCatching { readIdentity(candidates.first()) }.getOrElseRecoverable { emptyMap() }
-      identitiesRead = identity["package"] == info.packageName && "split" !in identity
-      val members = ApkSetIdentity(info.packageName, identity)
-      val selected = mutableMapOf<File, String>()
-      for (file in candidates.drop(1).sorted()) {
-        checkCancelled()
-        runCatching {
-          val split = readIdentity(file)
-          if (split["package"].isNullOrBlank() || split["split"].isNullOrBlank()) identitiesRead = false
-          if (members.accept(split)) selected[file] = split.getValue("split")
-        }.getOrElseRecoverable { identitiesRead = false }
-      }
-      candidates.filter { it == base || it in selected }.also {
-        splitNames = resolveApksSplitNames(it.drop(1), selected::get)
-      }
-    }
+    val selection = selectApkMembers(
+      packageName = info.packageName,
+      candidates = candidates,
+      trusted = candidates.size > 1 && trustedInstallation(),
+      checkCancelled = checkCancelled,
+      readIdentity = readIdentity
+    )
     checkCancelled()
-    val selectionKnown = identitiesRead && revision.isCurrent()
-    val complete = files.size == candidates.size && selectionKnown
-    return ResolvedApks(revision, files, complete, splitNames, selectionKnown).also { if (complete) cachedApks = it }
+    val selectionKnown = selection.identitiesRead && revision.isCurrent()
+    val complete = selection.files.size == candidates.size && selectionKnown
+    return ResolvedApks(revision, selection.files, complete, selection.splitNames, selectionKnown).also { if (complete) cachedApks = it }
   }
 
   // PackageManager already verified installed splits. Recovery from a frozen

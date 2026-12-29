@@ -3,7 +3,7 @@ package com.absinthe.libchecker.appfunctions
 import androidx.appfunctions.AppFunctionInvalidArgumentException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
-import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.feature.Features
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows

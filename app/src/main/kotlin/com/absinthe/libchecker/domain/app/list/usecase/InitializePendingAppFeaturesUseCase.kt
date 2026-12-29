@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.app.list.usecase
 
 import android.content.pm.PackageManager
-import com.absinthe.libchecker.database.entity.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository

@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.app.detail.ui.controller
 
 import android.content.pm.PackageInfo
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.DetailTabSpecBuilder
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged

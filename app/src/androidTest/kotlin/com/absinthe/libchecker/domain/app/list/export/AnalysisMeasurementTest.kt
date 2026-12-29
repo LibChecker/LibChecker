@@ -8,7 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
-import com.absinthe.libchecker.domain.app.buildmetadata.visitBuildMetadataDexFiles
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.JsonUtil
 import io.github.libchecker.kapk.visitAnnotations
@@ -50,7 +50,7 @@ class AnalysisMeasurementTest {
       async(Dispatchers.IO) {
         var annotations = 0L
         ZipFileCompat(apk).use { zip ->
-          visitBuildMetadataDexFiles(zip, {}, { error("Unreadable DEX") }) { dex ->
+          ZipBuildInput(zip).visitDex(null, null, {}, { error("Unreadable DEX") }) { dex ->
             val size = dex.containerSize
             val current = active.addAndGet(size)
             try {
@@ -80,7 +80,7 @@ class AnalysisMeasurementTest {
           val initialBytes = allocated()
           val start = SystemClock.elapsedRealtimeNanos()
           val zip = CountingZip(ZipFileCompat(File(path)))
-          val result = zip.use { KotlinComposeEvidenceReader.readUsage(it) }
+          val result = zip.use { KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it)) }
           val micros = (SystemClock.elapsedRealtimeNanos() - start) / 1000
           val allocatedBytes = allocated() - initialBytes
           report("$name ${File(path).name} us=$micros allocated=$allocatedBytes lists=${zip.lists} opens=${zip.opens} bytes=${zip.bytes} $result")

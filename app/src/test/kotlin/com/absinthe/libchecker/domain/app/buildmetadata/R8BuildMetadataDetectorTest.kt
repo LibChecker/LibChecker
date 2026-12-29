@@ -76,7 +76,7 @@ class R8BuildMetadataDetectorTest {
       }
     }
     ZipFileCompat(apk).use { zip ->
-      assertEquals(listOf("9.5.28 (Full)", "9.5.28 (Compatibility)"), R8BuildMetadataDetector.detect(zip))
+      assertEquals(listOf("9.5.28 (Full)", "9.5.28 (Compatibility)"), R8BuildMetadataDetector.detect(ZipBuildInput(zip)))
     }
   }
 

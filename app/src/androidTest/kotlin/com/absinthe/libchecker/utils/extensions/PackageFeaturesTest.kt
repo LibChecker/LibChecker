@@ -8,9 +8,9 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.database.entity.FeatureScanStatus
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposeMultiplatformResources
+import com.absinthe.libchecker.domain.app.feature.FeatureScanStatus
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.getFeatures
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.probeFeature
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures

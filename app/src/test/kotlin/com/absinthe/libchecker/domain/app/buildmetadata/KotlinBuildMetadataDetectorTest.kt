@@ -43,7 +43,7 @@ class KotlinBuildMetadataDetectorTest {
       var failed = false
       var visits = 0
       val metadata = KotlinComposeEvidenceReader.readKotlinMetadata(
-        zip,
+        ZipBuildInput(zip),
         loadInferenceHints = { error("Component lookup failed") },
         onReadFailure = { failed = true },
         onR8Dex = { visits++ }
@@ -73,7 +73,7 @@ class KotlinBuildMetadataDetectorTest {
         val markers = linkedSetOf<String>()
         var visits = 0
         var hintLoads = 0
-        val result = KotlinComposeEvidenceReader.readKotlinMetadata(countedZip, loadInferenceHints = {
+        val result = KotlinComposeEvidenceReader.readKotlinMetadata(ZipBuildInput(countedZip), loadInferenceHints = {
           hintLoads++
           null
         }, onR8Dex = { dex ->
@@ -117,16 +117,16 @@ class KotlinBuildMetadataDetectorTest {
           override fun getInputStream(entry: ZipEntry) = zip.getInputStream(entry).also { reads.merge(entry.name, 1, Int::plus) }
         }
         val markers = mutableListOf<String>()
-        val metadata = KotlinBuildMetadataDetector.detect(counted, onR8Dex = { markers += R8BuildMetadataDetector.detect(it) })
+        val metadata = KotlinBuildMetadataDetector.detect(ZipBuildInput(counted), onR8Dex = { markers += R8BuildMetadataDetector.detect(it) })
         assertEquals("2.2.x", metadata.kotlinVersion)
         assertEquals(listOf("9.5.28"), markers)
         assertEquals(List(5) { 1 }, reads.values.toList())
 
         reads.clear()
-        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted))
+        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(ZipBuildInput(counted)))
         assertEquals(List(5) { 1 }, reads.values.toList())
         reads.clear()
-        assertEquals("2.2.x", KotlinBuildMetadataDetector.detect(counted).kotlinVersion)
+        assertEquals("2.2.x", KotlinBuildMetadataDetector.detect(ZipBuildInput(counted)).kotlinVersion)
         assertEquals(List(5) { 1 }, reads.values.toList())
       }
     }
@@ -149,7 +149,7 @@ class KotlinBuildMetadataDetectorTest {
     }
     var failures = 0
     ZipFileCompat(apk).use { zip ->
-      assertEquals(null, KotlinBuildMetadataDetector.detect(zip, onReadFailure = { failures++ }).kotlinVersion)
+      assertEquals(null, KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), onReadFailure = { failures++ }).kotlinVersion)
     }
     assertEquals(1, failures)
   }
@@ -179,7 +179,7 @@ class KotlinBuildMetadataDetectorTest {
       override fun close() = error("Borrowed ZIP must stay open")
     }
     assertFailsWith<CancellationException> {
-      KotlinBuildMetadataDetector.detect(zip, checkCancelled = {
+      KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), checkCancelled = {
         if (consumed >= 32 * 1024) throw CancellationException()
       })
     }
@@ -188,13 +188,13 @@ class KotlinBuildMetadataDetectorTest {
     for (difference in listOf(-1, 1)) {
       length = data.size + difference
       var failures = 0
-      KotlinBuildMetadataDetector.detect(zip, onReadFailure = { failures++ })
+      KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), onReadFailure = { failures++ })
       assertEquals(1, failures)
     }
     val previousOpens = opened
     entry.size = MAX_BUFFERED_DEX_BYTES + 1
     var failures = 0
-    KotlinBuildMetadataDetector.detect(zip, onReadFailure = { failures++ })
+    KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), onReadFailure = { failures++ })
     assertEquals(1, failures)
     assertEquals(previousOpens, opened)
     assertEquals(opened, closed)
@@ -214,7 +214,7 @@ class KotlinBuildMetadataDetectorTest {
       val counted = CountingZip(zip)
       val markers = mutableListOf<List<String>>()
       val result = KotlinBuildMetadataDetector.detect(
-        counted,
+        ZipBuildInput(counted),
         onReadFailure = { error("unexpected read failure") },
         onR8Dex = { markers.add(R8BuildMetadataDetector.detect(it, onReadFailure = { error("unexpected R8 failure") })) }
       )
@@ -226,7 +226,7 @@ class KotlinBuildMetadataDetectorTest {
       assertEquals(counted.opened, counted.closed)
 
       counted.bytes.clear()
-      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted))
+      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(ZipBuildInput(counted)))
       assertEquals(3, counted.bytes.size)
       assertTrue(counted.bytes.values.all { it < padding.length / 4 })
       assertEquals(counted.opened, counted.closed)
@@ -242,7 +242,7 @@ class KotlinBuildMetadataDetectorTest {
       val counted = CountingZip(zip)
       val seen = mutableListOf<List<String>>()
       val result = KotlinBuildMetadataDetector.detect(
-        counted,
+        ZipBuildInput(counted),
         onReadFailure = { error("unexpected failure") },
         onR8Dex = { seen.add(R8BuildMetadataDetector.detect(it)) }
       )
@@ -259,7 +259,7 @@ class KotlinBuildMetadataDetectorTest {
     ZipFileCompat(storedApk(data)).use { zip ->
       for (maxSkip in listOf(0L, 256L * 1024)) {
         val counted = CountingZip(zip, maxSkip)
-        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(counted, onReadFailure = { error("failed to resume") }))
+        assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(ZipBuildInput(counted), onReadFailure = { error("failed to resume") }))
         val read = counted.bytes.getValue("classes.dex")
         assertTrue(if (maxSkip == 0L) read >= data.size else read < data.size)
         assertEquals(counted.opened, counted.closed)
@@ -268,7 +268,7 @@ class KotlinBuildMetadataDetectorTest {
       val intermittent = CountingZip(zip, failAfterProbe = true)
       var visits = 0
       KotlinBuildMetadataDetector.detect(
-        intermittent,
+        ZipBuildInput(intermittent),
         onReadFailure = { error("unexpected failure") },
         onR8Dex = {
           visits++
@@ -278,13 +278,13 @@ class KotlinBuildMetadataDetectorTest {
       assertEquals(1, visits)
       assertEquals(intermittent.opened, intermittent.closed)
       val standalone = CountingZip(zip, failAfterProbe = true)
-      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(standalone))
+      assertEquals(listOf("9.5.28"), R8BuildMetadataDetector.detect(ZipBuildInput(standalone)))
       assertTrue(standalone.bytes.getValue("classes.dex") >= data.size)
       assertEquals(standalone.opened, standalone.closed)
 
       val counted = CountingZip(zip)
       assertFailsWith<CancellationException> {
-        KotlinBuildMetadataDetector.detect(counted, checkCancelled = {
+        KotlinBuildMetadataDetector.detect(ZipBuildInput(counted), checkCancelled = {
           if (counted.bytes.isNotEmpty()) throw CancellationException()
         })
       }
@@ -302,7 +302,7 @@ class KotlinBuildMetadataDetectorTest {
         override fun getZipEntries() = Collections.enumeration(List(2) { checkNotNull(zip.getEntry("classes.dex")) })
       }
       var visits = 0
-      KotlinBuildMetadataDetector.detect(repeated, onR8Dex = { visits++ })
+      KotlinBuildMetadataDetector.detect(ZipBuildInput(repeated), onR8Dex = { visits++ })
       assertEquals(2, visits)
       assertTrue(counted.bytes.getValue("classes.dex") >= 2 * data.size)
       assertEquals(counted.opened, counted.closed)
@@ -311,7 +311,7 @@ class KotlinBuildMetadataDetectorTest {
         override fun getInputStream(entry: ZipEntry) = ByteArrayInputStream(data, 0, data.size - 1)
       }
       var failures = 0
-      KotlinBuildMetadataDetector.detect(truncated, onReadFailure = { failures++ }, onR8Dex = { visits++ })
+      KotlinBuildMetadataDetector.detect(ZipBuildInput(truncated), onReadFailure = { failures++ }, onR8Dex = { visits++ })
       assertEquals(1, failures)
       assertEquals(2, visits)
     }
@@ -329,7 +329,7 @@ class KotlinBuildMetadataDetectorTest {
     ZipFileCompat(storedApk(data)).use { zip ->
       val offsets = mutableListOf<Long>()
       KotlinBuildMetadataDetector.detect(
-        zip,
+        ZipBuildInput(zip),
         onReadFailure = { error("invalid container") },
         onR8Dex = { offsets.add(it.header.headerOffset) }
       )
@@ -422,7 +422,7 @@ class KotlinBuildMetadataDetectorTest {
       createApk(toolingMetadata = TOOLING_METADATA.replace("2.3.20", "2.4.0"))
     )
     for (apk in members) {
-      ZipFileCompat(apk).use { versions.readKotlin(it) }
+      ZipFileCompat(apk).use { versions.readKotlin(ZipBuildInput(it)) }
     }
     assertEquals(1, hintReads)
     assertEquals("2.3.20", versions.kotlin.kotlinVersion)
@@ -623,7 +623,7 @@ class KotlinBuildMetadataDetectorTest {
           check(!entry.name.endsWith(".dex"))
         }
       }
-      val result = KotlinBuildMetadataDetector.detect(zip, loadInferenceHints = { error("Unnecessary component lookup") })
+      val result = KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), loadInferenceHints = { error("Unnecessary component lookup") })
       assertEquals("2.3.20", result.kotlinVersion)
     }
   }
@@ -632,7 +632,7 @@ class KotlinBuildMetadataDetectorTest {
   fun borrowsArchiveWithoutReopeningApkOrClosingCallerArchive() {
     val apk = createApk(dexMetadataVersions = listOf(listOf(2, 1, 0)))
     ZipFileCompat(apk).use { zip ->
-      val result = KotlinBuildMetadataDetector.detect(zip)
+      val result = KotlinBuildMetadataDetector.detect(ZipBuildInput(zip))
       assertEquals("2.1.x", result.kotlinVersion)
       check(zip.getEntry("classes.dex") != null)
     }
@@ -644,7 +644,7 @@ class KotlinBuildMetadataDetectorTest {
     var checks = 0
     ZipFileCompat(apk).use { zip ->
       assertFailsWith<CancellationException> {
-        KotlinBuildMetadataDetector.detect(zip, checkCancelled = {
+        KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), checkCancelled = {
           if (++checks == 3) throw CancellationException("cancel during class scan")
         })
       }
@@ -690,7 +690,7 @@ class KotlinBuildMetadataDetectorTest {
     inferenceHints: KotlinVersionInferenceHints? = null
   ): KotlinBuildMetadata {
     return ZipFileCompat(apk).use { zip ->
-      KotlinBuildMetadataDetector.detect(zip, inferenceHints = inferenceHints)
+      KotlinBuildMetadataDetector.detect(ZipBuildInput(zip), inferenceHints = inferenceHints)
     }
   }
 

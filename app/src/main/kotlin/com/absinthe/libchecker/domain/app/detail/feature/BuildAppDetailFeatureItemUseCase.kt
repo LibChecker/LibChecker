@@ -4,8 +4,8 @@ import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.model.AppIconItem
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.model.AppFunctionInfo
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 

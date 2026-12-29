@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.database.entity
+package com.absinthe.libchecker.domain.app.feature
 
 object Features {
   const val SPLIT_APKS = 1 shl 0
@@ -25,11 +25,11 @@ object Features {
 // Reserved persistence bit. Rotate it when evidence rules change so old rows are
 // refreshed in normal batches, including after restoring an older database.
 // Older scans (bits 28–30) cannot distinguish a complete negative from a DEX budget limit.
-internal const val CURRENT_FEATURE_SCAN = 1 shl 27
+const val CURRENT_FEATURE_SCAN = 1 shl 27
 private const val USAGE_BUDGET_EXHAUSTED = 1 shl 26
 
 /** Null is unknown, not absence. Only a complete scan can establish negative usage. */
-internal fun Int.featureEvidence(flag: Int): Boolean? = when {
+fun Int.featureEvidence(flag: Int): Boolean? = when {
   this == -1 -> null
   this and flag != 0 -> true
   this and CURRENT_FEATURE_SCAN == 0 -> null

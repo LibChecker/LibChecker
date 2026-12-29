@@ -144,8 +144,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - `compat/` wraps platform/API-level differences. Check here before adding new
   SDK-version branches.
 - `PackageUtils`, `PackageManagerCompat`, and `PackageInfoExtensions` own basic
-  package-manager queries and package properties. Feature detection belongs in
-  `domain/app/feature/` and `domain/app/buildmetadata/`; display formatting belongs
+  package-manager queries and package properties. Shared feature detection lives
+  in `:analysis` under `domain/app/feature/` and `domain/app/buildmetadata/`.
+  App supplies PackageInfo, ArtifactRevision, borrowed ZIP handles and bounded
+  DEX readers through AnalysisSource and ZipBuildInput. Format display values
   in `domain/app/model/PackageInfoFormatter`. Keep archive, signature, DEX, and
   native-library analysis in `utils/apk`, `utils/dex`, and `utils/elf`; reuse these
   and `utils/manifest` before adding another parser. Preserve shared ZIP scans.

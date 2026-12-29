@@ -42,7 +42,7 @@ class AgpArchiveTest {
           zip.write(contents.toByteArray())
         }
       }
-      ZipFileCompat(archive).use { assertEquals(AgpVersionRead(expected, complete = true), it.readAgpVersion(), message = entries.keys.toString()) }
+      ZipFileCompat(archive).use { assertEquals(AgpVersionRead(expected, complete = true), ZipBuildInput(it).readAgpVersion(), message = entries.keys.toString()) }
     }
   }
 
@@ -64,7 +64,7 @@ class AgpArchiveTest {
         override fun close(): Unit = throw AssertionError("Caller owns the archive")
       }
       assertFailsWith<CancellationException> {
-        zip.readAgpVersion { if (input.available() != bytes.size) throw CancellationException() }
+        ZipBuildInput(zip).readAgpVersion { if (input.available() != bytes.size) throw CancellationException() }
       }
       assertTrue(input.closed, message = path)
       assertTrue(input.available() > 0, message = path)

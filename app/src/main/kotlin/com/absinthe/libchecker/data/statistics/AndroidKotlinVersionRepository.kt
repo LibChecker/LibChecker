@@ -4,7 +4,9 @@ import android.content.pm.PackageManager
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinVersionInferenceHints
 import com.absinthe.libchecker.domain.app.buildmetadata.PackageBuildVersions
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
+import com.absinthe.libchecker.domain.app.buildmetadata.from
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
@@ -53,9 +55,9 @@ class AndroidKotlinVersionRepository(
       )
       val failed = { readFailed = true }
       ZipFileCompat(apk).use { zip ->
-        versions.readKotlin(zip, onReadFailure = failed)
+        versions.readKotlin(ZipBuildInput(zip), onReadFailure = failed)
         packageInfo.visitEvidenceSplits(zip, splits, coroutineContext::ensureActive, failed) { _, split ->
-          versions.readKotlin(split, onReadFailure = failed)
+          versions.readKotlin(ZipBuildInput(split), onReadFailure = failed)
         }
       }
       val version = versions.kotlin.kotlinVersion
