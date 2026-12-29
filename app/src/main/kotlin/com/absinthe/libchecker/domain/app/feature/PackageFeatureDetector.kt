@@ -3,26 +3,24 @@ package com.absinthe.libchecker.domain.app.feature
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.database.entity.FeatureScanStatus
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.buildmetadata.AgpVersionRead
 import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.probeComposeResources
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeUsage
-import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageTarget
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.domain.app.buildmetadata.visitEvidenceSplits
+import com.absinthe.libchecker.domain.app.feature.FeatureScanStatus
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.extensions.isSplitsApk
 import java.io.File
 
 object PackageFeatureDetector {
-  private const val XPOSED_ENTRY = "META-INF/xposed/module.prop"
-
   // A single installed-app filter is not a complete, persistable feature scan.
   // Null means evidence was inaccessible or exceeded the reader's budget.
   internal fun PackageInfo.probeFeature(
@@ -41,7 +39,7 @@ object PackageFeatureDetector {
       val base = applicationInfo?.sourceDir ?: return@runCatching null
       openArchive(File(base)).use { zip ->
         when (flag) {
-          Features.AGP -> zip.readAgpVersion(checkCancelled).let { result ->
+          Features.AGP -> ZipBuildInput(zip).readAgpVersion(checkCancelled).let { result ->
             (result.version != null).takeIf { it || result.complete }
           }
 
@@ -65,12 +63,12 @@ object PackageFeatureDetector {
     openArchive: (File) -> IZipFile,
     checkCancelled: () -> Unit
   ): Boolean? {
-    var usage = KotlinComposeEvidenceReader.readUsage(base, KotlinComposeUsage(), checkCancelled, target)
+    var usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(base), KotlinComposeUsage(), checkCancelled, target)
     fun detected() = if (target == UsageTarget.KOTLIN) usage.kotlinDetected else usage.composeDetected
     if (detected()) return true
     var incomplete = false
     visitEvidenceSplits(base, evidenceSplits(installed = true), checkCancelled, { incomplete = true }, { !detected() }, openArchive) { _, split ->
-      usage = KotlinComposeEvidenceReader.readUsage(split, usage, checkCancelled, target)
+      usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(split), usage, checkCancelled, target)
     }
     return detected().takeIf { it || (!incomplete && usage.failures.isEmpty()) }
   }
@@ -117,11 +115,11 @@ object PackageFeatureDetector {
   internal fun PackageInfo.scanFeatures(zipFile: IZipFile, checkCancelled: () -> Unit = {}): FeatureUpdate {
     checkCancelled()
     if (applicationInfo?.sourceDir == null) return featureUpdate(getNonArchiveFeatures(), FeatureScanStatus.RETRY)
-    var usage = KotlinComposeEvidenceReader.readUsage(zipFile, checkCancelled)
+    var usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zipFile), checkCancelled)
     var failed = false
     if (!usage.kotlinDetected || !usage.composeDetected) {
       visitEvidenceSplits(zipFile, evidenceSplits(installed = true), checkCancelled, { failed = true }) { _, split ->
-        usage = KotlinComposeEvidenceReader.readUsage(split, usage, checkCancelled)
+        usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(split), usage, checkCancelled)
       }
     }
     return collectFeatures(zipFile, usage, failed, checkCancelled)
@@ -132,25 +130,9 @@ object PackageFeatureDetector {
     usage: KotlinComposeUsage,
     splitReadFailed: Boolean,
     checkCancelled: () -> Unit,
-    agp: AgpVersionRead = zipFile.readAgpVersion(checkCancelled)
+    agp: AgpVersionRead = ZipBuildInput(zipFile).readAgpVersion(checkCancelled)
   ): FeatureUpdate {
-    var features = getNonArchiveFeatures()
-    var complete = !splitReadFailed && UsageFailure.READ !in usage.failures && agp.complete
-    if (usage.kotlinDetected) features = features or Features.KOTLIN_USED
-    if (agp.version != null) features = features or Features.AGP
-    checkCancelled()
-    runCatching {
-      if (zipFile.getEntry(XPOSED_ENTRY) != null) features = features or Features.XPOSED_MODULE
-    }.getOrElseRecoverable { e ->
-      complete = false
-    }
-    if (usage.composeDetected) features = features or Features.JETPACK_COMPOSE
-    checkCancelled()
-    val status = when {
-      !complete -> FeatureScanStatus.RETRY
-      UsageFailure.BUDGET in usage.failures -> FeatureScanStatus.BUDGET_EXHAUSTED
-      else -> FeatureScanStatus.COMPLETE
-    }
+    val (features, status) = archiveFeatures(ZipBuildInput(zipFile), getNonArchiveFeatures(), usage, splitReadFailed, agp, checkCancelled)
     return featureUpdate(features, status)
   }
 

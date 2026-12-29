@@ -11,6 +11,7 @@ import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatistic
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.copyToLimited
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.requireBoundedJsonDepth
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
@@ -187,7 +188,7 @@ class OfficialStatisticBundleStore internal constructor(
   private fun parseAndValidateCatalog(bytes: ByteArray): StatisticBundle {
     check(bytes.size <= MAX_CATALOG_BYTES) { "Chart catalog is too large" }
     val text = bytes.decodeToString()
-    JsonUtil.requireBoundedDepth(text)
+    requireBoundedJsonDepth(text)
     val bundle = JsonUtil.json.decodeFromString<StatisticBundle>(text)
     check(bundle.definitions.size <= MAX_STATISTICS) { "Chart catalog has too many rules" }
     check(bundle.definitions.all { it.source == StatisticSource.OFFICIAL }) {

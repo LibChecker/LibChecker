@@ -6,9 +6,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.data.statistics.BuiltInStatisticCatalogDataSource
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec

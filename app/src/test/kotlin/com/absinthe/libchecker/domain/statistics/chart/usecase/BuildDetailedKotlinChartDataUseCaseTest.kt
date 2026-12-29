@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test

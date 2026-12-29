@@ -19,7 +19,6 @@ import com.absinthe.libchecker.annotation.STATIC
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.ARMV8_STRING
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.app.detail.abi.AppDetailAbi
 import com.absinthe.libchecker.domain.app.detail.content.AppDetailComponents
@@ -30,6 +29,7 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItemChip
 import com.absinthe.libchecker.domain.app.detail.model.StatefulComponent
 import com.absinthe.libchecker.domain.app.detail.presentation.content.DetailContentLoader
 import com.absinthe.libchecker.domain.app.detail.presentation.content.SdkGroupingSource
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository

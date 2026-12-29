@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceRea
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinUsageDetector
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageFailure
 import com.absinthe.libchecker.domain.app.buildmetadata.UsageSource
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.fixtures.TestClass
 import com.absinthe.libchecker.fixtures.testDex
 import java.io.File
@@ -39,7 +40,7 @@ class PackageUtilsKotlinDetectionTest {
         override fun getZipEntries() = zip.getZipEntries().also { enumerations++ }
         override fun getInputStream(entry: ZipEntry) = zip.getInputStream(entry).also { opens.add(entry.name) }
       }
-      val usage = KotlinComposeEvidenceReader.readUsage(counting)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(counting))
       assertTrue(usage.failures.isEmpty())
       assertEquals(1, enumerations)
       assertEquals(listOf("classes.dex", "classes2.dex"), opens)
@@ -61,7 +62,7 @@ class PackageUtilsKotlinDetectionTest {
           }
         }
       }
-      val usage = KotlinComposeEvidenceReader.readUsage(counting)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(counting))
       assertEquals(UsageSource.CLASS, usage.kotlin)
       assertEquals(UsageSource.CLASS, usage.compose)
       assertTrue(usage.failures.isEmpty())
@@ -76,11 +77,11 @@ class PackageUtilsKotlinDetectionTest {
     val runtime = createDex(first, second)
     val apk = createApk(runtime, createDex(type = "Lkotlin/Example;"))
     ZipFileCompat(apk).use {
-      assertEquals(UsageSource.CLASS, KotlinComposeEvidenceReader.readUsage(it).kotlin)
+      assertEquals(UsageSource.CLASS, KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it)).kotlin)
     }
     val damaged = createApk(createDex(first), byteArrayOf(1), createDex(second))
     ZipFileCompat(damaged).use {
-      val usage = KotlinComposeEvidenceReader.readUsage(it)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it))
       assertEquals(UsageSource.RUNTIME, usage.kotlin)
       assertEquals(setOf(UsageFailure.READ), usage.failures)
     }
@@ -93,7 +94,7 @@ class PackageUtilsKotlinDetectionTest {
     assertEquals('!'.code, dex[firstString + 1].toInt())
     dex.fill(0x80.toByte(), firstString, firstString + 5)
     ZipFileCompat(createApk(dex)).use {
-      val usage = KotlinComposeEvidenceReader.readUsage(it)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it))
       assertEquals(UsageSource.CLASS, usage.kotlin)
       assertTrue(usage.failures.isEmpty())
     }
@@ -105,7 +106,7 @@ class PackageUtilsKotlinDetectionTest {
     val noClasses = createDex(first).apply { writeIntLe(0x60, 0) }
     for (dex in listOf(noClasses, createDex("!".repeat(1024 * 1024 + 1), first))) {
       ZipFileCompat(createApk(dex, createDex(second))).use {
-        val usage = KotlinComposeEvidenceReader.readUsage(it)
+        val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it))
         assertEquals(UsageSource.RUNTIME, usage.kotlin)
         assertTrue(usage.failures.isEmpty())
       }
@@ -116,7 +117,7 @@ class PackageUtilsKotlinDetectionTest {
   fun keepsClassEvidenceAcrossDamagedDexEntries() {
     val apk = createApk(createDex(type = "Lkotlin/Test;"), byteArrayOf(1), createDex(type = "Landroidx/compose/Test;"))
     ZipFileCompat(apk).use { zip ->
-      val usage = KotlinComposeEvidenceReader.readUsage(zip)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip))
       assertTrue(usage.kotlinDetected)
       assertTrue(usage.composeDetected)
       assertTrue(usage.failures.isNotEmpty())
@@ -134,11 +135,11 @@ class PackageUtilsKotlinDetectionTest {
     }
     ZipFileCompat(apk).use { zip ->
       var failed = false
-      val version = KotlinComposeEvidenceReader.readComposeVersion(zip, onReadFailure = { failed = true })
+      val version = KotlinComposeEvidenceReader.readComposeVersion(ZipBuildInput(zip), onReadFailure = { failed = true })
       assertTrue(failed)
       assertTrue(version?.value == "1.7.0")
       assertFailsWith<CancellationException> {
-        KotlinComposeEvidenceReader.readComposeVersion(zip, checkCancelled = { throw CancellationException() })
+        KotlinComposeEvidenceReader.readComposeVersion(ZipBuildInput(zip), checkCancelled = { throw CancellationException() })
       }
     }
   }
@@ -151,12 +152,12 @@ class PackageUtilsKotlinDetectionTest {
       zip.putNextEntry(ZipEntry("META-INF/sample.kotlin_module"))
     }
     ZipFileCompat(apk).use { zip ->
-      val usage = KotlinComposeEvidenceReader.readUsage(zip)
+      val usage = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip))
       assertTrue(usage.kotlinDetected)
       assertTrue(usage.composeDetected)
       assertTrue(zip.getEntry("META-INF/sample.kotlin_module") != null)
       assertFailsWith<CancellationException> {
-        KotlinComposeEvidenceReader.readUsage(zip) { throw CancellationException() }
+        KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip)) { throw CancellationException() }
       }
     }
   }
@@ -226,7 +227,7 @@ class PackageUtilsKotlinDetectionTest {
       for (markers in nearMatches) {
         val apk = createApk(createDex(*markers.toTypedArray()))
         assertFalse(KotlinUsageDetector.hasKotlinRuntimeEvidenceInClassDex(apk), message = markers.toString())
-        ZipFileCompat(apk).use { assertFalse(KotlinComposeEvidenceReader.readUsage(it).kotlinDetected) }
+        ZipFileCompat(apk).use { assertFalse(KotlinComposeEvidenceReader.readUsage(ZipBuildInput(it)).kotlinDetected) }
       }
     }
   }
@@ -250,7 +251,7 @@ class PackageUtilsKotlinDetectionTest {
     val (first, second) = KOTLIN_RUNTIME_PAIRS.first()
     val apk = createApk(createDex(first), byteArrayOf(0), createDex(second))
     ZipFileCompat(apk).use { zip ->
-      val result = KotlinComposeEvidenceReader.readUsage(zip)
+      val result = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip))
       assertTrue(result.kotlinDetected)
       assertTrue(UsageFailure.READ in result.failures)
     }
@@ -271,7 +272,7 @@ class PackageUtilsKotlinDetectionTest {
   fun ignoresMarkersBeyondTheRuntimeFallbackScanBudget() {
     val apk = createApk(createDexWithLateMarkers())
     ZipFileCompat(apk).use { zip ->
-      val result = KotlinComposeEvidenceReader.readUsage(zip)
+      val result = KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip))
       assertFalse(result.kotlinDetected)
       assertTrue(UsageFailure.BUDGET in result.failures)
     }

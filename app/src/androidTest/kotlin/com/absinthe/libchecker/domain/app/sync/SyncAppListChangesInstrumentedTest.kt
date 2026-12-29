@@ -16,9 +16,9 @@ import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
 import com.absinthe.libchecker.database.LCDatabase
-import com.absinthe.libchecker.database.entity.FeatureScanStatus
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.feature.FeatureScanStatus
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.list.usecase.InitializeAppListUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.InitializePendingAppFeaturesUseCase

@@ -5,8 +5,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureDetector.scanFeatures
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState

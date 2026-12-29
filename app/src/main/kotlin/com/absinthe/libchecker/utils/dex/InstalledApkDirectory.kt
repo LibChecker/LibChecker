@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.utils.dex
 
 import androidx.core.util.Pools
+import com.absinthe.libchecker.domain.app.buildmetadata.isDexEntryName
 import com.absinthe.libchecker.utils.apk.ZipDirectory
 import com.absinthe.libchecker.utils.apk.bytesAt
 import com.absinthe.libchecker.utils.apk.directoryAt
@@ -103,7 +104,7 @@ internal object InstalledApkDirectory {
       when {
         first == 'c'.code && nameSize >= 11 && window.matchesAscii(nameStart, "classes") && window.matchesAscii(nameEnd - 4, ".dex") -> {
           val name = window.decodeToString(nameStart, nameEnd)
-          if (DexArchiveScanner.isDexEntryName(name)) {
+          if (isDexEntryName(name)) {
             if (dex.size >= remainingDexEntries || bytes > StoredStats.MAX_DEX_ENTRY_SIZE) return null
             val classes = readClassCount(file, window, record, name, bytes, offset) ?: return null
             dex.add(DexEntryInfo("$source/$name", bytes, classes, window.readUInt32Le(record + ZipEntry.CENCRC)))

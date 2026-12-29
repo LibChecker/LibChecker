@@ -3,6 +3,7 @@ package com.absinthe.libchecker.utils.dex
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.buildmetadata.isDexEntryName
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.StoredStats.MAX_CRC32
 import com.absinthe.libchecker.utils.dex.StoredStats.MAX_DEX_ENTRY_COUNT
@@ -128,7 +129,7 @@ object DexStatsCollector {
               if (libraries != null && entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
                 if (libraries?.size == nativeBudget) libraries = null else libraries?.add(entry)
               }
-              DexArchiveScanner.isDexEntryName(entry.name)
+              isDexEntryName(entry.name)
             }
             .mapIndexed { index, entry ->
               require(entry.size >= 0 && entry.crc in 0..MAX_CRC32)

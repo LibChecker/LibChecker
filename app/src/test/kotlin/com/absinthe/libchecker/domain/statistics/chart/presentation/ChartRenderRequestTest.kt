@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart.presentation
 
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition

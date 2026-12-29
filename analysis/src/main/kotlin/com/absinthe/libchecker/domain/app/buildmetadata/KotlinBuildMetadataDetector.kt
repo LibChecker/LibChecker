@@ -1,70 +1,26 @@
 package com.absinthe.libchecker.domain.app.buildmetadata
 
-import android.content.pm.PackageInfo
-import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.domain.app.detail.model.KotlinToolingMetadata
-import com.absinthe.libchecker.utils.dex.StoredDexQuery
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
-import com.absinthe.libchecker.utils.fromJson
 import io.github.libchecker.kapk.DexStringView
 import io.github.libchecker.kapk.visitClassIntArrays
-import java.io.BufferedInputStream
-import java.io.DataInputStream
-import java.io.InputStreamReader
 import kotlinx.coroutines.CancellationException
 
-internal data class KotlinBuildMetadata(
+data class KotlinBuildMetadata(
   val kotlinVersion: String? = null,
   val kotlinVersionSource: KotlinVersionSource? = null,
   val gradleVersion: String? = null,
   val javaVersion: String? = null
 )
 
-internal data class KotlinVersionInferenceHints(
+data class KotlinVersionInferenceHints(
   val packageName: String,
   val entryPointClassNames: Set<String>
 ) {
-  companion object {
-    fun from(
-      packageInfo: PackageInfo,
-      componentPackageInfo: PackageInfo? = null
-    ): KotlinVersionInferenceHints {
-      val packageName = packageInfo.packageName.orEmpty()
-      val components = componentPackageInfo ?: packageInfo
-      val entryPointClassNames = buildSet<String> {
-        packageInfo.applicationInfo?.className?.let { add(it.qualifyClassName(packageName)) }
-        components.applicationInfo?.className?.let { add(it.qualifyClassName(packageName)) }
-        components.activities.orEmpty().forEach { activity ->
-          activity.name?.let { add(it.qualifyClassName(packageName)) }
-          activity.targetActivity?.let { add(it.qualifyClassName(packageName)) }
-        }
-        components.services.orEmpty().forEach { service ->
-          service.name?.let { add(it.qualifyClassName(packageName)) }
-        }
-        components.receivers.orEmpty().forEach { receiver ->
-          receiver.name?.let { add(it.qualifyClassName(packageName)) }
-        }
-        components.providers.orEmpty().forEach { provider ->
-          provider.name?.let { add(it.qualifyClassName(packageName)) }
-        }
-        components.instrumentation.orEmpty().forEach { instrumentation ->
-          instrumentation.name?.let { add(it.qualifyClassName(packageName)) }
-        }
-      }.filterTo(linkedSetOf(), String::isNotBlank)
-      return KotlinVersionInferenceHints(packageName, entryPointClassNames)
-    }
-  }
+  companion object
 }
 
-private fun String.qualifyClassName(packageName: String): String {
-  return when {
-    startsWith('.') -> "$packageName$this"
-    '.' !in this && packageName.isNotBlank() -> "$packageName.$this"
-    else -> this
-  }
-}
-
-internal enum class KotlinVersionSource {
+enum class KotlinVersionSource {
   TOOLING_METADATA,
   DEX_ENTRY_POINTS,
   DEX_APP_NAMESPACE,
@@ -72,10 +28,16 @@ internal enum class KotlinVersionSource {
   KOTLIN_MODULE
 }
 
-internal object KotlinBuildMetadataDetector {
+const val KOTLIN_METADATA_ANNOTATION = "Lkotlin/Metadata;"
 
-  fun detect(
-    zip: IZipFile,
+object KotlinBuildMetadataDetector {
+  private val toolingJson = kotlinx.serialization.json.Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+  }
+
+  fun <E : Any> detect(
+    zip: ApkBuildInput<E>,
     inferVersion: Boolean = true,
     inferenceHints: KotlinVersionInferenceHints? = null,
     loadInferenceHints: (() -> KotlinVersionInferenceHints?)? = null,
@@ -115,32 +77,11 @@ internal object KotlinBuildMetadataDetector {
     return toolingMetadata
   }
 
-  fun hasKotlinModuleMetadata(zip: IZipFile, checkCancelled: () -> Unit = {}): Boolean {
-    return zip.getZipEntries().asSequence().any { entry ->
-      checkCancelled()
-      entry.isDirectory.not() && entry.name.isKotlinModuleMetadataEntry()
-    }
-  }
-
-  private fun readToolingMetadata(zip: IZipFile, onReadFailure: () -> Unit, checkCancelled: () -> Unit): KotlinBuildMetadata {
+  private fun <E : Any> readToolingMetadata(zip: ApkBuildInput<E>, onReadFailure: () -> Unit, checkCancelled: () -> Unit): KotlinBuildMetadata {
     return runCatching {
-      val entry = zip.getEntry(KOTLIN_TOOLING_METADATA_ENTRY) ?: return KotlinBuildMetadata()
-      val json = InputStreamReader(zip.getInputStream(entry), Charsets.UTF_8).use { reader ->
-        val buffer = CharArray(DEFAULT_BUFFER_SIZE)
-        buildString {
-          while (true) {
-            checkCancelled()
-            val count = reader.read(buffer)
-            if (count < 0) break
-            require(length + count <= 1024 * 1024) { "Oversized Kotlin tooling metadata" }
-            append(buffer, 0, count)
-          }
-        }
-      }
-      val metadata = json.fromJson<KotlinToolingMetadata>() ?: run {
-        onReadFailure()
-        return@runCatching KotlinBuildMetadata()
-      }
+      val entry = zip.find(KOTLIN_TOOLING_METADATA_ENTRY) ?: return KotlinBuildMetadata()
+      val json = zip.readText(entry, 1024 * 1024, checkCancelled)
+      val metadata = toolingJson.decodeFromString<KotlinToolingMetadata>(json)
       val kotlinAndroidTarget = metadata.projectTargets?.find { target ->
         target.target == KOTLIN_ANDROID_TARGET
       }
@@ -168,8 +109,8 @@ internal object KotlinBuildMetadataDetector {
     }
   }
 
-  private fun readDexMetadataVersions(
-    zip: IZipFile,
+  private fun <E : Any> readDexMetadataVersions(
+    zip: ApkBuildInput<E>,
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit,
     readKotlin: Boolean,
@@ -177,8 +118,8 @@ internal object KotlinBuildMetadataDetector {
     hints: KotlinVersionInferenceHints?
   ): ScopedMetadataVersions? {
     val versions = MetadataVersions(hints)
-    val query = StoredDexQuery(if (readKotlin) KOTLIN_METADATA_ANNOTATION else null, onR8Dex)
-    val complete = visitBuildMetadataDexFiles(zip, checkCancelled, onReadFailure, query) { dexFile ->
+    val descriptor = if (readKotlin) KOTLIN_METADATA_ANNOTATION else null
+    val complete = zip.visitDex(descriptor, onR8Dex, checkCancelled, onReadFailure) { dexFile ->
       onR8Dex?.invoke(dexFile.strings)
       // String IDs are sorted in a DEX. Only a real class annotation supplies a version.
       if (readKotlin && dexFile.findString(KOTLIN_METADATA_ANNOTATION).getOrThrow() != null) {
@@ -244,23 +185,17 @@ internal object KotlinBuildMetadataDetector {
     }
   }
 
-  private fun readKotlinModuleVersions(
-    zip: IZipFile,
+  private fun <E : Any> readKotlinModuleVersions(
+    zip: ApkBuildInput<E>,
     checkCancelled: () -> Unit,
     onReadFailure: () -> Unit
   ): Set<MetadataVersion> {
-    return zip.getZipEntries().asSequence()
-      .filter { entry -> entry.isDirectory.not() && entry.name.isKotlinModuleMetadataEntry() }
+    return zip.entries()
+      .filter { entry -> !zip.isDirectory(entry) && zip.name(entry).isKotlinModuleMetadataEntry() }
       .mapNotNull { entry ->
         checkCancelled()
         runCatching {
-          DataInputStream(BufferedInputStream(zip.getInputStream(entry))).use { input ->
-            val componentCount = input.readInt()
-            if (componentCount !in MIN_VERSION_COMPONENTS..MAX_VERSION_COMPONENTS) {
-              return@runCatching null
-            }
-            List(componentCount) { input.readInt() }.toMetadataVersion()
-          }
+          zip.versionHeader(entry, MIN_VERSION_COMPONENTS..MAX_VERSION_COMPONENTS)?.toMetadataVersion()
         }.getOrElse {
           if (it is CancellationException) throw it
           onReadFailure()
@@ -288,7 +223,7 @@ internal object KotlinBuildMetadataDetector {
     return MetadataVersion(major, minor)
   }
 
-  internal fun String.isKotlinModuleMetadataEntry(): Boolean {
+  fun String.isKotlinModuleMetadataEntry(): Boolean {
     return startsWith(KOTLIN_MODULE_DIRECTORY) && endsWith(KOTLIN_MODULE_SUFFIX)
   }
 
@@ -310,7 +245,7 @@ internal object KotlinBuildMetadataDetector {
     val minor: Int
   )
 
-  internal const val KOTLIN_TOOLING_METADATA_ENTRY = "kotlin-tooling-metadata.json"
+  const val KOTLIN_TOOLING_METADATA_ENTRY = "kotlin-tooling-metadata.json"
   private const val KOTLIN_ANDROID_TARGET = "org.jetbrains.kotlin.gradle.plugin.mpp.KotlinAndroidTarget"
   private const val KOTLIN_ANDROID_PLUGIN = "org.jetbrains.kotlin.gradle.plugin.KotlinAndroidPluginWrapper"
   private const val GRADLE_BUILD_SYSTEM = "Gradle"

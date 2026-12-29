@@ -2,8 +2,9 @@ package com.absinthe.libchecker.domain.app.feature
 
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourcesDetector.hasComposePayload
+import com.absinthe.libchecker.domain.app.buildmetadata.ComposeResourceEvidence
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinComposeEvidenceReader
+import com.absinthe.libchecker.domain.app.buildmetadata.ZipBuildInput
 import com.absinthe.libchecker.domain.app.buildmetadata.readAgpVersion
 import com.absinthe.libchecker.utils.apk.font.BundledFontScanner
 import com.absinthe.libchecker.utils.dex.bufferedDexNames
@@ -50,16 +51,16 @@ class FeatureEntriesTest {
         override fun getZipEntries() = zip.getZipEntries().also { enumerations++ }
       }
       val view = counted.featureEntries {}
-      assertEquals(KotlinComposeEvidenceReader.readUsage(zip), KotlinComposeEvidenceReader.readUsage(view))
-      assertTrue(view.hasComposePayload {})
-      assertEquals("9.1", view.readAgpVersion().version)
+      assertEquals(KotlinComposeEvidenceReader.readUsage(ZipBuildInput(zip)), KotlinComposeEvidenceReader.readUsage(ZipBuildInput(view)))
+      assertTrue(ComposeResourceEvidence.hasPayload(ZipBuildInput(view)) {})
+      assertEquals("9.1", ZipBuildInput(view).readAgpVersion().version)
       assertEquals("assets/composeResources/font/Book.TtF", BundledFontScanner("pkg", file.path, view) {}.entries.single().entryName)
       val expected = listOf("classes2.dex", "nested/classes3.dex", "classes.dex")
       assertEquals(expected, zip.bufferedDexNames {})
       assertEquals(expected, view.bufferedDexNames {})
       assertEquals(1, enumerations)
       view.close()
-      assertEquals("9.1", zip.readAgpVersion().version)
+      assertEquals("9.1", ZipBuildInput(zip).readAgpVersion().version)
     }
   }
 

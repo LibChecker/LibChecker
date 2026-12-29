@@ -51,14 +51,3 @@ class APKSParser(private val file: File, private val flags: Int = 0) {
     const val BASE_APK = "base.apk"
   }
 }
-
-internal fun resolveApksSplitNames(
-  splitApkFiles: List<File>,
-  readSplitName: (File) -> String?
-): Array<String> {
-  return splitApkFiles.map { splitApk ->
-    readSplitName(splitApk)
-      ?.takeIf(String::isNotBlank)
-      ?: splitApk.nameWithoutExtension
-  }.toTypedArray()
-}

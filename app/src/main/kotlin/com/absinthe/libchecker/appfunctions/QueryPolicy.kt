@@ -2,7 +2,7 @@ package com.absinthe.libchecker.appfunctions
 
 import androidx.appfunctions.AppFunctionInvalidArgumentException
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
-import com.absinthe.libchecker.database.entity.Features
+import com.absinthe.libchecker.domain.app.feature.Features
 
 internal fun validatePage(offset: Int, limit: Int) {
   if (offset < 0 || limit !in 1..100) {

@@ -8,6 +8,7 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepositor
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
 import com.absinthe.libchecker.domain.app.detail.insight.isSafeLibraryInsightRemotePath
 import com.absinthe.libchecker.utils.JsonUtil
+import com.absinthe.libchecker.utils.requireBoundedJsonDepth
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -47,7 +48,7 @@ class RemoteLibraryInsightRepository(
       coroutineContext.ensureActive()
       val value = runCatching {
         val text = bytes.decodeToString()
-        JsonUtil.requireBoundedDepth(text)
+        requireBoundedJsonDepth(text)
         JsonUtil.json.decodeFromString<T>(text)
       }.getOrNull()
       if (value != null) return@withContext RemoteDocumentResult.Success(value)

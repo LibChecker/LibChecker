@@ -2,7 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.database.entity.featureEvidence
+import com.absinthe.libchecker.domain.app.feature.featureEvidence
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOperator
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer

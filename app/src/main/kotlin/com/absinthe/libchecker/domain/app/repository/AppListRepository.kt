@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.app.repository
 
-import com.absinthe.libchecker.database.entity.FeatureUpdate
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
 import kotlinx.coroutines.flow.Flow
 
 interface AppListRepository {

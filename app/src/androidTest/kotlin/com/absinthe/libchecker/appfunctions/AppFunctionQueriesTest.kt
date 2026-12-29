@@ -21,13 +21,13 @@ import com.absinthe.libchecker.data.snapshot.ProtoSnapshotArchiveCodec
 import com.absinthe.libchecker.data.snapshot.RoomSnapshotHistoryReader
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.buildmetadata.KotlinBuildMetadata
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.app.feature.PackageFeatureEvidence
 import com.absinthe.libchecker.domain.app.list.AppListItemFactory
 import com.absinthe.libchecker.domain.app.model.AppInstallSource

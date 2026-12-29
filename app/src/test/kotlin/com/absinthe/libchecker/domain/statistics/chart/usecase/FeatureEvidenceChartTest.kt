@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import com.absinthe.libchecker.database.entity.CURRENT_FEATURE_SCAN
-import com.absinthe.libchecker.database.entity.FeatureScanStatus
-import com.absinthe.libchecker.database.entity.FeatureUpdate
-import com.absinthe.libchecker.database.entity.Features
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.feature.CURRENT_FEATURE_SCAN
+import com.absinthe.libchecker.domain.app.feature.FeatureScanStatus
+import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
+import com.absinthe.libchecker.domain.app.feature.Features
 import com.absinthe.libchecker.domain.statistics.chart.repository.KotlinVersionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
