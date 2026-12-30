@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.app.detail.presentation
 
-import android.content.pm.PackageInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
@@ -28,7 +27,6 @@ class LibraryInsightViewModel(
 
   private val _state = MutableStateFlow<LibraryInsightUiState>(LibraryInsightUiState.Hidden)
   val state: StateFlow<LibraryInsightUiState> = _state.asStateFlow()
-  private var request: Request? = null
   private var job: Job? = null
   private var preloadJob: Deferred<LibraryInsightCatalog?>? = null
 
@@ -43,20 +41,11 @@ class LibraryInsightViewModel(
 
   internal fun load(key: String, detail: DetailSessionAccess, localeTag: String, nativeLibrary: Boolean) {
     val info = detail.packageInfoStateFlow.value ?: return
-    resolve(Request(key, info, localeTag, detail, nativeLibrary))
-  }
-
-  fun retry() {
-    request?.let(::resolve)
-  }
-
-  private fun resolve(request: Request) {
-    this.request = request
     job?.cancel()
     _state.value = LibraryInsightUiState.Hidden
     job = viewModelScope.launch {
-      request.detail.packageInfoStateFlow.collectLatest { current ->
-        if (current !== request.packageInfo) {
+      detail.packageInfoStateFlow.collectLatest { current ->
+        if (current !== info) {
           _state.value = LibraryInsightUiState.Hidden
           return@collectLatest
         }
@@ -65,12 +54,12 @@ class LibraryInsightViewModel(
         val result = runCatching {
           val prefetched = preloadJob?.await()
           preloadJob = null
-          request.detail.readPackage(current) {
-            val installed = request.detail.isInstalledTarget
-            if (request.nativeLibrary) {
-              resolveLibraryInsight.resolveNativeLibrary(request.key, current, request.localeTag, installed, prefetched)
+          detail.readPackage(current) {
+            val installed = detail.isInstalledTarget
+            if (nativeLibrary) {
+              resolveLibraryInsight.resolveNativeLibrary(key, current, localeTag, installed, prefetched)
             } else {
-              resolveLibraryInsight(request.key, current, request.localeTag, installed, prefetched) {
+              resolveLibraryInsight(key, current, localeTag, installed, prefetched) {
                 context.ensureActive()
                 supported = true
                 _state.value = LibraryInsightUiState.Loading
@@ -89,12 +78,4 @@ class LibraryInsightViewModel(
       }
     }
   }
-
-  private data class Request(
-    val key: String,
-    val packageInfo: PackageInfo,
-    val localeTag: String,
-    val detail: DetailSessionAccess,
-    val nativeLibrary: Boolean
-  )
 }

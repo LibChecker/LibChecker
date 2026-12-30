@@ -2,12 +2,18 @@ package com.absinthe.libchecker.domain.app.detail.insight
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class LibraryInsightCatalog(
   @SerialName("schema_version") val schemaVersion: Int,
-  val entries: List<Entry>
+  @SerialName("entries") val baseEntries: List<Entry>,
+  @SerialName("entries_v3") val v3Entries: List<Entry> = emptyList()
 ) {
+  // Older clients only read entries. Validate and resolve both groups together.
+  @Transient
+  val entries: List<Entry> = if (v3Entries.isEmpty()) baseEntries else baseEntries + v3Entries
+
   @Serializable
   data class Entry(
     @SerialName("sdk_id") val sdkId: String,

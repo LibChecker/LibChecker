@@ -457,8 +457,6 @@
   <!-- A11y -->
   <string name="a11y_state_expanded">موسع</string>
   <string name="a11y_state_collapsed">مطوي</string>
-  <string name="library_insight_loading">جارٍ اكتشاف إصدار SDK…</string>
-  <string name="library_insight_unavailable">تفاصيل الإصدار غير متاحة · اضغط لإعادة المحاولة</string>
   <string name="library_insight_show_details">معلومات أكثر</string>
   <string name="library_insight_hide_details">معلومات أقل</string>
   <string name="blur_design">تصميم ضبابي</string>

@@ -98,6 +98,7 @@ COMMON = (
     "data.statistics.CachedAndroidDistributionRepositoryInstrumentedTest",
     "data.app.insight.RulesDocumentFallbackTest",
     "domain.app.detail.insight.LibraryInsightSessionInstrumentedTest",
+    "domain.app.detail.ui.view.LibraryInsightVisibilityInstrumentedTest",
     "domain.app.detail.insight.LibraryInsightOpenMeasurementTest",
     "data.statistics.OfficialChartRefreshInstrumentedTest",
     "data.rules.InstalledRulesBundleTest",

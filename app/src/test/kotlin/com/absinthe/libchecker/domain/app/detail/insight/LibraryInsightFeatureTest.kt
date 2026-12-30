@@ -79,7 +79,7 @@ class LibraryInsightFeatureTest {
     val names = listOf("libruntime.so")
     val entry = catalog.entries.single().copy(nativeLibraryNames = names)
     val repo = FakeLibraryInsightRepository(
-      catalog.copy(entries = listOf(entry)),
+      catalog.copy(baseEntries = listOf(entry)),
       headerDefinition().copy(nativeLibraryNames = names),
       ANDROIDX_DEFINITION_PATH,
       lookupDocuments = emptyMap()
@@ -109,11 +109,11 @@ class LibraryInsightFeatureTest {
     val entry = catalog.entries.single().copy(nativeLibraryNames = names)
     val definition = headerDefinition().copy(nativeLibraryNames = names)
     for (invalid in listOf("../runtime.so", "lib*.so", "libruntime", "part/inner.so")) {
-      assertFalse(validator.isValid(catalog.copy(entries = listOf(entry.copy(nativeLibraryNames = listOf(invalid))))))
+      assertFalse(validator.isValid(catalog.copy(baseEntries = listOf(entry.copy(nativeLibraryNames = listOf(invalid))))))
     }
     assertFalse(validator.isValid(definition, entry.copy(nativeLibraryNames = listOf("other.so"))))
     val repo = FakeLibraryInsightRepository(
-      catalog.copy(entries = listOf(entry)),
+      catalog.copy(baseEntries = listOf(entry)),
       definition,
       ANDROIDX_DEFINITION_PATH,
       lookupDocuments = emptyMap()
@@ -758,7 +758,7 @@ class LibraryInsightFeatureTest {
     libraryUuid: String = LIBRARY_UUID
   ) = LibraryInsightCatalog(
     schemaVersion = LibraryInsightDefinitionValidator.SUPPORTED_SCHEMA_VERSION,
-    entries = listOf(
+    baseEntries = listOf(
       LibraryInsightCatalog.Entry(
         sdkId = sdkId,
         libraryUuids = listOf(libraryUuid),
