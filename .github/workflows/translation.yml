@@ -2,12 +2,21 @@ name: Crowdin Action
 
 on:
   workflow_dispatch:
+    inputs:
+      import_translations:
+        description: 'Recovery only: upload existing repository translations to Crowdin before syncing'
+        type: boolean
+        default: false
   push:
     branches: [ master ]
     paths:
       - app/src/main/res/values/strings.xml
   schedule:
     - cron: '0 0 * * *'
+
+concurrency:
+  group: libchecker-crowdin-master
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -16,30 +25,30 @@ permissions:
 jobs:
   synchronize-with-crowdin:
     runs-on: ubuntu-latest
-    if: github.repository == 'LibChecker/LibChecker'
+    if: github.repository == 'LibChecker/LibChecker' && github.ref == 'refs/heads/master'
     steps:
-      - name: Checkout
+      - name: Checkout latest master
         uses: actions/checkout@v7.0.1
         with:
+          ref: master
           persist-credentials: false
 
-      - name: crowdin action
+      - name: Sync English sources and download translations
         uses: crowdin/github-action@v3.6.1
         with:
-          # Upload and download translation settings
           upload_sources: true
-          upload_translations: true
+          upload_translations: ${{ github.event_name == 'workflow_dispatch' && inputs.import_translations || 'false' }}
           download_translations: true
-
-          # Pull request settings
-          create_pull_request: true
-          localization_branch_name: crowdin_branch
-          pull_request_labels: 'enhancement, documentation'
-
-          # Global settings
+          # The action otherwise checks out the previous localization branch after downloading.
+          push_translations: false
+          create_pull_request: false
           config: 'crowdin.yml'
           crowdin_branch_name: master
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
           CROWDIN_API_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+
+      - name: Publish translation changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish_crowdin.sh
