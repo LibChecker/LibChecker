@@ -245,7 +245,9 @@ class DetailInstallationInstrumentedTest {
     scenario.moveToState(Lifecycle.State.CREATED)
     current = fixture(2)
     scenario.moveToState(Lifecycle.State.RESUMED)
-    val model = awaitModel(scenario) { it.rendered && it.packageInfo === current }
+    val model = awaitDetail(scenario) { host, updated ->
+      updated.rendered && updated.packageInfo === current && updated.onlineStatisticRulesAvailable.value && host.hasOnlineAction()
+    }
     scenario.onActivity { host ->
       assertTrue(model.onlineStatisticRulesAvailable.value)
       assertTrue("An unchanged catalog must not lose its toolbar action", host.hasOnlineAction())
@@ -288,6 +290,7 @@ class DetailInstallationInstrumentedTest {
         block(scenario)
       }
     } finally {
+      selected.cancel()
       loadKoinModules(module { factory { AnalyzeAppStatisticRulesUseCase(get(), get()) } })
     }
   }

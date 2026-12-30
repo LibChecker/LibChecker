@@ -88,6 +88,7 @@ import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
+import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceAppsViewModel
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivity
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
@@ -116,6 +117,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.androidx.viewmodel.ext.android.getViewModel
 import org.koin.core.context.GlobalContext
 
 @RunWith(AndroidJUnit4::class)
@@ -703,6 +705,7 @@ class AppDetailIntentInstrumentedTest {
         }
       }
       val monitor = instrumentation.addMonitor(LibReferenceActivity::class.java.name, null, false)
+      var opened: LibReferenceActivity? = null
       try {
         awaitUi("The Internet permission must be visible in the filtered list") {
           host.findViewById<ViewGroup>(android.R.id.content).descendants.filterIsInstance<RecyclerView>()
@@ -710,20 +713,16 @@ class AppDetailIntentInstrumentedTest {
               val label = list.descendants.filterIsInstance<TextView>().firstOrNull {
                 it.isShown && it.text.contains("INTERNET")
               } ?: return@any false
-              list.findContainingItemView(label)?.performLongClick() == true
+              val row = list.findContainingItemView(label) ?: return@any false
+              if (!row.isLongClickable || !row.isEnabled || !row.getGlobalVisibleRect(Rect())) return@any false
+              assertTrue("Internet permission long click rejected", row.performLongClick())
+              true
             }
         }
         clickMenuItem(host.getString(R.string.tab_lib_reference_statistics))
         val reference = requireNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 15_000) as? LibReferenceActivity)
-        awaitUi("The scanned reference list must include $second") {
-          val list = reference.binding.list
-          val adapter = list.adapter as AppAdapter
-          val index = adapter.data.indexOfFirst { it.packageName == second }
-          if (index < 0) return@awaitUi false
-          val row = list.findViewHolderForAdapterPosition(index)
-          if (row == null) list.scrollToPosition(index)
-          row?.itemView?.performClick() == true
-        }
+        opened = reference
+        clickScannedPermissionTarget(reference)
         awaitReturnedDetail(host, second)
         scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         awaitReturnedDetail(host, first)
@@ -733,7 +732,67 @@ class AppDetailIntentInstrumentedTest {
         }
       } finally {
         instrumentation.removeMonitor(monitor)
+        instrumentation.runOnMainSync { opened?.takeUnless { it.isDestroyed || it.isFinishing }?.finish() }
       }
+    }
+  }
+
+  private fun clickScannedPermissionTarget(reference: LibReferenceActivity) {
+    // One budget across scan, submission and layout. Never replay a click on a later poll.
+    val deadline = SystemClock.elapsedRealtime() + 30_000
+    var detail = "no state"
+    fun waitFor(stage: String, ready: () -> Boolean) {
+      try {
+        awaitUiState("Permission reference: $stage", (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1)) {
+          check(!reference.isFinishing && !reference.isDestroyed) { "Reference closed during $stage" }
+          ready()
+        }
+      } catch (failure: AssertionError) {
+        throw AssertionError("$stage: $detail; " + failure.message, failure)
+      }
+    }
+
+    fun result(): LibReferenceAppsViewModel.State.Ready? {
+      val state = reference.getViewModel<LibReferenceAppsViewModel>().uiState.value
+      check(state !is LibReferenceAppsViewModel.State.Failed) { "Permission reference scan failed" }
+      detail = "scan=" + state?.javaClass?.simpleName
+      return state as? LibReferenceAppsViewModel.State.Ready
+    }
+    waitFor("scan ready") {
+      reference.lifecycle.currentState == Lifecycle.State.RESUMED && result() != null
+    }
+    waitFor("scanned package $second") {
+      val ready = result() ?: return@waitFor false
+      assertEquals(PERMISSION, ready.query.type)
+      assertEquals("android.permission.INTERNET", ready.query.name)
+      detail = "matches=" + ready.apps.items.size
+      ready.apps.items.any { it.packageName == second }
+    }
+    fun committedIndex(): Int {
+      val list = reference.binding.list
+      val adapter = list.adapter as? AppAdapter ?: return -1
+      val index = adapter.data.indexOfFirst { it.packageName == second }
+      detail = "adapter=" + adapter.itemCount + " index=$index pending=" + list.hasPendingAdapterUpdates()
+      return index
+    }
+    waitFor("adapter submission") { committedIndex() >= 0 }
+    var requested = RecyclerView.NO_POSITION
+    waitFor("visible clickable row") {
+      val list = reference.binding.list
+      val index = committedIndex()
+      if (index < 0 || !list.isShown || list.isComputingLayout || list.hasPendingAdapterUpdates()) return@waitFor false
+      val holder = list.findViewHolderForAdapterPosition(index)
+      val row = holder?.itemView
+      if (row == null || !row.isShown || !row.getGlobalVisibleRect(Rect())) {
+        if (requested != index) {
+          requested = index
+          list.scrollToPosition(index)
+        }
+        return@waitFor false
+      }
+      if (holder.bindingAdapterPosition != index || !row.isEnabled || !row.isClickable) return@waitFor false
+      assertTrue("Scanned reference click rejected", row.performClick())
+      true
     }
   }
 
@@ -747,8 +806,9 @@ class AppDetailIntentInstrumentedTest {
             it.isShown && it.isEnabled && it.text.toString() == text && it.getGlobalVisibleRect(Rect())
           } ?: return@any false
           val position = menu.getPositionForView(row)
-          position >= 0 && menu.adapter.isEnabled(position) &&
-            menu.performItemClick(row, position, menu.getItemIdAtPosition(position))
+          if (position < 0 || !menu.adapter.isEnabled(position)) return@any false
+          assertTrue("Reference menu click rejected", menu.performItemClick(row, position, menu.getItemIdAtPosition(position)))
+          true
         }
     }
   }
@@ -907,7 +967,7 @@ class AppDetailIntentInstrumentedTest {
   }
 
   private fun awaitReturnedDetail(host: AppDetailActivity, packageName: String) {
-    awaitUi("Back from a referenced app must restore its source detail") {
+    awaitUi("Detail navigation must resume the host showing $packageName") {
       if (host.isFinishing || host.isDestroyed) return@awaitUi true
       host.lifecycle.currentState == Lifecycle.State.RESUMED &&
         !ViewModelProvider(host)[DetailViewModel::class.java].isApk &&

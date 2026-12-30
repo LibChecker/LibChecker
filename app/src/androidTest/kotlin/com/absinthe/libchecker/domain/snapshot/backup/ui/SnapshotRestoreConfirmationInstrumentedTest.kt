@@ -66,22 +66,27 @@ class SnapshotRestoreConfirmationInstrumentedTest {
         .setData(uri)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
       ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-        awaitConfirmation(scenario, action, cancel = false)
+        val first = awaitConfirmation(scenario, action)
         scenario.recreate()
-        awaitConfirmation(scenario, action, cancel = true)
+        scenario.awaitActivity("Original confirmation still attached") { !first.isAttachedToWindow }
+        val replacement = awaitConfirmation(scenario, action)
+        scenario.onActivity { assertTrue(replacement.performClick()) }
+        scenario.awaitActivity("Confirmation not dismissed after cancellation") { !replacement.isAttachedToWindow }
       }
     } finally {
       file.delete()
     }
   }
 
-  private fun awaitConfirmation(scenario: ActivityScenario<MainActivity>, action: Int, cancel: Boolean) {
+  private fun awaitConfirmation(scenario: ActivityScenario<MainActivity>, action: Int): Button {
+    lateinit var cancel: Button
     scenario.awaitActivity("Missing restore confirmation for resource $action", 15_000) { activity ->
       val window = WindowInspectorCompat.getGlobalWindowViews().firstOrNull {
         it.isShown && it.findViewById<Button>(android.R.id.button1)?.text == activity.getString(action)
       } ?: return@awaitActivity false
-      if (cancel) check(window.findViewById<Button>(android.R.id.button2).performClick())
-      true
+      cancel = window.findViewById(android.R.id.button2)
+      cancel.isAttachedToWindow && cancel.isShown && cancel.isEnabled && cancel.isLaidOut
     }
+    return cancel
   }
 }

@@ -9,6 +9,7 @@ import signal
 import subprocess
 import time
 
+from android_history import event as record_event
 from core_android_tests import ROOT
 
 REPORTS = ROOT / "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss"
@@ -195,7 +196,11 @@ def supervise(command, api, attempt):
                 progress.gradle(chunk, now)
                 if status is not None:
                     progress.reports(directory, epoch, now)
-                    return status, status != 0 and progress.can_retry(directory, epoch)
+                    retry = status != 0 and progress.can_retry(directory, epoch)
+                    if retry:
+                        reason = "DEVICE_OFFLINE" if progress.offline else "EMULATOR_BOOT"
+                        record_event(phase, reason, 0, signal=True)
+                    return status, retry
                 devices = emulators()
                 new = set(devices) - excluded
                 if not serial and len(new) == 1:
@@ -217,6 +222,7 @@ def supervise(command, api, attempt):
                     if not progress.diagnosed or action == "diagnose":
                         diagnose(serial, stalled)
                     if action == "stop":
+                        record_event(phase, "DEVICE_OFFLINE" if state == "offline" else "WATCHDOG", now - progress.last, signal=True)
                         if progress.current:
                             marker.with_suffix(".timeout").write_text(json.dumps({
                                 "case": progress.current, "elapsed": now - progress.last, "state": state,
@@ -236,7 +242,10 @@ def main():
     if not args.command:
         parser.error("Provide a Gradle command")
     for attempt in (1, 2):
+        began = time.monotonic()
         status, retry = supervise(args.command, args.api, attempt)
+        phase = "setup" if f":app:coreApi{args.api}Setup" in args.command else "instrumentation"
+        record_event(phase, "PASS" if not status else "FAILED", time.monotonic() - began)
         if not retry or attempt == 2:
             return status
         print("::warning::Emulator boot failed before instrumentation, retrying once", flush=True)
