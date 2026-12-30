@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
@@ -156,8 +157,9 @@ class SnapshotBackupLifecycleInstrumentedTest {
         scenario.awaitResultDialog()
         scenario.onActivity {
           assertEquals(SnapshotBackupViewModel.BackupState.Idle, original.uiState.value.backup)
-          resultWindow()?.findViewById<Button>(android.R.id.button1)?.performClick()
+          assertTrue(resultWindow()?.findViewById<Button>(android.R.id.button1)?.performClick() == true)
         }
+        scenario.awaitActivity("Export result did not dismiss") { resultWindow() == null }
         scenario.recreate()
         scenario.onActivity { activity ->
           assertSame(original, activity.backupModel())
@@ -266,7 +268,13 @@ class SnapshotBackupLifecycleInstrumentedTest {
           runBlocking {
             withTimeout(10_000) { model.uiState.first { it.backup == SnapshotBackupViewModel.BackupState.Choosing } }
           }
+          // Choosing is emitted before the dialog attaches. Exercise an actual visible
+          // window, not a race between its first frame and activity teardown.
+          val previous = scenario.awaitScopeButton(button, pickerIntents)
           scenario.recreate()
+          scenario.awaitActivity("Replacement backup sheet was not resumed") {
+            !previous.isAttachedToWindow && it.supportFragmentManager.findFragmentByTag(TAG)?.isResumed == true
+          }
           scenario.onActivity { activity ->
             assertSame(model, activity.backupModel())
             assertEquals(SnapshotBackupViewModel.RestoreState.Idle, model.uiState.value.restore)
@@ -283,10 +291,27 @@ class SnapshotBackupLifecycleInstrumentedTest {
           }
           assertEquals(SnapshotBackupViewModel.BackupState.Idle, ready.backup)
           assertEquals(SnapshotBackupViewModel.RestoreState.Running(uri), ready.restore)
-          ready.confirmation!!.respond(false)
+          lateinit var confirmation: View
+          scenario.awaitActivity("Queued archive confirmation must be actionable") { host ->
+            val window = WindowInspectorCompat.getGlobalWindowViews().firstOrNull {
+              it.isShown && it.findViewById<Button>(android.R.id.button1)?.text == host.getString(R.string.album_merge_archive)
+            } ?: return@awaitActivity false
+            val cancel = window.findViewById<Button>(android.R.id.button2)
+            if (!cancel.isShown || !cancel.isEnabled || !cancel.isLaidOut) return@awaitActivity false
+            confirmation = window
+            assertTrue(cancel.performClick())
+            true
+          }
           runBlocking { withTimeout(10_000) { model.uiState.first { it.idle } } }
+          scenario.awaitActivity("Confirmation window still attached after cancellation") {
+            !confirmation.isAttachedToWindow && it.window.decorView.isAttachedToWindow
+          }
           scenario.recreate()
-          scenario.onActivity { assertTrue(it.backupModel().uiState.value.idle) }
+          scenario.awaitActivity("Final backup sheet not attached") { it.supportFragmentManager.findFragmentByTag(TAG)?.isResumed == true }
+          scenario.onActivity {
+            assertSame(model, it.backupModel())
+            assertTrue(it.backupModel().uiState.value.idle)
+          }
           assertTrue("Unexpected additional document picker", pickerIntents.isEmpty())
           assertEquals(0, calls.get())
         }
@@ -325,14 +350,22 @@ class SnapshotBackupLifecycleInstrumentedTest {
   }
 
   private fun ActivityScenario<MainActivity>.chooseBackup(button: Int, intents: LinkedBlockingQueue<Intent>) {
+    val choice = awaitScopeButton(button, intents)
+    onActivity { assertTrue(choice.isAttachedToWindow && choice.performClick()) }
+  }
+
+  private fun ActivityScenario<MainActivity>.awaitScopeButton(button: Int, intents: LinkedBlockingQueue<Intent>): Button {
+    lateinit var choice: Button
     awaitActivity("No backup scope prompt") {
       assertTrue("Database picker opened without a scope choice", intents.isEmpty())
       val root = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { view ->
         val message = view.findViewById<TextView>(android.R.id.message)?.text ?: ""
         view.isShown && ".sqlite3.gz" in message && ".lcss.gz" in message
       }
-      root?.findViewById<Button>(button)?.performClick() == true
+      choice = root?.findViewById<Button>(button) ?: return@awaitActivity false
+      choice.isShown && choice.isEnabled && choice.isLaidOut && choice.isAttachedToWindow
     }
+    return choice
   }
 
   private fun withExporter(exporter: SnapshotDatabaseBackupExporter, block: () -> Unit) {

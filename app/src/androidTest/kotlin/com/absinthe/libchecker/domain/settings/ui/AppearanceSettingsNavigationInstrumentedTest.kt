@@ -62,6 +62,7 @@ class AppearanceSettingsNavigationInstrumentedTest {
         val originalTrack = instrumentation.waitForMonitorWithTimeout(monitor, 10_000L) as TrackActivity
         track = originalTrack
         awaitUiState("Track window was not laid out") { originalTrack.window.decorView.width > 0 }
+        instrumentation.removeMonitor(monitor)
         monitor = instrumentation.addMonitor(TrackActivity::class.java.name, null, false)
         instrumentation.runOnMainSync {
           assertTrue("The animated window must be laid out", originalTrack.window.decorView.width > 0)
@@ -74,8 +75,12 @@ class AppearanceSettingsNavigationInstrumentedTest {
         assertNotNull("The animated window did not recreate", recreatedTrack)
         assertNotSame(originalTrack, recreatedTrack)
         track = recreatedTrack
-        instrumentation.runOnMainSync { recreatedTrack?.finish() }
-        scenario.await { it.lifecycle.currentState == Lifecycle.State.RESUMED }
+        val replacement = requireNotNull(recreatedTrack)
+        awaitUiState("Replacement track window never resumed") {
+          originalTrack.isDestroyed && replacement.lifecycle.currentState == Lifecycle.State.RESUMED && replacement.window.decorView.isLaidOut
+        }
+        instrumentation.runOnMainSync { replacement.finish() }
+        scenario.await { replacement.isDestroyed && it !== originalHome && it.lifecycle.currentState == Lifecycle.State.RESUMED }
         scenario.onActivity {
           assertNotSame("The other window's theme request was dropped", originalHome, it)
         }

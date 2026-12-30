@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+from android_history import classify, event
+
 
 @contextmanager
 def stage(serial, name):
@@ -16,7 +18,9 @@ def stage(serial, name):
     print(f"[{serial}] START {name}", flush=True)
     try:
         yield
-    except BaseException:
+    except BaseException as error:
+        if name == "Check clean emulator" or name.startswith("Install "):
+            event("restore-setup", classify(str(error)), time.monotonic() - started)
         print(f"[{serial}] FAILED {name} after {time.monotonic() - started:.1f}s", flush=True)
         raise
     print(f"[{serial}] DONE {name} in {time.monotonic() - started:.1f}s", flush=True)
@@ -28,7 +32,10 @@ def heap_status(result):
         raise RuntimeError(f"Missing or failed heap probe: {result}")
     heap = int(match[1])
     print(f"API 29 app max heap: {heap} bytes", flush=True)
-    return 16 if heap == 16 * 1024 * 1024 else 0
+    if heap == 16 * 1024 * 1024:
+        event("heap-preflight", "EMULATOR_BOOT", 0, signal=True)
+        return 16
+    return 0
 
 
 def verify(serial, *, heap_only=False):
@@ -60,23 +67,68 @@ def verify(serial, *, heap_only=False):
                 "-e", "class", f"com.absinthe.libchecker.{selector}", runner,
                 timeout=timeout,
             )
-            if "OK (1 test)" not in result or "INSTRUMENTATION_STATUS_CODE: 0" not in result:
-                raise RuntimeError(result)
+            if not completed(result, selector):
+                raise RuntimeError(f"Unverified instrumentation result for {selector}: {result}")
 
+    api = int(adb("shell", "getprop", "ro.build.version.sdk"))
+    run_journey(serial, api, run)
+
+
+def completed(result, selector):
+    owner, method = selector.split("#")
+    completed_cases = []
+    fields = {}
+    for line in result.splitlines():
+        if line.startswith("INSTRUMENTATION_STATUS: "):
+            key, _, value = line.removeprefix("INSTRUMENTATION_STATUS: ").partition("=")
+            fields[key] = value
+        elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+            code = line.split()[-1]
+            if code == "0" and "class" in fields:
+                completed_cases.append((fields["class"], fields.get("test")))
+            elif code != "1" and not (code == "0" and set(fields) == {"stream"}):
+                return False
+            fields = {}
+    return (completed_cases == [("com.absinthe.libchecker." + owner, method)] and
+            "OK (1 test)" in result and result.rstrip().endswith("INSTRUMENTATION_CODE: -1"))
+
+
+def fresh_install(run):
     # Allow five minutes for an advancing cold scan, three one-minute UI waits and runner overhead.
     run("domain.home.HomeSearchJourneyTest#searchOpensMatchingDetailAndBackRestoresResult", timeout=540)
     run("domain.app.detail.ui.AppDetailIntentInstrumentedTest#permissionMenuOpensScannedReferenceAndReturnsToFilteredSource")
-    if int(adb("shell", "getprop", "ro.build.version.sdk")) >= 31:
-        analyze = "utils.extensions.ComposeResourcesApkSetTest#openingApksShowsSplitLibraryAndMatchedRule"
-        run(analyze)
-        run("data.rules.InstalledRulesBundleTest#updatedBundleChangesLookupAndRejectedReplacementKeepsItReadable",
-            "-e", "activateFixtureRules", "true")
-        run(analyze, "-e", "expectedFlutterLabel", "Updated\\ Flutter")
-        print("Updated rule visible after reopening the split APK")
+
+
+def rules_integration(run):
+    analyze = "utils.extensions.ComposeResourcesApkSetTest#openingApksShowsSplitLibraryAndMatchedRule"
+    run(analyze)
+    run("data.rules.InstalledRulesBundleTest#updatedBundleChangesLookupAndRejectedReplacementKeepsItReadable",
+        "-e", "activateFixtureRules", "true")
+    run(analyze, "-e", "expectedFlutterLabel", "Updated\\ Flutter")
+    print("Updated rule visible after reopening the split APK")
+
+
+def database_restore(run):
     suite = "database.backup.DatabaseRestoreJourneyTest"
     run(f"{suite}#restoreWithLiveObservers", timeout=180)
     run(f"{suite}#verifyPersistedDatabase")
     print("Restored database verified in the running process and on cold open")
+
+
+def run_journey(serial, api, run):
+    phases = [("fresh-install", fresh_install)]
+    if api >= 31:
+        phases.append(("rules-integration", rules_integration))
+    phases.append(("database-restore", database_restore))
+    for name, action in phases:
+        started = time.monotonic()
+        try:
+            with stage(serial, name):
+                action(run)
+        except Exception as error:
+            event(name, classify(str(error)), time.monotonic() - started)
+            raise
+        event(name, "PASS", time.monotonic() - started)
 
 
 class BootFailure(RuntimeError):
@@ -123,6 +175,7 @@ def run_copy(api, *, heap_only):
                     break
                 time.sleep(2)
             else:
+                event("restore-boot", "EMULATOR_BOOT", time.monotonic() - (deadline - 180))
                 raise BootFailure(f"Failed to boot {image.stem}")
         return verify(serial, heap_only=heap_only)
     except Exception:
@@ -145,6 +198,7 @@ def run_copy(api, *, heap_only):
                 r"\bam_crash\s*:\s*\[\d+,\d+,system_server,-?\d+,java\.lang\.OutOfMemoryError,"
                 r".*\bgrowth limit 16777216\b", logs
             ):
+                event("heap-preflight", "EMULATOR_BOOT", 0, signal=True)
                 print("API 29 system_server hit the 16 MiB fallback heap", flush=True)
                 return 16
         except (OSError, subprocess.SubprocessError) as error:

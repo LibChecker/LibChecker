@@ -3,7 +3,7 @@
 - When adding or updating workflow actions, run `gh actions-lock` and verify
   with `gh actions-lock --no-fix`. Commit the generated lockfile alongside the
   workflow. GitHub rejects unlisted actions before any job starts.
-- CI runs workflow-script tests, `spotlessCheck`, and separate
+- Full CI runs workflow-script tests, `spotlessCheck`, and separate
   `assembleFossRelease`/`assembleMarketRelease` builds.
   Nightly CI runs checks and both emulator suites. Release builds and publishing
   run only on their existing push, PR or manual paths.
@@ -21,6 +21,37 @@
   Publish both branches from linked worktrees in one atomic push before notifying Telegram.
   Preserve each assets branch's existing stable metadata when its tag is current.
 
+## PR validation plans
+
+- Run `python3 .github/scripts/ci_plan.py --base BASE_SHA --head HEAD_SHA`
+  with full commit IDs and complete history. CI checks the merge parents and
+  computes the merge-base diff locally. Moves count as deletions and additions.
+  Missing history, unusual files, unrecognized paths and CI changes require
+  full checks or block the run. Never infer required tests from JUnit output.
+- Repository variable `LC_PR_CI_MODE`: `shadow` shows the proposal but runs full;
+  `light` reduces only allowlisted documentation and benchmark scripts to the
+  Python and Ruby contracts; `targeted` also enables Android subsets (default). Use
+  `full` to roll back on the next run. An unrecognized value runs full.
+  Pass `--mode` for a local preview. A `ci:full` label present when a PR event
+  fires forces full; labeling alone does not trigger CI. Run Android CI manually
+  on a branch with the default verification-only input for full checks without
+  distribution. Dispatch, master, tag and nightly runs never use a PR plan.
+- Android subsets keep static/architecture checks, JVM coverage and both APK
+  builds. API 37 uses one runner for Smoke plus the union of impacted domains
+  and screenshot coverage. Monitor changes add API 29. Backup/restore,
+  migration, core analysis, snapshot algorithms, packaging and test infrastructure
+  require full. Preview selectors with
+  `python3 .github/scripts/core_android_tests.py 37 --profile smoke,home,screenshot`.
+  Keep domain membership in `android_test_profiles.py` and executable order in
+  `core_android_tests.py`. CI verifies every method of selected whole classes
+  against Kotlin declarations or explicit parameter contracts. Update the
+  per-shard count contract deliberately when adding tests.
+- Require the fixed `CI Required` status in branch protection, not individual
+  matrix rows. Verify it with full and reduced PRs before retiring legacy
+  required contexts. Missing, cancelled or unexpectedly skipped jobs must fail.
+  Publishing additionally depends directly on all original jobs and a full plan.
+  Local pre-commit requirements and `managed_checks.py` stay full.
+
 ## JVM coverage
 
 - Generate coverage with `./gradlew -PunitCoverage :app:createFossDebugUnitTestCoverageReport`.
@@ -31,8 +62,16 @@
 
 ## Managed Android tests
 
+- See [Android validation](../docs/android-validation.md) for controlled
+  predecessor and process isolation probes, phone profiles, the manual
+  acceptance checklist and interpretation of attempt statistics.
+  Restore runs fresh-install, rules-integration (API 31+) and database-restore
+  in order on one disposable installation. Do not retry failed cases.
+  The fixed CI Required gate never depends on successful diagnostics.
+  Keep private identifiers, log messages and inventories out of timing caches.
+
 - CI core instrumentation uses isolated Android 10 (API 29, x86_64) and Android 17
-  (API 37, 16 KB pages) emulators. On PRs, API 29 detail runs restore after
+  (API 37, 16 KB pages) emulators. On full PRs, API 29 detail runs restore after
   its tests on a fresh read-only AVD copy using the same build. Its database
   suites run in core. API 37 and non-PR runs keep separate restore jobs.
   Keep all checks in the publication dependency and require fresh
@@ -70,7 +109,8 @@
   For newer Android coverage on a selected, unlocked development phone use
   `python3 .github/scripts/device_checks.py --serial SERIAL`. It detects the
   installed SDK, updates the debug and test APKs in place and runs the full
-  newer core list, including screenshots. The runner temporarily enables a
+  newer core list, including screenshots. Use `--preview` for a read-only
+  selection check. Smaller phone profiles never replace full CI. The runner temporarily enables a
   disabled debug APK analysis activity and restores its state on finish.
   The bundled rules test uses a private temporary store on phones so installed
   rule updates remain intact. Keep raw reports under
@@ -86,7 +126,7 @@
   they also need to run on both Android versions.
   If setup reports `ERROR_IMAGE_MISSING` after installing an SDK image that
   exists on disk, retry with `--no-daemon` to refresh SDK discovery.
-  PRs split each API across core and detail runners by package. Keep all
+  Full PRs split each API across core and detail runners by package. Keep all
   selectors for a class together, preserve their order and verify each shard
   with its own filter. The shards must be disjoint and cover the full list.
   Local, scheduled, manual and push runs use one full instrumentation run

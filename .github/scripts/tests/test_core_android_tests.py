@@ -259,3 +259,77 @@ class CoreAndroidReportsTest(unittest.TestCase):
                 ET.ElementTree(self.suite).write(self.report)
                 with self.assertRaises(SystemExit):
                     self.verify()
+
+
+class ProfileContractTest(unittest.TestCase):
+    def methods(self, api, profile, shard="all"):
+        return {s for s in core.expected_cases(api, shard, profile) if "#" in s}
+
+    def test_every_profile_is_an_ordered_subset_and_union_preserves_full_coverage(self):
+        combined = "smoke," + ",".join(sorted(core.profiles.DOMAINS))
+        for api, counts in ((29, (240, 44)), (37, (232, 126))):
+            full = core.selectors(api)
+            self.assertEqual(core.selectors(api, profile=combined), full)
+            for shard, count in zip(("core", "detail"), counts):
+                self.assertEqual(len(self.methods(api, combined, shard)), count)
+            for profile in ["smoke", combined, *("smoke," + d for d in core.profiles.DOMAINS)]:
+                selected = core.selectors(api, profile=profile)
+                self.assertEqual(len(selected), len(set(selected)))
+                anchors = [s if s in full else s.partition("#")[0] for s in selected]
+                self.assertEqual(anchors, sorted(anchors, key=full.index))
+                self.assertFalse(any("#" in s and s.partition("#")[0] in selected for s in selected))
+                a, b = (set(core.selectors(api, shard, profile)) for shard in ("core", "detail"))
+                self.assertTrue(a.isdisjoint(b))
+                self.assertEqual(a | b, set(selected))
+                self.assertEqual(self.methods(api, profile), self.methods(api, profile, "core") |
+                                 self.methods(api, profile, "detail"))
+                self.assertTrue(self.methods(api, profile) <= self.methods(api, combined))
+        with self.assertRaises(ValueError):
+            core.selectors(37, profile="smoke,typo")
+
+    def test_smoke_uses_only_supported_methods_and_domains_promote_whole_classes(self):
+        smoke = self.methods(37, "smoke")
+        self.assertEqual(len(smoke), 34)
+        for name, count in (("LocalAppDataSourceInstrumentedTest", 5), ("PackageEvidenceInstrumentedTest", 4),
+                            ("AppListPreparationInstrumentedTest", 6), ("NativeArchiveRegressionTest", 7),
+                            ("LcAppsExportInstrumentedTest", 5), ("ComposeResourcesApkSetTest", 1),
+                            ("InstalledRulesBundleTest", 1), ("AppDetailIntentInstrumentedTest", 1)):
+            self.assertEqual(sum(f".{name}#" in s for s in smoke), count)
+        self.assertFalse(any("ComposeResources" in s for s in self.methods(29, "smoke,archive")))
+        self.assertEqual(sum(".ComposeResources" in s for s in self.methods(37, "smoke,archive")), 39)
+        self.assertEqual(sum(".CoreScreenshotTest#" in s for s in self.methods(37, "smoke,screenshot")), 10)
+        self.assertFalse(any(".CoreScreenshotTest#" in s for s in self.methods(29, "smoke,screenshot")))
+        self.assertTrue(any("MonitorBroadcast" in s for s in self.methods(29, "smoke,monitor")))
+        self.assertTrue(any("RoomBackup" in s for s in self.methods(37, "smoke,backup")))
+
+    def test_partial_class_missing_duplicate_skipped_and_unplanned_methods_fail(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(tmp)
+            profile = "smoke,screenshot"
+            suite = ET.Element("testsuite")
+            for case in sorted(self.methods(37, profile)):
+                owner, method = case.split("#")
+                ET.SubElement(suite, "testcase", classname=owner, name=method)
+
+            def verify():
+                ET.ElementTree(suite).write(root / "TEST-device.xml")
+                core.verify(root, 37, profile=profile)
+
+            verify()
+            for part in ("NativeArchiveRegressionTest", "CoreScreenshotTest"):
+                case = next(c for c in suite if part in c.get("classname"))
+                suite.remove(case)
+                with self.assertRaises(SystemExit):
+                    verify()
+                suite.append(case)
+            suite.append(case)
+            with self.assertRaises(SystemExit):
+                verify()
+            suite.remove(case)
+            ET.SubElement(case, "skipped")
+            with self.assertRaises(SystemExit):
+                verify()
+            case[:] = []
+            ET.SubElement(suite, "testcase", classname=case.get("classname"), name="unknown")
+            with self.assertRaises(SystemExit):
+                verify()

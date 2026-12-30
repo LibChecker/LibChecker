@@ -9,6 +9,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import android_test_profiles as profiles
+
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMON = (
@@ -131,7 +133,7 @@ def in_shard(name, shard, api):
     return shard == "all" or shard == ("detail" if detail else "core")
 
 
-def selectors(api, shard="all"):
+def selectors(api, shard="all", profile="full"):
     suites = list(COMMON)
     if api < 30:
         suites.append("domain.app.detail.action.InstallSourceCompatibilityInstrumentedTest#legacyLookupExposesOnlyTheInstallerAndDistinguishesMissingTargets")
@@ -151,10 +153,10 @@ def selectors(api, shard="all"):
     if api >= 37:
         suites.append("ui.CoreScreenshotTest")
     names = ["com.absinthe.libchecker." + suite for suite in suites]
-    return [name for name in names if in_shard(name, shard, api)]
+    return [name for name in profiles.select(names, profile) if in_shard(name, shard, api)]
 
 
-def expected_cases(api, shard="all"):
+def expected_cases(api, shard="all", profile="full", *, exact=False):
     required = set(selectors(api))
     # These suites already run in full. Require their regression cases in the report
     # without also scheduling individual methods in AndroidJUnitRunner.
@@ -207,10 +209,18 @@ def expected_cases(api, shard="all"):
         for method in ("homeRow", "detailHeader", "librarySheet", "referenceChart", "snapshotRow"):
             for variant in ("english-light", "chinese-dark-large"):
                 required.add(f"com.absinthe.libchecker.ui.CoreScreenshotTest#{method}[{variant}]")
-    return {name for name in required if in_shard(name, shard, api)}
+    required = {name for name in required if in_shard(name, shard, api)}
+    if profile != "full":
+        return profiles.required_cases(selectors(api, shard, profile), required)
+    if exact:
+        required.update(profiles.required_cases(selectors(api, shard), required))
+    return required
 
 
-def verify(directory, api, shard="all"):
+def verify(directory, api, shard="all", profile="full", *, exact=False):
+    expected = expected_cases(api, shard, profile, exact=exact)
+    if not expected:
+        raise SystemExit("Empty Android test selection")
     observed = set()
     failures = []
     count = 0
@@ -220,6 +230,8 @@ def verify(directory, api, shard="all"):
             method = case.get("name", "")
             if not in_shard(name, shard, api):
                 failures.append(f"Unexpected class in {shard}: {name}")
+            if (exact or profile != "full") and f"{name}#{method}" not in expected:
+                failures.append(f"Unexpected case: {name}#{method}")
             if f"{name}#{method}" in observed:
                 failures.append(f"Duplicate case: {name}#{method}")
             observed.update((name, f"{name}#{method}"))
@@ -238,7 +250,7 @@ def verify(directory, api, shard="all"):
                     (images / f"{filename}.png").write_bytes(base64.b64decode(data, validate=True))
             else:
                 count += 1
-    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api, shard) - observed))
+    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected - observed))
     print(f"### Android core tests (API {api})\n\n{count} passed")
     if failures:
         print("\n".join(f"- {failure}" for failure in failures))
@@ -249,6 +261,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("api", type=int, choices=(29, 37))
     parser.add_argument("--shard", choices=("all", "core", "detail"), default="all")
+    parser.add_argument("--profile", default="full", help="full or smoke[,domain,...]")
     parser.add_argument("--history", type=Path, help="Rolling CI history for this API and shard")
     parser.add_argument("--started", type=Path, help="Watchdog start marker for fresh CI reports")
     mode = parser.add_mutually_exclusive_group()
@@ -271,16 +284,22 @@ def main(argv=None):
             from android_history import record
 
             run = f"{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
-            record(args.directory, args.history, run, timeout)
+            try:
+                record(args.directory, args.history, run, timeout)
+            except (OSError, ValueError, TypeError, KeyError, ET.ParseError):
+                print("::warning::Android timing history unavailable; checking reports directly")
         if timeout:
             raise SystemExit(f"Watchdog timeout: {timeout['case']} ({timeout['state']})")
-        return verify(args.directory, args.api, args.shard)
+        return verify(args.directory, args.api, args.shard, args.profile, exact=args.started is not None)
 
     if args.run is None:
-        print(",".join(selectors(args.api, args.shard)))
+        names = selectors(args.api, args.shard, args.profile)
+        if not names:
+            parser.error("Empty Android test selection")
+        print(",".join(names))
         return
 
-    if args.shard != "all":
+    if args.shard != "all" or args.profile != "full":
         parser.error("--run requires the full local suite")
     return run_gradle([args.api], args.run)
 

@@ -16,20 +16,12 @@ on:
       - '**.md'
       - 'LICENSE'
       - 'NOTICE'
+  # Even docs-only PRs must report CI Required.
   pull_request:
-    paths-ignore:
-      - '.idea/**'
-      - '.gitattributes'
-      - '.github/**.json'
-      - '.gitignore'
-      - '.gitmodules'
-      - '**.md'
-      - 'LICENSE'
-      - 'NOTICE'
   workflow_dispatch:
     inputs:
       verify_only:
-        description: Run checks and assemble locally signed APKs without distribution or publishing
+        description: Force full verification and assemble locally signed APKs without distribution or publishing
         type: boolean
         default: true
   schedule:
@@ -44,7 +36,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
   
 jobs:
+  plan:
+    name: Plan CI
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      profile: ${{ steps.plan.outputs.profile }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          persist-credentials: false
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LC_PR_CI_MODE: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') && 'full' || vars.LC_PR_CI_MODE }}
+        run: python3 .github/scripts/ci_plan.py --ci
+
   check:
+    needs: plan
     if: github.event.deleted != true
     outputs:
       distribute: ${{ !inputs.verify_only && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/master' || github.ref_type == 'tag') && github.repository == 'LibChecker/LibChecker' }}
@@ -60,10 +73,12 @@ jobs:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-java@v6.3.0
+        if: needs.plan.outputs.profile != 'light'
         with:
           distribution: 'zulu'
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6.5.0
+        if: needs.plan.outputs.profile != 'light'
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Test workflow scripts
@@ -71,11 +86,14 @@ jobs:
       - name: Test publication queue and signing gates
         run: ruby .github/scripts/test_publication_workflow.rb
       - name: Test Gradle release tag transitions
+        if: needs.plan.outputs.profile != 'light'
         run: python3 .github/scripts/test_release_tags.py
       - run: ./gradlew --non-interactive spotlessCheck :app:checkArchitectureBoundaries
+        if: needs.plan.outputs.profile != 'light'
 
   unit:
-    if: github.event.deleted != true
+    needs: plan
+    if: github.event.deleted != true && needs.plan.outputs.profile != 'light'
     name: JVM tests and coverage
     env:
       ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
@@ -110,20 +128,29 @@ jobs:
             app/build/reports/coverage/
 
   android-core:
-    if: github.event.deleted != true
+    needs: plan
+    if: github.event.deleted != true && needs.plan.outputs.profile != 'light'
     name: Android ${{ matrix.suite }} tests (API ${{ matrix.api }})
     strategy:
       fail-fast: false
-      matrix:
-        api: [29, 37]
-        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["core","detail","restore"]' || '["core","restore"]') }}
-        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"api":29,"suite":"restore"}]' || '[]') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    outputs:
+      core29: ${{ steps.done.outputs.core29 }}
+      detail29: ${{ steps.done.outputs.detail29 }}
+      core37: ${{ steps.done.outputs.core37 }}
+      detail37: ${{ steps.done.outputs.detail37 }}
+      restore29: ${{ steps.done.outputs.restore29 }}
+      restore37: ${{ steps.done.outputs.restore37 }}
     env:
       ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
       ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
       API: ${{ matrix.api }}
+      GPU_MODE: swiftshader_indirect
+      SUITE: ${{ matrix.suite }}
       LC_PR_EMULATOR: ${{ github.event_name == 'pull_request' }}
-      SHARD: ${{ github.event_name == 'pull_request' && matrix.suite || 'all' }}
+      PROFILE: ${{ needs.plan.outputs.profile }}
+      HISTORY: ${{ needs.plan.outputs.profile != 'full' && 'subset' || github.event_name == 'pull_request' && matrix.suite || 'all' }}
+      SHARD: ${{ github.event_name == 'pull_request' && needs.plan.outputs.profile == 'full' && matrix.suite || 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.suite == 'restore' && 20 || 45 }}
     steps:
@@ -157,7 +184,7 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
             :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}Setup" \
-            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+            -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
           image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
           test -n "$image"
           echo "avd_home=$(dirname "$image")" >> "$GITHUB_OUTPUT"
@@ -174,38 +201,37 @@ jobs:
             # Only regenerate a confirmed 16 MiB snapshot. Never retry tests.
             if [[ $code != 16 || $attempt == 2 ]]; then exit "$code"; fi
             mv "$avds"/dev29_*.avd/snapshots/default_boot "$RUNNER_TEMP/invalid-snapshot-$attempt"
-            ./gradlew --non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+            ./gradlew --non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
           done
       - name: Run core instrumentation tests
+        id: instrument
         if: matrix.suite != 'restore'
         run: |
-          classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD")
+          classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD" --profile "$PROFILE")
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
             :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" --rerun \
             -Pandroid.testInstrumentationRunnerArguments.offline=true \
             "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
-            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+            -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
       - uses: actions/cache/restore@v5.1.0
-        if: always() && matrix.suite != 'restore'
+        if: always()
         continue-on-error: true
         with:
-          path: ${{ runner.temp }}/android-history.json
-          key: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-
+          path: |
+            ${{ runner.temp }}/android-history.json
+            ${{ runner.temp }}/android-attempts.json
+          key: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-
       - name: Check for missing or skipped tests
+        id: reports
         if: always() && matrix.suite != 'restore'
         run: |
           python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" \
-            --shard "$SHARD" --started app/build/reports/android-watchdog/tests-started \
+            --shard "$SHARD" --profile "$PROFILE" --started app/build/reports/android-watchdog/tests-started \
             --history "$RUNNER_TEMP/android-history.json" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/cache/save@v5.1.0
-        if: always() && matrix.suite != 'restore'
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/android-history.json
-          key: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify first launch and in-process database restore
+        id: restore
         timeout-minutes: 10
         # The PR detail job reuses its APKs and base AVD, never its installed data.
         # Still run restore after a failed test, but never after failed setup.
@@ -218,14 +244,6 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python3 .github/scripts/database_restore.py --managed "$API"
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: android-${{ matrix.suite }}-diagnostics-api-${{ matrix.api }}
-          path: |
-            app/build/reports/android-watchdog/restore-*/**
-            app/build/reports/android-watchdog/*/stall-*/**
-          if-no-files-found: ignore
       - name: Verify PR emulator version
         if: github.event_name == 'pull_request'
         run: |
@@ -240,9 +258,58 @@ jobs:
             app/build/outputs/androidTest-results/managedDevice/
             app/build/reports/androidTests/managedDevice/
 
+      - name: Confirm planned device checks
+        id: done
+        run: |
+          if [[ "$API" == 29 ]]; then
+            test "${{ steps.heap.outcome }}" = success
+          fi
+          if [[ "$SUITE" != restore ]]; then
+            test "${{ steps.instrument.outcome }}" = success
+            test "${{ steps.reports.outcome }}" = success
+          fi
+          if [[ "$SUITE" == restore || ( "$API" == 29 && "$SUITE" == detail ) ]]; then
+            test "${{ steps.restore.outcome }}" = success
+          fi
+          echo "${SUITE}${API}=ok" >> "$GITHUB_OUTPUT"
+      - name: Summarize Android attempts
+        if: always()
+        continue-on-error: true
+        env:
+          COMPLETION: ${{ steps.done.outcome }}
+        run: |
+          python3 .github/scripts/android_history.py "$RUNNER_TEMP/android-attempts.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v5.1.0
+        if: always()
+        continue-on-error: true
+        with:
+          path: |
+            ${{ runner.temp }}/android-history.json
+            ${{ runner.temp }}/android-attempts.json
+          key: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Archive sanitized attempt statistics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: android-${{ matrix.suite }}-statistics-api-${{ matrix.api }}
+          path: ${{ runner.temp }}/attempt-statistics.json
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: android-${{ matrix.suite }}-diagnostics-api-${{ matrix.api }}
+          path: |
+            app/build/reports/android-watchdog/restore-*/**
+            app/build/reports/android-watchdog/*/stall-*/**
+          if-no-files-found: ignore
+
   build:
-    needs: check
-    if: github.event_name != 'schedule'
+    needs: [plan, check]
+    if: github.event_name != 'schedule' && needs.plan.outputs.profile != 'light'
+    outputs:
+      foss: ${{ steps.done.outputs.foss }}
+      market: ${{ steps.done.outputs.market }}
     name: Build (${{ matrix.flavor }})
     env:
       ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
@@ -276,6 +343,7 @@ jobs:
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Build and verify release APK
+        id: apk
         shell: bash
         env:
           DISTRIBUTE: ${{ needs.check.outputs.distribute }}
@@ -330,14 +398,37 @@ jobs:
           name: mappings
           path: "app/build/outputs/mapping/marketRelease"
 
+      - id: done
+        run: |
+          test "${{ steps.apk.outcome }}" = success
+          echo "${{ matrix.flavor }}=ok" >> "$GITHUB_OUTPUT"
+
+  required:
+    name: CI Required
+    needs: [plan, check, unit, android-core, build]
+    if: always() && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject cancelled runs
+        if: cancelled()
+        run: exit 1
+      - name: Require exact planned results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/ci_plan.py --ci --verify
+
   publish:
     concurrency:
       group: libchecker-assets-publish
       queue: max
     name: Publish artifacts
     runs-on: ubuntu-latest
-    needs: [check, unit, android-core, build]
-    if: success() && needs.check.outputs.distribute == 'true'
+    needs: [plan, check, unit, android-core, build, required]
+    if: success() && needs.plan.outputs.profile == 'full' && needs.check.outputs.distribute == 'true'
 
     steps:
       - uses: actions/checkout@v7.0.1
