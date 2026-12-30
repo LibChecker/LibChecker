@@ -211,7 +211,7 @@ class DetailItemResolver(
       listOf(members.files.singleOrNull { it.name == apkName } ?: return@withContext null)
     }
     val result = files.firstNotNullOfOrNull { apk ->
-      NativeArchive.open(apk, indexForLayout = false, checkCancelled).use { it.detail(elfPath) }
+      NativeArchive.open(apk, checkCancelled).use { it.detail(elfPath) }
     }
     checkCancelled()
     result?.takeIf { members.revision.isCurrent(requireReadable = false) }

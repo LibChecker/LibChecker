@@ -31,7 +31,7 @@ class NativeArchiveTest {
     val bytes = library()
     val asset = "assets/nested/libexample.so"
     val apk = archive(path to bytes, "res/unused" to ByteArray(3), asset to bytes)
-    NativeArchive.open(apk, false) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       assertEquals(listOf(path, asset), zip.entries().map { it.name })
       assertNull(zip.detail("lib/arm64-v8a/missing.so"))
       for (name in listOf(path, asset)) {
@@ -41,7 +41,7 @@ class NativeArchiveTest {
         assertEquals(true, detail.isStripped)
       }
     }
-    NativeArchive.open(apk, true) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       val entries = zip.entries()
       val stored = entries.filter { it.method == ZipEntry.STORED }
       val offset = zip.offsets(stored).getValue(path)
@@ -50,8 +50,32 @@ class NativeArchiveTest {
         assertContentEquals(bytes, ByteArray(bytes.size).also(it::readFully))
       }
       val alignment = java.lang.Long.lowestOneBit(offset)
-      assertEquals(ElfInfo(ET_DYN, 16384, alignment), zip.layout(stored.single(), alignment))
+      assertEquals(ElfInfo(ET_DYN, 16384, alignment), zip.layout(stored.single()))
       assertEquals(ElfInfo(ET_DYN, 16384), zip.layout(entries.last()))
+    }
+  }
+
+  @Test
+  fun prefixSelectionKeepsNestedLibrariesAndExactDirectoryBoundaries() = runBlocking {
+    val nested = "lib/arm64-v8a/sub/libnested.so"
+    val asset = "assets/nested/libasset.so"
+    val apk = archive(
+      path to library(),
+      nested to library(4096),
+      "lib/arm64-v8a-extra/libother.so" to library(),
+      asset to library(),
+      "assets/archive.so.bak" to byteArrayOf(1)
+    )
+    NativeArchive.open(apk) {}.use { zip ->
+      val arm = zip.entries("lib/arm64-v8a/")
+      assertEquals(listOf(path, nested), arm.map { it.name })
+      val offsets = zip.offsets(arm)
+      assertEquals(listOf(path, nested), offsets.keys.toList())
+      for (entry in arm) {
+        assertEquals(NativeArchive.alignment(offsets.getValue(entry.name)), zip.layout(entry).zipAlignment)
+      }
+      assertEquals(listOf(asset), zip.entries("assets/").map { it.name })
+      assertEquals(4, zip.entries().size)
     }
   }
 
@@ -62,7 +86,7 @@ class NativeArchiveTest {
     ByteBuffer.wrap(damaged).order(ByteOrder.LITTLE_ENDIAN).putLong(256 + 4 * 16, 0)
     val bad = "lib/arm64-v8a/libbad.so"
     val apk = archive(path to damaged, bad to damaged.copyOf(20), "lib/x86/last.so" to library())
-    NativeArchive.open(apk, true) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       val entries = zip.entries()
       assertEquals(listOf(ET_DYN, ET_NOT_ELF, ET_DYN), entries.map { zip.layout(it).elfType })
       assertEquals(16384, zip.layout(entries.first()).pageSize)
@@ -92,7 +116,7 @@ class NativeArchiveTest {
       }
     }
     assertEquals(listOf(path, path), expected.map { it.first })
-    NativeArchive.open(apk, true) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       assertEquals(expected, zip.entries().map { it.name to zip.layout(it).pageSize })
     }
   }
@@ -112,7 +136,7 @@ class NativeArchiveTest {
         zip.closeEntry()
       }
     }
-    NativeArchive.open(apk, false) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       assertEquals(listOf(path), zip.entries().map { it.name })
       assertEquals(listOf("JNI_OnLoad"), zip.detail(path)?.entryPoints)
       assertNull(zip.detail(hidden))
@@ -127,7 +151,7 @@ class NativeArchiveTest {
     "ä".toByteArray().copyInto(bytes, 385)
     val apk = archive(path to bytes)
     val expected = ElfParser(bytes.inputStream()).use { it.parseNeededDependencies() }
-    NativeArchive.open(apk, false) {}.use { zip ->
+    NativeArchive.open(apk) {}.use { zip ->
       assertEquals(expected, zip.detail(path)?.deps)
     }
   }
@@ -138,7 +162,7 @@ class NativeArchiveTest {
     val large = small.copyOf(1024 * 1024 + 1)
     val apk = archive(path to small, "assets/large.so" to large)
     val expected = ElfParser(small.inputStream()).readDetail()
-    NativeArchive.open(apk, false) {}.use { archive ->
+    NativeArchive.open(apk) {}.use { archive ->
       assertEquals(expected, archive.detail("assets/large.so"))
       assertEquals(expected, archive.detail(path))
     }
@@ -151,7 +175,7 @@ class NativeArchiveTest {
     elf.putShort(56, 3)
     elf.putInt(176, 1).putLong(176 + 16, 4096).putLong(176 + 48, 65536)
     val apk = archive(path to bytes)
-    NativeArchive.open(apk, true) {}.use { archive ->
+    NativeArchive.open(apk) {}.use { archive ->
       assertEquals(16384, archive.layout(archive.entries().single()).pageSize)
     }
   }
@@ -160,7 +184,7 @@ class NativeArchiveTest {
   fun cancellationIsNotConvertedToFallbackOrNegativeEvidence() = runBlocking {
     val apk = archive(path to library())
     var cancelled = false
-    NativeArchive.open(apk, true) { if (cancelled) throw CancellationException() }.use { zip ->
+    NativeArchive.open(apk) { if (cancelled) throw CancellationException() }.use { zip ->
       val entry = zip.entries().single()
       cancelled = true
       assertFailsWith<CancellationException> { zip.entries() }

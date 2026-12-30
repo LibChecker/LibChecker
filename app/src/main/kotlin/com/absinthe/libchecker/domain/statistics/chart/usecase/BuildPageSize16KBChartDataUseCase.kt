@@ -163,12 +163,13 @@ class BuildPageSize16KBChartDataUseCase(
       var hasNativeLibs = false
 
       runCatching {
-        traceSection(TRACE_OPEN_ZIP) { NativeArchive.open(file, indexForLayout = true, checkCancellation) }.use { zip ->
+        traceSection(TRACE_OPEN_ZIP) { NativeArchive.open(file, checkCancellation) }.use { zip ->
           val nativeEntries = traceSection(TRACE_MATCH_ZIP_ENTRIES) { zip.entries(sourceDir) }
           var offsets: Map<String, Long>? = null
           nativeEntries.forEach { entry ->
             checkCancellation()
-            val pageSize = traceSection(TRACE_PARSE_ELF) { zip.layout(entry).pageSize }
+            val layout = traceSection(TRACE_PARSE_ELF) { zip.layout(entry) }
+            val pageSize = layout.pageSize
             if (pageSize <= 0) {
               onIncomplete()
               return@forEach
@@ -177,7 +178,7 @@ class BuildPageSize16KBChartDataUseCase(
             if (pageSize % PAGE_SIZE_16_KB != 0) {
               return@traceSection PageSize16KBScanResult.Incompatible
             }
-            val zipAlignment = if (entry.method == ZipEntry.STORED) {
+            val zipAlignment = if (entry.method == ZipEntry.STORED && layout.zipAlignment < 0) {
               val stored = offsets ?: traceSection(TRACE_ZIP_DATA_OFFSET) {
                 zip.offsets(nativeEntries.filter { it.method == ZipEntry.STORED })
               }.also { offsets = it }
@@ -187,7 +188,7 @@ class BuildPageSize16KBChartDataUseCase(
               }
               traceSection(TRACE_ZIP_ALIGNMENT) { NativeArchive.alignment(dataOffset) }
             } else {
-              -1L
+              layout.zipAlignment
             }
             if (zipAlignment > 0L && zipAlignment < PAGE_SIZE_16_KB) {
               return@traceSection PageSize16KBScanResult.Incompatible
