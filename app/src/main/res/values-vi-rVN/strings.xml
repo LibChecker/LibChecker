@@ -3,7 +3,7 @@
   <!--  General  -->
   <string name="title_app_list">Ứng dụng</string>
   <string name="title_statistics">Hệ thống dữ liệu</string>
-  <string name="title_snapshot">Chụp ảnh màn hình</string>
+  <string name="title_snapshot">Ảnh chụp trạng thái</string>
   <string name="title_settings">Thiết trí</string>
   <string name="title_album">Chuyên tập</string>
   <string name="loading">Đang tải…</string>
@@ -26,7 +26,7 @@
   <!-- Statistics   -->
   <string name="title_statistics_dialog">Ứng dụng có %s ABI</string>
   <string name="title_statistics_dialog_no_native_libs">Ứng dụng không có thư viện gốc</string>
-  <string name="tab_chart">Biểu đồ biểu tượng</string>
+  <string name="tab_chart">Biểu đồ</string>
   <string name="tab_lib_reference_statistics">Tham khảo thư viện</string>
   <string name="not_marked_lib">Thư viện chưa được đánh dấu</string>
   <string name="ref_category_native">Thư viện gốc</string>
@@ -80,7 +80,7 @@
   <string name="anonymous_statistics">Thống kê ẩn danh</string>
   <string name="cloud_rules">Quy tắc đám mây</string>
   <string name="dark_mode">Chế độ tối</string>
-  <string name="snapshot_keep">Ảnh chụp nhanh Mặc định giữ nguyên tắc</string>
+  <string name="snapshot_keep">Quy tắc giữ lại ảnh chụp trạng thái</string>
   <string name="export_log">Xuất nhật ký</string>
   <string name="apk_analytics_summary">Mở trang chi tiết khi nhấp vào tệp APK</string>
   <string name="colorful_icon_summary">Một phần của các thư viện được đánh dấu sẽ xuất hiện dưới dạng logo màu</string>
@@ -105,7 +105,7 @@
   <string name="kotlin_details">Kotlin là một ngôn ngữ lập trình đa nền tảng, được gõ tĩnh, có mục đích chung với suy luận kiểu. Kotlin được thiết kế để tương tác hoàn toàn với Java và phiên bản JVM của thư viện chuẩn của Kotlin phụ thuộc vào Thư viện lớp Java, nhưng suy luận kiểu cho phép cú pháp của nó ngắn gọn hơn.</string>
   <string name="items_count">Số lượng vật phẩm:</string>
   <string name="further_operation">hoạt động thêm</string>
-  <string name="app_info_launch">Phóng</string>
+  <string name="app_info_launch">Khởi chạy</string>
   <string name="app_info_settings">Cài đặt</string>
   <string name="lib_detail_dialog_title">Chi tiết thư viện</string>
   <string name="lib_permission_dialog_title">Chi tiết quyền</string>
@@ -132,16 +132,16 @@
   <string name="signature_version">Phiên bản</string>
   <string name="signature_serial_number">Số sê-ri</string>
   <string name="signature_issuer">Bên phát hành</string>
-  <string name="signature_subject">Tiêu đề</string>
+  <string name="signature_subject">Chủ thể</string>
   <string name="signature_validity_not_before">Có hiệu lực từ</string>
   <string name="signature_validity_not_after">Có hiệu lực đến</string>
-  <string name="signature_public_key_format">Định dạng Key</string>
-  <string name="signature_public_key_algorithm">Công khai thuật toán</string>
-  <string name="signature_public_key_exponent">Mã Key</string>
-  <string name="signature_public_key_modulus_size">Kích thước module Key</string>
-  <string name="signature_public_key_modulus">Khai báo module Key công khai</string>
-  <string name="signature_public_key_y">Key công khai Giá trị Y</string>
-  <string name="signature_public_key_type">Loại Key công khai</string>
+  <string name="signature_public_key_format">Định dạng khóa công khai</string>
+  <string name="signature_public_key_algorithm">Thuật toán khóa công khai</string>
+  <string name="signature_public_key_exponent">Số mũ của khóa công khai</string>
+  <string name="signature_public_key_modulus_size">Kích thước mô-đun của khóa công khai</string>
+  <string name="signature_public_key_modulus">Mô-đun của khóa công khai</string>
+  <string name="signature_public_key_y">Giá trị Y của khóa công khai</string>
+  <string name="signature_public_key_type">Loại khóa công khai</string>
   <string name="signature_algorithm_name">Tên thuật toán chữ ký</string>
   <string name="signature_algorithm_oid">OID của thuật toán chữ ký</string>
   <string name="lib_detail_label_tip">Tiêu đề</string>
@@ -229,7 +229,7 @@
   <string name="integration_monkey_king_menu_block">Chặn nó qua \"MonkeyKing Purify\"</string>
   <string name="integration_monkey_king_menu_unblock">Bỏ chặn nó qua \"MonkeyKing Purify\"</string>
   <string name="integration_blocker_menu_block">Chặn nó qua \"Blocker\"</string>
-  <string name="integration_blocker_menu_unblock">Bỏ chặn nó qua \"Trình chặn\"</string>
+  <string name="integration_blocker_menu_unblock">Bỏ chặn qua \"Blocker\"</string>
   <string name="integration_anywhere_menu_editor">Mở nó trong \"Anywhere- Editor\"</string>
   <!--  Cloud rules  -->
   <string name="rules_local_repo_version">Phiên bản repo cục bộ</string>

@@ -35,7 +35,7 @@
   <string name="ref_category_br">Ресивери</string>
   <string name="ref_category_cp">Провайдери</string>
   <string name="ref_category_perm">Дозволи</string>
-  <string name="ref_category_static">Статические библиотеки</string>
+  <string name="ref_category_static">Статичні бібліотеки</string>
   <string name="ref_category_metadata">Метадані</string>
   <string name="ref_category_package">Пакет</string>
   <string name="ref_category_shared_uid">Общий UID</string>
@@ -70,14 +70,14 @@
   <string name="library_declaration">Вся інформація про позначені бібліотеки в LibChecker береться з документації для розробників або зі сховищ коду SDK, якому він належить. Якщо інформація невірна, будь ласка, звертайтеся: absinthe@absinthe.life</string>
   <!--  Settings  -->
   <string name="pref_group_normal">Загальні</string>
-  <string name="apk_analytics">Аналізування АРК</string>
+  <string name="apk_analytics">Аналіз APK</string>
   <string name="colorful_icon">Кольорові іконки</string>
   <string name="rules_repo_title">Сховище правил</string>
   <string name="lib_ref_threshold">Поріг числа посилань на бібліотеку</string>
   <string name="languages">Мова</string>
   <string name="reload_apps">Перезавантажити список застосунків</string>
   <string name="help_docs">Довідкова документація</string>
-  <string name="join_telegram_group">Звязок</string>
+  <string name="join_telegram_group">Зв’язок</string>
   <string name="anonymous_statistics">Анонімна статистика</string>
   <string name="cloud_rules">Правила в хмарі</string>
   <string name="dark_mode">Темний режим</string>
@@ -96,8 +96,8 @@
   <string name="array_dark_mode_on">Увімкнено</string>
   <string name="array_dark_mode_system">Згідно із системою</string>
   <string name="array_snapshot_default">Сповіщення</string>
-  <string name="array_snapshot_keep">резерв</string>
-  <string name="array_snapshot_discard">Скасувати</string>
+  <string name="array_snapshot_keep">Залишити</string>
+  <string name="array_snapshot_discard">Відкинути</string>
   <!--  Detail  -->
   <string name="detail">Подробиці</string>
   <string name="detail_label">Переглянути деталі застосунку</string>
@@ -135,7 +135,7 @@
   <string name="signature_version">Версія</string>
   <string name="signature_serial_number">Серійний номер</string>
   <string name="signature_issuer">Видавець</string>
-  <string name="signature_subject">Тема</string>
+  <string name="signature_subject">Суб’єкт сертифіката</string>
   <string name="signature_validity_not_before">Термін дії не раніше</string>
   <string name="signature_validity_not_after">Термін дії не пізніше</string>
   <string name="signature_public_key_format">Формат відкритого ключа</string>
@@ -183,7 +183,7 @@
   <string name="feature_live_update_notification_summary">Система підтримує просування сповіщень Live Update. Просунуті сповіщення відображаються більш помітно на системних поверхнях, зокрема у верхній частині панелі сповіщень і на екрані блокування, а також у вигляді індикатора у рядку стану.</string>
   <!--  Toast  -->
   <string name="toast_copied_to_clipboard">Скопійовано до буферу обміну</string>
-  <string name="toast_use_another_file_manager">Будь ласка використовуйте інший файловий менеджер, щоб відкрити АРК</string>
+  <string name="toast_use_another_file_manager">Скористайтеся іншим файловим менеджером, щоб відкрити APK</string>
   <string name="toast_cant_open_app">Не вдається відкрити цей застосунок</string>
   <string name="toast_cloud_rules_update_error">Не вдалося оновити хмарні правила. Будь ласка, спробуйте ще раз.</string>
   <string name="toast_not_enough_storage_space">Недостатньо місця для зберігання</string>
@@ -203,7 +203,7 @@
   <string name="snapshot_detail_deleted_title">Цей додаток був видалений</string>
   <string name="snapshot_preinstalled_app">Попередньо встановлений застосунок</string>
   <string name="snapshot_generate_text_report">Згенерувати текстовий звіт</string>
-  <string name="snapshot_scheme_tip"><![CDATA[Совет: Теперь вы можете генерировать снимки в фоновом режиме через:<br><b>%s</b>]]></string>
+  <string name="snapshot_scheme_tip"><![CDATA[Порада: тепер ви можете створювати знімки у фоновому режимі за допомогою:<br><b>%s</b>]]></string>
   <string name="snapshot_build_id">Build ID</string>
   <string name="snapshot_build_security_patch">Патч безпеки</string>
   <!--  Dialog  -->

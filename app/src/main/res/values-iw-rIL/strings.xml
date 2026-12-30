@@ -16,7 +16,7 @@
   <string name="search_hint">חיפוש…</string>
   <string name="string_64_bit">64bit</string>
   <string name="string_32_bit">32bit</string>
-  <string name="no_libs">אין ליברציות מקומיות</string>
+  <string name="no_libs">אין ספריות מקומיות</string>
   <string name="cannot_read">לא ניתן לקריאה</string>
   <string name="unknown">לא ידוע</string>
   <string name="empty_list">רשימה ריקה</string>
@@ -42,8 +42,8 @@
   <string name="ref_category_signatures">חתימות</string>
   <string name="ref_category_only_not_marked">רק לא מסומן</string>
   <string name="ref_category_action">פעולה</string>
-  <string name="string_kotlin_used">קוטלין בשימוש</string>
-  <string name="string_kotlin_unused">קוטלין לא בשימוש</string>
+  <string name="string_kotlin_used">Kotlin בשימוש</string>
+  <string name="string_kotlin_unused">Kotlin לא בשימוש</string>
   <string name="string_compose_used">Jetpack Compose בשימוש</string>
   <string name="string_compose_unused">Jetpack Compose לא בשימוש</string>
   <string name="android_dist_label">הפצה</string>

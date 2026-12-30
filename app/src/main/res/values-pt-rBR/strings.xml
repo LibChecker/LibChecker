@@ -4,7 +4,7 @@
   <!--  General  -->
   <string name="title_app_list">Aplicativos</string>
   <string name="title_statistics">Estatísticas</string>
-  <string name="title_snapshot">Captura de tela</string>
+  <string name="title_snapshot">Snapshots</string>
   <string name="title_settings">Configurações</string>
   <string name="title_album">Álbum</string>
   <string name="loading">Carregando...</string>
@@ -27,7 +27,7 @@
   <!-- Statistics   -->
   <string name="title_statistics_dialog">Aplicativos com ABI %s</string>
   <string name="title_statistics_dialog_no_native_libs">Aplicativos sem bibliotecas nativas</string>
-  <string name="tab_chart">Tabela</string>
+  <string name="tab_chart">Gráfico</string>
   <string name="tab_lib_reference_statistics">Referência de biblioteca</string>
   <string name="not_marked_lib">Biblioteca Desmarcada</string>
   <string name="ref_category_native">Bibliotecas Nativas</string>
@@ -82,7 +82,7 @@
   <string name="anonymous_statistics">Estatísticas anônimas</string>
   <string name="cloud_rules">Regras da nuvem</string>
   <string name="dark_mode">Modo Escuro</string>
-  <string name="snapshot_keep">Regra padrão de snapshot de manutenção</string>
+  <string name="snapshot_keep">Regra de retenção de snapshots</string>
   <string name="export_log">Exportar Log</string>
   <string name="apk_analytics_summary">Abrir a página de detalhes quando clicar em um arquivo APK</string>
   <string name="colorful_icon_summary">Parte das bibliotecas marcadas aparecerá como um logotipo colorido</string>
@@ -136,12 +136,12 @@
   <string name="signature_version">Versão</string>
   <string name="signature_serial_number">Número de série</string>
   <string name="signature_issuer">Emissor</string>
-  <string name="signature_subject">Assunto</string>
+  <string name="signature_subject">Titular do certificado</string>
   <string name="signature_validity_not_before">Validade não anterior</string>
   <string name="signature_validity_not_after">Validade não após</string>
   <string name="signature_public_key_format">Formato de chave pública</string>
-  <string name="signature_public_key_algorithm">Algorítimo de chave pública</string>
-  <string name="signature_public_key_exponent">Chave pública Exponente</string>
+  <string name="signature_public_key_algorithm">Algoritmo da chave pública</string>
+  <string name="signature_public_key_exponent">Expoente da chave pública</string>
   <string name="signature_public_key_modulus_size">Tamanho do módulo de chave pública</string>
   <string name="signature_public_key_modulus">Módulo de chave pública</string>
   <string name="signature_public_key_y">Valor da chave pública Y</string>
@@ -244,8 +244,8 @@
   <!--  Integration  -->
   <string name="integration_monkey_king_menu_block">Bloqueie através do \"MonkeyKing Purify\"</string>
   <string name="integration_monkey_king_menu_unblock">Desbloqueie através do \"MonkeyKing Purify\"</string>
-  <string name="integration_blocker_menu_block">Bloqueie através do \"Bloqueador\"</string>
-  <string name="integration_blocker_menu_unblock">Desbloquear através de \"Bloqueador\"</string>
+  <string name="integration_blocker_menu_block">Bloquear via \"Blocker\"</string>
+  <string name="integration_blocker_menu_unblock">Desbloquear via \"Blocker\"</string>
   <string name="integration_anywhere_menu_editor">Abra-o em \"Em todo lugar- Editor\"</string>
   <!--  Cloud rules  -->
   <string name="rules_local_repo_version">Versão local do repositório</string>

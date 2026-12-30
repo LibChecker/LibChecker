@@ -26,7 +26,7 @@
   <!-- Statistics   -->
   <string name="title_statistics_dialog">Aplikasi dengan ABI %s</string>
   <string name="title_statistics_dialog_no_native_libs">Aplikasi tanpa library native</string>
-  <string name="tab_chart">Chart</string>
+  <string name="tab_chart">Grafik</string>
   <string name="tab_lib_reference_statistics">Referensi lib</string>
   <string name="not_marked_lib">Library tak ditandai</string>
   <string name="ref_category_native">Library Native</string>
@@ -81,7 +81,7 @@
   <string name="anonymous_statistics">Statistik Anonim</string>
   <string name="cloud_rules">Cloud Rules</string>
   <string name="dark_mode">Mode Gelap</string>
-  <string name="snapshot_keep">Snapshot Default Keep Rule</string>
+  <string name="snapshot_keep">Aturan penyimpanan snapshot</string>
   <string name="export_log">Ekspor Log</string>
   <string name="apk_analytics_summary">Buka halaman detail saat mengklik file APK</string>
   <string name="colorful_icon_summary">Bagian dari library yang ditandai akan tampil dalam logo berwarna</string>

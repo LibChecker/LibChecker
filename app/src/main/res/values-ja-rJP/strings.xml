@@ -133,7 +133,7 @@
   <string name="signature_version">バージョン</string>
   <string name="signature_serial_number">シリアル番号</string>
   <string name="signature_issuer">発行者</string>
-  <string name="signature_subject">件名</string>
+  <string name="signature_subject">サブジェクト</string>
   <string name="signature_validity_not_before">有効開始日</string>
   <string name="signature_validity_not_after">有効終了日</string>
   <string name="signature_public_key_format">公開鍵のフォーマット</string>
