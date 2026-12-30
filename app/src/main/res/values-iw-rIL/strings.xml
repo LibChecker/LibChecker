@@ -108,7 +108,7 @@
   <string name="further_operation">תפעול נוסך</string>
   <string name="app_info_launch">הפעל</string>
   <string name="app_info_settings">הגדרות</string>
-  <string name="app_info_share">הגדרות</string>
+  <string name="app_info_share">שיתוף</string>
   <string name="lib_detail_dialog_title">פרטי ספריה</string>
   <string name="lib_permission_dialog_title">פרטי הרשאה</string>
   <string name="lib_permission_provided_by_format">מסופק על ידי %s</string>
