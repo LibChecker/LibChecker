@@ -184,9 +184,9 @@ class LibDetailBottomSheetView(
     }
   }
 
-  fun renderLibraryInsight(state: LibraryInsightUiState, onRetry: () -> Unit) {
+  fun renderLibraryInsight(state: LibraryInsightUiState) {
     val displayState = state.toDeferredDisplayState()
-    val willBeGone = displayState == LibraryInsightUiState.Hidden
+    val content = (displayState as? LibraryInsightUiState.Content)?.content
     val shouldAnimate = displayState.shouldAnimateReveal(
       isCurrentlyGone = extraInfoCard.isGone,
       isContainerLaidOut = identityAndExtra.isLaidOut
@@ -208,17 +208,17 @@ class LibDetailBottomSheetView(
             }
           )
           addTransition(
-            Fade(if (willBeGone) Fade.OUT else Fade.IN).apply {
+            Fade(Fade.IN).apply {
               addTarget(extraInfoCard)
             }
           )
         }
       )
     }
-    hasInsight = displayState is LibraryInsightUiState.Content
+    hasInsight = content != null
     viewFlipper.isVisible = !(descriptionMissing && hasInsight)
-    extraInfoCard.render(displayState, onRetry)
-    identityAndExtra.setSurfaceVisible(!willBeGone, shouldAnimate)
+    extraInfoCard.render(content)
+    identityAndExtra.setSurfaceVisible(hasInsight, shouldAnimate)
   }
 
   private class IdentityAndExtraView(
@@ -445,11 +445,7 @@ class LibDetailBottomSheetView(
 }
 
 internal fun LibraryInsightUiState.toDeferredDisplayState(): LibraryInsightUiState {
-  return if (this == LibraryInsightUiState.Loading) {
-    LibraryInsightUiState.Hidden
-  } else {
-    this
-  }
+  return if (this is LibraryInsightUiState.Content) this else LibraryInsightUiState.Hidden
 }
 
 internal fun LibraryInsightUiState.shouldAnimateReveal(

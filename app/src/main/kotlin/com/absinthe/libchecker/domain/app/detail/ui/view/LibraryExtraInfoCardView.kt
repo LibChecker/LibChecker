@@ -22,14 +22,12 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightContent
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightField
-import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.styledTextView
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.progressindicator.CircularProgressIndicator
 
 class LibraryExtraInfoCardView(
   context: Context,
@@ -41,20 +39,6 @@ class LibraryExtraInfoCardView(
     minimumHeight = 48.dp
     orientation = LinearLayout.VERTICAL
     gravity = Gravity.CENTER_VERTICAL
-  }
-  private val statusRow = LinearLayout(context).apply {
-    gravity = Gravity.CENTER_VERTICAL
-    orientation = LinearLayout.HORIZONTAL
-  }
-  private val progress = CircularProgressIndicator(context).apply {
-    layoutParams = LinearLayout.LayoutParams(16.dp, 16.dp).also { it.marginEnd = 8.dp }
-    isIndeterminate = true
-    indicatorSize = 16.dp
-    trackThickness = 2.dp
-  }
-  private val statusText = AppCompatTextView(context).apply {
-    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-    setTextAppearance(context.getResourceIdByAttr(com.google.android.material.R.attr.textAppearanceBodySmall))
   }
   private val summaryContainer = LinearLayout(context).apply {
     layoutParams = fullWidthParams(LinearLayout::LayoutParams)
@@ -78,7 +62,6 @@ class LibraryExtraInfoCardView(
   }
   private var expanded = false
   private var expansionAnimator: ValueAnimator? = null
-  private var retryAction: (() -> Unit)? = null
   private var currentContent: LibraryInsightContent? = null
 
   init {
@@ -91,9 +74,6 @@ class LibraryExtraInfoCardView(
     cardElevation = 0f
     stateListAnimator = null
     isVisible = false
-    statusRow.addView(progress)
-    statusRow.addView(statusText)
-    content.addView(statusRow)
     content.addView(summaryContainer)
     content.addView(detailsContainer)
     content.addView(expandText)
@@ -101,60 +81,17 @@ class LibraryExtraInfoCardView(
     setOnClickListener { handleClick() }
   }
 
-  fun render(state: LibraryInsightUiState, onRetry: () -> Unit) {
-    retryAction = onRetry
-    when (state) {
-      LibraryInsightUiState.Hidden -> {
-        isVisible = false
-        isClickable = false
-        isFocusable = false
-        currentContent = null
-        ViewCompat.setStateDescription(this, null)
-      }
-
-      LibraryInsightUiState.Loading -> showLoading()
-
-      LibraryInsightUiState.Unavailable -> showUnavailable()
-
-      is LibraryInsightUiState.Content -> showContent(state.content)
+  fun render(content: LibraryInsightContent?) {
+    if (content == null) {
+      isVisible = false
+      isClickable = false
+      isFocusable = false
+      currentContent = null
+      contentDescription = null
+      ViewCompat.setStateDescription(this, null)
+      return
     }
-  }
-
-  private fun showLoading() {
-    isVisible = true
-    currentContent = null
-    isClickable = false
-    isFocusable = false
-    progress.isVisible = true
-    statusRow.isVisible = true
-    statusText.text = context.getString(R.string.library_insight_loading)
-    statusText.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0)
-    summaryContainer.removeAllViews()
-    detailsContainer.removeAllViews()
-    detailsContainer.isVisible = false
-    expandText.isVisible = false
-    contentDescription = statusText.text
-    ViewCompat.setStateDescription(this, null)
-  }
-
-  private fun showUnavailable() {
-    isVisible = true
-    currentContent = null
-    isClickable = true
-    isFocusable = true
-    progress.isVisible = false
-    statusRow.isVisible = true
-    statusText.text = context.getString(R.string.library_insight_unavailable)
-    statusText.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_refresh, 0, 0, 0)
-    statusText.compoundDrawablePadding = 8.dp
-    statusText.compoundDrawableTintList =
-      ColorStateList.valueOf(context.getColorByAttr(android.R.attr.colorControlNormal))
-    summaryContainer.removeAllViews()
-    detailsContainer.removeAllViews()
-    detailsContainer.isVisible = false
-    expandText.isVisible = false
-    contentDescription = statusText.text
-    ViewCompat.setStateDescription(this, null)
+    showContent(content)
   }
 
   private fun showContent(content: LibraryInsightContent) {
@@ -168,8 +105,6 @@ class LibraryExtraInfoCardView(
     this.content.minimumWidth = minimumCardWidth
     currentContent = content
     expanded = false
-    progress.isVisible = false
-    statusRow.isVisible = false
     summaryContainer.replaceSummaryFields(content.summary)
     detailsContainer.replaceFields(content.details, technical = true)
     detailsContainer.isVisible = false
@@ -181,11 +116,7 @@ class LibraryExtraInfoCardView(
   }
 
   private fun handleClick() {
-    val content = currentContent
-    if (content == null) {
-      retryAction?.invoke()
-      return
-    }
+    val content = currentContent ?: return
     if (content.details.isEmpty()) return
     if (expansionAnimator?.isRunning == true) return
     animateDetails(shouldExpand = !expanded)

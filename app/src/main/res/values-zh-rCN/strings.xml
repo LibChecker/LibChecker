@@ -459,8 +459,6 @@
   <!-- A11y -->
   <string name="a11y_state_expanded">展开</string>
   <string name="a11y_state_collapsed">折叠</string>
-  <string name="library_insight_loading">正在检测 SDK 版本…</string>
-  <string name="library_insight_unavailable">无法获取版本详情 · 点按重试</string>
   <string name="library_insight_show_details">展开详情</string>
   <string name="library_insight_hide_details">收起详情</string>
   <string name="adv_app_filter">应用筛选</string>

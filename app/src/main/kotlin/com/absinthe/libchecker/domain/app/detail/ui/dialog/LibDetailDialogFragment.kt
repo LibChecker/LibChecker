@@ -71,7 +71,7 @@ class LibDetailDialogFragment : BaseBottomSheetViewDialogFragment<LibDetailBotto
     viewLifecycleOwner.lifecycleScope.launch {
       viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         insightViewModel.state.collect { state ->
-          root.renderLibraryInsight(state, insightViewModel::retry)
+          root.renderLibraryInsight(state)
         }
       }
     }

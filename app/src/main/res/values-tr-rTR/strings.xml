@@ -388,8 +388,6 @@
   <!-- A11y -->
   <string name="a11y_state_expanded">Genişletildi</string>
   <string name="a11y_state_collapsed">Daraltıldı</string>
-  <string name="library_insight_loading">SDK sürümü tespit ediliyor…</string>
-  <string name="library_insight_unavailable">Sürüm bilgisi alınamadı · Tekrar denemek için dokunun</string>
   <string name="library_insight_show_details">Daha fazla ayrıntı</string>
   <string name="library_insight_hide_details">Daha az ayrıntı</string>
   <string name="blur_design">Bulanıklık efektleri</string>

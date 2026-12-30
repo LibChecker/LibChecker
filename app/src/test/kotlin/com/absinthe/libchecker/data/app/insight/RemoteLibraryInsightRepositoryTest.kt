@@ -135,6 +135,27 @@ class RemoteLibraryInsightRepositoryTest {
   }
 
   @Test
+  fun `catalog includes v3 entries alongside legacy entries in one request`() = runBlocking {
+    val request = RecordingRulesDocumentRequest {
+      CATALOG_JSON.dropLast(1) + """
+        , "entries_v3": [{
+          "sdk_id": "example",
+          "library_uuids": ["AAAAAAAA-0000-4000-8000-BBBBBBBBBBBB"],
+          "definition": "sdk-details/sdks/example/definition.json",
+          "native_library_names": ["libexample.so"]
+        }]}
+      """.trimIndent()
+    }
+
+    val result = repository(request).getCatalog()
+
+    assertTrue(result is RemoteDocumentResult.Success)
+    assertEquals(listOf("flutter", "example"), result.value.entries.map { it.sdkId })
+    assertEquals(listOf("libexample.so"), result.value.entries.last().nativeLibraryNames)
+    assertEquals(1, request.requestedUrls.size)
+  }
+
+  @Test
   fun `parses short definition and lookup responses`() = runBlocking {
     val request = RecordingRulesDocumentRequest { url ->
       val body = when {

@@ -433,8 +433,6 @@
   <!-- A11y -->
   <string name="a11y_state_expanded">已展開</string>
   <string name="a11y_state_collapsed">已摺疊</string>
-  <string name="library_insight_loading">正在偵測 SDK 版本…</string>
-  <string name="library_insight_unavailable">無法取得版本詳細資訊 · 輕觸以重試</string>
   <string name="library_insight_show_details">展開詳細資訊</string>
   <string name="library_insight_hide_details">收合詳細資訊</string>
   <string name="blur_design">模糊效果</string>

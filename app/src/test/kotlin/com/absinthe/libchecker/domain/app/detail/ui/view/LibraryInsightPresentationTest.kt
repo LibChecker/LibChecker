@@ -40,6 +40,7 @@ class LibraryInsightPresentationTest {
 
   @Test
   fun `unavailable result does not play version reveal animation`() {
+    assertSame(LibraryInsightUiState.Hidden, LibraryInsightUiState.Unavailable.toDeferredDisplayState())
     assertFalse(
       LibraryInsightUiState.Unavailable.shouldAnimateReveal(
         isCurrentlyGone = true,
