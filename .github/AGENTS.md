@@ -1,5 +1,8 @@
 # CI and verification
 
+- When adding or updating workflow actions, run `gh actions-lock` and verify
+  with `gh actions-lock --no-fix`. Commit the generated lockfile alongside the
+  workflow. GitHub rejects unlisted actions before any job starts.
 - CI runs workflow-script tests, `spotlessCheck`, and separate
   `assembleFossRelease`/`assembleMarketRelease` builds.
   Nightly CI runs checks and both emulator suites. Release builds and publishing
