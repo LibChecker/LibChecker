@@ -186,7 +186,7 @@ jobs:
             -Pandroid.testInstrumentationRunnerArguments.offline=true \
             "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@v5.1.0
         if: always() && matrix.suite != 'restore'
         continue-on-error: true
         with:
@@ -199,7 +199,7 @@ jobs:
           python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" \
             --shard "$SHARD" --started app/build/reports/android-watchdog/tests-started \
             --history "$RUNNER_TEMP/android-history.json" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@v5.1.0
         if: always() && matrix.suite != 'restore'
         continue-on-error: true
         with:
