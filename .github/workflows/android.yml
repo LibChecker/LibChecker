@@ -154,7 +154,9 @@ jobs:
         id: prepare
         if: matrix.suite == 'restore' || matrix.api == 29
         run: |
-          ./gradlew --non-interactive :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}Setup" \
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
+            :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}Setup" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
           image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
           test -n "$image"
@@ -165,12 +167,12 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           avds="${{ steps.prepare.outputs.avd_home }}"
-          for attempt in 1 2 3; do
+          for attempt in 1 2; do
             code=0
             ANDROID_AVD_HOME="$avds" python3 .github/scripts/database_restore.py --check-api29-heap || code=$?
             if [[ $code == 0 ]]; then exit 0; fi
             # Only regenerate a confirmed 16 MiB snapshot. Never retry tests.
-            if [[ $code != 16 || $attempt == 3 ]]; then exit "$code"; fi
+            if [[ $code != 16 || $attempt == 2 ]]; then exit "$code"; fi
             mv "$avds"/dev29_*.avd/snapshots/default_boot "$RUNNER_TEMP/invalid-snapshot-$attempt"
             ./gradlew --non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
           done
@@ -178,13 +180,31 @@ jobs:
         if: matrix.suite != 'restore'
         run: |
           classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD")
-          ./gradlew --non-interactive :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" \
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
+            :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" --rerun \
             -Pandroid.testInstrumentationRunnerArguments.offline=true \
             "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
+      - uses: actions/cache/restore@v5
+        if: always() && matrix.suite != 'restore'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-history.json
+          key: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-
       - name: Check for missing or skipped tests
         if: always() && matrix.suite != 'restore'
-        run: python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" --shard "$SHARD" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" \
+            --shard "$SHARD" --started app/build/reports/android-watchdog/tests-started \
+            --history "$RUNNER_TEMP/android-history.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v5
+        if: always() && matrix.suite != 'restore'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-history.json
+          key: android-history-v1-${{ matrix.api }}-${{ env.SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify first launch and in-process database restore
         timeout-minutes: 10
         # The PR detail job reuses its APKs and base AVD, never its installed data.
@@ -198,6 +218,14 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python3 .github/scripts/database_restore.py --managed "$API"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: android-${{ matrix.suite }}-diagnostics-api-${{ matrix.api }}
+          path: |
+            app/build/reports/android-watchdog/restore-*/**
+            app/build/reports/android-watchdog/*/stall-*/**
+          if-no-files-found: ignore
       - name: Verify PR emulator version
         if: github.event_name == 'pull_request'
         run: |

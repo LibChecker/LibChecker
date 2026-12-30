@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitUiState
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.list.ui.AppListFragment
@@ -104,14 +105,5 @@ class HomeSearchJourneyTest {
   private inline fun <reified T> resumed(): T? = ActivityLifecycleMonitorRegistry.getInstance()
     .getActivitiesInStage(Stage.RESUMED).filterIsInstance<T>().singleOrNull()
 
-  private fun await(message: String, condition: () -> Boolean) {
-    val deadline = SystemClock.uptimeMillis() + 60_000
-    do {
-      var ready = false
-      instrumentation.runOnMainSync { ready = condition() }
-      if (ready) return
-      SystemClock.sleep(50)
-    } while (SystemClock.uptimeMillis() < deadline)
-    throw AssertionError(message)
-  }
+  private fun await(message: String, condition: () -> Boolean) = awaitUiState(message, 60_000, condition)
 }

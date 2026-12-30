@@ -8,7 +8,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.awaitUiState
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
@@ -71,6 +71,13 @@ class AppListReplacementLightInstrumentedTest {
         )
       }
 
+      fun awaitLayout(position: Int? = null) {
+        awaitUiState("App list did not finish layout for position $position") {
+          list.isLaidOut && !list.isLayoutRequested && !list.isComputingLayout && !list.hasPendingAdapterUpdates() &&
+            (position == null || list.findViewHolderForAdapterPosition(position)?.itemView?.isShown == true)
+        }
+      }
+
       fun submit(generation: Long, revision: Long, items: List<LCItem>, replaced: Map<String, Long> = mapOf(target.packageName to revision)) {
         scenario.onActivity {
           renderer.render(
@@ -78,7 +85,7 @@ class AppListReplacementLightInstrumentedTest {
           )
         }
         assertEquals(generation, displayed.poll(10, TimeUnit.SECONDS))
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        awaitLayout()
       }
 
       submit(1, 1, rows)
@@ -86,7 +93,7 @@ class AppListReplacementLightInstrumentedTest {
         list.scrollToPosition(35)
         renderer.onUserScrolled()
       }
-      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      awaitLayout(35)
       val bothEdges = listOf(rows.first(), rows.last()).associate { it.packageName to 2L }
       submit(2, 2, rows, bothEdges)
       if (landscape) {
@@ -107,12 +114,12 @@ class AppListReplacementLightInstrumentedTest {
       assertNull("Rebinding the same revision replayed the light", lights.poll(300, TimeUnit.MILLISECONDS))
 
       scenario.onActivity { list.scrollToPosition(reordered.lastIndex) }
-      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      awaitLayout(reordered.lastIndex)
       scenario.onActivity { assertTrue((list.layoutManager as LinearLayoutManager).findLastVisibleItemPosition() >= reordered.lastIndex) }
       submit(6, 5, reordered)
       assertNull("A visible replacement played an edge light", lights.poll(300, TimeUnit.MILLISECONDS))
       scenario.onActivity { list.scrollToPosition(35) }
-      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      awaitLayout(35)
       val mixed = listOf(rows.first().copy(packageName = "mixed.install")) + reordered
       submit(7, 6, mixed, mapOf(reordered.last().packageName to 6L))
       assertEquals("Bottom upgrade feedback", true, lights.poll(5, TimeUnit.SECONDS))

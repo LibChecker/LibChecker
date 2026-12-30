@@ -79,7 +79,19 @@ def verify(serial, *, heap_only=False):
     print("Restored database verified in the running process and on cold open")
 
 
+class BootFailure(RuntimeError):
+    pass
+
+
 def verify_managed(api, *, heap_only=False):
+    try:
+        return run_copy(api, heap_only=heap_only)
+    except BootFailure as error:
+        print(f"{error}. Starting one fresh emulator copy.", flush=True)
+        return run_copy(api, heap_only=heap_only)
+
+
+def run_copy(api, *, heap_only):
     home = Path(os.environ.get("ANDROID_USER_HOME", Path.home() / ".android"))
     avds = Path(os.environ.get("ANDROID_AVD_HOME", home / "avd/gradle-managed"))
     image, = avds.glob(f"dev{api}_*.ini")
@@ -100,17 +112,24 @@ def verify_managed(api, *, heap_only=False):
         with stage(serial, f"Boot {image.stem}"):
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline and process.poll() is None:
-                boot = subprocess.run(
-                    ["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"],
-                    capture_output=True, text=True, timeout=15,
-                )
+                try:
+                    boot = subprocess.run(
+                        ["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                except subprocess.TimeoutExpired:
+                    continue
                 if boot.stdout.strip() == "1":
                     break
                 time.sleep(2)
             else:
-                raise RuntimeError(f"Failed to boot {image.stem}")
+                raise BootFailure(f"Failed to boot {image.stem}")
         return verify(serial, heap_only=heap_only)
     except Exception:
+        if os.environ.get("GITHUB_JOB") == "android-core":
+            from android_watchdog import ARTIFACTS, diagnose
+
+            diagnose(serial, ARTIFACTS / f"restore-{serial}-{time.time_ns()}")
         # Capture failures before the disposable emulator and its crash buffers disappear.
         try:
             logs = subprocess.check_output(

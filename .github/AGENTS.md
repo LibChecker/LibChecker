@@ -42,7 +42,17 @@
   API 29 checks the app process heap on a read-only copy (port 5584) before
   testing. Only a confirmed 16 MiB fallback (app heap probe or a system_server
   OOM with that growth limit during preflight) warrants recreating the boot snapshot.
-  Do not retry an actual test failure. Standalone restore jobs have a 20-minute budget
+  Do not retry an actual test failure. CI runs Gradle through
+  `android_watchdog.py` on a dedicated runner. It reads TestRunner events and
+  fresh UTP logs. The heartbeat is informational. An active case warns at 30 s,
+  logs Java stacks at 75 s and triggers host diagnostics at 90 s. The default
+  stall limit is 180 s. Keep the cold HomeSearchJourneyTest budget aligned with
+  restore (540 s). Add exceptions only for measured, bounded workflows.
+  Only confirmed pre-test boot failures may retry once. For stalls inspect the
+  job's diagnostics artifact before rerunning. `case-statistics.json` summarizes
+  up to 30 cached attempts per API and shard. Cache misses restart the history.
+  Only fresh JUnit reports satisfy coverage, even when the watchdog observed
+  every test. Standalone restore jobs have a 20-minute budget
   including build and setup, with 10 minutes for the restore step. Check the
   last START without DONE in the job log to identify a stalled stage.
   With `ANDROID_HOME` set and adb on PATH, the local pre-commit command is

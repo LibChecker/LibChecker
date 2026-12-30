@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Looper
-import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -21,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.domain.app.detail.feature.AppDetailFeatureAction
 import com.absinthe.libchecker.domain.app.detail.model.AppDetailToolbarAction
 import com.absinthe.libchecker.domain.app.detail.model.FeatureItem
@@ -333,18 +333,12 @@ class DetailInstallationInstrumentedTest {
     scenario: ActivityScenario<AppDetailActivity>,
     ready: (AppDetailActivity, DetailViewModel) -> Boolean
   ): DetailViewModel {
-    val deadline = SystemClock.elapsedRealtime() + 10000
-    while (SystemClock.elapsedRealtime() < deadline) {
-      var result: DetailViewModel? = null
-      instrumentation.runOnMainSync {
-        scenario.onActivity { host ->
-          result = ViewModelProvider(host)[DetailViewModel::class.java].takeIf { ready(host, it) }
-        }
-      }
-      result?.let { return it }
-      SystemClock.sleep(20)
+    var result: DetailViewModel? = null
+    scenario.awaitActivity("The expected detail session was not published") { host ->
+      result = ViewModelProvider(host)[DetailViewModel::class.java].takeIf { ready(host, it) }
+      result != null
     }
-    error("The expected detail session was not published")
+    return checkNotNull(result)
   }
 
   private fun withActivity(block: (ActivityScenario<AppDetailActivity>) -> Unit) {

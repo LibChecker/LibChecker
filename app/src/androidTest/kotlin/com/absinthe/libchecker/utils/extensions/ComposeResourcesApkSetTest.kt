@@ -83,6 +83,8 @@ import com.absinthe.libchecker.fixtures.XmlValue
 import com.absinthe.libchecker.fixtures.classDex
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -681,25 +683,26 @@ class ComposeResourcesApkSetTest {
     val owner = instrumentation.targetContext.packageName
     val path = "lib/arm64-v8a/libshared.so"
 
-    // Two minimal ELF64 headers, only the second carries an SHT_SYMTAB.
-    fun entry(symbols: Boolean): Map<String, String> {
-      val bytes = ByteArray(128)
-      "\u007fELF".toByteArray().copyInto(bytes)
-      bytes[4] = 2
-      bytes[5] = 1
-      bytes[6] = 1
-      bytes[16] = 3
-      bytes[20] = 1
-      bytes[40] = 64
-      bytes[52] = 64
-      bytes[58] = 64
-      bytes[60] = 1
-      if (symbols) bytes[68] = 2
-      return mapOf(path to bytes.decodeToString())
+    fun entry(symbols: Boolean): Map<String, ByteArray> {
+      // ELF64 section 0 is reserved. Section 1 links to the string table in section 2.
+      val count = if (symbols) 3 else 1
+      val elf = ByteBuffer.allocate(96 + count * 64).order(ByteOrder.LITTLE_ENDIAN)
+      elf.put("\u007fELF".encodeToByteArray()).put(2).put(1).put(1)
+      elf.putShort(16, 3).putShort(18, 183).putInt(20, 1)
+      elf.putLong(40, 96).putShort(52, 64).putShort(58, 64).putShort(60, count.toShort())
+      if (symbols) {
+        // One undefined symbol at offset 64 and an empty string at offset 88.
+        val symtab = 96 + 64
+        elf.putInt(symtab + 4, 2).putLong(symtab + 24, 64).putLong(symtab + 32, 24)
+        elf.putInt(symtab + 40, 2).putInt(symtab + 44, 1).putLong(symtab + 48, 8).putLong(symtab + 56, 24)
+        val strtab = symtab + 64
+        elf.putInt(strtab + 4, 3).putLong(strtab + 24, 88).putLong(strtab + 32, 1).putLong(strtab + 48, 1)
+      }
+      return mapOf(path to elf.array())
     }
-    val info = packageInfo(write("base.apk", apk(owner, extraEntries = entry(false))))
-    val feature = write("feature.apk", apk(owner, "feature", extraEntries = entry(true)))
-    val other = write("other.apk", apk("another.app", "foreign", extraEntries = entry(true)))
+    val info = packageInfo(write("base.apk", apk(owner, binaryEntries = entry(false))))
+    val feature = write("feature.apk", apk(owner, "feature", binaryEntries = entry(true)))
+    val other = write("other.apk", apk("another.app", "foreign", binaryEntries = entry(true)))
     info.applicationInfo!!.splitSourceDirs = arrayOf(other.path, feature.path)
     val archive = AnalysisSource.Archive(info)
     val reader = GlobalContext.get().get<DetailItemResolver>()
@@ -1326,6 +1329,7 @@ class ComposeResourcesApkSetTest {
     applicationPackage: String? = null,
     targetSdk: Int? = 36,
     extraEntries: Map<String, String> = emptyMap(),
+    binaryEntries: Map<String, ByteArray> = emptyMap(),
     resourceTable: ByteArray? = null,
     dex: ByteArray? = null,
     configureApplication: XmlTag.(String) -> Unit = {}
@@ -1363,6 +1367,7 @@ class ComposeResourcesApkSetTest {
         if (resourceTable != null) put("resources.arsc", resourceTable)
         put("AndroidManifest.xml", writer.toByteArray())
         if (payload) put("assets/composeResources/example/files/config.json", "{}".toByteArray())
+        putAll(binaryEntries)
         extraEntries.forEach { (path, contents) -> put(path, contents.toByteArray()) }
       }
     )

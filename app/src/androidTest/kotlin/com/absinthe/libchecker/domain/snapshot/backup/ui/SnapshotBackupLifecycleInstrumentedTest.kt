@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.net.Uri
-import android.os.SystemClock
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
@@ -17,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.home.ui.MainActivity
@@ -201,7 +201,10 @@ class SnapshotBackupLifecycleInstrumentedTest {
           val intent = requireNotNull(pickerIntents.poll(10, TimeUnit.SECONDS))
           assertEquals("application/gzip", intent.type)
           assertTrue(intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty().endsWith(".sqlite3.gz"))
-          instrumentation.waitForIdleSync()
+          scenario.awaitActivity("Cancelled picker did not release the backup request") {
+            val state = it.backupModel().uiState.value
+            state.backup == SnapshotBackupViewModel.BackupState.Idle && !state.loading
+          }
           scenario.recreate()
           scenario.onActivity { activity ->
             val state = activity.backupModel().uiState.value
@@ -322,21 +325,14 @@ class SnapshotBackupLifecycleInstrumentedTest {
   }
 
   private fun ActivityScenario<MainActivity>.chooseBackup(button: Int, intents: LinkedBlockingQueue<Intent>) {
-    val deadline = SystemClock.elapsedRealtime() + 10_000
-    while (SystemClock.elapsedRealtime() < deadline) {
-      var chosen = false
-      onActivity {
-        assertTrue("Database picker opened without a scope choice", intents.isEmpty())
-        val root = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { view ->
-          val message = view.findViewById<TextView>(android.R.id.message)?.text ?: ""
-          view.isShown && ".sqlite3.gz" in message && ".lcss.gz" in message
-        }
-        if (root != null) chosen = root.findViewById<Button>(button).performClick()
+    awaitActivity("No backup scope prompt") {
+      assertTrue("Database picker opened without a scope choice", intents.isEmpty())
+      val root = WindowInspectorCompat.getGlobalWindowViews().firstOrNull { view ->
+        val message = view.findViewById<TextView>(android.R.id.message)?.text ?: ""
+        view.isShown && ".sqlite3.gz" in message && ".lcss.gz" in message
       }
-      if (chosen) return
-      SystemClock.sleep(30)
+      root?.findViewById<Button>(button)?.performClick() == true
     }
-    error("No backup scope prompt")
   }
 
   private fun withExporter(exporter: SnapshotDatabaseBackupExporter, block: () -> Unit) {
@@ -424,14 +420,7 @@ class SnapshotBackupLifecycleInstrumentedTest {
   }
 
   private fun ActivityScenario<MainActivity>.awaitResultDialog() {
-    val deadline = SystemClock.elapsedRealtime() + 10_000
-    while (SystemClock.elapsedRealtime() < deadline) {
-      var shown = false
-      onActivity { shown = resultWindow() != null }
-      if (shown) return
-      SystemClock.sleep(50)
-    }
-    error("Backup completion was not displayed after recreation")
+    awaitActivity("Backup completion was not displayed after recreation") { resultWindow() != null }
   }
 
   private companion object {

@@ -30,6 +30,10 @@ class CoreTestRunner : AndroidJUnitRunner() {
     heapProbe = arguments.getString("probeHeap") == "true"
     developmentPhone = arguments.getString("developmentPhone") == "true"
     offline = arguments.getString("offline") == "true"
+    if (offline && !heapProbe) {
+      val listeners = listOfNotNull(arguments.getString("listener"), SlowTestListener::class.java.name)
+      arguments.putString("listener", listeners.joinToString(","))
+    }
     if (offline) {
       // Install before Application.onCreate and before OkHttp snapshots the default selector.
       ProxySelector.setDefault(LoopbackOnly)

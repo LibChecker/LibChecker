@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.graphics.Rect
 import android.os.Build
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -19,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.domain.app.detail.feature.GetAppDetailFeaturesUseCase
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
@@ -202,13 +202,7 @@ class InstallSourceCompatibilityInstrumentedTest {
   }
 
   private fun ActivityScenario<AppDetailActivity>.awaitUi(message: String, condition: (AppDetailActivity) -> Boolean) {
-    val deadline = SystemClock.uptimeMillis() + 30_000
-    var ready = false
-    while (!ready && SystemClock.uptimeMillis() < deadline) {
-      onActivity { ready = condition(it) }
-      if (!ready) SystemClock.sleep(20)
-    }
-    assertTrue(message, ready)
+    awaitActivity(message, 30_000, condition)
   }
 
   @Test
