@@ -40,6 +40,16 @@ class BenchmarkComparisonTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(self.before, self.after)
 
+    def test_rejects_duplicate_frame_measurements(self):
+        case = {
+            "className": "Home",
+            "name": "scroll",
+            "sampledMetrics": {"frameOverrunMs": {"runs": [[1, -1]]}},
+        }
+        self.before["benchmarks"] = [case, copy.deepcopy(case)]
+        with self.assertRaisesRegex(ValueError, "Duplicate measurement"):
+            compare(self.before, self.after)
+
     def test_rejects_missing_percentiles_and_empty_reports(self):
         del self.after["benchmarks"][0]["sampledMetrics"]
         with self.assertRaises(ValueError):

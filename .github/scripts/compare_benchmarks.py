@@ -16,7 +16,10 @@ def measurements(report):
         if frames:
             if not all(math.isfinite(frame) for frame in frames):
                 raise ValueError(f"Invalid frame duration: {scenario}")
-            result[(*scenario, "framesOverBudget", "percent")] = 100 * sum(frame > 0 for frame in frames) / len(frames)
+            key = (*scenario, "framesOverBudget", "percent")
+            if key in result:
+                raise ValueError(f"Duplicate measurement: {key}")
+            result[key] = 100 * sum(frame > 0 for frame in frames) / len(frames)
         for group, statistics in (("metrics", ("median",)), ("sampledMetrics", ("P50", "P95", "P99"))):
             for metric, values in case.get(group, {}).items():
                 for statistic in statistics:
