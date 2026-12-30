@@ -3,7 +3,12 @@ package com.absinthe.libchecker.utils.elf
 import com.absinthe.libchecker.annotation.ET_DYN
 import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.compat.ZipFileCompat
+import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
+import io.github.libchecker.kapk.ApkOptions
+import io.github.libchecker.kapk.Elf as KapkElf
+import io.github.libchecker.kapk.withDetails
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -82,8 +87,11 @@ class NativeArchiveTest {
   @Test
   fun incompleteDynamicTableDoesNotEraseLoadAlignmentOrSiblings() = runBlocking {
     val damaged = library()
-    // The legacy dependency reader can still follow DT_STRTAB without DT_STRSZ.
+    // Recovery bounds the strings by the unique file-backed PT_LOAD.
     ByteBuffer.wrap(damaged).order(ByteOrder.LITTLE_ENDIAN).putLong(256 + 4 * 16, 0)
+    val recovered = KapkElf.withDetails(damaged) { it.readAppDetail {} }
+    assertEquals(true, recovered.isPartial)
+    assertEquals(listOf("libz.so", "liba.so", "libz.so"), recovered.valueOrNull()?.deps)
     val bad = "lib/arm64-v8a/libbad.so"
     val apk = archive(path to damaged, bad to damaged.copyOf(20), "lib/x86/last.so" to library())
     NativeArchive.open(apk) {}.use { zip ->
@@ -112,7 +120,8 @@ class NativeArchiveTest {
       // Both original callers finish enumeration before opening a stream.
       // ZipFile can bind the most recently enumerated record specially.
       zip.getZipEntries().asSequence().toList().map { entry ->
-        entry.name to ElfParser(zip.getInputStream(entry)).use { it.getMinPageSize() }
+        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+        entry.name to ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong(64 + 48).toInt()
       }
     }
     assertEquals(listOf(path, path), expected.map { it.first })
@@ -150,9 +159,72 @@ class NativeArchiveTest {
     // The old dependency API maps each byte to one character.
     "ä".toByteArray().copyInto(bytes, 385)
     val apk = archive(path to bytes)
-    val expected = ElfParser(bytes.inputStream()).use { it.parseNeededDependencies() }
+    val expected = listOf("libz.so", "\u00c3\u00a4ba.so", "libz.so")
     NativeArchive.open(apk) {}.use { zip ->
       assertEquals(expected, zip.detail(path)?.deps)
+    }
+  }
+
+  @Test
+  fun firstTableFiltersSymbolsButLaterStaticTableStillCounts() = runBlocking {
+    val bytes = library()
+    val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    data.putShort(60, 4)
+    data.putLong(640 + 32, 6 * 24L)
+    data.putInt(704 + 4, 2).putLong(704 + 24, 928).putLong(704 + 32, 24)
+    data.putInt(704 + 40, 1).putLong(704 + 56, 24)
+    data.putLong(576 + 32, 64)
+    "Java_example\u0000".toByteArray().copyInto(bytes, 412)
+    fun symbol(index: Int, name: Int, info: Int, section: Int) {
+      val at = 768 + index * 24
+      data.putInt(at, name).put(at + 4, info.toByte()).putShort(at + 6, section.toShort())
+    }
+    symbol(1, 17, 0x12, 0)
+    symbol(2, 17, 0x22, 1)
+    symbol(3, 17, 0x11, 1)
+    symbol(4, 1, 0x12, 1)
+    symbol(5, 28, 0x12, 1)
+    data.putInt(928, 17).put(932, 0x12).putShort(934, 1)
+    val detail = KapkElf.withDetails(bytes) { it.readAppDetail {} }.getOrThrow()
+    assertEquals(listOf("JNI_OnLoad", "Java_example"), detail.entryPoints)
+    assertEquals(false, detail.isStripped)
+    val file = folder.newFile().apply { writeBytes(bytes) }
+    assertEquals(detail, file.readElfDetail {})
+    assertEquals(ElfInfo(ET_DYN, 16384), file.readElfLayout({}))
+  }
+
+  @Test
+  fun invalidSymbolSectionKeepsRecoveredDetailForFileAndArchive() = runBlocking {
+    val bytes = library()
+    // A nonzero index equal to the section count occurs in libwechatnormsg.so.
+    ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putShort(774, 3)
+    val recovered = KapkElf.withDetails(bytes) { it.readAppDetail {} }
+    assertEquals(true, recovered.isPartial)
+    assertEquals(listOf("JNI_OnLoad"), recovered.valueOrNull()?.entryPoints)
+    val file = folder.newFile().apply { writeBytes(bytes) }
+    val expected = file.readElfDetail {}
+    assertEquals(listOf("JNI_OnLoad"), expected.entryPoints)
+    val apk = archive(path to bytes, "assets/large.so" to bytes.copyOf(1024 * 1024 + 1))
+    NativeArchive.open(apk) {}.use {
+      assertEquals(expected, it.detail(path))
+      assertEquals(expected, it.detail("assets/large.so"))
+    }
+  }
+
+  @Test
+  fun damagedHeaderAndOutOfBoundsLoadStayPartialInFilesAndCompressedEntries() = runBlocking {
+    for ((field, alignment) in listOf(20 to -1, 96 to 16384)) {
+      val bytes = library()
+      ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).putInt(field, 2048)
+      var partial = 0
+      val expected = ElfInfo(ET_DYN, alignment)
+      val file = folder.newFile().apply { writeBytes(bytes) }
+      assertEquals(expected, file.readElfLayout({}, { partial++ }))
+      NativeArchive.open(archive("assets/library.so" to bytes)) {}.use { zip ->
+        assertEquals(expected, zip.layout(zip.entries().single()))
+        assertEquals(true, zip.hasPartialLayout)
+      }
+      assertEquals(1, partial)
     }
   }
 
@@ -161,10 +233,35 @@ class NativeArchiveTest {
     val small = library()
     val large = small.copyOf(1024 * 1024 + 1)
     val apk = archive(path to small, "assets/large.so" to large)
-    val expected = ElfParser(small.inputStream()).readDetail()
+    val expected = AppElfDetail(listOf("libz.so", "liba.so", "libz.so"), listOf("JNI_OnLoad"), true)
     NativeArchive.open(apk) {}.use { archive ->
       assertEquals(expected, archive.detail("assets/large.so"))
       assertEquals(expected, archive.detail(path))
+    }
+  }
+
+  @Test
+  fun exhaustedArchiveBudgetDoesNotHideLaterCompressedLibraries() = runBlocking {
+    val first = "assets/first.so"
+    val last = "assets/last.so"
+    val apk = archive(first to library(), last to library(4096))
+    val options = ApkOptions(selective = true, outputBytes = 1024)
+    NativeArchive.open(apk, options) {}.use { archive ->
+      val entries = archive.entries()
+      assertEquals(listOf("JNI_OnLoad"), archive.detail(first)?.entryPoints)
+      assertEquals(4096, archive.layout(entries.last()).pageSize)
+      assertEquals(listOf("libz.so", "liba.so", "libz.so"), archive.detail(last)?.deps)
+    }
+  }
+
+  @Test
+  fun malformedDetailIsNotAMissingMemberOrAnEmptySuccess() = runBlocking {
+    val invalid = library().copyOf(128)
+    val apk = archive(path to invalid, "assets/valid.so" to library())
+    NativeArchive.open(apk) {}.use { archive ->
+      assertFailsWith<IOException> { archive.detail(path) }
+      assertNull(archive.detail("missing.so"))
+      assertEquals(listOf("JNI_OnLoad"), archive.detail("assets/valid.so")?.entryPoints)
     }
   }
 

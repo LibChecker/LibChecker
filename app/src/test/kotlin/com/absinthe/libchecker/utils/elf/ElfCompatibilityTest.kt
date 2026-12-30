@@ -1,7 +1,11 @@
 package com.absinthe.libchecker.utils.elf
 
 import com.absinthe.libchecker.annotation.ET_NOT_ELF
-import java.io.ByteArrayInputStream
+import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
+import io.github.libchecker.kapk.Elf
+import io.github.libchecker.kapk.ParseResult
+import io.github.libchecker.kapk.layoutEvidence
+import io.github.libchecker.kapk.withDetails
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -11,52 +15,53 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 
-class ElfParserLayoutTest {
+class ElfCompatibilityTest {
   @get:Rule
   val directory = TemporaryFolder()
 
   @Test
-  fun sectionsAreOptionalForPageSizeAndOrderedDependencies() {
+  fun sectionsAreOptionalForPageSizeAndOrderedDependencies() = runBlocking {
     for (wide in listOf(false, true)) {
       for (order in listOf(ByteOrder.LITTLE_ENDIAN, ByteOrder.BIG_ENDIAN)) {
         val bytes = library(wide, order)
-        bothSources(bytes) { parser ->
-          assertEquals(3, parser.getEType())
-          assertEquals(4096, parser.getMinPageSize())
-          assertEquals(listOf("libz.so", "liba.so", "libz.so"), parser.parseNeededDependencies())
-          assertTrue(parser.parseEntryPoints().isEmpty())
-          assertTrue(parser.isSymbolTableStripped)
+        bothSources(bytes) { layout, detail ->
+          assertEquals(3, layout.elfType)
+          assertEquals(4096, layout.pageSize)
+          assertEquals(listOf("libz.so", "liba.so", "libz.so"), detail.deps)
+          assertTrue(detail.entryPoints.isEmpty())
+          assertTrue(detail.isStripped)
         }
       }
     }
   }
 
   @Test
-  fun extendedCountAndStringsBeyondTheMemoryLimitSupportBackwardReads() {
-    val data = library(true, ByteOrder.BIG_ENDIAN, extended = true, strings = 1024 * 1024 + 8192)
-    bothSources(data) { parser ->
-      repeat(2) {
-        assertEquals(listOf("libz.so", "liba.so", "libz.so"), parser.parseNeededDependencies())
-      }
+  fun extendedCountAndStringsBeyondTheMemoryLimitSupportBackwardReads() = runBlocking {
+    val bytes = library(true, ByteOrder.BIG_ENDIAN, extended = true, strings = 1024 * 1024 + 8192)
+    bothSources(bytes) { layout, detail ->
+      assertEquals(4096, layout.pageSize)
+      assertEquals(listOf("libz.so", "liba.so", "libz.so"), detail.deps)
     }
   }
 
   @Test
-  fun onlyDefinedGlobalJniFunctionsFromFirstSymbolTableAreShown() {
+  fun onlyDefinedGlobalJniFunctionsFromFirstSymbolTableAreShown() = runBlocking {
     for (wide in listOf(false, true)) {
       val bytes = library(wide, ByteOrder.LITTLE_ENDIAN)
       val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
       val sectionSize = if (wide) 64 else 40
       val symbolSize = if (wide) 24 else 16
+      if (wide) data.putLong(40, 512) else data.putInt(32, 512)
       data.putShort(if (wide) 60 else 48, 4)
       fun section(index: Int, type: Int, offset: Int) {
         val at = 512 + index * sectionSize
         data.putInt(at + 4, type)
         data.putInt(at + if (wide) 24 else 16, offset)
-        data.putInt(at + if (wide) 32 else 20, 6 * symbolSize)
+        data.putInt(at + if (wide) 32 else 20, if (type == 3) 512 else 6 * symbolSize)
         data.putInt(at + if (wide) 40 else 24, 1)
         data.putInt(at + if (wide) 56 else 36, symbolSize)
       }
@@ -78,48 +83,61 @@ class ElfParserLayoutTest {
       symbol(3, 1, info = 0x11)
       symbol(4, 12)
       symbol(5, 18)
-      bothSources(bytes) { parser ->
-        assertEquals(listOf("JNI_OnLoad", longName), parser.parseEntryPoints())
-        assertFalse(parser.isSymbolTableStripped)
-        assertEquals(4096, parser.getMinPageSize())
+      bothSources(bytes) { layout, detail ->
+        assertEquals(listOf("JNI_OnLoad", longName), detail.entryPoints)
+        assertFalse(detail.isStripped)
+        assertEquals(4096, layout.pageSize)
       }
       data.putShort(if (wide) 60 else 48, 3)
-      bothSources(bytes) { assertTrue(it.isSymbolTableStripped) }
+      bothSources(bytes) { _, detail -> assertTrue(detail.isStripped) }
     }
   }
 
   @Test
-  fun incompleteHeaderAndTruncatedTablesDoNotExposeStaleBytes() {
+  fun incompleteHeaderAndTruncatedTablesDoNotExposeStaleBytes() = runBlocking {
     val bytes = library(true, ByteOrder.LITTLE_ENDIAN)
-    bothSources(bytes.copyOf(63)) { parser ->
-      assertFailsWith<IOException> { parser.parseHeader() }
-      assertEquals(ET_NOT_ELF, parser.getEType())
-      assertEquals(0, parser.getMinPageSize())
-    }
-    bothSources(bytes.copyOf(64 + 56 + 1)) { parser ->
-      assertEquals(16384, parser.getMinPageSize())
-      assertFailsWith<IOException> { parser.parseNeededDependencies() }
-      assertEquals(16384, parser.getMinPageSize())
-    }
-    bothSources(bytes.copyOf(8192 + 10)) { parser ->
-      assertFailsWith<IOException> { parser.parseNeededDependencies() }
-      assertEquals(4096, parser.getMinPageSize())
+    for ((length, expected) in listOf(63 to ElfInfo(ET_NOT_ELF), 121 to ElfInfo(3, 16384), 8202 to ElfInfo(3, 4096))) {
+      val truncated = bytes.copyOf(length)
+      val file = directory.newFile().apply { writeBytes(truncated) }
+      assertEquals(expected, file.readElfLayout({}))
+      assertFailsWith<IOException> { file.readElfDetail {} }
+      val result = truncated.inputStream().use { input ->
+        Elf.withDetails(input, size = length.toLong()) { view ->
+          val first = view.layoutEvidence()
+          assertTrue(view.recoverNeeded() is ParseResult.Failure)
+          assertEquals(first, view.layoutEvidence())
+          first
+        }
+      }
+      assertEquals(expected, result.toElfInfo {} ?: ElfInfo(ET_NOT_ELF))
     }
   }
 
   @Test
-  fun cancellationWhileWalkingDynamicEntriesIsNotReportedAsAnEmptyResult() {
-    val data = library(false, ByteOrder.LITTLE_ENDIAN)
-    val file = directory.newFile().apply { writeBytes(data) }
+  fun cancellationWhileWalkingDynamicEntriesIsNotReportedAsAnEmptyResult() = runBlocking {
+    val bytes = library(false, ByteOrder.LITTLE_ENDIAN)
+    val file = directory.newFile().apply { writeBytes(bytes) }
     var checks = 0
-    ElfParser(file) { if (++checks == 8) throw CancellationException() }.use {
-      assertFailsWith<CancellationException> { it.parseNeededDependencies() }
+    assertFailsWith<CancellationException> {
+      Elf.withDetails(file, checkCancelled = { if (++checks == 8) throw CancellationException() }) {
+        it.recoverNeeded()
+      }
     }
+    Unit
   }
 
-  private fun bothSources(bytes: ByteArray, verify: (ElfParser) -> Unit) {
-    ElfParser(ByteArrayInputStream(bytes)).use(verify)
-    ElfParser(directory.newFile().apply { writeBytes(bytes) }).use(verify)
+  private suspend fun bothSources(bytes: ByteArray, verify: (ElfInfo, AppElfDetail) -> Unit) {
+    val file = directory.newFile().apply { writeBytes(bytes) }
+    verify(file.readElfLayout({}), file.readElfDetail {})
+    val layout = bytes.inputStream().use { Elf.layoutEvidence(it, bytes.size.toLong()) }
+    val detail = bytes.inputStream().use { input ->
+      Elf.withDetails(input, size = bytes.size.toLong(), temporaryDirectory = directory.root) { view ->
+        val first = view.readAppDetail {}
+        assertEquals(first, view.readAppDetail {})
+        first
+      }
+    }
+    verify(requireNotNull(layout.toElfInfo {}), detail.requireDetail())
   }
 
   // Two load segments and a dynamic table. DT_STRTAB is a virtual address in the second segment.
@@ -133,9 +151,15 @@ class ElfParserLayoutTest {
     data.put(byteArrayOf(0x7f, 69, 76, 70))
     data.put(4, if (wide) 2 else 1)
     data.put(5, if (order == ByteOrder.BIG_ENDIAN) 2 else 1)
+    data.put(6, 1)
     data.putShort(16, 3)
+    data.putInt(20, 1)
+    data.putShort(if (wide) 52 else 40, if (wide) 64 else 52)
     word(if (wide) 32 else 28, 64)
-    word(if (wide) 40 else 32, 512)
+    if (extended) {
+      word(if (wide) 40 else 32, 512)
+      data.putShort(if (wide) 60 else 48, 1)
+    }
     data.putShort(if (wide) 54 else 42, programSize.toShort())
     data.putShort(if (wide) 56 else 44, if (extended) -1 else 3)
     data.putShort(if (wide) 58 else 46, if (wide) 64 else 40)
@@ -146,7 +170,13 @@ class ElfParserLayoutTest {
       data.putInt(at, type)
       word(at + if (wide) 8 else 4, offset.toLong())
       word(at + if (wide) 16 else 8, virtual)
-      word(at + if (wide) 40 else 20, 512)
+      val length = when (index) {
+        0 -> 512L
+        1 -> 48L
+        else -> 5L * stride
+      }
+      word(at + if (wide) 32 else 16, length)
+      word(at + if (wide) 40 else 20, length)
       word(at + if (wide) 48 else 28, alignment)
     }
     segment(0, 1, 0, 0, 16384)

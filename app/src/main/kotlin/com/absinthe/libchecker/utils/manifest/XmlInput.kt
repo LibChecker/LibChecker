@@ -13,7 +13,6 @@ import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.util.concurrent.Callable
 import kotlin.coroutines.cancellation.CancellationException
 import okio.Buffer
 import okio.source
@@ -103,12 +102,4 @@ internal fun ByteArray.visitCheckedRoot(
 internal fun File.visitCheckedManifest(root: XmlElementVisitor, checkCancelled: () -> Unit = {}, onIncomplete: () -> Unit = {}) {
   val bytes = readArchiveManifest(this) ?: throw IOException("Cannot read AndroidManifest.xml")
   bytes.visitCheckedRoot("manifest", root, checkCancelled, onIncomplete)
-}
-
-internal fun renderResourceOrNull(render: Callable<CharSequence>): CharSequence? = runCatching {
-  render.call()
-}.getOrElse { failure ->
-  if (failure !is Exception || failure is CancellationException) throw failure
-  Timber.e(failure.toString())
-  null
 }

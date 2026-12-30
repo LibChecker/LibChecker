@@ -3,8 +3,10 @@ package com.absinthe.libchecker.domain.app.detail.resource
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
-import com.absinthe.libchecker.utils.manifest.ResourceParser
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
+import com.absinthe.libchecker.utils.manifest.renderResourceOrNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 class ResolveAppResourceValueUseCase(
@@ -15,11 +17,11 @@ class ResolveAppResourceValueUseCase(
     val resources = runCatching {
       request.applicationInfo?.let(packageManager::getResourcesForApplication)
         ?: request.packageName?.let(packageManager::getResourcesForApplication)
-    }.getOrNull() ?: return@withContext null
+    }.getOrElseRecoverable { null } ?: return@withContext null
     val resourceId = request.resourceId
     val resourceType = request.resourceType ?: runCatching {
       resources.getResourceTypeName(resourceId)
-    }.getOrNull() ?: return@withContext null
+    }.getOrElseRecoverable { null } ?: return@withContext null
 
     runCatching {
       when (resourceType) {
@@ -29,11 +31,7 @@ class ResolveAppResourceValueUseCase(
 
         "bool" -> AppResourceValue.Text(resources.getBoolean(resourceId).toString())
 
-        "xml" -> AppResourceValue.Xml(
-          ResourceParser(resources.getXml(resourceId))
-            .setMarkColor(true)
-            .parse()
-        )
+        "xml" -> resources.getXml(resourceId).renderResourceOrNull { ensureActive() }?.let { AppResourceValue.Xml(it) }
 
         "drawable", "mipmap" -> AppResourceValue.DrawablePreview(
           requireNotNull(resources.getDrawable(resourceId, null))
@@ -47,7 +45,7 @@ class ResolveAppResourceValueUseCase(
 
         else -> null
       }
-    }.getOrNull()
+    }.getOrElseRecoverable { null }
   }
 
   data class Request(

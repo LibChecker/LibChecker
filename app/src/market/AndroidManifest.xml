@@ -3,6 +3,9 @@
   xmlns:tools="http://schemas.android.com/tools">
 
   <uses-permission
+    android:name="android.permission.WAKE_LOCK"
+    tools:node="remove" />
+  <uses-permission
     android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"
     tools:node="remove" />
   <uses-permission

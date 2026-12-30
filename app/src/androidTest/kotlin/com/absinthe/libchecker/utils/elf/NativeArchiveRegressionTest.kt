@@ -96,6 +96,24 @@ class NativeArchiveRegressionTest {
   }
 
   @Test
+  fun declaredAlignmentOutsideTheFileCannotCertify16KbSupport() = runBlocking {
+    val damaged = elf(true, 16384)
+    ByteBuffer.wrap(damaged).order(ByteOrder.LITTLE_ENDIAN).putLong(64 + 32, 4096)
+    val info = packageInfo(apk("partial.apk", "lib/arm64-v8a/libpartial.so" to damaged))
+    var incomplete = false
+    val libs = NativeLibraryAnalyzer.getSourceLibs(info, parseElf = true, onIncomplete = { incomplete = true })
+    assertEquals(16384, libs.getValue("arm64-v8a").single().elfInfo.pageSize)
+    assertTrue(incomplete)
+
+    val repository = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
+      override fun getApplicationMap(forceUpdate: Boolean) = mapOf(info.packageName to info)
+    }
+    val item = LCItem(info.packageName, "test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 35, 0)
+    val result = BuildPageSize16KBChartDataUseCase(repository)(listOf(item), showSystemApps = true) {}
+    assertTrue(result.support16KB.isEmpty())
+  }
+
+  @Test
   fun chartRetriesBrokenArchiveAndInvalidatesSuccessfulRead() = runBlocking {
     val library = "lib/arm64-v8a/libsample.so"
     val valid = apk("valid.apk", library to elf(true, 16384)).readBytes()

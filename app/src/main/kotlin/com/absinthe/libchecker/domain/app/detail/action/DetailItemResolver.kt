@@ -30,9 +30,8 @@ import com.absinthe.libchecker.domain.app.repository.LibraryDetailRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.utils.DateUtils
-import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.elf.NativeArchive
-import com.absinthe.libchecker.utils.elf.readDetail
+import com.absinthe.libchecker.utils.elf.readElfDetail
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.extensions.maybeResourceId
@@ -198,7 +197,7 @@ class DetailItemResolver(
     if (source is AnalysisSource.Installed && apkName == null) {
       source.info.applicationInfo?.nativeLibraryDir?.let { directory ->
         File(directory).listFiles()?.find { it.path == elfPath }
-          ?.let { return@withContext ElfParser(it, checkCancelled).readDetail() }
+          ?.let { return@withContext it.readElfDetail(checkCancelled) }
       }
     }
 
@@ -211,7 +210,7 @@ class DetailItemResolver(
       listOf(members.files.singleOrNull { it.name == apkName } ?: return@withContext null)
     }
     val result = files.firstNotNullOfOrNull { apk ->
-      NativeArchive.open(apk, checkCancelled).use { it.detail(elfPath) }
+      NativeArchive.open(apk, checkCancelled = checkCancelled).use { it.detail(elfPath) }
     }
     checkCancelled()
     result?.takeIf { members.revision.isCurrent(requireReadable = false) }
