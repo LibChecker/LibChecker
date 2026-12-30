@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.settings.ui
 
 import android.content.Intent
-import android.os.SystemClock
 import android.view.View
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
@@ -16,6 +15,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitActivity
+import com.absinthe.libchecker.awaitUiState
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.app.list.presentation.AppListUiState
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
@@ -60,7 +61,7 @@ class AppearanceSettingsNavigationInstrumentedTest {
         }
         val originalTrack = instrumentation.waitForMonitorWithTimeout(monitor, 10_000L) as TrackActivity
         track = originalTrack
-        instrumentation.waitForIdleSync()
+        awaitUiState("Track window was not laid out") { originalTrack.window.decorView.width > 0 }
         monitor = instrumentation.addMonitor(TrackActivity::class.java.name, null, false)
         instrumentation.runOnMainSync {
           assertTrue("The animated window must be laid out", originalTrack.window.decorView.width > 0)
@@ -324,13 +325,6 @@ class AppearanceSettingsNavigationInstrumentedTest {
     ?.takeIf { it.isResumed }
 
   private fun ActivityScenario<MainActivity>.await(condition: (MainActivity) -> Boolean) {
-    val deadline = SystemClock.uptimeMillis() + 10_000L
-    do {
-      var ready = false
-      onActivity { ready = condition(it) }
-      if (ready) return
-      SystemClock.sleep(16)
-    } while (SystemClock.uptimeMillis() < deadline)
-    throw AssertionError("Home screen did not reach the expected state")
+    awaitActivity("Home screen did not reach the expected state", condition = condition)
   }
 }

@@ -18,6 +18,7 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,6 +26,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -124,8 +126,12 @@ class CachedAndroidDistributionRepositoryInstrumentedTest {
     assertTrue(preferences.getLong(timestampKey, 0) > 1)
   }
 
+  private fun concurrentReadTest(block: suspend CoroutineScope.() -> Unit) = runBlocking {
+    withTimeout(15_000, block)
+  }
+
   @Test
-  fun waitingReadersShareOfflineFallbackAndNextOpenRetries() = runBlocking {
+  fun waitingReadersShareOfflineFallbackAndNextOpenRetries() = concurrentReadTest {
     assertEquals(published, repository { published }.getDistribution())
     preferences.edit().putLong(timestampKey, 1L).commit()
     val updated = listOf(published.single().copy(version = "18"))
@@ -156,7 +162,7 @@ class CachedAndroidDistributionRepositoryInstrumentedTest {
   }
 
   @Test
-  fun waitingReaderCanRefreshAfterFirstReaderIsCancelled() = runBlocking {
+  fun waitingReaderCanRefreshAfterFirstReaderIsCancelled() = concurrentReadTest {
     val started = CompletableDeferred<Unit>()
     val calls = AtomicInteger()
     val repo = repository {
@@ -175,7 +181,7 @@ class CachedAndroidDistributionRepositoryInstrumentedTest {
   }
 
   @Test
-  fun concurrentReadersFetchOnceAndCancelledFetchLeavesNoTimestamp() = runBlocking {
+  fun concurrentReadersFetchOnceAndCancelledFetchLeavesNoTimestamp() = concurrentReadTest {
     assertNull(repository { throw IOException("offline") }.getDistribution())
     val started = CompletableDeferred<Unit>()
     val cancel = async {

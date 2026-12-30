@@ -13,6 +13,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.rules.CloudRulesRepository
@@ -243,19 +244,8 @@ class CloudRulesDialogInstrumentedTest {
 
   private fun CloudRulesDialogFragment.isLoadingShown(): Boolean = root.descendants.filterIsInstance<RuleLoadingView>().single().isShown
 
-  private fun <T : Activity> ActivityScenario<T>.await(condition: (T) -> Boolean) {
-    val deadline = System.nanoTime() + 5_000_000_000L
-    while (System.nanoTime() < deadline) {
-      var matched = false
-      // ActivityScenario waits for idle from the test thread. The animated loading
-      // indicator may keep the queue busy until this test completes the request.
-      InstrumentationRegistry.getInstrumentation().runOnMainSync {
-        onActivity { matched = condition(it) }
-      }
-      if (matched) return
-      Thread.sleep(25)
-    }
-    throw AssertionError("Cloud rules UI did not reach the expected state")
+  private inline fun <reified T : Activity> ActivityScenario<T>.await(crossinline condition: (T) -> Boolean) {
+    awaitActivity("Cloud rules UI did not reach the expected state", 5_000, condition)
   }
 
   private fun withRepository(block: (PendingCloudRulesRepository) -> Unit) {
@@ -266,7 +256,6 @@ class CloudRulesDialogInstrumentedTest {
     try {
       block(repository)
     } finally {
-      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
       koin.declare<CloudRulesRepository>(original)
     }
   }

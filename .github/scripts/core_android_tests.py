@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import json
 import os
 import re
 import subprocess
@@ -210,7 +211,7 @@ def expected_cases(api, shard="all"):
 
 
 def verify(directory, api, shard="all"):
-    passed = set()
+    observed = set()
     failures = []
     count = 0
     for report in directory.rglob("TEST-*.xml"):
@@ -219,25 +220,25 @@ def verify(directory, api, shard="all"):
             method = case.get("name", "")
             if not in_shard(name, shard, api):
                 failures.append(f"Unexpected class in {shard}: {name}")
-            if f"{name}#{method}" in passed:
+            if f"{name}#{method}" in observed:
                 failures.append(f"Duplicate case: {name}#{method}")
+            observed.update((name, f"{name}#{method}"))
             outcome = next(
                 (tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None),
                 None,
             )
             if outcome:
-                failures.append(f"{outcome}: {name}.{method}")
                 detail = case.find(outcome)
                 message = detail.get("message", "") + "\n" + (detail.text or "")
+                reason = message.strip().split("\n", 1)[0][:240]
+                failures.append(f"{outcome}: {name}.{method} {reason}".rstrip())
                 for filename, data in re.findall(r"SCREENSHOT ([a-z0-9-]+) ([A-Za-z0-9+/=]+)", message):
                     images = directory / "screenshots"
                     images.mkdir(exist_ok=True)
                     (images / f"{filename}.png").write_bytes(base64.b64decode(data, validate=True))
             else:
-                passed.add(name)
-                passed.add(f"{name}#{method}")
                 count += 1
-    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api, shard) - passed))
+    failures.extend(f"Missing suite or case: {name}" for name in sorted(expected_cases(api, shard) - observed))
     print(f"### Android core tests (API {api})\n\n{count} passed")
     if failures:
         print("\n".join(f"- {failure}" for failure in failures))
@@ -248,11 +249,31 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("api", type=int, choices=(29, 37))
     parser.add_argument("--shard", choices=("all", "core", "detail"), default="all")
+    parser.add_argument("--history", type=Path, help="Rolling CI history for this API and shard")
+    parser.add_argument("--started", type=Path, help="Watchdog start marker for fresh CI reports")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("directory", nargs="?", type=Path, help="Verify JUnit reports under this directory")
     mode.add_argument("--run", nargs=argparse.REMAINDER, help="Run the managed suite; pass remaining arguments to Gradle")
     args = parser.parse_args(argv)
     if args.directory is not None:
+        timeout = None
+        if args.started:
+            if not args.started.is_file():
+                raise SystemExit("Missing watchdog start marker")
+            epoch = args.started.stat().st_mtime_ns
+            stall = args.started.with_suffix(".timeout")
+            if stall.is_file() and stall.stat().st_mtime_ns >= epoch:
+                timeout = json.loads(stall.read_text())
+            reports = list(args.directory.rglob("TEST-*.xml"))
+            if not timeout and (not reports or any(report.stat().st_mtime_ns < epoch for report in reports)):
+                raise SystemExit(f"Missing or stale API {args.api} results")
+        if args.history:
+            from android_history import record
+
+            run = f"{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+            record(args.directory, args.history, run, timeout)
+        if timeout:
+            raise SystemExit(f"Watchdog timeout: {timeout['case']} ({timeout['state']})")
         return verify(args.directory, args.api, args.shard)
 
     if args.run is None:

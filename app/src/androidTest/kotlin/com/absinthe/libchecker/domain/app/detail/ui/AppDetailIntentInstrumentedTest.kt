@@ -52,6 +52,8 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.annotation.SIGNATURES
+import com.absinthe.libchecker.awaitActivity
+import com.absinthe.libchecker.awaitUiState
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.action.IconSource
@@ -610,8 +612,9 @@ class AppDetailIntentInstrumentedTest {
       awaitUi("Back must reopen the expanded sheet with its files") {
         behavior()?.state == BottomSheetBehavior.STATE_EXPANDED && anchor() != null
       }
-      instrumentation.waitForIdleSync()
-      scenario.onActivity { assertEquals("The reopened sheet must retain the first row and pixel offset", original, anchor()) }
+      awaitUi("The reopened sheet must retain the first row and pixel offset $original") {
+        anchor() == original && list()?.isLayoutRequested == false
+      }
       scenario.onActivity { sheet()?.dismissNow() }
       awaitUi("Closing the restored sheet must reveal the original parent tab") { isSelectedTab(host, R.string.ref_category_perm) }
     }
@@ -1048,15 +1051,7 @@ class AppDetailIntentInstrumentedTest {
 
   private fun View.isVisiblyDrawn() = isShown && alpha > 0.01f
 
-  private fun awaitUi(message: String, condition: () -> Boolean) {
-    val deadline = SystemClock.uptimeMillis() + 30_000
-    var ready = false
-    while (!ready && SystemClock.uptimeMillis() < deadline) {
-      instrumentation.runOnMainSync { ready = condition() }
-      if (!ready) SystemClock.sleep(20)
-    }
-    assertTrue(message, ready)
-  }
+  private fun awaitUi(message: String, condition: () -> Boolean) = awaitUiState(message, 30_000, condition)
 
   private fun tapLabel(root: ViewGroup, label: TextView) {
     val bounds = Rect().also(label::getDrawingRect)
@@ -1650,13 +1645,7 @@ class AppDetailIntentInstrumentedTest {
         oldActivity = activity
         activity.startActivity(detailIntent(second))
       }
-      var switched = false
-      val deadline = SystemClock.uptimeMillis() + 10000
-      while (!switched && SystemClock.uptimeMillis() < deadline) {
-        scenario.onActivity { activity -> switched = activity.requirePackageName() == second }
-        if (!switched) SystemClock.sleep(20)
-      }
-      assertTrue("Real launch must deliver the second intent before recreation", switched)
+      scenario.awaitActivity("Real launch must deliver the second intent before recreation") { it.requirePackageName() == second }
       scenario.onActivity { activity ->
         assertSame("singleTask should reuse the existing activity", oldActivity, activity)
       }

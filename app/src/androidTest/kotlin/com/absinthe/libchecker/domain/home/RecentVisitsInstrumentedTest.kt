@@ -23,12 +23,14 @@ import androidx.core.content.edit
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.ViewModelStore
 import androidx.recyclerview.widget.RecyclerView
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
+import com.absinthe.libchecker.awaitUiState
 import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
 import com.absinthe.libchecker.domain.home.recent.RecentVisit
@@ -88,30 +90,38 @@ class RecentVisitsInstrumentedTest {
   fun accessibleLongPressReloadsPinsChangedWhileThePopupWasClosed() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
-    val repository = GlobalContext.get().get<RecentVisitsRepository>()
+    val koin = GlobalContext.get()
+    val original = koin.get<RecentVisitsRepository>()
+    val name = "recent-pins-${Uuid.random()}"
+    val preferences = instrumentation.context.getSharedPreferences(name, Context.MODE_PRIVATE)
+    val repository = LocalRecentVisitsRepository { preferences }
     val visit = RecentVisit("librecent_${Uuid.random()}.so", NATIVE)
-    val activity = instrumentation.startActivitySync(
-      Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    ) as MainActivity
+    koin.declare<RecentVisitsRepository>(repository)
     try {
-      fun open(): RecentVisitsPopup {
-        lateinit var popup: RecentVisitsPopup
-        instrumentation.runOnMainSync {
-          val tab = activity.findViewById<View>(R.id.navigation_classify)
-          assertTrue(tab.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
-          popup = activity.popup()
+      val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+      ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+        fun open(): RecentVisitsPopup {
+          lateinit var popup: RecentVisitsPopup
+          scenario.onActivity { activity ->
+            val tab = activity.findViewById<View>(R.id.navigation_classify)
+            assertTrue(tab.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, null))
+            popup = activity.popup()
+          }
+          return popup
         }
-        return popup
+        val first = open()
+        awaitUiState("Initial recent visits did not load") { first.field("items") is RecentVisitGroup }
+        instrumentation.runOnMainSync { first.dismissImmediately() }
+        runBlocking { repository.pin(visit) }
+        val reopened = open()
+        awaitUiState("Reopened shortcuts did not contain the new pin") {
+          (reopened.field("items") as? RecentVisitGroup)?.pinned?.any { it.visit == visit } == true
+        }
+        instrumentation.runOnMainSync { reopened.dismissImmediately() }
       }
-      val first = open()
-      assertTrue(waitUntil { first.field("items") is RecentVisitGroup })
-      instrumentation.runOnMainSync { first.dismissImmediately() }
-      runBlocking { repository.pin(visit) }
-      val reopened = open()
-      assertTrue(waitUntil { (reopened.field("items") as? RecentVisitGroup)?.pinned?.any { it.visit == visit } == true })
     } finally {
-      instrumentation.runOnMainSync { activity.finish() }
-      runBlocking { repository.remove(visit) }
+      koin.declare<RecentVisitsRepository>(original)
+      instrumentation.context.deleteSharedPreferences(name)
     }
   }
 
@@ -211,12 +221,12 @@ class RecentVisitsInstrumentedTest {
     try {
       val nav = activity.binding.navView
       val tab = nav.findViewById<View>(R.id.navigation_app_list)
-      assertTrue(waitUntil { tab.isShown && tab.width > 0 })
+      awaitUiState("App tab did not appear") { tab.isShown && tab.width > 0 }
       inst.runOnMainSync {
         popup = RecentVisitsPopup(activity.binding.root, nav, tab, false, { clicked = it }, {}, {})
         popup.show(RecentVisitGroup(pinned = listOf(cached)))
       }
-      assertTrue(waitUntil { popup.field("progress") == 1f })
+      awaitUiState("Shortcuts did not finish opening") { popup.field("progress") == 1f }
       inst.runOnMainSync {
         val rows = popup.field("rows") as ViewGroup
         val target = rows.getChildAt(1)
@@ -237,9 +247,10 @@ class RecentVisitsInstrumentedTest {
         assertEquals(fresh.label, target.contentDescription)
         dispatch(MotionEvent.ACTION_UP)
       }
-      assertTrue("The original press should open the refreshed item", waitUntil { clicked == fresh })
+      awaitUiState("The original press should open the refreshed item") { clicked == fresh }
     } finally {
       inst.runOnMainSync { activity.finish() }
+      awaitUiState("Shortcut host did not close") { activity.isDestroyed }
     }
   }
 

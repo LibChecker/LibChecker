@@ -3,13 +3,13 @@ package com.absinthe.libchecker.domain.snapshot.backup.ui
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.SystemClock
 import android.widget.Button
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.platform.view.inspector.WindowInspectorCompat
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import java.io.File
 import org.junit.Assert.assertFalse
@@ -76,21 +76,12 @@ class SnapshotRestoreConfirmationInstrumentedTest {
   }
 
   private fun awaitConfirmation(scenario: ActivityScenario<MainActivity>, action: Int, cancel: Boolean) {
-    val deadline = SystemClock.elapsedRealtime() + 15000
-    while (SystemClock.elapsedRealtime() < deadline) {
-      var found = false
-      scenario.onActivity { activity ->
-        val window = WindowInspectorCompat.getGlobalWindowViews().firstOrNull {
-          it.isShown && it.findViewById<Button>(android.R.id.button1)?.text == activity.getString(action)
-        } ?: return@onActivity
-        found = true
-        if (cancel) {
-          check(window.findViewById<Button>(android.R.id.button2).performClick())
-        }
-      }
-      if (found) return
-      SystemClock.sleep(100)
+    scenario.awaitActivity("Missing restore confirmation for resource $action", 15_000) { activity ->
+      val window = WindowInspectorCompat.getGlobalWindowViews().firstOrNull {
+        it.isShown && it.findViewById<Button>(android.R.id.button1)?.text == activity.getString(action)
+      } ?: return@awaitActivity false
+      if (cancel) check(window.findViewById<Button>(android.R.id.button2).performClick())
+      true
     }
-    error("Missing restore confirmation for resource $action")
   }
 }

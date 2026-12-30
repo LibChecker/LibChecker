@@ -15,6 +15,7 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.bean.LibDetailBean
 import com.absinthe.libchecker.api.rulesDocumentRequest
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.data.app.insight.RemoteLibraryInsightRepository
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_PACKAGE_NAME
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailViewModel
@@ -116,16 +117,10 @@ class LibraryInsightOpenMeasurementTest {
   }
 
   private fun awaitPackage(scenario: ActivityScenario<AppDetailActivity>) {
-    val deadline = SystemClock.elapsedRealtime() + 15_000
-    var ready = false
-    while (!ready && SystemClock.elapsedRealtime() < deadline) {
-      scenario.onActivity { activity ->
-        ready = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !activity.supportFragmentManager.isStateSaved &&
-          ViewModelProvider(activity)[DetailViewModel::class.java].isPackageInfoAvailable()
-      }
-      if (!ready) SystemClock.sleep(20)
+    scenario.awaitActivity("App detail did not finish loading", 15_000) { activity ->
+      activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !activity.supportFragmentManager.isStateSaved &&
+        ViewModelProvider(activity)[DetailViewModel::class.java].isPackageInfoAvailable()
     }
-    assertTrue("App detail did not finish loading", ready)
   }
 
   private fun openAndMeasure(scenario: ActivityScenario<AppDetailActivity>, expected: String): Double {
