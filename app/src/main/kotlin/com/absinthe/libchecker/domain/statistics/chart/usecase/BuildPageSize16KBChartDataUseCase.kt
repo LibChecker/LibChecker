@@ -6,12 +6,12 @@ import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
-import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.elf.NativeArchive
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_STRING_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.ABI_VALUE_TO_INSTRUCTION_SET_MAP
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.PAGE_SIZE_16_KB
+import com.absinthe.libchecker.utils.elf.readElfLayout
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import com.absinthe.libchecker.utils.traceSection
 import java.io.File
@@ -163,12 +163,16 @@ class BuildPageSize16KBChartDataUseCase(
       var hasNativeLibs = false
 
       runCatching {
-        traceSection(TRACE_OPEN_ZIP) { NativeArchive.open(file, checkCancellation) }.use { zip ->
+        traceSection(TRACE_OPEN_ZIP) { NativeArchive.open(file, checkCancelled = checkCancellation) }.use { zip ->
           val nativeEntries = traceSection(TRACE_MATCH_ZIP_ENTRIES) { zip.entries(sourceDir) }
           var offsets: Map<String, Long>? = null
           nativeEntries.forEach { entry ->
             checkCancellation()
             val layout = traceSection(TRACE_PARSE_ELF) { zip.layout(entry) }
+            if (zip.hasPartialLayout) {
+              onIncomplete()
+              return@traceSection PageSize16KBScanResult.Incompatible
+            }
             val pageSize = layout.pageSize
             if (pageSize <= 0) {
               onIncomplete()
@@ -224,7 +228,7 @@ class BuildPageSize16KBChartDataUseCase(
     }
   }
 
-  private fun checkNativeLibraryDir16KBAlignment(packageInfo: PackageInfo, checkCancellation: () -> Unit): Boolean {
+  private suspend fun checkNativeLibraryDir16KBAlignment(packageInfo: PackageInfo, checkCancellation: () -> Unit): Boolean {
     return traceSection(TRACE_NATIVE_DIR) {
       val nativePath = packageInfo.applicationInfo?.nativeLibraryDir ?: return@traceSection false
       val nativeLibs = File(nativePath).listFiles { file -> file.isFile && file.name.endsWith(".so") }
@@ -233,12 +237,9 @@ class BuildPageSize16KBChartDataUseCase(
       var hasNativeLibs = false
       nativeLibs.forEach { lib ->
         checkCancellation()
-        val pageSize = runCatching {
-          ElfParser(lib, checkCancellation).use { parser ->
-            parser.parseHeader()
-            parser.getMinPageSize()
-          }
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(-1)
+        var partial = false
+        val pageSize = lib.readElfLayout(checkCancellation) { partial = true }.pageSize
+        if (partial) return@traceSection false
         if (pageSize <= 0) {
           return@forEach
         }

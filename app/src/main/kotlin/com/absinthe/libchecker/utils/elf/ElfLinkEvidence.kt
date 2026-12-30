@@ -6,6 +6,15 @@ import java.io.FileDescriptor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+private const val ELFCLASS32 = 1
+private const val ELFCLASS64 = 2
+private const val ELFDATA2MSB = 2
+private const val DT_NULL = 0L
+private const val DT_NEEDED = 1L
+private const val SHT_DYNSYM = 11
+private const val STB_GLOBAL = 1
+private const val STT_FUNC = 2
+
 // The caller owns the file descriptor. All offsets are relative to one verified ZIP entry.
 // Header reads share a window; bulk reads never map the APK or copy the entire library.
 internal class ElfSlice(
@@ -58,13 +67,13 @@ internal class ElfSlice(
   fun header(): ByteBuffer {
     at(0, 6)
     val wide = when (window.get(4).toInt()) {
-      Elf.Header.ELFCLASS32 -> false
-      Elf.Header.ELFCLASS64 -> true
+      ELFCLASS32 -> false
+      ELFCLASS64 -> true
       else -> throw IllegalArgumentException("Invalid ELF class")
     }
     at(0, if (wide) 64 else 52)
     require(window.order(ByteOrder.LITTLE_ENDIAN).getInt(0) == 0x464c457f)
-    return window.order(if (window.get(5).toInt() == Elf.Header.ELFDATA2MSB) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
+    return window.order(if (window.get(5).toInt() == ELFDATA2MSB) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN)
   }
 
   fun readString(offset: Long): String {
@@ -98,7 +107,7 @@ internal class ElfLinkEvidence(
   init {
     checkCancelled()
     val header = source.header()
-    wide = header.get(4).toInt() == Elf.Header.ELFCLASS64
+    wide = header.get(4).toInt() == ELFCLASS64
     val offset = header.word(if (wide) 40 else 32)
     sectionSize = header.getShort(if (wide) 58 else 46).toInt() and 0xffff
     count = header.getShort(if (wide) 60 else 48).toInt() and 0xffff
@@ -151,8 +160,8 @@ internal class ElfLinkEvidence(
       for (i in 0 until entries.limit() step stride) {
         if (i % 512 == 0) checkCancelled()
         val tag = entries.word(i)
-        if (tag == Elf.DynamicStructure.DT_NULL.toLong()) return@buildSet
-        if (tag == Elf.DynamicStructure.DT_NEEDED.toLong()) {
+        if (tag == DT_NULL) return@buildSet
+        if (tag == DT_NEEDED) {
           val index = entries.word(i + stride / 2)
           require(index in 0 until limit)
           val name = source.readString(base + index)
@@ -165,7 +174,7 @@ internal class ElfLinkEvidence(
   }
 
   fun symbolTable(): SymbolTable? {
-    val symbols = section(Elf.SectionHeader.SHT_DYNSYM) ?: return null
+    val symbols = section(SHT_DYNSYM) ?: return null
     val table = strings(symbols)
     val stride = if (wide) 24 else 16
     if (size(symbols) !in 1..stride * 4096L || size(table) !in 1..524288L) return null
@@ -225,7 +234,7 @@ internal class SymbolTable(
       val entry = i * stride
       val info = entry + infoOffset
       val visibility = bytes[info + 1].toInt() and 3
-      if (bytes[info].toInt() != (Elf.Symbol.STB_GLOBAL shl 4 or Elf.Symbol.STT_FUNC) ||
+      if (bytes[info].toInt() != (STB_GLOBAL shl 4 or STT_FUNC) ||
         (bytes[info + 2].toInt() == 0 && bytes[info + 3].toInt() == 0) || (visibility != 0 && visibility != 3)
       ) {
         continue

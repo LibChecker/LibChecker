@@ -5,7 +5,6 @@ import android.content.pm.ApplicationInfoHidden
 import android.content.pm.PackageInfo
 import android.os.Build
 import android.os.Process
-import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.constant.Constants.ARMV5
 import com.absinthe.libchecker.constant.Constants.ARMV5_STRING
@@ -36,7 +35,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.utils.FileUtils
 import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.elf.ElfInfo
-import com.absinthe.libchecker.utils.elf.ElfParser
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
 import com.absinthe.libchecker.utils.extensions.isOverlay
 import com.absinthe.libchecker.utils.manifest.ManifestReader
@@ -117,7 +115,7 @@ object NativeLibraryAnalyzer {
         LibStringItem(
           name = it.name,
           size = FileUtils.getFileSize(it),
-          elfInfo = parseNativeDirElfInfo(it, parseElf, checkCancelled),
+          elfInfo = parseNativeDirElfInfo(it, parseElf, checkCancelled, onIncomplete),
           source = it.path
         )
       }
@@ -219,20 +217,17 @@ object NativeLibraryAnalyzer {
     return libraries[abiName].orEmpty()
   }
 
-  internal fun parseNativeDirElfInfo(file: File, parseElf: Boolean, checkCancelled: () -> Unit = {}): ElfInfo {
+  internal fun parseNativeDirElfInfo(
+    file: File,
+    parseElf: Boolean,
+    checkCancelled: () -> Unit = {},
+    onIncomplete: () -> Unit = {}
+  ): ElfInfo {
     checkCancelled()
     if (!parseElf) {
       return ElfInfo()
     }
-    return runCatching {
-      ElfParser(file, checkCancelled).use { parser ->
-        parser.parseHeader()
-        ElfInfo(parser.getEType(), parser.getMinPageSize())
-      }
-    }.getOrElse {
-      if (it is CancellationException) throw it
-      ElfInfo(ET_NOT_ELF, -1)
-    }
+    return runBlocking { file.readElfLayout(checkCancelled, onIncomplete) }
   }
 
   /** Name-only queries need all ABI groups, not ELF headers or presentation metadata. */
@@ -375,7 +370,7 @@ object NativeLibraryAnalyzer {
 
     runCatching {
       runBlocking {
-        traceSection(TRACE_APK_LIBS_OPEN_ZIP) { NativeArchive.open(file, checkCancelled) }.use { zip ->
+        traceSection(TRACE_APK_LIBS_OPEN_ZIP) { NativeArchive.open(file, checkCancelled = checkCancelled) }.use { zip ->
           val entries = traceSection(TRACE_APK_LIBS_MATCH_ENTRIES) { zip.entries(sourceDir) }
           fun selected(name: String) = parseElf || parseElfSourceDir?.let { name.startsWith(it) } == true
           var offsets: Map<String, Long>? = null
@@ -402,6 +397,7 @@ object NativeLibraryAnalyzer {
               LibStringItem(getApkLibEntryFileName(name), entry.size, source = name, process = file.name, elfInfo = elf)
             )
           }
+          if (zip.hasPartialLayout) onIncomplete()
         }
       }
     }.getOrElse { e ->
@@ -479,7 +475,7 @@ object NativeLibraryAnalyzer {
   }
 
   private fun nativeEntries(file: File, prefix: String?, checkCancelled: () -> Unit) = runBlocking {
-    NativeArchive.open(file, checkCancelled).use { it.entries(prefix) }
+    NativeArchive.open(file, checkCancelled = checkCancelled).use { it.entries(prefix) }
   }
 
   private fun getApkLibEntryDir(

@@ -86,7 +86,7 @@ square-retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "s
 square-retrofit-serialization = { module = "com.squareup.retrofit2:converter-kotlinx-serialization", version.ref = "square-retrofit" }
 square-wire-runtime = { module = "com.squareup.wire:wire-runtime", version.ref = "square-wire" }
 
-kapk = "io.github.libchecker:kapk:0.2.4"
+kapk = "io.github.libchecker:kapk:0.2.7"
 google-material = "com.google.android.material:material:1.14.0"
 google-playServices-basement = "com.google.android.gms:play-services-basement:18.10.0"
 
