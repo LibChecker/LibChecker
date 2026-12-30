@@ -375,12 +375,14 @@ object NativeLibraryAnalyzer {
 
     runCatching {
       runBlocking {
-        traceSection(TRACE_APK_LIBS_OPEN_ZIP) { NativeArchive.open(file, indexForLayout = true, checkCancelled) }.use { zip ->
+        traceSection(TRACE_APK_LIBS_OPEN_ZIP) { NativeArchive.open(file, checkCancelled) }.use { zip ->
           val entries = traceSection(TRACE_APK_LIBS_MATCH_ENTRIES) { zip.entries(sourceDir) }
           fun selected(name: String) = parseElf || parseElfSourceDir?.let { name.startsWith(it) } == true
           var offsets: Map<String, Long>? = null
-          suspend fun alignment(entry: ZipEntry): Long {
-            if (entry.method != ZipEntry.STORED) return -1L
+          suspend fun layout(entry: ZipEntry): ElfInfo {
+            val elf = traceSection(TRACE_APK_LIBS_PARSE_ELF) { zip.layout(entry) }
+            // Only detail caches and legacy reads need a separate batch of ZIP offsets.
+            if (entry.method != ZipEntry.STORED || (onStoredEntries == null && elf.zipAlignment > 0)) return elf
             val resolved = offsets ?: traceSection(TRACE_APK_LIBS_DATA_OFFSET) {
               val stored = entries.filter { it.method == ZipEntry.STORED && selected(it.name) }
               zip.offsets(stored).also { result ->
@@ -389,18 +391,13 @@ object NativeLibraryAnalyzer {
                 offsets = result
               }
             }
-            return NativeArchive.alignment(resolved.getValue(entry.name))
+            return if (elf.zipAlignment > 0) elf else elf.copy(zipAlignment = NativeArchive.alignment(resolved.getValue(entry.name)))
           }
           for (entry in entries) {
             checkCancelled()
             val name = entry.name
             val dir = getApkLibEntryDir(name, libDir, assetsDir) ?: continue
-            val elf = if (selected(name)) {
-              val alignment = alignment(entry)
-              traceSection(TRACE_APK_LIBS_PARSE_ELF) { zip.layout(entry, alignment) }
-            } else {
-              ElfInfo()
-            }
+            val elf = if (selected(name)) layout(entry) else ElfInfo()
             map.getOrPut(dir) { mutableListOf() }.add(
               LibStringItem(getApkLibEntryFileName(name), entry.size, source = name, process = file.name, elfInfo = elf)
             )
@@ -482,7 +479,7 @@ object NativeLibraryAnalyzer {
   }
 
   private fun nativeEntries(file: File, prefix: String?, checkCancelled: () -> Unit) = runBlocking {
-    NativeArchive.open(file, indexForLayout = false, checkCancelled).use { it.entries(prefix) }
+    NativeArchive.open(file, checkCancelled).use { it.entries(prefix) }
   }
 
   private fun getApkLibEntryDir(
@@ -514,14 +511,7 @@ object NativeLibraryAnalyzer {
     }
   }
 
-  private fun getApkLibEntryFileName(entryName: String): String {
-    val lastSeparator = entryName.lastIndexOf(APK_ENTRY_SEPARATOR)
-    return if (lastSeparator >= 0) {
-      entryName.substring(lastSeparator + 1)
-    } else {
-      entryName
-    }
-  }
+  private fun getApkLibEntryFileName(entryName: String): String = entryName.substringAfterLast(APK_ENTRY_SEPARATOR)
 
   private fun logApkFileLibsFailure(file: File, parseElf: Boolean, throwable: Throwable) {
     Timber.w(throwable, "Failed to parse native libs from ${file.absolutePath}, parseElf=$parseElf")

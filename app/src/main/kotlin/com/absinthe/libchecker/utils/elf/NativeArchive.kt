@@ -4,14 +4,16 @@ import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.detail.action.AppElfDetail
 import com.absinthe.libchecker.utils.apk.ZipDataOffsetReader
-import com.absinthe.libchecker.utils.apk.matchesAscii
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import io.github.libchecker.kapk.Apk
 import io.github.libchecker.kapk.ApkArchive
 import io.github.libchecker.kapk.ApkEntry
 import io.github.libchecker.kapk.ApkOptions
 import io.github.libchecker.kapk.Elf as KapkElf
-import io.github.libchecker.kapk.elf
+import io.github.libchecker.kapk.NativeLibraryScope
+import io.github.libchecker.kapk.dataOffsets
+import io.github.libchecker.kapk.elfLayout
+import io.github.libchecker.kapk.nativeLibraryEntries
 import io.github.libchecker.kapk.openInputStream
 import io.github.libchecker.kapk.tryOpen
 import java.io.Closeable
@@ -19,11 +21,10 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipEntry
 
-/** Borrow native records for one APK. Batch layout queries reuse the same kapk index. */
+/** Keep selected records for layout reads without building a complete ZIP index. */
 internal class NativeArchive private constructor(
   private val file: File,
   private val apk: ApkArchive?,
-  private val indexForLayout: Boolean,
   private val checkCancelled: () -> Unit
 ) : Closeable {
   private val compatible = lazy(LazyThreadSafetyMode.NONE) { ZipFileCompat(file) }
@@ -35,49 +36,23 @@ internal class NativeArchive private constructor(
     }
   }
 
-  // A Unicode extra field may turn a non-library into a .so, or hide a
-  // library behind another name. The platform reader decides these archives.
-  private fun ApkEntry.platformName(): String {
-    checkCancelled()
-    val path = requireNotNull(name)
-    if (flags and UTF8_FLAG == 0) {
-      val raw = rawName()
-      if (path.endsWith(".so") || (raw.size >= 3 && raw.matchesAscii(raw.size - 3, ".so"))) {
-        require(raw.contentEquals(path.encodeToByteArray()))
-      }
-    }
-    return path
-  }
-
   suspend fun entries(prefix: String? = null): List<ZipEntry> {
     checkCancelled()
-    fun matches(name: String) = name.endsWith(".so") && (prefix == null || name.startsWith(prefix))
-    // Do not publish a partial list. In particular, a platform ZIP may resolve
-    // duplicate names differently from kapk's unambiguous path lookup.
-    apk?.let { archive ->
-      val names = mutableSetOf<String>()
-      val records = runCatching {
-        // Keep the smaller selective read windows even when the shared
-        // name index is needed for multiple paged ELF queries.
-        if (indexForLayout) archive.entries().getOrThrow()
-        archive.findEntries { entry ->
-          val name = entry.platformName()
-          if (!matches(name)) return@findEntries false
-          require(names.add(name))
-          true
-        }.getOrNull()
-      }.getOrElseRecoverable { null }
-      if (records != null) {
-        return records.map { entry ->
-          checkCancelled()
-          Record(entry)
-        }
+    // LC includes assets and nested library paths. Ambiguous names must use the
+    // platform reader for the entire scan, including any subsequent stream opens.
+    val records = runCatching {
+      apk?.nativeLibraryEntries(NativeLibraryScope.ALL, strictNames = true)?.getOrNull()
+    }.getOrElseRecoverable { null }
+    checkCancelled()
+    if (records != null) {
+      return records.mapNotNull { entry ->
+        checkCancelled()
+        if (prefix == null || requireNotNull(entry.name).startsWith(prefix)) Record(entry) else null
       }
     }
-    checkCancelled()
     return compatible.value.getZipEntries().asSequence().filter {
       checkCancelled()
-      matches(it.name)
+      it.name.endsWith(".so") && (prefix == null || it.name.startsWith(prefix))
     }.toList()
   }
 
@@ -86,34 +61,38 @@ internal class NativeArchive private constructor(
     if (stored.isEmpty()) return emptyMap()
     val archive = apk
     if (archive != null) {
-      val result = mutableMapOf<String, Long>()
-      for (entry in stored) {
-        checkCancelled()
-        if (entry !is Record) break
-        val offset = runCatching { archive.dataOffset(entry.original).getOrNull() }.getOrElseRecoverable { null } ?: break
-        result[entry.name] = offset
-      }
-      if (result.size == stored.size) return result
+      val offsets = runCatching {
+        val entries = stored.map {
+          checkCancelled()
+          (it as? Record)?.original ?: return@runCatching null
+        }
+        archive.dataOffsets(entries).getOrNull()?.mapKeys {
+          checkCancelled()
+          requireNotNull(it.key.name)
+        }
+      }.getOrElseRecoverable { null }
+      if (offsets?.size == stored.size) return offsets
     }
     return ZipDataOffsetReader.read(file, stored.mapTo(mutableSetOf()) { it.name }, checkCancelled)
   }
 
-  suspend fun layout(entry: ZipEntry, zipAlignment: Long = -1): ElfInfo {
+  suspend fun layout(entry: ZipEntry): ElfInfo {
     checkCancelled()
     val archive = apk
     if (archive != null && entry is Record && entry.original.isStored) {
-      // Stored ELF reads are paged. LibChecker reports minimum p_align, not
-      // kapk's stricter offset/virtual-address congruence predicate.
-      val elf = runCatching { archive.elf(entry.name).getOrNull() }.getOrElseRecoverable { null }
+      val layout = runCatching { archive.elfLayout(entry.original).getOrNull() }.getOrElseRecoverable { null }
       checkCancelled()
-      if (elf != null) return ElfInfo(elf.type, elf.loads.minOfOrNull { it.alignment }?.toInt() ?: -1, zipAlignment)
+      if (layout != null) {
+        // LC displays the minimum p_align independently of file/virtual address congruence.
+        return ElfInfo(layout.type, layout.minLoadAlignment?.toInt() ?: -1, layout.zipAlignment ?: -1L)
+      }
     }
-    // Compressed libraries need only a prefix, never an entire inflated image.
-    // Older/damaged ELF headers can still provide individual PT_LOAD records.
+    // The legacy reader can still recover load segments from a damaged program table.
     fun read(stream: InputStream) = ElfParser(stream, checkCancelled).use { parser ->
       parser.parseHeader()
-      ElfInfo(parser.getEType(), parser.getMinPageSize(), zipAlignment)
+      ElfInfo(parser.getEType(), parser.getMinPageSize())
     }
+    // Compressed SO scans already stream just the program headers.
     if (archive != null && entry is Record && entry.original.isDeflated) {
       runCatching { read(archive.openInputStream(entry.original)) }.getOrElseRecoverable { null }?.let { return it }
     }
@@ -121,7 +100,7 @@ internal class NativeArchive private constructor(
     return runCatching {
       val zip = compatible.value
       read(zip.getInputStream(if (entry is Record) requireNotNull(zip.getEntry(entry.name)) else entry))
-    }.getOrElseRecoverable { ElfInfo(ET_NOT_ELF, -1, zipAlignment) }
+    }.getOrElseRecoverable { ElfInfo(ET_NOT_ELF) }
   }
 
   // Only explicit detail requests materialize a complete entry. Larger inputs
@@ -132,8 +111,9 @@ internal class NativeArchive private constructor(
       val bytes = runCatching {
         // Null, duplicate and renamed paths all need the platform lookup.
         val entry = archive.entry(path).getOrNull() ?: return@runCatching null
-        entry.platformName()
-        if (entry.size <= MAX_DETAIL_BYTES) archive.readEntry(entry).getOrNull() else null
+        checkCancelled()
+        if (entry.size > MAX_DETAIL_BYTES || !entry.rawName().contentEquals(path.encodeToByteArray())) return@runCatching null
+        archive.readEntry(entry).getOrNull()
       }.getOrElseRecoverable { null }
       if (bytes != null) {
         checkCancelled()
@@ -160,12 +140,11 @@ internal class NativeArchive private constructor(
   companion object {
     fun alignment(offset: Long): Long = if (offset > 0) offset.takeLowestOneBit() else -1L
 
-    private const val UTF8_FLAG = 0x800
     private const val MAX_DETAIL_BYTES = 1024 * 1024
     private val selective = ApkOptions(selective = true)
-    suspend fun open(file: File, indexForLayout: Boolean, checkCancelled: () -> Unit): NativeArchive {
+    suspend fun open(file: File, checkCancelled: () -> Unit): NativeArchive {
       checkCancelled()
-      return NativeArchive(file, Apk.tryOpen(file, selective).getOrNull(), indexForLayout, checkCancelled)
+      return NativeArchive(file, Apk.tryOpen(file, selective).getOrNull(), checkCancelled)
     }
   }
 }
