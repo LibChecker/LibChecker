@@ -138,11 +138,11 @@
   <string name="signature_version">Version</string>
   <string name="signature_serial_number">Seriennummer</string>
   <string name="signature_issuer">Aussteller</string>
-  <string name="signature_subject">Betreff</string>
+  <string name="signature_subject">Zertifikatsinhaber</string>
   <string name="signature_validity_not_before">Gültigkeit nicht vor</string>
   <string name="signature_validity_not_after">Gültigkeit nicht nach</string>
   <string name="signature_public_key_format">Public-Key-Format</string>
-  <string name="signature_public_key_algorithm">Format des öffentlichen Algorithmus</string>
+  <string name="signature_public_key_algorithm">Algorithmus des öffentlichen Schlüssels</string>
   <string name="signature_public_key_exponent">Public-Key-Exponent</string>
   <string name="signature_public_key_modulus_size">Public-Key-Modulgröße</string>
   <string name="signature_public_key_modulus">Public-Key-Modul</string>

@@ -91,7 +91,7 @@
   <string name="library_declaration">Вся информация об отмеченных библиотеках в LibChecker берется из документации для разработчиков или из репозитория кода SDK, которому он принадлежит. Если информация неверна, пожалуйста, обращайтесь: absinthe@absinthe.life</string>
   <!--  Settings  -->
   <string name="pref_group_normal">Общие</string>
-  <string name="apk_analytics">Анализирование АРК</string>
+  <string name="apk_analytics">Анализ APK</string>
   <string name="colorful_icon">Цветные значки</string>
   <string name="rules_repo_title">Репозиторий правил</string>
   <string name="lib_ref_threshold">Порог числа ссылок на библиотеку</string>
@@ -150,7 +150,7 @@
   <string name="signature_version">Версия</string>
   <string name="signature_serial_number">Серийный номер</string>
   <string name="signature_issuer">Издатель</string>
-  <string name="signature_subject">Тема</string>
+  <string name="signature_subject">Субъект сертификата</string>
   <string name="signature_validity_not_before">Срок действия не ранее</string>
   <string name="signature_validity_not_after">Срок действия не позже</string>
   <string name="signature_public_key_format">Формат публичного ключа</string>
