@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="package_list_load_failed">Português</string>
+  <string name="package_list_load_failed">Não foi possível carregar os aplicativos.</string>
   <!--  General  -->
   <string name="title_app_list">Aplicativos</string>
   <string name="title_statistics">Estatísticas</string>
@@ -32,7 +32,7 @@
   <string name="not_marked_lib">Biblioteca Desmarcada</string>
   <string name="ref_category_native">Bibliotecas Nativas</string>
   <string name="ref_category_service">Serviços</string>
-  <string name="ref_category_activity">Evento</string>
+  <string name="ref_category_activity">Atividades</string>
   <string name="ref_category_br">Receptores de transmissão</string>
   <string name="ref_category_cp">Provedores de conteúdo</string>
   <string name="ref_category_perm">Permissões</string>
@@ -93,7 +93,7 @@
   <string name="join_telegram_group_summary">Junte-se ao nosso grupo do Telegram</string>
   <string name="anonymous_statistics_summary">Usamos o Google Firebase para enviar anonimamente as bibliotecas marcadas mais usadas e alguns dados de uso para tornar o LibChecker mais prático</string>
   <string name="cloud_rules_summary">Atualizar as últimas regras da biblioteca marcada aqui</string>
-  <string name="array_dark_mode_off">Desativad</string>
+  <string name="array_dark_mode_off">Desativado</string>
   <string name="array_dark_mode_on">Ativado</string>
   <string name="array_dark_mode_system">Padrão do sistema</string>
   <string name="array_snapshot_default">Notificar</string>
@@ -109,7 +109,7 @@
   <string name="further_operation">Operações adicionais</string>
   <string name="app_info_launch">Executar</string>
   <string name="app_info_settings">Configurações</string>
-  <string name="app_info_share">Configurações</string>
+  <string name="app_info_share">Compartilhar</string>
   <string name="lib_detail_dialog_title">Detalhes de biblioteca</string>
   <string name="lib_permission_dialog_title">Detalhes da permissão</string>
   <string name="lib_permission_provided_by_format">Fornecido por %s</string>
@@ -163,7 +163,7 @@
   <string name="lib_detail_xposed_init_class">Iniciar Classe</string>
   <string name="lib_detail_app_install_source_title">Origem da Instalação</string>
   <string name="lib_detail_app_install_source_originating_package">Solicitante de instalação</string>
-  <string name="lib_detail_app_install_source_installing_package">Executar Instalação</string>
+  <string name="lib_detail_app_install_source_installing_package">Pacote instalador</string>
   <string name="lib_detail_app_installed_time">Hora da Instalação</string>
   <string name="lib_detail_app_first_installed_time">Primeira hora de instalação: </string>
   <string name="lib_detail_app_last_updated_time">Última hora de instalação: </string>
@@ -272,7 +272,7 @@
   <string name="adv_show_system_framework_apps">Mostrar Aplicativos Framework</string>
   <!--  Snapshot menu  -->
   <string name="snapshot_menu_show_update_time">Mostrar data de atualização</string>
-  <string name="snapshot_menu_hide_no_component_changes">Não ocultar nenhuma alteração de componente</string>
+  <string name="snapshot_menu_hide_no_component_changes">Ocultar apps sem alterações nos componentes</string>
   <string name="snapshot_menu_diff_highlight">Realce do diff</string>
   <string name="snapshot_menu_use_iec_units">Usar Unidades IEC</string>
   <!-- A11y -->

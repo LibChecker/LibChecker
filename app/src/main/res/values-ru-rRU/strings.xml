@@ -57,7 +57,7 @@
   <string name="ref_category_br">Широковещательные приемники</string>
   <string name="ref_category_cp">Поставщики контента</string>
   <string name="ref_category_perm">Разрешения</string>
-  <string name="ref_category_static">Нативные библиотеки</string>
+  <string name="ref_category_static">Статические библиотеки</string>
   <string name="ref_category_metadata">Метаданные</string>
   <string name="ref_category_package">Пакет</string>
   <string name="ref_category_shared_uid">Общий UID</string>

@@ -40,7 +40,7 @@
   <string name="ref_category_package">Пакет</string>
   <string name="ref_category_shared_uid">Общий UID</string>
   <string name="ref_category_signatures">підпис</string>
-  <string name="ref_category_only_not_marked">Только не отмеченные</string>
+  <string name="ref_category_only_not_marked">Лише непозначені</string>
   <string name="ref_category_action">Дія</string>
   <string name="string_kotlin_used">Використовується Kotlin</string>
   <string name="string_kotlin_unused">Kotlin не використовується</string>
@@ -108,7 +108,7 @@
   <string name="further_operation">Додаткові опції</string>
   <string name="app_info_launch">Запустити</string>
   <string name="app_info_settings">Налаштування</string>
-  <string name="app_info_share">Налаштування</string>
+  <string name="app_info_share">Поділитися</string>
   <string name="lib_detail_dialog_title">Інформація про бібліотеку</string>
   <string name="lib_permission_dialog_title">Інформація про дозвіл</string>
   <string name="lib_permission_provided_by_format">Надається %s</string>
@@ -270,7 +270,7 @@
   <string name="adv_show_system_framework_apps">Показувати застосунки для фреймворку</string>
   <!--  Snapshot menu  -->
   <string name="snapshot_menu_show_update_time">Показати час оновлення</string>
-  <string name="snapshot_menu_hide_no_component_changes">Приховати зміни компонентів</string>
+  <string name="snapshot_menu_hide_no_component_changes">Приховати застосунки без змін у компонентах</string>
   <string name="snapshot_menu_diff_highlight">Показати відмінності</string>
   <string name="snapshot_menu_use_iec_units">Використовувати одиниці IEC</string>
   <!-- A11y -->
