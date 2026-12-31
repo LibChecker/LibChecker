@@ -1,4 +1,9 @@
-# Analysis JVM library
+# Analysis Kotlin Multiplatform library
+
+Android consumes the JVM variant. The same common code also targets Linux
+x64, macOS arm64 and Windows x64. Resolve the matching kapk publications
+for all targets, not just the JVM and Android artifacts; see
+[build guidance](../build-logic/AGENTS.md#kapk-dependency).
 
 The library owns chart grouping, catalog validation, staged condition
 evaluation, SDK insight documents, validation and binary header reading.
@@ -38,10 +43,15 @@ belong to [shared](../shared/README.md). Keep the library independent of Android
   one. The host supplies package evidence for each reader.
 - A missing query result is unknown, even under negation. Resolve cheaper
   evidence first and request each artifact query at most once per evaluation.
-- Keep the HTTPS reference parser isolated in `JvmReferenceUrl.kt`. Preserve
-  host, user-info and input limits when providing another parser.
+- The JVM factory in `JvmReferenceUrl.kt` uses `java.net.URI`. Other hosts
+  supply the reference predicate to `ValidateStatisticCatalogUseCase`: require
+  valid HTTPS URLs with a host and no user information. Length and whitespace
+  checks run in common code before the parser.
 - The App bounds JSON before decoding, validates SVG, selects APK members,
   performs IO, resolves labels and displays results. Do not send captured
   fingerprints to remote services. Keep SDK-specific data in LibChecker-Rules.
 
 Run `./gradlew :analysis:test :shared:test :app:testFossDebugUnitTest` from the project root.
+`:analysis:test` runs `jvmTest`, including the JVM-only Java pattern and number
+decoding comparisons. Also run the metadata and Native checks in
+[Verification](../AGENTS.md#verification).

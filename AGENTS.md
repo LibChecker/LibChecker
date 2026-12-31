@@ -8,9 +8,9 @@ For cross-module work, load each affected guide. More specific instructions
 apply within their directory. All commands use the repository root.
 
 - [app](app/AGENTS.md) — product code, UI, analysis, snapshots, Rules, resources and local app tests.
-- [shared](shared/README.md) — JVM page state, ViewModels, workflows and host contracts.
+- [shared](shared/README.md) — KMP page state, ViewModels, workflows and host contracts.
 - [snapshot](snapshot/README.md) — KMP snapshot archive, comparison and timeline algorithms.
-- [analysis](analysis/README.md) — JVM APK evidence, build metadata, rules and reference aggregation.
+- [analysis](analysis/README.md) — KMP APK evidence, build metadata, rules and reference aggregation.
 - [compat](compat/AGENTS.md) — compatibility shims and shaded APIs.
 - [hidden-api](hidden-api/AGENTS.md) — compile-only platform stubs and Refine.
 - [build-logic](build-logic/AGENTS.md) — Gradle conventions, SDK and version settings, release builds and R8, including root build changes.
@@ -66,8 +66,10 @@ Local verification timing:
 - At handoff or before committing Android source or test changes, run
   `spotlessCheck`, `:app:checkArchitectureBoundaries` and the full FossDebug
   JVM suite on the combined change. For shared changes, also run
-  `:shared:test :analysis:test :snapshot:jvmTest`. For snapshot changes,
-  run the common metadata and host Native checks in [snapshot](snapshot/README.md).
+  `:shared:test :analysis:test :snapshot:jvmTest`. For changed KMP modules,
+  run `compileCommonMainKotlinMetadata` and the host Native suite
+  (`mingwX64Test` on Windows x64, `linuxX64Test` on Linux x64 or
+  `macosArm64Test` on Apple Silicon).
 - Before committing, review earlier results in the conversation. If passing
   real-device checks together cover the full change and the relevant inputs
   are unchanged, reuse them and skip repeat testing at commit time, including

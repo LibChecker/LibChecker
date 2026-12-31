@@ -16,7 +16,8 @@ def changed_lines(diff):
             path = None
         elif line.startswith(("+++ b/app/src/", "+++ b/shared/src/")):
             parts = line[6:].split("/", 4)
-            if len(parts) == 5 and parts[2] in ("main", "foss") and parts[3] in ("java", "kotlin"):
+            sources = ("commonMain", "jvmMain") if parts[0] == "shared" else ("main", "foss")
+            if len(parts) == 5 and parts[2] in sources and parts[3] in ("java", "kotlin"):
                 path = parts[4]
         elif path and line.startswith("@@ "):
             match = re.search(r"\+(\d+)(?:,(\d+))? @@", line)
@@ -90,7 +91,7 @@ def require_architecture_tests(suites):
 
 def main(base):
     suites = []
-    for directory in ("app/build/test-results/testFossDebugUnitTest", "shared/build/test-results/test"):
+    for directory in ("app/build/test-results/testFossDebugUnitTest", "shared/build/test-results/jvmTest"):
         reports = list(Path(directory).glob("TEST-*.xml"))
         if not reports:
             raise SystemExit(f"Missing JVM test results in {directory}")
@@ -120,8 +121,10 @@ def main(base):
         if not total:
             raise SystemExit(f"Empty {kind} coverage")
         print(f"| {kind.title()} | {covered} | {total} | {covered / total:.2%} |")
+    # Include both sides of source-set moves so unchanged code is not counted as new.
     diff = subprocess.check_output(
-        ["git", "diff", "--unified=0", "--no-color", base, "--", "app/src/main", "app/src/foss", "shared/src/main"], text=True
+        ["git", "diff", "--find-renames", "--unified=0", "--no-color", base, "--", "app/src/main", "app/src/foss", "shared/src"],
+        encoding="utf-8",
     ) if base else ""
     coverage = ET.Element("report")
     for report in reports:

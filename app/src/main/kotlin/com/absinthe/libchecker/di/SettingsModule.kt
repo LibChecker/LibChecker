@@ -51,7 +51,7 @@ val settingsModule = module {
     )
   }
 
-  viewModel { ExportAppsViewModel(get()) }
+  viewModel { ExportAppsViewModel(get()) { it.localizedMessage } }
 
   viewModelOf(::SettingsViewModel)
 }

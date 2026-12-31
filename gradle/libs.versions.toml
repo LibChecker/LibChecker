@@ -46,6 +46,7 @@ gradlePlugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", ve
 gradlePlugin-protobuf = "com.google.protobuf:protobuf-java:4.37.0"
 gradlePlugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
 
+kotlinX-atomicfu = "org.jetbrains.kotlinx:atomicfu:0.32.1"
 kotlinX-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinX-coroutines" }
 kotlinX-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinX-coroutines" }
 kotlinX-datetime = "org.jetbrains.kotlinx:kotlinx-datetime:0.9.1"
