@@ -19,6 +19,7 @@ import com.absinthe.libchecker.data.statistics.RemoteStatisticCatalogDataSource
 import com.absinthe.libchecker.data.statistics.SharedPreferencesStatisticSelectionStore
 import com.absinthe.libchecker.data.statistics.StatisticSelectionStore
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
+import com.absinthe.libchecker.domain.statistics.chart.presentation.AndroidVersionLabels
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartPresenter
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
 import com.absinthe.libchecker.domain.statistics.chart.repository.AndroidDistributionRepository
@@ -79,7 +80,7 @@ val statisticsChartModule = module {
     )
   }
 
-  factory { BuildAndroidVersionLabelDisplayDataUseCase() }
+  factory<AndroidVersionLabels> { BuildAndroidVersionLabelDisplayDataUseCase() }
   factory<PackageChartSource> { AndroidPackageChartSource(get()) }
   factory { StatisticAppScanner(get<StatisticEvidenceRepository>()) }
   single<KotlinVersionRepository> { AndroidKotlinVersionRepository(get()) }

@@ -8,6 +8,7 @@ For cross-module work, load each affected guide. More specific instructions
 apply within their directory. All commands use the repository root.
 
 - [app](app/AGENTS.md) — product code, UI, analysis, snapshots, Rules, resources and local app tests.
+- [shared](shared/README.md) — JVM page state, ViewModels, workflows and host contracts.
 - [snapshot](snapshot/README.md) — JVM snapshot archive, comparison and timeline algorithms.
 - [analysis](analysis/README.md) — JVM APK evidence, build metadata, rules and reference aggregation.
 - [compat](compat/AGENTS.md) — compatibility shims and shaded APIs.
@@ -64,7 +65,8 @@ Local verification timing:
   request. Limit early runs to the affected or requested scope.
 - At handoff or before committing Android source or test changes, run
   `spotlessCheck`, `:app:checkArchitectureBoundaries` and the full FossDebug
-  JVM suite on the combined change.
+  JVM suite on the combined change. For shared changes, also run
+  `:shared:test :analysis:test :snapshot:test`.
 - Before committing, review earlier results in the conversation. If passing
   real-device checks together cover the full change and the relevant inputs
   are unchanged, reuse them and skip repeat testing at commit time, including

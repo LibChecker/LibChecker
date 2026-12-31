@@ -11,6 +11,7 @@ appIconLoader = "1.5.0"
 coil = "3.7.0"
 firebase-bom = "35.3.0"
 hiddenApiRefine = "4.4.0"
+jacoco = "0.8.15"
 koin-bom = "4.2.2"
 kotlin = "2.5.0"
 kotlinX-coroutines = "1.11.0"
@@ -67,6 +68,7 @@ androidX-coordinatorLayout = "androidx.coordinatorlayout:coordinatorlayout:1.1.0
 androidX-core = "androidx.core:core:1.20.0"
 androidX-fragment = "androidx.fragment:fragment:1.9.2"
 androidX-lifecycle-service = { module = "androidx.lifecycle:lifecycle-service", version.ref = "androidX-lifecycle" }
+androidX-lifecycle-savedState = { module = "androidx.lifecycle:lifecycle-viewmodel-savedstate", version.ref = "androidX-lifecycle" }
 androidX-lifecycle-viewModel = { module = "androidx.lifecycle:lifecycle-viewmodel", version.ref = "androidX-lifecycle" }
 androidX-preference = "androidx.preference:preference:1.2.1"
 androidX-recyclerView = "androidx.recyclerview:recyclerview:1.4.0"

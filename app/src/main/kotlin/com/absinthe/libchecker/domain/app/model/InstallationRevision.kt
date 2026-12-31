@@ -22,6 +22,3 @@ internal fun PackageInfo.sameInstallation(other: PackageInfo?): Boolean {
     app?.splitSourceDirs.contentEquals(old?.splitSourceDirs) &&
     app?.let(FreezeUtils::isAppFrozen) == old?.let(FreezeUtils::isAppFrozen)
 }
-
-// Only the latest delta is retained. A subscriber that misses a revision must rebuild its rows.
-data class PackageDisplayChange(val revision: Long = 0, val packages: Set<String> = emptySet())

@@ -24,7 +24,7 @@ class BenchmarkTraceTest(unittest.TestCase):
             self.assertEqual(len(names), source.count("TraceSectionMetric("), path)
             metrics.update(names)
         self.assertTrue(metrics)
-        source = "\n".join(path.read_text(encoding="utf-8") for module in ("app", "compat")
+        source = "\n".join(path.read_text(encoding="utf-8") for module in ("app", "shared", "compat")
                            for path in (ROOT / module / "src/main").rglob("*.kt"))
         produced = set(trace_names(source, r"trace\w*|begin\w*Section"))
         # Reference kinds are chosen at runtime, not one constant per trace.

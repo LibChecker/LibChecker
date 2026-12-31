@@ -16,6 +16,7 @@ import com.absinthe.libchecker.data.home.LocalRecentVisitsRepository
 import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.domain.app.detail.model.BundledFontPreviewSession
+import com.absinthe.libchecker.domain.app.maintenance.ClearApkCacheUseCase
 import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.home.presentation.HomeViewModel
 import com.absinthe.libchecker.domain.home.presentation.RecentVisitsViewModel
@@ -53,6 +54,9 @@ fun appModule(fileLogs: FileLoggingTree) = module {
   single<LCDatabase> { LCDatabase.getDatabase() }
   single<LCDao> { get<LCDatabase>().lcDao() }
   single<RecentVisitsRepository> { LocalRecentVisitsRepository { SPUtils.sp } }
-  viewModel { HomeViewModel(get(), get()) }
+  viewModel {
+    val clear = get<ClearApkCacheUseCase>()
+    HomeViewModel({ clear() }, get())
+  }
   viewModel { RecentVisitsViewModel(androidContext(), get(), get(), get(), get(), get(), get()) }
 }

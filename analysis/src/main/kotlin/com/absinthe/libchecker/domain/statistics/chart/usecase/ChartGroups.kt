@@ -43,7 +43,7 @@ interface PackageChartSource {
   fun openReader(kind: StatisticNativeOperator): PackageChartReader
 }
 
-internal suspend fun PackageChartSource.abiGroups(items: List<AppListEntry>, showSystemApps: Boolean): Map<AbiGroup, List<AppListEntry>> {
+suspend fun PackageChartSource.abiGroups(items: List<AppListEntry>, showSystemApps: Boolean): Map<AbiGroup, List<AppListEntry>> {
   val groups = AbiGroup.entries.associateWith { mutableListOf<AppListEntry>() }
   val context = currentCoroutineContext()
   for (item in items.chartTargets(showSystemApps)) {

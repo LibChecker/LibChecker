@@ -6,6 +6,7 @@ import com.absinthe.libchecker.domain.statistics.reference.presentation.LibRefer
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
 import com.absinthe.libchecker.domain.statistics.reference.presentation.NativeLibraryCompanionsViewModel
+import com.absinthe.libchecker.domain.statistics.reference.presentation.ReferenceComputation
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.domain.statistics.reference.usecase.BuildLibReferenceDetailDialogRequestUseCase
@@ -32,7 +33,7 @@ val statisticsReferenceModule = module {
   factory { ObserveNativeReferenceAppsUseCase(get(), get(), get(), get()) }
   factory { ResolveNativeReferenceItemsUseCase(get(), get()) }
   factory { BuildLibReferenceDetailDialogRequestUseCase(get()) }
-  factory { LibReferenceComputationController.Factory(get(), get(), get(), get()) }
+  factory<ReferenceComputation.Factory> { LibReferenceComputationController.Factory(get(), get(), get(), get()) }
 
   viewModelOf(::LibReferenceAppsViewModel)
   viewModelOf(::NativeLibraryCompanionsViewModel)

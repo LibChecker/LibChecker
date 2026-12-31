@@ -55,7 +55,8 @@
 
 ## JVM coverage
 
-- Generate coverage with `./gradlew -PunitCoverage :app:createFossDebugUnitTestCoverageReport`.
+- Generate coverage with `./gradlew -PunitCoverage :shared:jacocoTestReport :app:createFossDebugUnitTestCoverageReport`.
+  Shared coverage includes both the standalone suite and FossDebug execution data.
 - JVM coverage summaries include executable changed lines on PRs. For a local
   comparison run `python3 .github/scripts/unit_coverage.py HEAD` after generating
   the coverage report. Instrumentation coverage is separate.

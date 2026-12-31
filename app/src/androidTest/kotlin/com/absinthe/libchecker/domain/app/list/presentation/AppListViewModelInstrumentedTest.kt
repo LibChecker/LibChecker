@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.constant.AppListCommands
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.data.app.AndroidAppListPackages
@@ -171,7 +172,7 @@ class AppListViewModelInstrumentedTest {
       val saved = SavedStateHandle()
       val first = model(saved)
       first.permissionCheckPending = true
-      val query = Constants.COMMAND_DUMP_APPS_INFO_MD
+      val query = AppListCommands.COMMAND_DUMP_APPS_INFO_MD
       assertTrue(first.onSearchQueryChanged(query) is HandleAppListSearchCommandUseCase.Result.DumpAppsInfo)
 
       val restored = model(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
@@ -180,7 +181,7 @@ class AppListViewModelInstrumentedTest {
       assertNull(restored.onSearchQueryChanged(query))
       restored.onExportDestination(destination.toString())
       restored.onExportDestination(Uri.EMPTY.toString())
-      restored.onSearchQueryChanged(Constants.COMMAND_DUMP_APPS_INFO_TXT)
+      restored.onSearchQueryChanged(AppListCommands.COMMAND_DUMP_APPS_INFO_TXT)
       restored.onExportDestination(null)
       restored.onExportDestination(Uri.EMPTY.toString())
     }

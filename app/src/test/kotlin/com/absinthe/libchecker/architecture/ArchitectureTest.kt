@@ -209,9 +209,14 @@ class ArchitectureTest {
   }
 
   @Test fun sharedEnginesKeepPlatformAdaptersOutsideTheirModelsAndAlgorithms() {
-    val anchors = listOf("snapshot.SnapshotArchive", "domain.statistics.chart.usecase.StatisticConditionEvaluator")
+    val anchors = listOf("snapshot.SnapshotArchive", "domain.statistics.chart.usecase.StatisticConditionEvaluator", "domain.home.presentation.HomeViewModel")
     val classes = productionClasses(anchors)
     listOf(
+      "domain.app.list.presentation.AppListViewModel",
+      "domain.settings.presentation.SettingsViewModel",
+      "domain.snapshot.comparison.presentation.SnapshotComparisonViewModel",
+      "domain.statistics.reference.presentation.LibReferenceViewModel",
+      "domain.statistics.chart.presentation.ChartViewModel",
       "domain.app.detail.insight.LibraryInsightResolver",
       "domain.app.detail.presentation.DetailAnalysisSession",
       "domain.app.detail.presentation.DetailAnalysisTarget",
@@ -223,7 +228,7 @@ class ArchitectureTest {
     ).forEach { classes.get(ROOT + it) }
     val export = ROOT + "domain.app.list.export."
     listOf("ExportReport", "LcApps", "ExportAppListUseCase").forEach { classes.get(export + it) }
-    val forbidden = listOf("timber.", "retrofit2.", "okhttp3.")
+    val forbidden = listOf("timber.", "retrofit2.", "okhttp3.", "org.koin.", ROOT + "data.", ROOT + "ui.", ROOT + "view.")
     val leaks = classes.filter { it.name.startsWith(ROOT) }.flatMap { type ->
       type.directDependenciesFromSelf.filter { edge ->
         val target = edge.targetClass.name
@@ -240,6 +245,7 @@ class ArchitectureTest {
   @Test fun productionBoundaries() {
     val anchors = listOf(
       "domain.home.ui.MainActivity",
+      "domain.home.presentation.HomeViewModel",
       "utils.manifest.ManifestReader",
       "view.app.ResourcePreviewButton",
       "database.LCDao",

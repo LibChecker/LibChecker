@@ -5,6 +5,7 @@ import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
+import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonReader
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import com.absinthe.libchecker.domain.snapshot.model.rememberDetailSource
@@ -21,7 +22,7 @@ class CompareSnapshotDiffsUseCase(
   private val snapshotRepository: SnapshotRepository,
   private val compareTrackedSnapshotLists: CompareTrackedSnapshotListsUseCase,
   private val compareSnapshotWithInstalledApps: CompareSnapshotWithInstalledAppsUseCase
-) {
+) : SnapshotComparisonReader {
   // An older scan must not evict the cache entries of a newer reader.
   private var latestReader = 0L
 
@@ -116,7 +117,9 @@ class CompareSnapshotDiffsUseCase(
     updateTime == other.updateTime && versionCodeDiff == other.versionCodeDiff &&
     archivedDiff == other.archivedDiff && packageSizeDiff == other.packageSizeDiff
 
-  suspend fun compareLists(
+  override suspend fun compareRange(previous: Long, current: Long) = invoke(previous, current, onProgress = {})
+
+  override suspend fun compareLists(
     previousItems: List<SnapshotRecord>,
     currentItems: List<SnapshotRecord>
   ): List<SnapshotDiffItem>? {
