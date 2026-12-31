@@ -32,6 +32,14 @@ permission-reference navigation; on API 31+, bundled → updated rule and a reop
 then restore with live observers and cold read in a new process. An earlier failure
 prevents all later phases. Never run this journey on a personal device.
 
+The API 37 restore copy cold-boots without loading or saving a Quick Boot snapshot.
+It must report boot completion, a registered phone service, API 37 and 16 KB pages
+before installing the APKs. API 29 retains the managed snapshot for both the heap
+probe and restore. When reproducing CI locally, use the same `GPU_MODE` as the
+Gradle managed device; a renderer change can silently invalidate its snapshot.
+If both API 29 ABIs are present, local runs select x86 and GitHub Actions selects
+x86_64, matching the Gradle configuration.
+
 ## Explicitly selected development phone
 
 Start with `adb devices`. Replace SERIAL with exactly one device. Keep the phone
