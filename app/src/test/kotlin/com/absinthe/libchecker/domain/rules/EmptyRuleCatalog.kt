@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.rules
 
 import com.absinthe.libchecker.annotation.LibType
-import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.RuleInfo
 
 internal object EmptyRuleCatalog : RuleCatalog {
@@ -11,12 +10,12 @@ internal object EmptyRuleCatalog : RuleCatalog {
 
   override suspend fun getNativeRules(
     names: Collection<String>,
-    source: AnalysisSource,
+    source: NativeRuleEvidence,
     onIncomplete: () -> Unit
   ): Map<String, RuleInfo?> = emptyMap()
 
   override fun checkNativeLibValidations(
-    source: AnalysisSource,
+    source: NativeRuleEvidence,
     nativeLibs: Collection<String>,
     otherNativeLibNames: Collection<String>?,
     onIncomplete: () -> Unit,

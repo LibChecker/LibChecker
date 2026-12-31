@@ -34,6 +34,7 @@ import com.absinthe.libchecker.domain.app.model.VersionedFeature
 import com.absinthe.libchecker.domain.app.repository.AppDetailSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
+import com.absinthe.libchecker.domain.rules.NativeRuleEvidence
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
@@ -151,7 +152,7 @@ class DetailRuleRefreshInstrumentedTest {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val calls = AtomicInteger()
     val transient = object : RuleCatalog by catalog {
-      override suspend fun getNativeRules(names: Collection<String>, source: AnalysisSource, onIncomplete: () -> Unit): Map<String, RuleInfo?> {
+      override suspend fun getNativeRules(names: Collection<String>, source: NativeRuleEvidence, onIncomplete: () -> Unit): Map<String, RuleInfo?> {
         if (calls.incrementAndGet() == 1) {
           onIncomplete()
           return emptyMap()
@@ -159,7 +160,7 @@ class DetailRuleRefreshInstrumentedTest {
         return names.associateWith { RuleInfo(it, NATIVE, "SDK", AndroidRuleIcon(1, false)) }
       }
     }
-    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive(context.applicationInfo.sourceDir))
+    val session = AndroidDetailSession(this, 1, DetailAnalysisTarget.Archive(context.applicationInfo.sourceDir))
     val loader = DetailContentLoader(DetailContentResolver(context, koin.get(), koin.get(), transient), koin.get())
     val tabs = DetailTabsStateHolder(session, loader, koin.get(), settings)
     try {
@@ -182,7 +183,7 @@ class DetailRuleRefreshInstrumentedTest {
   }
 
   @Test fun groupingRetriesAfterReturningToDegradedPage() = runBlocking {
-    val session = DetailAnalysisSession(this, 1, null)
+    val session = AndroidDetailSession(this, 1, null)
     val loader = DetailContentLoader(resolver, koin.get())
     val preferences = object : AppDetailSettingsRepository by koin.get<AppDetailSettingsRepository>() {
       override val sortMode = MODE_SORT_BY_SDK
@@ -272,7 +273,7 @@ class DetailRuleRefreshInstrumentedTest {
   }
 
   @Test fun lateStaticLibraryRowsRestoreTheTabWithoutChangingTheSelectedPage() = runBlocking {
-    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive("source"))
+    val session = AndroidDetailSession(this, 1, DetailAnalysisTarget.Archive("source"))
     val loader = DetailContentLoader(resolver, koin.get())
     val tabs = DetailTabsStateHolder(session, loader, koin.get(), settings)
     try {
@@ -292,7 +293,7 @@ class DetailRuleRefreshInstrumentedTest {
   }
 
   @Test fun catalogAndLanguageRematchPreviouslyUnknownComponentsWithoutReadingThePackageAgain() = runBlocking {
-    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive("source"))
+    val session = AndroidDetailSession(this, 1, DetailAnalysisTarget.Archive("source"))
     val loader = DetailContentLoader(resolver, koin.get())
     val tabs = DetailTabsStateHolder(session, loader, koin.get(), settings)
     try {

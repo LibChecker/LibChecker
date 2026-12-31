@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.api.bean.AndroidDistribution
+import com.absinthe.libchecker.data.statistics.AndroidPackageChartSource
 import com.absinthe.libchecker.data.statistics.BuiltInStatisticCatalogDataSource
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -16,8 +17,8 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartPresenter
 import com.absinthe.libchecker.domain.statistics.chart.presentation.createChartRenderRequest
 import com.absinthe.libchecker.domain.statistics.chart.presentation.matchPie
+import com.absinthe.libchecker.domain.statistics.chart.ui.AndroidChartLabels
 import com.absinthe.libchecker.domain.statistics.chart.usecase.MatchGroups
-import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.PieChart
 import java.util.zip.ZipEntry
@@ -98,11 +99,11 @@ class SharedChartDataSourceInstrumentedTest {
     val repository = object : InstalledAppRepository by koin.get<InstalledAppRepository>() {
       override fun getApplicationMap(forceUpdate: Boolean) = inventory
     }
-    val presenter = with(koin) { ChartPresenter(PackageChartGroups(repository), get(), get(), get(), get()) }
+    val presenter = with(koin) { ChartPresenter(AndroidPackageChartSource(repository), get(), get(), get(), get()) }
     val abi = koin.get<BuiltInStatisticCatalogDataSource>().getStatistics().single { it.id == "builtin.abi" }
     val request = createChartRenderRequest(listOf(first, second), abi, useDetailedAbiChart = true, showSystemApps = true)
     val progress = mutableListOf<Int>()
-    val source = presenter.compute(context, request, progress::add) as ChartResult.Bars
+    val source = presenter.compute(AndroidChartLabels(context), request, progress::add) as ChartResult.Bars
     assertEquals(listOf(50), progress)
     assertEquals(listOf(second), source.groups[0].items)
     assertEquals(listOf(first, second), source.groups[1].items)
@@ -135,7 +136,7 @@ class SharedChartDataSourceInstrumentedTest {
     val icon = StatisticIconSpec()
     val chips = mapOf("first" to listOf("Facet A", "Facet B"))
     suspend fun render(data: MatchGroups, labels: Map<String, List<String>> = emptyMap()): ChartResult.Pie {
-      val result = context.matchPie(data, "Matched", "Unmatched", icon = icon, chips = labels)
+      val result = AndroidChartLabels(context).matchPie(data, "Matched", "Unmatched", icon = icon, chips = labels)
       pie.showPieData(result)
       return result
     }

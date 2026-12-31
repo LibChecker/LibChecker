@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants.ERROR
+import com.absinthe.libchecker.data.statistics.AndroidPackageChartSource
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.database.entity.LCItem
@@ -27,7 +28,7 @@ import com.absinthe.libchecker.domain.statistics.chart.model.StatisticNativeOper
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringOperator
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticStringPattern
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticArtifactQuery
-import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
+import com.absinthe.libchecker.domain.statistics.chart.usecase.groups
 import com.absinthe.libchecker.fixtures.classDex
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.libchecker.view.app.RingDotsView
@@ -131,7 +132,7 @@ class MissingPackageMetadataInstrumentedTest {
       val items = listOf("missing", "application", "source").map {
         LCItem(it, it, "1", 1, 0, 0, false, 0, 0, 0, 0)
       }
-      val result = PackageChartGroups(repository)(items, StatisticNativeOperator.ABI, showSystemApps = true)
+      val result = AndroidPackageChartSource(repository).groups(items, StatisticNativeOperator.ABI, showSystemApps = true)
       assertEquals(3, lookups)
       assertTrue(result.isEmpty())
       assertTrue("Missing paths must not be reported as exceptions: $errors", errors.isEmpty())

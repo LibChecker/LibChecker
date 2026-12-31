@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 class DetailAnalysisSessionTest {
   @Test
   fun replacingAnArchiveKeepsItsPackageModeIsolatedFromThePreview() = runBlocking {
-    val archive = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Archive("file"), "bundle.apks")
-    val preview = DetailAnalysisSession(this, 2, DetailAnalysisTarget.Preview("url"))
+    val archive = AndroidDetailSession(this, 1, DetailAnalysisTarget.Archive("file"), "bundle.apks")
+    val preview = AndroidDetailSession(this, 2, DetailAnalysisTarget.Preview("url"))
     try {
       archive.refreshRequired = true
       archive.close()
@@ -34,7 +34,7 @@ class DetailAnalysisSessionTest {
 
   @Test
   fun externalReaderCannotPublishAfterItsTargetCloses() = runBlocking {
-    val session = DetailAnalysisSession(this, 1, DetailAnalysisTarget.Installed("same"))
+    val session = AndroidDetailSession(this, 1, DetailAnalysisTarget.Installed("same"))
     val entered = CompletableDeferred<Unit>()
     val finish = CompletableDeferred<Unit>()
     val result = async {
@@ -56,7 +56,7 @@ class DetailAnalysisSessionTest {
   @Test
   fun replacementCanFinishWhileCancelledReaderStillOwnsItsInput() = runBlocking {
     val target = DetailAnalysisTarget.Installed("same")
-    val old = DetailAnalysisSession(this, 1, target)
+    val old = AndroidDetailSession(this, 1, target)
     val entered = CompletableDeferred<Unit>()
     val finish = CompletableDeferred<Unit>()
     var releases = 0
@@ -67,7 +67,7 @@ class DetailAnalysisSessionTest {
         finish.await()
       }
     }
-    val replacement = DetailAnalysisSession(this, 2, target)
+    val replacement = AndroidDetailSession(this, 2, target)
     try {
       entered.await()
       old.close()

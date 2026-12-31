@@ -335,13 +335,15 @@ abstract class BaseAppDetailActivity : CheckPackageOnResumingActivity<ActivityAp
         if (expectsApkMode != apkAnalyticsMode) return@collect
         when (result) {
           is DetailAnalysisState.Ready -> {
+            if (result.sessionId != viewModel.analysisId) return@collect
+            val info = viewModel.packageInfo
             dismissLoadingDialog()
             if (result.target is DetailAnalysisTarget.Installed) {
-              onInstalledReady(result.info)
+              onInstalledReady(info)
             } else {
               loadedApkPath = viewModel.apkAnalysisPath
               isPackageReady = loadedApkPath != null
-              onPackageInfoAvailable(result.info)
+              onPackageInfoAvailable(info)
             }
           }
 

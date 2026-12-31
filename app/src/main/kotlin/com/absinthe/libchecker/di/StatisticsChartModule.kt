@@ -3,6 +3,8 @@ package com.absinthe.libchecker.di
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
+import com.absinthe.libchecker.data.statistics.AndroidPackageChartSource
+import com.absinthe.libchecker.data.statistics.AndroidPageSizeChartSource
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
 import com.absinthe.libchecker.data.statistics.AssetStatisticCatalogDataSource
 import com.absinthe.libchecker.data.statistics.BuiltInStatisticCatalogDataSource
@@ -26,10 +28,10 @@ import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticCatal
 import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildAndroidVersionLabelDisplayDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildDetailedKotlinChartDataUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPageSize16KBChartDataUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.GetAndroidDistributionUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ObserveChartFeatureInitializationPlansUseCase
-import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartGroups
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PackageChartSource
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PageSizeChartSource
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ResolveStatisticIconFileUseCase
 import com.absinthe.libchecker.domain.statistics.chart.usecase.StatisticAppScanner
 import com.absinthe.libchecker.domain.statistics.chart.usecase.ValidateStatisticCatalogUseCase
@@ -78,11 +80,11 @@ val statisticsChartModule = module {
   }
 
   factory { BuildAndroidVersionLabelDisplayDataUseCase() }
-  factory { PackageChartGroups(get()) }
-  factory { StatisticAppScanner(get()) }
+  factory<PackageChartSource> { AndroidPackageChartSource(get()) }
+  factory { StatisticAppScanner(get<StatisticEvidenceRepository>()) }
   single<KotlinVersionRepository> { AndroidKotlinVersionRepository(get()) }
   factory { BuildDetailedKotlinChartDataUseCase(get()) }
-  factory { BuildPageSize16KBChartDataUseCase(get()) }
+  factory<PageSizeChartSource> { AndroidPageSizeChartSource(get()) }
   factory { GetAndroidDistributionUseCase(get()) }
   factory { ObserveChartFeatureInitializationPlansUseCase(get()) }
   factory { ResolveStatisticIconFileUseCase() }

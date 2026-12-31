@@ -180,7 +180,7 @@ class ChartFragment :
     viewModel.setLoadingProgress(request.initialProgress, allowDecrease = reset)
     chartDataRenderer.render(
       prepare = { progress ->
-        val data = viewModel.charts.compute(context, request, progress)
+        val data = viewModel.charts.compute(AndroidChartLabels(context), request, progress)
         val prepared: Chart<*> = when (data) {
           is ChartResult.Pie -> withContext(Dispatchers.Main) { generatePieChartView() }.apply { showPieData(data) }
           is ChartResult.Bar -> withContext(Dispatchers.Main) { generateBarChartView() }.apply { showBarData(data) }
@@ -320,9 +320,10 @@ class ChartFragment :
         val view = ChartDetailItemView(requireContext()).apply {
           layoutParams = fullWidthParams(ViewGroup::LayoutParams)
           container.apply {
-            if (value.statisticIcon != null) {
+            val statisticIcon = value.statisticIcon
+            if (statisticIcon != null) {
               icon.loadStatisticIcon(
-                icon = value.statisticIcon,
+                icon = statisticIcon,
                 selected = false,
                 grayscale = value.isGrayIcon
               )

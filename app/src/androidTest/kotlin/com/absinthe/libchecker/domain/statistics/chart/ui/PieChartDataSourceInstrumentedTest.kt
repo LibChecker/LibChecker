@@ -91,7 +91,7 @@ class PieChartDataSourceInstrumentedTest {
   fun alignmentKeepsAllThreeSelectionIndices() = runBlocking {
     val supported = item("supported", 0)
     val chart = newChart()
-    val source = chart.context.alignmentPie(PageSize16KBChartData(listOf(supported), emptyList(), emptyList()))
+    val source = AndroidChartLabels(chart.context).alignmentPie(PageSize16KBChartData(listOf(supported), emptyList(), emptyList()))
     chart.showPieData(source)
     assertEquals(listOf(supported), source.groups[0].items)
     withContext(Dispatchers.Main) {
@@ -147,7 +147,7 @@ class PieChartDataSourceInstrumentedTest {
     val items = listOf(item("recent", 0), item("old", 0).copy(targetApi = 33))
     val progress = mutableListOf<Int>()
     val request = createChartRenderRequest(items, statistic, false, true)
-    val result = koin.get<ChartPresenter>().compute(chart.context, request, progress::add) as ChartResult.Pie
+    val result = koin.get<ChartPresenter>().compute(AndroidChartLabels(chart.context), request, progress::add) as ChartResult.Pie
     assertEquals(listOf(49, 99), progress)
     assertEquals(listOf(items.first()), result.groups.first().items)
     assertEquals(mapOf("recent" to listOf("A", "B")), result.groups.first().itemChips)
@@ -160,7 +160,7 @@ class PieChartDataSourceInstrumentedTest {
     val koin = GlobalContext.get()
     val statistic = koin.get<BuiltInStatisticCatalogDataSource>().getStatistics().single { it.id == id }
     val request = createChartRenderRequest(items, statistic, useDetailedAbiChart = false, showSystemApps = false)
-    val result = koin.get<ChartPresenter>().compute(context, request) { error("Unexpected progress") } as ChartResult.Pie
+    val result = koin.get<ChartPresenter>().compute(AndroidChartLabels(context), request) { error("Unexpected progress") } as ChartResult.Pie
     showPieData(result)
     return result
   }

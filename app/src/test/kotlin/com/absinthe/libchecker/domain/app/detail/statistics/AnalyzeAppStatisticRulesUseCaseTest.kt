@@ -4,6 +4,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationKind
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticCalculationSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticComparisonOperator
@@ -64,7 +65,7 @@ class AnalyzeAppStatisticRulesUseCaseTest {
     },
     evidenceRepository = object : StatisticEvidenceRepository {
       override fun matchesAll(
-        item: LCItem,
+        item: AppListEntry,
         queries: Set<StatisticArtifactQuery>,
         checkCancellation: () -> Unit
       ): Nothing = error("Single-app analysis must use the analysis source")

@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.statistics.chart.source
 
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
+import com.absinthe.libchecker.domain.statistics.chart.ui.pieColors
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.github.mikephil.charting.charts.PieChart
 import com.github.mikephil.charting.data.PieData
@@ -25,7 +26,7 @@ internal suspend fun PieChart.showPieData(result: ChartResult.Pie) {
     yValuePosition = PieDataSet.ValuePosition.OUTSIDE_SLICE
     valueLinePart2Length = 0.15f
     valueLineColor = colorOnSurface
-    colors = result.colors
+    colors = context.pieColors(result)
   }
   val pieData = PieData(dataSet).apply {
     setValueFormatter(PercentFormatter())

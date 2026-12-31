@@ -85,5 +85,5 @@ val appDetailModule = module {
   factoryOf(::DetailPackageLoader)
   viewModelOf(::DetailViewModel)
   viewModel { LibraryDetailViewModel(get(), get()) }
-  viewModel { LibraryInsightViewModel(get(), get()) }
+  viewModel { LibraryInsightViewModel(get()) }
 }

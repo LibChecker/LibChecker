@@ -4,7 +4,7 @@ import com.absinthe.libchecker.api.bean.AndroidDistribution
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartResult
 import com.absinthe.libchecker.domain.statistics.chart.repository.AndroidDistributionRepository
 
-internal class GetAndroidDistributionUseCase(
+class GetAndroidDistributionUseCase(
   private val androidDistributionRepository: AndroidDistributionRepository
 ) {
 

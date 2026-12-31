@@ -1,9 +1,11 @@
-package com.absinthe.libchecker.domain.statistics.chart.usecase
+package com.absinthe.libchecker.data.statistics
 
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants.MULTI_ARCH
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PageSizeChartSource
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PageSizeReader
+import com.absinthe.libchecker.domain.statistics.chart.usecase.PageSizeSupport
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.elf.NativeArchive
@@ -18,66 +20,29 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import timber.log.Timber
 
-class BuildPageSize16KBChartDataUseCase(
+internal class AndroidPageSizeChartSource(
   private val installedAppRepository: InstalledAppRepository
-) {
+) : PageSizeChartSource {
   private val alignmentCache = ConcurrentHashMap<PageSize16KBCacheKey, Alignment>()
 
-  suspend operator fun invoke(
-    items: List<LCItem>,
-    showSystemApps: Boolean,
-    onProgress: suspend (Int) -> Unit
-  ): PageSize16KBChartData {
-    val targets = items.chartTargets(showSystemApps)
-    val support16KB = mutableListOf<LCItem>()
-    val notSupport16KB = mutableListOf<LCItem>()
-    val noNativeLibs = mutableListOf<LCItem>()
-    val coroutineContext = currentCoroutineContext()
+  override fun openReader(): PageSizeReader {
     val applicationMap = runCatching { installedAppRepository.getApplicationMap() }.getOrElseRecoverable { emptyMap() }
-    val itemCount = targets.size
-    var progress = 0
-
-    targets.forEachIndexed { index, item ->
-      coroutineContext.ensureActive()
-
+    return PageSizeReader { item, checkCancellation ->
       runCatching {
         val abi = item.abi.toInt()
-        if (NativeLibraryAnalyzer.hasNoNativeLibs(abi)) {
-          noNativeLibs.add(item)
-          return@runCatching
-        }
-
+        if (NativeLibraryAnalyzer.hasNoNativeLibs(abi)) return@runCatching PageSizeSupport.NO_NATIVE_LIBS
         val packageInfo = traceSection(TRACE_GET_PACKAGE_INFO) {
           applicationMap[item.packageName] ?: installedAppRepository.getPackageInfo(item.packageName)
-        } ?: return@runCatching
-        if (is16KBAligned(packageInfo, abi, coroutineContext::ensureActive)) {
-          support16KB.add(item)
-        } else {
-          notSupport16KB.add(item)
-        }
-      }.onFailure {
+        } ?: return@runCatching null
+        if (is16KBAligned(packageInfo, abi, checkCancellation)) PageSizeSupport.ALIGNED else PageSizeSupport.NOT_ALIGNED
+      }.getOrElse {
         if (it is CancellationException) throw it
         Timber.e(it)
-      }
-
-      if (itemCount > 0) {
-        val nextProgress = index * 100 / itemCount
-        if (nextProgress > progress) {
-          progress = nextProgress
-          onProgress(progress)
-        }
+        null
       }
     }
-
-    return PageSize16KBChartData(
-      support16KB = support16KB,
-      notSupport16KB = notSupport16KB,
-      noNativeLibs = noNativeLibs
-    )
   }
 
   private suspend fun is16KBAligned(packageInfo: PackageInfo, abi: Int, checkCancellation: () -> Unit): Boolean {
@@ -276,9 +241,3 @@ class BuildPageSize16KBChartDataUseCase(
     private const val TRACE_NATIVE_DIR = "LC 16KB nativeDir"
   }
 }
-
-data class PageSize16KBChartData(
-  val support16KB: List<LCItem>,
-  val notSupport16KB: List<LCItem>,
-  val noNativeLibs: List<LCItem>
-)

@@ -203,7 +203,7 @@ class BottomSheetRecyclerViewInstrumentedTest {
       items = listOf(item),
       itemViewStates = emptyMap(),
       itemChips = mapOf(item.packageName to listOf("Test chip")),
-      androidVersion = AndroidVersionLabelDisplayData(null, "Android 17")
+      androidVersion = AndroidVersionLabelDisplayData(37, "Android 17")
     )
     val tag = ClassifyBottomSheetDialogFragment::class.java.name
     ActivityScenario.launch(ChartActivity::class.java).use { scenario ->

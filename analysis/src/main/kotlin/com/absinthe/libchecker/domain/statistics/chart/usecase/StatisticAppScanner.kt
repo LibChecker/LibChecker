@@ -1,25 +1,25 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticConditionSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetsSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticPredicateSpec
-import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticEvidenceRepository
+import com.absinthe.libchecker.domain.statistics.chart.repository.StatisticAppEvidence
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal class StatisticAppScanner(private val evidence: StatisticEvidenceRepository) {
+class StatisticAppScanner(private val evidence: StatisticAppEvidence) {
   private val evaluator = StatisticConditionEvaluator()
 
   suspend fun predicate(
-    items: List<LCItem>,
+    items: List<AppListEntry>,
     predicate: StatisticPredicateSpec,
     showSystemApps: Boolean,
     onProgress: suspend (Int) -> Unit = {}
   ) = scan(items, showSystemApps, listOf(predicate.toConditionSpec()), onProgress)
 
   suspend fun facets(
-    items: List<LCItem>,
+    items: List<AppListEntry>,
     facets: StatisticFacetsSpec,
     showSystemApps: Boolean,
     onProgress: suspend (Int) -> Unit = {}
@@ -32,16 +32,16 @@ internal class StatisticAppScanner(private val evidence: StatisticEvidenceReposi
   }
 
   private suspend fun scan(
-    items: List<LCItem>,
+    items: List<AppListEntry>,
     showSystemApps: Boolean,
     conditions: List<StatisticConditionSpec>,
     onProgress: suspend (Int) -> Unit,
-    onMatches: (LCItem, List<Boolean?>) -> Unit = { _, _ -> }
+    onMatches: (AppListEntry, List<Boolean?>) -> Unit = { _, _ -> }
   ): MatchGroups {
     val targets = items.chartTargets(showSystemApps)
-    val matched = mutableListOf<LCItem>()
-    val unmatched = mutableListOf<LCItem>()
-    val unknown = mutableListOf<LCItem>()
+    val matched = mutableListOf<AppListEntry>()
+    val unmatched = mutableListOf<AppListEntry>()
+    val unknown = mutableListOf<AppListEntry>()
     val context = currentCoroutineContext()
     var progress = 0
     targets.forEachIndexed { index, item ->
