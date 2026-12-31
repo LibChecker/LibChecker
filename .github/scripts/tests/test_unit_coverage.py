@@ -21,6 +21,16 @@ class UnitCoverageTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "productionBoundaries"):
             require_architecture_tests([suite])
 
+    def test_shared_production_changes_use_the_package_relative_path(self):
+        diff = """diff --git a/A b/A
++++ b/shared/src/main/kotlin/example/State.kt
+@@ -3 +3,2 @@
+diff --git a/B b/B
++++ b/shared/src/test/kotlin/example/StateTest.kt
+@@ -0,0 +1 @@
+"""
+        self.assertEqual({"example/State.kt": {3, 4}}, changed_lines(diff))
+
     def test_only_added_executable_production_lines_contribute(self):
         changed = changed_lines("""diff --git a/A b/A
 +++ b/app/src/main/kotlin/example/A.kt

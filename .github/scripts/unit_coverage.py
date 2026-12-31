@@ -14,7 +14,7 @@ def changed_lines(diff):
     for line in diff.splitlines():
         if line.startswith("diff --git "):
             path = None
-        elif line.startswith("+++ b/app/src/"):
+        elif line.startswith(("+++ b/app/src/", "+++ b/shared/src/")):
             parts = line[6:].split("/", 4)
             if len(parts) == 5 and parts[2] in ("main", "foss") and parts[3] in ("java", "kotlin"):
                 path = parts[4]
@@ -89,9 +89,12 @@ def require_architecture_tests(suites):
 
 
 def main(base):
-    suites = [ET.parse(path).getroot() for path in Path("app/build/test-results/testFossDebugUnitTest").glob("TEST-*.xml")]
-    if not suites:
-        raise SystemExit("Missing JVM test results")
+    suites = []
+    for directory in ("app/build/test-results/testFossDebugUnitTest", "shared/build/test-results/test"):
+        reports = list(Path(directory).glob("TEST-*.xml"))
+        if not reports:
+            raise SystemExit(f"Missing JVM test results in {directory}")
+        suites.extend(ET.parse(path).getroot() for path in reports)
     total, failures, errors, skipped = (
         sum(int(suite.get(key, 0)) for suite in suites)
         for key in ("tests", "failures", "errors", "skipped")
@@ -103,20 +106,26 @@ def main(base):
     if failed:
         raise SystemExit("JVM tests failed")
     require_architecture_tests(suites)
-    coverage = ET.parse("app/build/reports/coverage/test/foss/debug/report.xml")
+    reports = [
+        ET.parse("app/build/reports/coverage/test/foss/debug/report.xml"),
+        ET.parse("shared/build/reports/jacoco/test/jacocoTestReport.xml"),
+    ]
     print("\n| Coverage | Covered | Total | Rate |\n|---|---:|---:|---:|")
     for kind in ("LINE", "BRANCH", "METHOD", "CLASS"):
-        counter = coverage.find(f"counter[@type='{kind}']")
-        if counter is None:
+        counters = [report.find(f"counter[@type='{kind}']") for report in reports]
+        if None in counters:
             raise SystemExit(f"Missing {kind} coverage")
-        covered = int(counter.attrib["covered"])
-        total = covered + int(counter.attrib["missed"])
+        covered = sum(int(counter.attrib["covered"]) for counter in counters)
+        total = covered + sum(int(counter.attrib["missed"]) for counter in counters)
         if not total:
             raise SystemExit(f"Empty {kind} coverage")
         print(f"| {kind.title()} | {covered} | {total} | {covered / total:.2%} |")
     diff = subprocess.check_output(
-        ["git", "diff", "--unified=0", "--no-color", base, "--", "app/src/main", "app/src/foss"], text=True
+        ["git", "diff", "--unified=0", "--no-color", base, "--", "app/src/main", "app/src/foss", "shared/src/main"], text=True
     ) if base else ""
+    coverage = ET.Element("report")
+    for report in reports:
+        coverage.extend(report.findall("package"))
     summarize_sources(coverage, changed_lines(diff))
 
 

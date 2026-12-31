@@ -1,11 +1,11 @@
 # Analysis JVM library
 
-The library owns chart requests, grouping, catalog validation and staged
-condition evaluation, plus SDK insight documents, local lookup, display field
-selection and binary header reading. It also owns the v5 rule models, component
-and native matching policy, monitor pattern matching and reference aggregation. APK member selection,
-build metadata, feature evidence and app list report encoding are shared here
-too. Keep the library independent of Android, Room, Rules Bundle, UI and networking.
+The library owns chart grouping, catalog validation, staged condition
+evaluation, SDK insight documents, validation and binary header reading.
+It also owns v5 rule models, component and native matching policy, monitor
+patterns, reference aggregation, APK selection, build metadata, feature
+evidence and app list report encoding. Page orchestration and presentation
+belong to [shared](../shared/README.md). Keep the library independent of Android, Room, Rules Bundle, UI and networking.
 
 - `ExportAppListUseCase` writes Markdown and plain text from read-only items.
   Supply the display timestamp, line endings and ABI formatter at the boundary.
@@ -32,14 +32,10 @@ too. Keep the library independent of Android, Room, Rules Bundle, UI and network
 - The Android app provides installation identity, package evidence, icons,
   database activation and the published Bundle reader. Bind native rule checks
   to the selected source through `NativeRuleEvidence`.
-- `DetailAnalysisSession` owns the lifetime of one target. Reattachment must
-  match the target kind and source. Keep a distinct session ID on reload.
-  Archive ownership can move to a bundle parent while reads still hold leases.
-  Closing a session must reject results even from non-cancellable work.
 - Chart grouping consumes read-only `AppListEntry` rows. Open one package or
   alignment reader per scan. Preserve empty slices, facet order, multi-ABI
   membership, and the distinction between a missing package and an unaligned
-  one. Supply labels per request and resolve palette and symbol keys in the UI.
+  one. The host supplies package evidence for each reader.
 - A missing query result is unknown, even under negation. Resolve cheaper
   evidence first and request each artifact query at most once per evaluation.
 - Keep the HTTPS reference parser isolated in `JvmReferenceUrl.kt`. Preserve
@@ -48,4 +44,4 @@ too. Keep the library independent of Android, Room, Rules Bundle, UI and network
   performs IO, resolves labels and displays results. Do not send captured
   fingerprints to remote services. Keep SDK-specific data in LibChecker-Rules.
 
-Run `./gradlew :analysis:test :app:testFossDebugUnitTest` from the project root.
+Run `./gradlew :analysis:test :shared:test :app:testFossDebugUnitTest` from the project root.

@@ -1,0 +1,33 @@
+# Shared presentation and workflows
+
+This Kotlin/JVM library depends on `:analysis` and `:snapshot`. The Android
+host consumes all three. Keep packages organized by domain and keep Views,
+resources, Room, platform APIs, DI bindings and transport implementations
+in `:app`. AndroidX Lifecycle and SavedStateHandle supply portable ViewModel
+APIs. Preserve destination names, legacy page indices, option bits and saved
+search keys across host recreation.
+
+- Home, settings, app list, reference statistics, charts, SDK insights,
+  snapshot comparison and tracking publish state to the host. The host owns
+  the package inventory and active reference index. Appearance and search
+  updates reuse results. A fresh result has a distinct identity even if every
+  row compares equal.
+- App list rows reuse the read-only inventory. `ConcurrentRows` isolates the
+  JVM map required for atomic per-package claims and concurrent viewport
+  reads. Keep icon work scoped to the current render generation.
+- Chart presentation resolves labels per request. The host maps palette and
+  symbol keys to resources. SDK lookups fetch only validated fixed paths
+  and match local evidence without sending fingerprints.
+- `DetailAnalysisSession` owns one target. Reattachment requires the same
+  kind and source. Reloads need distinct IDs. An archive can move to a bundle
+  parent while existing readers keep their own leases. Reject stale results
+  even when a cancelled reader finishes late.
+- Keep snapshot ordering and comparison algorithms in `:snapshot`. The
+  comparison workflow reads through `SnapshotComparisonSource` and
+  `SnapshotComparisonReader`. Share one `SnapshotDiffCache` lock and input
+  revision with the Android database adapters.
+- The host can install `SharedDiagnostics.sink` at startup. Use asynchronous
+  trace sections for work that can resume on another thread.
+
+Run `./gradlew :shared:test` for the independent JVM suite. For integration,
+run `./gradlew spotlessCheck :app:checkArchitectureBoundaries :analysis:test :snapshot:test :shared:test :app:testFossDebugUnitTest`.

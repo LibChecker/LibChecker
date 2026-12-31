@@ -354,8 +354,9 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
   }
 
   private fun render(state: LibReferenceUiState, previous: LibReferenceUiState?) {
-    if (state.loading != null && previous?.loading != state.loading) {
-      if (state.loading == LibReferenceLoadingState.Failed) flip(VF_FAILED) else binding.loadingView.bind(state.loading)
+    val loading = state.loading
+    if (loading != null && previous?.loading != loading) {
+      if (loading == LibReferenceLoadingState.Failed) flip(VF_FAILED) else binding.loadingView.bind(loading)
     }
     if (previous?.searching != state.searching && isResumed) {
       val host = activity as? INavViewContainer
@@ -367,8 +368,9 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
         refAdapter.notifyItemRangeChanged(0, refAdapter.itemCount)
       }
     }
-    if (state.rows != null && previous?.rows !== state.rows) {
-      submitRows(state.rows)
+    val rows = state.rows
+    if (rows != null && previous?.rows !== rows) {
+      submitRows(rows)
     } else if (previous != null && previous.treemap != state.treemap && isListReady) {
       flip(VF_LIST)
     }

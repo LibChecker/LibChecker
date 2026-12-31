@@ -6,14 +6,14 @@ import java.util.concurrent.atomic.AtomicInteger
 private val nextCookie = AtomicInteger()
 
 // Keep platform calls outside the inlined coroutine body.
-private fun beginTrace(name: String): Int? {
+internal fun beginTrace(name: String): Int? {
   if (!OsUtils.atLeastQ() || !Trace.isEnabled()) return null
   val cookie = nextCookie.incrementAndGet()
   Trace.beginAsyncSection(name, cookie)
   return cookie
 }
 
-private fun endTrace(name: String, cookie: Int) {
+internal fun endTrace(name: String, cookie: Int) {
   if (OsUtils.atLeastQ()) Trace.endAsyncSection(name, cookie)
 }
 

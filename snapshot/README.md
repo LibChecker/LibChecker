@@ -31,8 +31,10 @@ of Android, Room, Parcelable, application resources and UI models.
   lookup and update readers. Historical intervals use (previous, current].
   Count a package once per day, processing interval matches before live updates
   and merging the first snapshot's full local day last.
-- The App owns package scanning, gzip detection, file access, Room transactions,
-  cache invalidation, selection, and localized display and report formatting.
+- [Shared](../shared/README.md) owns comparison state, the comparison workflow
+  and the revision lock shared by scans and writes. App owns package scanning,
+  gzip detection, file access, Room transactions, selection persistence and
+  localized display and report formatting.
 
 ## Compatibility
 

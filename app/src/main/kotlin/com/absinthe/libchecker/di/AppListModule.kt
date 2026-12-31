@@ -27,6 +27,7 @@ import com.absinthe.libchecker.domain.app.list.export.ExportIconSource
 import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportPackageSource
 import com.absinthe.libchecker.domain.app.list.export.InstalledAppsExport
+import com.absinthe.libchecker.domain.app.list.export.formatAppListTime
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
@@ -75,7 +76,7 @@ val appListModule = module {
   factory { ExportAppListToUriUseCase(androidContext().contentResolver, get(), get()) }
   factory { FilterAppListItemsUseCase() }
   factory { GetAppListContentUseCase(androidContext().packageName, Process.is64Bit(), get(), get(), get()) }
-  factory { HandleAppListSearchCommandUseCase(get()) }
+  factory { HandleAppListSearchCommandUseCase(get(), ::formatAppListTime) }
   factory<ExportDocumentStore> { AndroidExportDocumentStore(androidContext().contentResolver) }
   factory<ExportIconSource> { AndroidExportIconSource(androidContext().packageManager) }
   factory<ExportPackageSource> { AndroidExportPackageSource() }

@@ -37,10 +37,12 @@ import com.absinthe.libchecker.di.snapshotTimeNodeModule
 import com.absinthe.libchecker.di.snapshotTrackModule
 import com.absinthe.libchecker.di.statisticsChartModule
 import com.absinthe.libchecker.di.statisticsReferenceModule
+import com.absinthe.libchecker.diagnostics.SharedDiagnostics
 import com.absinthe.libchecker.domain.app.detail.action.PackageShareCache
 import com.absinthe.libchecker.domain.settings.appearance.NightModeResolver
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.ui.base.PackageIconFetcherFactory
+import com.absinthe.libchecker.utils.AndroidSharedDiagnostics
 import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.Telemetry
 import com.absinthe.libchecker.utils.UiUtils
@@ -68,6 +70,7 @@ class LibCheckerApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    SharedDiagnostics.sink = AndroidSharedDiagnostics
 
     app = this
     bypass()

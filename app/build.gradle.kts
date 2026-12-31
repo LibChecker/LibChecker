@@ -177,6 +177,7 @@ androidComponents {
 
 dependencies {
   implementation(projects.compat)
+  implementation(projects.shared)
   implementation(projects.analysis)
   implementation(projects.snapshot)
   compileOnly(projects.hiddenApi)

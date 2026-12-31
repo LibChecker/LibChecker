@@ -15,8 +15,3 @@ class SnapshotDashboardCounter(
     )
   }
 }
-
-data class SnapshotDashboardCount(
-  val snapshotCount: Int,
-  val appCount: Int
-)

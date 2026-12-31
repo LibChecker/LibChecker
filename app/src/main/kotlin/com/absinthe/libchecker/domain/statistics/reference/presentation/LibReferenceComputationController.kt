@@ -29,17 +29,17 @@ class LibReferenceComputationController(
   private val getLibReferenceConfigUseCase: GetLibReferenceConfigUseCase,
   private val permissionLabelResolver: PermissionLabelResolver,
   private val updateLoadingState: (LibReferenceLoadingState) -> Unit
-) {
+) : ReferenceComputation {
   // Even identical rows complete a new request and must dismiss its loading state.
-  class Result(val rows: List<ReferenceRow>, val config: ComputeLibReferenceUseCase.MatchConfig)
+  class Result(override val rows: List<ReferenceRow>, val config: ComputeLibReferenceUseCase.MatchConfig) : ReferenceComputation.Result
 
   private val _libReference = MutableStateFlow<Result?>(null)
-  val libReference = _libReference.asStateFlow()
+  override val libReference = _libReference.asStateFlow()
 
-  val applicationRevision = computeLibReferenceUseCase.applicationRevision
+  override val applicationRevision = computeLibReferenceUseCase.applicationRevision
   private var scanRevision: Long? = null
 
-  fun refreshChangedApplications() = synchronized(requestLock) {
+  override fun refreshChangedApplications() = synchronized(requestLock) {
     if (scanRevision != null && scanRevision != applicationRevision.value) match()
   }
 
@@ -51,18 +51,18 @@ class LibReferenceComputationController(
   private var cachedIndex: ComputeLibReferenceUseCase.ReferenceIndex? = null
   private var rulesDirty = false
 
-  internal var temporaryOptions: Int? = null
+  override var temporaryOptions: Int? = null
 
-  fun compute() = start(forceScan = true)
+  override fun compute() = start(forceScan = true)
 
-  fun match() = start(forceScan = false)
+  override fun match() = start(forceScan = false)
 
-  fun releaseIndex() = synchronized(requestLock) {
+  override fun releaseIndex() = synchronized(requestLock) {
     scanConfig = null
     cachedIndex = null
   }
 
-  fun invalidateRules() = synchronized(requestLock) {
+  override fun invalidateRules() = synchronized(requestLock) {
     rulesDirty = true
     match()
   }
@@ -165,8 +165,8 @@ class LibReferenceComputationController(
     private val getLibReferenceIconPackagesUseCase: GetLibReferenceIconPackagesUseCase,
     private val getLibReferenceConfigUseCase: GetLibReferenceConfigUseCase,
     private val permissionLabelResolver: PermissionLabelResolver
-  ) {
-    fun create(
+  ) : ReferenceComputation.Factory {
+    override fun create(
       scope: CoroutineScope,
       updateLoadingState: (LibReferenceLoadingState) -> Unit
     ): LibReferenceComputationController {

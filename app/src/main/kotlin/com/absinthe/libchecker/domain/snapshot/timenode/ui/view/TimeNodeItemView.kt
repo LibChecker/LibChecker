@@ -132,11 +132,12 @@ class TimeNodeItemView(context: Context) : AViewGroup(context) {
 
     checkIndicator.isVisible = item.isSelected
 
-    if (item.tagColor != null) {
+    val tagColor = item.tagColor
+    if (tagColor != null) {
       tagIndicator.isVisible = true
       tagIndicator.background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(item.tagColor)
+        setColor(tagColor)
       }
     } else {
       tagIndicator.isVisible = false

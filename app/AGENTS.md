@@ -72,11 +72,13 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   `AppListPackages` snapshot and resolve ABI drawables in the Android view.
   Preserve installation identity when reusing icons, including same-version
   replacements. Only the overlay detail sheet needs the app row parcel.
-- `:analysis` owns statistic definitions, validation, staged conditions and SDK
-  insight resolution, binary headers, rule policy and reference membership.
-  It groups read-only app rows and builds chart presentation data. App supplies
-  the per-scan package and alignment readers, labels, palette and icon mapping,
-  APK probes, file and network access. Keep Android resources out of chart state.
+- `:analysis` owns statistic definitions, staged conditions, grouping, SDK
+  definition validation, binary headers, rule policy and reference membership.
+  `:shared` owns the portable ViewModels, chart presentation, SDK lookup,
+  detail session lifetime and snapshot comparison workflow. Keep the original
+  domain packages across modules. Supply platform inputs from App through
+  Koin, including package and alignment readers, labels, trace hooks, icon
+  mapping, APK probes, file and network access.
 - `domain/statistics/` owns statistics/reference orchestration. Keep
   package scanning, package-info lookups, and rule-matching loops out of
   fragments, ViewModels, and chart data sources. Model built-in and external

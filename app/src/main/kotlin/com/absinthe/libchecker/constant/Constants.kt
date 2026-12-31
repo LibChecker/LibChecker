@@ -2,19 +2,19 @@ package com.absinthe.libchecker.constant
 
 object Constants {
 
-  const val ERROR = -1
-  const val ARMV8 = 0
-  const val ARMV7 = 1
-  const val ARMV5 = 2
-  const val NO_LIBS = 3
-  const val X86 = 4
-  const val X86_64 = 5
-  const val MIPS = 6
-  const val MIPS64 = 7
-  const val RISCV32 = 8
-  const val RISCV64 = 9
-  const val MULTI_ARCH = 10
-  const val OVERLAY = 100
+  const val ERROR = AppAbi.ERROR
+  const val ARMV8 = AppAbi.ARMV8
+  const val ARMV7 = AppAbi.ARMV7
+  const val ARMV5 = AppAbi.ARMV5
+  const val NO_LIBS = AppAbi.NO_LIBS
+  const val X86 = AppAbi.X86
+  const val X86_64 = AppAbi.X86_64
+  const val MIPS = AppAbi.MIPS
+  const val MIPS64 = AppAbi.MIPS64
+  const val RISCV32 = AppAbi.RISCV32
+  const val RISCV64 = AppAbi.RISCV64
+  const val MULTI_ARCH = AppAbi.MULTI_ARCH
+  const val OVERLAY = AppAbi.OVERLAY
 
   const val ARMV8_STRING = "arm64-v8a"
   const val ARMV8_STRING_UNDERLINE = "arm64_v8a"
@@ -76,11 +76,6 @@ object Constants {
   const val ACTION_APP_LIST = "com.absinthe.libchecker.intent.action.START_APP_LIST"
   const val ACTION_STATISTICS = "com.absinthe.libchecker.intent.action.START_STATISTICS"
   const val ACTION_SNAPSHOT = "com.absinthe.libchecker.intent.action.START_SNAPSHOT"
-
-  const val COMMAND_DEBUG_MODE = "/debugmode"
-  const val COMMAND_USER_MODE = "/usermode"
-  const val COMMAND_DUMP_APPS_INFO_TXT = "/dumpAppsInfoTxt"
-  const val COMMAND_DUMP_APPS_INFO_MD = "/dumpAppsInfoMd"
 
   const val PREF_UUID = "uuid"
   const val PREF_ADVANCED_OPTIONS = "advancedOptions"

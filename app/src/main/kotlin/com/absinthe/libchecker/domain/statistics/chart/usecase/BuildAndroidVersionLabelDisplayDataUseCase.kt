@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.domain.statistics.chart.model.AndroidVersionLabelDisplayData
+import com.absinthe.libchecker.domain.statistics.chart.presentation.AndroidVersionLabels
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -10,9 +11,9 @@ class BuildAndroidVersionLabelDisplayDataUseCase(
   private val formatReleaseDate: (Date) -> String = { date ->
     SimpleDateFormat(RELEASE_DATE_PATTERN, Locale.getDefault()).format(date)
   }
-) {
+) : AndroidVersionLabels {
 
-  fun forApi(api: Int?) = invoke(AndroidVersions.versions.find { it.version == api })
+  override fun forApi(api: Int?) = invoke(AndroidVersions.versions.find { it.version == api })
 
   operator fun invoke(node: AndroidVersions.Node?): AndroidVersionLabelDisplayData? {
     node ?: return null

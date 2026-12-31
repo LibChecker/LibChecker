@@ -9,8 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class SnapshotDropTarget(val timestamp: Long, val revision: String)
-
 data class SnapshotPruneResult(val remainingTimeStamps: List<TimeStampItem>, val selectedTimestamp: Long)
 
 /** Serialize history mutations and file replacement. Always acquire this before the diff cache lock. */
