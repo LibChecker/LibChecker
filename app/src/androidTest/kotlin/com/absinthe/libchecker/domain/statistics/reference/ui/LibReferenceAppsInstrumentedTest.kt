@@ -14,13 +14,13 @@ import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
+import com.absinthe.libchecker.data.app.AndroidAppListPackages
 import com.absinthe.libchecker.data.app.LocalAppListRepository
 import com.absinthe.libchecker.database.LCDatabase
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIGIN
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
-import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.rules.RuleCatalog
@@ -88,7 +88,7 @@ class LibReferenceAppsInstrumentedTest {
       override val showSystemAppsValues = showSystem
       override val showSystemApps get() = showSystem.value
     }
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(packages), packages)
+    val builder = BuildAppListItemViewStatesUseCase(AndroidAppListPackages(context, packages)::snapshot)
     LibReferenceAppsViewModel(repo, GetLibReferenceAppsUseCase(packages, koin.get()), builder, settings, koin.get(), koin.get()).also { put("apps", it) }
   }
 

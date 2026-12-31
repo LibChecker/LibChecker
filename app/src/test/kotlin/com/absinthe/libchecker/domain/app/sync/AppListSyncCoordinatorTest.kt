@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.usecase.ObserveAppListLoadingUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
@@ -40,7 +41,7 @@ class AppListSyncCoordinatorTest {
   }
   private var features = 0
   private val requests = mutableListOf<Request>()
-  private val displayed = mutableListOf<List<LCItem>>()
+  private val displayed = mutableListOf<List<AppListEntry>>()
   private val featureState = MutableStateFlow(FeatureInitializationState(false, true))
   private val loading = ObserveAppListLoadingUseCase(object : FeatureInitializationRepository {
     override val state = featureState
@@ -254,10 +255,10 @@ class AppListSyncCoordinatorTest {
     assertEquals(42, coordinator.initProgress.value)
     assertEquals(0, features)
     assertTrue(requests.isEmpty())
-    assertEquals(listOf(listOf(app)), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app)), displayed)
     finish.complete(Unit)
     assertEquals(listOf<Request>(Request.ApplyPackageChanges(events.takeLast(2))), requests)
-    assertEquals(listOf(listOf(app), rows.value), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app), rows.value), displayed)
     assertTrue(coordinator.appListInitialized)
     assertNull(coordinator.initProgress.value)
     assertEquals(1, features)

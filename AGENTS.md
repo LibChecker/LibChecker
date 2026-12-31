@@ -65,13 +65,19 @@ Local verification timing:
 - At handoff or before committing Android source or test changes, run
   `spotlessCheck`, `:app:checkArchitectureBoundaries` and the full FossDebug
   JVM suite on the combined change.
-- Immediately before executing `git commit` for Android runtime, resource,
-  instrumentation or managed test setup changes, run the full local
+- Before committing, review earlier results in the conversation. If passing
+  real-device checks together cover the full change and the relevant inputs
+  are unchanged, reuse them and skip repeat testing at commit time, including
+  the local API 29 run. A focused smoke check alone is insufficient. Record
+  the device, API and coverage actually verified.
+- Otherwise, immediately before executing `git commit` for Android runtime,
+  resource, instrumentation or managed test setup changes, run the full local
   [API 29 checks](.github/AGENTS.md#managed-android-tests) including restore
   with `python3 .github/scripts/managed_checks.py` on the final change.
   CI retains both managed API levels. For additional latest-API coverage use
   the selected development phone. A phone run does not verify the 16 KB image
-  or disposable restore. If the user will commit manually, report pending checks.
+  or disposable restore. Report these gaps when reusing phone results.
+  If the user will commit manually, report pending checks.
 - Reuse successful checks through commit and push while their relevant inputs
   remain unchanged. Avoid repeating full checks for intermediate edits.
 - Report results by suite and API. If a required check is blocked or not run,

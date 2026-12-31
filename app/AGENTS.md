@@ -63,6 +63,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Keep package-list synchronization rules here instead of in UI controllers.
   Put feature-specific app-domain use cases and display models in focused
   subpackages instead of growing the root package by default.
+- Use `AppListEntry` for list filters, snapshots, view state and adapters.
+  Room rows implement it directly. Keep package lookups in the per-generation
+  `AppListPackages` snapshot and resolve ABI drawables in the Android view.
+  Preserve installation identity when reusing icons, including same-version
+  replacements. Only the overlay detail sheet needs the app row parcel.
 - `:analysis` owns statistic definitions, validation, staged conditions and SDK
   insight definitions, binary headers, rule policy and reference membership.
   App supplies package evidence, file and network access, localization and
@@ -74,8 +79,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   keys, while external rule icons use validated SVG files.
   Preserve unknown evidence through negation and chart grouping. Feature chart
   refreshes must compare actual inputs, not just a hash of the feature masks.
-- ARCH-017 checks domain `*UiState` classes and reference models, presentation
-  and repository contracts for platform dependencies. List and treemap share
+- ARCH-017 guards domain `*UiState`, home navigation, settings, application
+  list and reference presentation boundaries. List and treemap share
   `ReferenceRow` results. Navigate by reference name, label, type and package
   names. Resolve drawable IDs on Android and prepare app icon previews only
   for package and shared UID groups, never during view binding.
@@ -115,6 +120,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   own subpages. Do not dispatch synthetic visibility or use pager fragment tags.
   Keep list sync in `AppListSyncCoordinator`, page state in page ViewModels,
   and adapter commits, search widgets and animations scoped to the view.
+  Keep menu IDs, launch actions, pager positions and title resources in
+  `HomeNavigationBindings.kt`. Restore legacy saved page indices independently
+  of current UI ordering. Settings use persisted mode and language values,
+  with Android locale, permission and document APIs at the platform boundary.
 - `ui/base/` owns shared screen/controller behavior; `view/app/` owns reusable
   rendering widgets. Reuse `BaseListControllerFragment`, `ListScreenChrome`,
   `BaseBottomSheetViewDialogFragment`, `BottomSheetScaffoldView`,

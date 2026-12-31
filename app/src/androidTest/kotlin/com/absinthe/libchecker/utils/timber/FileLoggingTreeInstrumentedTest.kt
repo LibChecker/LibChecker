@@ -7,7 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.compat.IntentCompat
-import com.absinthe.libchecker.domain.settings.presentation.SettingsWorkflow
+import com.absinthe.libchecker.domain.settings.repository.SettingsPlatform
+import com.absinthe.libchecker.domain.settings.ui.logShareIntent
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -154,10 +155,10 @@ class FileLoggingTreeInstrumentedTest {
 
   @Test
   fun settingsSharesThePlantedTreeAfterFlushingTheLatestMessage() = runBlocking {
-    val settings = GlobalContext.get().get<SettingsWorkflow>()
+    val settings = GlobalContext.get().get<SettingsPlatform>()
     val marker = "share-${Uuid.random()}"
     Timber.w(marker)
-    val intent = checkNotNull(settings.buildLogShareIntent().getOrThrow())
+    val intent = logShareIntent(checkNotNull(settings.logShareUri().getOrThrow()))
     assertEquals(Intent.ACTION_SEND, intent.action)
     assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
     val uri = checkNotNull(IntentCompat.getParcelableExtra<Uri>(intent, Intent.EXTRA_STREAM))

@@ -17,6 +17,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.absinthe.libchecker.app.MainLooperFilter
+import com.absinthe.libchecker.compat.currentLocale
 import com.absinthe.libchecker.data.monitor.initializeMonitorBinder
 import com.absinthe.libchecker.data.monitor.observeMonitorRules
 import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository

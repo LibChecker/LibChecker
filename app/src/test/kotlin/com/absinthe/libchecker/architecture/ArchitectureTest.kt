@@ -55,6 +55,9 @@ private fun JavaClass.isDomainUi(): Boolean = name.startsWith(ROOT + "domain.") 
 
 private fun JavaClass.domainSlice(): String? = if (name.startsWith(ROOT + "domain.")) name.removePrefix(ROOT + "domain.").substringBefore('.') else null
 
+private const val LIST = ROOT + "domain.app.list."
+private const val SETTINGS = ROOT + "domain.settings."
+private const val HOME = ROOT + "domain.home.presentation."
 private const val REFERENCE = ROOT + "domain.statistics.reference."
 
 private val platformPackages = listOf(
@@ -66,7 +69,9 @@ private val platformPackages = listOf(
 )
 
 private fun isPlatformType(name: String): Boolean = name == REFERENCE + "AndroidReferenceAppIcon" ||
-  name == ROOT + "R" || name == ROOT + "domain.rules.AndroidRuleIcon" ||
+  name == LIST + "AndroidAppListIcon" || name == LIST + "AndroidAppListRows" ||
+  name == ROOT + "domain.app.packageinfo.InstalledPackageState" || name == "java.util.Locale" ||
+  name == ROOT + "BuildConfig" || name == ROOT + "R" || name == ROOT + "domain.rules.AndroidRuleIcon" ||
   (name.startsWith("androidx.annotation.") && (name.endsWith("Res") || name.endsWith("ColorInt"))) ||
   (name.startsWith("java.io.") && name != "java.io.Serializable") ||
   platformPackages.any(name::startsWith)
@@ -90,7 +95,14 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
 
   val presentation = domain && (
-    owner.endsWith("UiState") || owner.startsWith(REFERENCE + "model.") ||
+    owner.endsWith("UiState") || owner.startsWith(LIST + "model.") || owner.startsWith(LIST + "presentation.") ||
+      owner == LIST + "usecase.GetAppListContentUseCase" || owner == LIST + "usecase.FilterAppListItemsUseCase" ||
+      owner == LIST + "usecase.BuildAppListItemViewStatesUseCase" || owner == LIST + "usecase.AppListPackages" ||
+      owner == LIST + "usecase.AppListRowFactory" || owner == ROOT + "domain.app.sync.AppListSnapshots" ||
+      owner == HOME + "HomeNavigationState" || owner == HOME + "HomeDestination" || owner == HOME + "SettingsSubpage" ||
+      owner == HOME + "HomeViewModel" || owner.startsWith(SETTINGS + "model.") || owner.startsWith(SETTINGS + "presentation.") ||
+      owner == SETTINGS + "repository.AppearanceSettings" || owner == SETTINGS + "repository.AppearanceSettingsRepository" ||
+      owner == SETTINGS + "repository.SettingsPlatform" || owner.startsWith(REFERENCE + "model.") ||
       owner.startsWith(REFERENCE + "presentation.") || owner.startsWith(REFERENCE + "repository.")
     )
   val sourceSlice = type.domainSlice()
@@ -121,7 +133,7 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
       presentation && (isPlatformType(targetType) || edge.targetClass.isUiDependency()) ->
-        violation("ARCH-017", "Keep page state and shared reference models portable: ${edge.description}")
+        violation("ARCH-017", "Keep portable page state and business models independent of platform APIs: ${edge.description}")
 
       domain && target.startsWith("com.absinthe.rulesbundle.") ->
         violation("ARCH-016", "Keep Rules Bundle types behind the Android adapter: ${edge.description}")

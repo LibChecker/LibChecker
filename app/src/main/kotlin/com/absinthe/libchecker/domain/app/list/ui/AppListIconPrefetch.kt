@@ -6,6 +6,7 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.APP_LIST_PREFETCH_ITEMS
 import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
@@ -72,7 +73,7 @@ internal suspend fun RecyclerView.prefetchAdjacentAppIcons(
       val loader = SingletonImageLoader.get(context)
       val requests = window.mapNotNull { position ->
         val item = adapter.data.getOrNull(position) ?: return@mapNotNull null
-        val icon = rows.iconFor(item.packageName) ?: return@mapNotNull null
+        val icon = rows.iconFor(item.packageName) as? AndroidAppListIcon ?: return@mapNotNull null
         val key = icon.key.forDisplay(context, size)
         key to { builder: ImageRequest.Builder ->
           builder.data(icon.packageInfo).size(size)

@@ -7,6 +7,15 @@ import kotlin.test.assertTrue
 
 class HomeNavigationStateTest {
   @Test
+  fun savedDestinationsSurviveLegacyPageIndicesAndUnknownNames() {
+    assertEquals(HomeDestination.STATISTICS, restoreHomeDestination(null, 1))
+    assertEquals(HomeDestination.SNAPSHOT, restoreHomeDestination(null, 2))
+    assertEquals(HomeDestination.SETTINGS, restoreHomeDestination(null, 3))
+    assertEquals(HomeDestination.SNAPSHOT, restoreHomeDestination("SNAPSHOT", 1))
+    assertEquals(HomeDestination.APP_LIST, restoreHomeDestination("removed", 99))
+  }
+
+  @Test
   fun restoringSamePageKeepsSearchButSwitchingDoesNot() {
     val state = HomeNavigationState(HomeDestination.STATISTICS, restoreSearch = true)
     assertTrue(state.select(HomeDestination.STATISTICS).restoreSearch)

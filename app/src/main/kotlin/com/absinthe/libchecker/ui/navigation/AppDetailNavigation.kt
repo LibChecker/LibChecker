@@ -19,6 +19,7 @@ import com.absinthe.libchecker.domain.app.detail.navigation.EXTRA_REFERENCE_ORIG
 import com.absinthe.libchecker.domain.app.detail.ui.AppDetailActivity
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.LibDetailDialogFragment
 import com.absinthe.libchecker.domain.app.detail.ui.dialog.OverlayDetailBottomSheetDialogFragment
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LABEL
 import com.absinthe.libchecker.domain.statistics.reference.ui.EXTRA_REF_LIST
@@ -28,7 +29,7 @@ import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceActivi
 import com.absinthe.libchecker.utils.Toasty
 import com.absinthe.libchecker.utils.extensions.putArguments
 
-fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, refType: Int = NATIVE, forceDetail: Boolean = false) {
+fun FragmentActivity.launchDetailPage(item: AppListEntry, refName: String? = null, refType: Int = NATIVE, forceDetail: Boolean = false) {
   if (item.isArchived) {
     Toasty.showLong(this, R.string.toast_archived_app_detail_unavailable)
     return
@@ -36,7 +37,7 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
   findViewById<View>(androidx.appcompat.R.id.search_src_text)?.clearFocus()
   if (item.abi.toInt() == Constants.OVERLAY && !forceDetail) {
     OverlayDetailBottomSheetDialogFragment()
-      .putArguments(EXTRA_LC_ITEM to item)
+      .putArguments(EXTRA_LC_ITEM to item.overlayParcel())
       .show(
         supportFragmentManager,
         OverlayDetailBottomSheetDialogFragment::class.java.name
@@ -56,6 +57,11 @@ fun FragmentActivity.launchDetailPage(item: LCItem, refName: String? = null, ref
     }
   }
 }
+
+// Only the overlay sheet requires a parcel. Regular navigation uses packageName.
+private fun AppListEntry.overlayParcel() = this as? LCItem ?: LCItem(
+  packageName, label, versionName, versionCode, installedTime, lastUpdatedTime, isSystem, abi, features, targetApi, variant
+)
 
 internal fun FragmentManager.showSdkDetail(rule: RuleInfo, enableLibraryInsight: Boolean = true) {
   showLibraryDetail(

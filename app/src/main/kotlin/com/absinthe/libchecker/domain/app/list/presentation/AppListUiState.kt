@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.presentation
 
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 
 internal sealed interface AppListUiState {
@@ -12,7 +12,7 @@ internal sealed interface AppListUiState {
   class Content(
     val generation: Long,
     val revision: Long,
-    val items: List<LCItem>,
+    val items: List<AppListEntry>,
     val backingPackageNames: Set<String>,
     val rows: AppListRenderState,
     val preparedCount: Int,

@@ -50,7 +50,8 @@
   matrix rows. Verify it with full and reduced PRs before retiring legacy
   required contexts. Missing, cancelled or unexpectedly skipped jobs must fail.
   Publishing additionally depends directly on all original jobs and a full plan.
-  Local pre-commit requirements and `managed_checks.py` stay full.
+  When [local pre-commit checks](../AGENTS.md#verification) are needed, run
+  the full `managed_checks.py` suite. The real-device reuse rule is local only.
 
 ## JVM coverage
 

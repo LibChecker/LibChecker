@@ -11,16 +11,16 @@ class ExportInstalledAppsToUriUseCase(
   private val packageSource: ExportPackageSource,
   private val installedAppRepository: InstalledAppRepository,
   private val buildAppExportNativeLibraries: BuildAppExportNativeLibrariesUseCase
-) {
+) : InstalledAppsExport {
 
-  suspend fun exportDocument(
-    uri: Uri,
-    beforeCommit: suspend () -> Unit = {},
+  override suspend fun exportDocument(
+    destination: String,
+    beforeCommit: suspend () -> Unit,
     progress: suspend (Int) -> Unit
-  ): LcAppsExporter.ExportResult {
+  ): ExportResult {
     val result = writeStagedDocument(
       cacheDirectory = { context.cacheDir },
-      open = { documents.open(uri) },
+      open = { documents.open(Uri.parse(destination)) },
       beforeCommit = beforeCommit
     ) { stream ->
       LcAppsExporter.export(

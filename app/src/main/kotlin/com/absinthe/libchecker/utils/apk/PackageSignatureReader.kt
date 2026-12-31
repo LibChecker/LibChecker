@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.compat.PackageManagerCompat
+import com.absinthe.libchecker.compat.currentLocale
 import com.absinthe.libchecker.domain.app.detail.model.LibStringItem
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
 import com.absinthe.libchecker.utils.OsUtils

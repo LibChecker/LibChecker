@@ -3,7 +3,7 @@ package com.absinthe.libchecker.database.entity
 import android.os.Parcelable
 import androidx.room3.Entity
 import androidx.room3.PrimaryKey
-import com.absinthe.libchecker.domain.app.list.export.AppListExportItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import kotlinx.parcelize.Parcelize
 
 @Parcelize
@@ -13,16 +13,16 @@ data class LCItem(
   override val label: String,
   override val versionName: String,
   override val versionCode: Long,
-  val installedTime: Long,
-  val lastUpdatedTime: Long,
+  override val installedTime: Long,
+  override val lastUpdatedTime: Long,
   override val isSystem: Boolean,
   override val abi: Short,
-  val features: Int,
+  override val features: Int,
   override val targetApi: Short,
-  val variant: Short
+  override val variant: Short
 ) : Parcelable,
-  AppListExportItem {
-  val isArchived: Boolean
+  AppListEntry {
+  override val isArchived: Boolean
     get() = versionName == ARCHIVED_VERSION_NAME
 
   companion object {

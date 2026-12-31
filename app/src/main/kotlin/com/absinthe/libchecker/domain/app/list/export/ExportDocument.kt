@@ -10,8 +10,6 @@ fun interface ExportDocumentStore {
   fun open(uri: Uri): OutputStream
 }
 
-internal class NoAppsToExport : Exception()
-
 internal suspend fun <T : Any> writeStagedDocument(
   cacheDirectory: () -> File,
   open: () -> OutputStream,

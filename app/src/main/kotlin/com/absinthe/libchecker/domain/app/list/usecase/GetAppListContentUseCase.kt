@@ -1,10 +1,9 @@
 package com.absinthe.libchecker.domain.app.list.usecase
 
-import android.content.Context
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_FILTER_ITEMS
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_GET_CONTENT
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_INITIAL_ITEM_VIEW_STATES
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.utils.traceSuspendSection
@@ -14,7 +13,8 @@ import kotlinx.coroutines.withContext
 internal const val APP_LIST_PREFETCH_ITEMS = 4
 
 class GetAppListContentUseCase(
-  private val context: Context,
+  private val ownPackageName: String,
+  private val isCurrentProcess64Bit: Boolean,
   private val appListSettingsRepository: AppListSettingsRepository,
   private val filterAppListItemsUseCase: FilterAppListItemsUseCase,
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase
@@ -35,7 +35,7 @@ class GetAppListContentUseCase(
             items = dbItems,
             options = displayOptions,
             keyword = request.keyword,
-            isCurrentProcess64Bit = request.isCurrentProcess64Bit,
+            isCurrentProcess64Bit = isCurrentProcess64Bit,
             packageStateSnapshot = packageStateSnapshot
           )
         )
@@ -81,14 +81,13 @@ class GetAppListContentUseCase(
     }
   }
 
-  private fun isOnlySelfApp(items: Collection<LCItem>): Boolean {
-    return items.size == 1 && items.first().packageName == context.packageName
+  private fun isOnlySelfApp(items: Collection<AppListEntry>): Boolean {
+    return items.size == 1 && items.first().packageName == ownPackageName
   }
 
   data class Request(
-    val items: List<LCItem>,
+    val items: List<AppListEntry>,
     val keyword: String,
-    val isCurrentProcess64Bit: Boolean,
     val initialItemViewStateCount: Int = INITIAL_ITEM_VIEW_STATE_COUNT,
     val firstVisiblePosition: Int = 0
   )
@@ -98,10 +97,10 @@ class GetAppListContentUseCase(
 
     data class Content(
       val backingPackageNames: Set<String>,
-      val items: List<LCItem>,
-      val remainingItems: List<LCItem>,
+      val items: List<AppListEntry>,
+      val remainingItems: List<AppListEntry>,
       val renderState: AppListRenderState,
-      val packageStateSnapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot
+      val packageStateSnapshot: AppListPackages
     ) : Result
   }
 

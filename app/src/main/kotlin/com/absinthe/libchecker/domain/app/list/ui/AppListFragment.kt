@@ -184,7 +184,7 @@ class AppListFragment : BaseListControllerFragment<FragmentAppListBinding>() {
     super.onAttach(context)
     dumpAppsInfoResultLauncher =
       registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) {
-        appListViewModel.onExportDestination(it)
+        appListViewModel.onExportDestination(it?.toString())
       }
     queryAllPackagesPermissionLauncher =
       registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->

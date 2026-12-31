@@ -20,7 +20,7 @@ import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.statistics.reference.model.NativeLibraryCompanion
 import com.absinthe.libchecker.domain.statistics.reference.presentation.NativeLibraryCompanionsViewModel.AppGroups
 import com.absinthe.libchecker.domain.statistics.reference.presentation.NativeLibraryCompanionsViewModel.Group
@@ -219,7 +219,7 @@ class NativeLibraryCompanionsBSDView(context: Context) : BottomSheetScaffoldView
     collapsed: MutableSet<Int>,
     position: Parcelable?,
     back: () -> Unit,
-    open: (LCItem, Boolean) -> Unit
+    open: (AppListEntry, Boolean) -> Unit
   ) {
     page(item.rule?.label ?: item.name.substringAfterLast('.'), item.name, back)
     val content = ConcatAdapter()

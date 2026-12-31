@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.app.sync
 
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,12 +20,12 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 
 internal class AppListSnapshots(
-  roomItems: Flow<List<LCItem>>,
+  roomItems: Flow<List<AppListEntry>>,
   scope: CoroutineScope,
   displayChanges: StateFlow<PackageDisplayChange> = MutableStateFlow(PackageDisplayChange())
 ) {
   data class Snapshot(
-    val items: List<LCItem>,
+    val items: List<AppListEntry>,
     val revision: Long,
     val replacements: Map<String, Long> = emptyMap(),
     val display: PackageDisplayChange = PackageDisplayChange()
@@ -50,7 +50,7 @@ internal class AppListSnapshots(
   var latest: Snapshot? = null
     private set
 
-  fun currentItem(row: LCItem): LCItem {
+  fun currentItem(row: AppListEntry): AppListEntry {
     // A submitted adapter diff may still show the previous version of this package.
     val current = latest?.items?.firstOrNull { it.packageName == row.packageName } ?: return row
     val sameVersion = current.versionCode == row.versionCode &&
@@ -93,7 +93,7 @@ internal class AppListSnapshots(
   }
 }
 
-private fun areAppListItemsEquivalent(old: List<LCItem>, new: List<LCItem>): Boolean {
+private fun areAppListItemsEquivalent(old: List<AppListEntry>, new: List<AppListEntry>): Boolean {
   if (old === new) return true
   return old.size == new.size && old.indices.all { index ->
     val oldItem = old[index]

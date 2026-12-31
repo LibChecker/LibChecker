@@ -7,19 +7,10 @@ class GetUpdatesDialogStateTest {
 
   @Test
   fun `dialog state keeps ordered update destinations and actions`() {
-    val github = GetUpdatesItem(
-      text = "GitHub",
-      iconRes = 1,
-      action = GetUpdatesAction.OpenUri("https://github.com/LibChecker/LibChecker")
-    )
-    val inApp = GetUpdatesItem(
-      text = "In-app update",
-      iconRes = 2,
-      action = GetUpdatesAction.OpenInAppUpdate
-    )
-
-    val state = GetUpdatesDialogState(listOf(github, inApp))
-
-    assertEquals(listOf(github, inApp), state.items)
+    val external = listOf(GetUpdatesItem.GITHUB, GetUpdatesItem.GOOGLE_PLAY, GetUpdatesItem.TELEGRAM, GetUpdatesItem.FDROID)
+    assertEquals(external, GetUpdatesDialogState.create(false).items)
+    assertEquals(external + GetUpdatesItem.IN_APP, GetUpdatesDialogState.create(true).items)
+    assertEquals(GetUpdatesAction.OpenUri("https://github.com/LibChecker/LibChecker"), external.first().action)
+    assertEquals(GetUpdatesAction.OpenInAppUpdate, GetUpdatesItem.IN_APP.action)
   }
 }

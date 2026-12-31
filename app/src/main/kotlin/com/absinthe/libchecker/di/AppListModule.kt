@@ -1,8 +1,11 @@
 package com.absinthe.libchecker.di
 
+import android.os.Process
+import androidx.core.net.toUri
 import com.absinthe.libchecker.data.InstallMarkerStore
 import com.absinthe.libchecker.data.app.AndroidAppListExportMetadata
 import com.absinthe.libchecker.data.app.AndroidAppListItemFactory
+import com.absinthe.libchecker.data.app.AndroidAppListPackages
 import com.absinthe.libchecker.data.app.AppDataSource
 import com.absinthe.libchecker.data.app.GlobalAppListSettingsRepository
 import com.absinthe.libchecker.data.app.LocalAppDataSource
@@ -23,13 +26,13 @@ import com.absinthe.libchecker.domain.app.list.export.ExportDocumentStore
 import com.absinthe.libchecker.domain.app.list.export.ExportIconSource
 import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
 import com.absinthe.libchecker.domain.app.list.export.ExportPackageSource
+import com.absinthe.libchecker.domain.app.list.export.InstalledAppsExport
 import com.absinthe.libchecker.domain.app.list.presentation.AppListViewModel
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.ExecuteAppIconPrefetchUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
-import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.InitializeAppListUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.InitializePendingAppFeaturesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.ObserveAppListLoadingUseCase
@@ -68,18 +71,17 @@ val appListModule = module {
   factory { SyncAppListChangesUseCase(get(), get(), get()) }
   factory { ExportAppListUseCase(get()) }
   factory { ExportAppListToUriUseCase(androidContext().contentResolver, get(), get()) }
-  factory { FilterAppListItemsUseCase(get()) }
-  factory { GetAppListContentUseCase(androidContext(), get(), get(), get()) }
+  factory { FilterAppListItemsUseCase() }
+  factory { GetAppListContentUseCase(androidContext().packageName, Process.is64Bit(), get(), get(), get()) }
   factory { HandleAppListSearchCommandUseCase(get()) }
-  factory { GetAppListPackageStatesUseCase(get()) }
   factory<ExportDocumentStore> { AndroidExportDocumentStore(androidContext().contentResolver) }
   factory<ExportIconSource> { AndroidExportIconSource(androidContext().packageManager) }
   factory<ExportPackageSource> { AndroidExportPackageSource() }
   factory { BuildAppExportNativeLibrariesUseCase() }
-  factory {
+  factory<InstalledAppsExport> {
     ExportInstalledAppsToUriUseCase(androidContext(), get(), get(), get(), get(), get())
   }
-  factory { BuildAppListItemViewStatesUseCase(androidContext(), get(), get()) }
+  factory { BuildAppListItemViewStatesUseCase(AndroidAppListPackages(androidContext(), get())::snapshot) }
   factory { BuildAppListUpdatePlanUseCase() }
   factory { ClearApkCacheUseCase(androidContext()) }
   factory { CheckRequiredPackageAvailabilityUseCase(get()) }
@@ -105,9 +107,10 @@ val appListModule = module {
   }
 
   viewModel {
+    val export = get<ExportAppListToUriUseCase>()
     AppListViewModel(
       savedState = get(),
-      export = get<ExportAppListToUriUseCase>()::invoke,
+      export = { destination, format -> export(destination.toUri(), format) },
       getAppListContentUseCase = get(),
       buildAppListItemViewStatesUseCase = get(),
       handleAppListSearchCommandUseCase = get(),

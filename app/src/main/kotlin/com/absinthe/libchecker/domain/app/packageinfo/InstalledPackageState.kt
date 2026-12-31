@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.app.list.model
+package com.absinthe.libchecker.domain.app.packageinfo
 
 import android.content.pm.PackageInfo
 

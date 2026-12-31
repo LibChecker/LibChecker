@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.app.model
 
 import android.content.pm.PackageInfo
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.extensions.getVersionCode
 import com.absinthe.libchecker.utils.extensions.isArchivedPackage
@@ -10,7 +10,7 @@ internal fun PackageInfo.sameInstalledVersion(other: PackageInfo): Boolean = pac
   lastUpdateTime == other.lastUpdateTime && getVersionCode() == other.getVersionCode() &&
   isArchivedPackage() == other.isArchivedPackage()
 
-internal fun PackageInfo.sameInstalledVersion(row: LCItem): Boolean = packageName == row.packageName && firstInstallTime == row.installedTime &&
+internal fun PackageInfo.sameInstalledVersion(row: AppListEntry): Boolean = packageName == row.packageName && firstInstallTime == row.installedTime &&
   lastUpdateTime == row.lastUpdatedTime && getVersionCode() == row.versionCode && isArchivedPackage() == row.isArchived
 
 internal fun PackageInfo.sameInstallation(other: PackageInfo?): Boolean {

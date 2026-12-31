@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.app.list.presentation
 
-import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,7 +9,6 @@ import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.usecase.APP_LIST_PREFETCH_ITEMS
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
-import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
@@ -31,7 +29,7 @@ import timber.log.Timber
 
 internal class AppListViewModel(
   private val savedState: SavedStateHandle,
-  private val export: suspend (Uri, ExportAppListUseCase.Format) -> Unit,
+  private val export: suspend (String, ExportAppListUseCase.Format) -> Unit,
   private val getAppListContentUseCase: GetAppListContentUseCase,
   private val buildAppListItemViewStatesUseCase: BuildAppListItemViewStatesUseCase,
   private val handleAppListSearchCommandUseCase: HandleAppListSearchCommandUseCase,
@@ -117,7 +115,7 @@ internal class AppListViewModel(
         }
         when (
           val content = getAppListContentUseCase(
-            GetAppListContentUseCase.Request(snapshot.items, query, android.os.Process.is64Bit(), firstVisiblePosition = position)
+            GetAppListContentUseCase.Request(snapshot.items, query, firstVisiblePosition = position)
           )
         ) {
           GetAppListContentUseCase.Result.OnlySelf -> AppListUiState.PermissionRequired to null
@@ -128,8 +126,8 @@ internal class AppListViewModel(
             // packages can have identical Room fields, and must lose their old icon too.
             val pending = content.remainingItems.asSequence().filter { item ->
               val name = item.packageName
-              val old = previous.iconFor(name)?.packageInfo ?: return@filter false
-              name !in snapshot.replacements && old.sameInstalledVersion(item) && content.packageStateSnapshot.packageInfo(name) === old
+              val old = previous.iconFor(name) ?: return@filter false
+              name !in snapshot.replacements && content.packageStateSnapshot.canReuse(item, old)
             }
             val sameItems = rendered?.items === snapshot.items
             val oldItems = if (sameItems) null else rendered?.items?.associateBy { it.packageName }
@@ -222,7 +220,7 @@ internal class AppListViewModel(
     return action
   }
 
-  fun onExportDestination(uri: Uri?) {
+  fun onExportDestination(uri: String?) {
     val name = savedState.remove<String>("exportFormat") ?: return
     if (uri == null) return
     val format = ExportAppListUseCase.Format.entries.firstOrNull { it.name == name } ?: return

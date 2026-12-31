@@ -3,6 +3,7 @@ package com.absinthe.libchecker.domain.app.list.model
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.options.AdvancedOptions
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.utils.apk.PackageIconKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,7 +45,7 @@ class AppListRenderStateTest {
   fun sortOnlyRebindsNoRowsInEitherPassOfAThousandItems() {
     val items = List(1000) { LCItem("app$it", "app$it", "1", 1, 1, 1, false, 0, 0, 35, 0) }.reversed()
     val prepared = items.associate {
-      it.packageName to itemViewState("1").copy(icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey(it.packageName, 40)))
+      it.packageName to itemViewState("1").copy(icon = AndroidAppListIcon(PackageInfo(), PackageIconKey(it.packageName, 40)))
     }
     val old = AppListRenderState(itemViewStates = prepared)
     val sorted = AppListRenderState(
@@ -62,8 +63,8 @@ class AppListRenderStateTest {
   @Test
   fun `insert and reorder leave unchanged rows alone while metadata changes rebind`() {
     val key = PackageIconKey("same", 40)
-    val old = itemViewState("1").copy(icon = AppListItemIconDisplay(PackageInfo(), key))
-    val rebuilt = old.copy(icon = AppListItemIconDisplay(PackageInfo(), key))
+    val old = itemViewState("1").copy(icon = AndroidAppListIcon(PackageInfo(), key))
+    val rebuilt = old.copy(icon = AndroidAppListIcon(PackageInfo(), key))
     val previous = AppListRenderState(itemViewStates = mapOf("a" to old, "b" to old))
     val items = listOf("new", "b", "a").map { LCItem(it, it, "1", 1, 1, 1, false, 0, 0, 35, 0) }
     val updated = mapOf("new" to rebuilt, "b" to rebuilt, "a" to rebuilt.copy(isPackageMissing = true))
@@ -76,7 +77,7 @@ class AppListRenderStateTest {
     val items = listOf("ready", "adjacent", "far").map { LCItem(it, it, "1", 1, 1, 1, false, 0, 0, 35, 0) }
     val old = AppListRenderState(
       itemViewStates = mapOf("ready" to itemViewState("1")),
-      pendingIcons = mapOf("adjacent" to AppListItemIconDisplay(PackageInfo(), PackageIconKey("old", 40)))
+      pendingIcons = mapOf("adjacent" to AndroidAppListIcon(PackageInfo(), PackageIconKey("old", 40)))
     )
     val pending = AppListRenderState()
     assertEquals(listOf(0, 1), old.changedRows(items, items.indices, pending))
@@ -103,7 +104,7 @@ class AppListRenderStateTest {
 
   @Test
   fun `a verified icon survives option and metadata changes but obsolete text does not`() {
-    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("app:1", 40))
+    val icon = AndroidAppListIcon(PackageInfo(), PackageIconKey("app:1", 40))
     val old = AppListRenderState(itemViewStates = mapOf("app" to itemViewState("1").copy(icon = icon)))
     val item = LCItem("app", "app", "1", 1, 1, 1, false, 0, 0, 35, 0)
     val options = AppListRenderState(fallbackDisplayOptions = 0).retainPendingRows(old, sequenceOf(item)) { true }
@@ -117,8 +118,8 @@ class AppListRenderStateTest {
   @Test
   fun `merges prepared rows without losing shared render inputs`() {
     val first = itemViewState("1.0")
-    val oldIcon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("second:1:0", 40))
-    val updatedIcon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("second:2:0", 40))
+    val oldIcon = AndroidAppListIcon(PackageInfo(), PackageIconKey("second:1:0", 40))
+    val updatedIcon = AndroidAppListIcon(PackageInfo(), PackageIconKey("second:2:0", 40))
     val second = itemViewState("2.0").copy(icon = updatedIcon)
     val initial = AppListRenderState(
       pendingIcons = mapOf("second" to oldIcon),
@@ -154,8 +155,7 @@ class AppListRenderStateTest {
       abiInfo = "arm64-v8a",
       accessibilityAbiInfo = "arm64-v8a",
       useDetachedAbiBadges = false,
-      abiBadgeRes = 0,
-      largeAbiBadgeRes = 0,
+      badgeAbi = null,
       isAbiBadge64Bit = true,
       showMultiArchBadge = false,
       tintAbiLabels = false,

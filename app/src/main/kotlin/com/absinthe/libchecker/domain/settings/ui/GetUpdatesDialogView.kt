@@ -24,8 +24,15 @@ class GetUpdatesDialogView(context: Context) : BottomSheetScaffoldView(context) 
       }
     },
     bindView = { item ->
-      setIconResource(item.iconRes)
-      text = item.text
+      val (label, icon) = when (item) {
+        GetUpdatesItem.GITHUB -> "GitHub" to R.drawable.ic_github
+        GetUpdatesItem.GOOGLE_PLAY -> "Google Play" to com.absinthe.lc.rulesbundle.R.drawable.ic_lib_google
+        GetUpdatesItem.TELEGRAM -> "Telegram" to com.absinthe.lc.rulesbundle.R.drawable.ic_lib_telegram
+        GetUpdatesItem.FDROID -> "F-Droid" to R.drawable.ic_fdroid
+        GetUpdatesItem.IN_APP -> context.getString(R.string.settings_get_updates_in_app) to R.drawable.ic_logo
+      }
+      setIconResource(icon)
+      text = label
       setOnClickListener { onAction(item.action) }
     }
   )

@@ -250,7 +250,7 @@ class MainActivity :
         }
         requestLayout()
         setOnItemSelectedListener {
-          HomeDestination.fromNavigationItemId(it.itemId)?.let { destination ->
+          homePages.firstOrNull { page -> page.navigationItemId == it.itemId }?.let { destination ->
             if (destination.pageIndex != viewpager.currentItem && imeController?.miniActive == true) {
               imeController?.hideKeyboard(window)
             }
@@ -353,7 +353,7 @@ class MainActivity :
       dispatchPendingRestoreUri()
       HomeDestination.SNAPSHOT
     } else {
-      HomeDestination.fromLaunchAction(intent.action)
+      destinationForLaunch(intent.action)
     }
     destination?.let(pages::selectImmediately)
     Telemetry.recordEvent(

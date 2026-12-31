@@ -35,9 +35,9 @@ internal class HomePagerController(
 
   init {
     pager.adapter = object : FragmentStateAdapter(host) {
-      override fun getItemCount() = HomeDestination.pageCount
+      override fun getItemCount() = homePages.size
 
-      override fun createFragment(position: Int) = when (HomeDestination.requirePageIndex(position)) {
+      override fun createFragment(position: Int) = when (homePages[position]) {
         HomeDestination.APP_LIST -> AppListFragment()
         HomeDestination.STATISTICS -> LibReferenceFragment()
         HomeDestination.SNAPSHOT -> SnapshotFragment()
@@ -56,7 +56,7 @@ internal class HomePagerController(
   // Restoring or interrupting a transition can change the checked item without a page callback.
   fun syncSelection(animate: Boolean = false) {
     lastTap = null
-    val page = HomeDestination.requirePageIndex(pager.currentItem)
+    val page = homePages[pager.currentItem]
     selected(page)
     (binding.navView as NavigationBarView).menu.findItem(page.navigationItemId).isChecked = true
     floating?.setSelectedIndex(page.pageIndex, animate)

@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.app.repository
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
-import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
+import com.absinthe.libchecker.domain.app.packageinfo.InstalledPackageState
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 

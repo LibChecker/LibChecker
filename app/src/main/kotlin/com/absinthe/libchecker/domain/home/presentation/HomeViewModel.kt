@@ -15,7 +15,7 @@ class HomeViewModel(
 ) : ViewModel() {
   private val state = MutableStateFlow(
     HomeNavigationState(
-      destination = HomeDestination.fromPageIndex(savedState["page"] ?: 0) ?: HomeDestination.APP_LIST,
+      destination = restoreHomeDestination(savedState["destination"], savedState["page"]),
       restoreSearch = savedState["search"] ?: false
     )
   )
@@ -23,7 +23,8 @@ class HomeViewModel(
 
   fun select(page: HomeDestination) {
     state.value = state.value.select(page)
-    savedState["page"] = page.pageIndex
+    savedState["destination"] = page.name
+    savedState.remove<Int>("page")
     savedState["search"] = state.value.restoreSearch
   }
 
