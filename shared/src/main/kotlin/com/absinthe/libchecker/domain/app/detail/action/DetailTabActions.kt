@@ -5,7 +5,7 @@ import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.SIGNATURES
 import com.absinthe.libchecker.annotation.STATIC
 
-internal class DetailTabActions private constructor(val click: Click, val hold: Hold) {
+class DetailTabActions private constructor(val click: Click, val hold: Hold) {
   enum class Click { NONE, DETAIL, SIGNATURE }
   enum class Hold { MENU, COPY_NAME, COPY_SOURCE }
 

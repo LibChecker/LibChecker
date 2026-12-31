@@ -40,6 +40,7 @@ import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.home.ui.view.RecentVisitsPopup
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
+import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.OsUtils
 import com.google.android.material.navigation.NavigationBarView
@@ -389,6 +390,20 @@ class RecentVisitsInstrumentedTest {
 
   @Test
   fun listHoldDragPinsBothKindsAndOutsideReleaseDoesNotPin() {
+    // This gesture starts on a RecyclerView row. The host may have persisted treemap mode.
+    val koin = GlobalContext.get()
+    val original = koin.get<LibReferenceSettingsRepository>()
+    koin.declare<LibReferenceSettingsRepository>(object : LibReferenceSettingsRepository by original {
+      override var treemapEnabled = false
+    })
+    try {
+      verifyListDrag()
+    } finally {
+      koin.declare<LibReferenceSettingsRepository>(original)
+    }
+  }
+
+  private fun verifyListDrag() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
     instrumentation.targetContext.startActivity(

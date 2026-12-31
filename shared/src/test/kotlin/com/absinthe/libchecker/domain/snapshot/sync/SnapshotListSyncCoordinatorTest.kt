@@ -3,6 +3,8 @@ package com.absinthe.libchecker.domain.snapshot.sync
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator.Target
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -24,12 +26,16 @@ class SnapshotListSyncCoordinatorTest {
       events.addAll(name)
       done.complete(Unit)
     })
+    assertFalse(sync.comparing)
     sync.refresh(Target(1))
+    assertTrue(sync.comparing)
     withTimeout(5000) { started.await() }
+    assertTrue(sync.comparing)
     repeat(10) { sync.changed(listOf("app")) }
     sync.refresh(Target(2))
     sync.refresh(Target(3))
     withTimeout(5000) { done.await() }
+    assertFalse(sync.comparing)
     assertEquals(listOf("compare 1", "compare 3", "app"), events)
   }
 

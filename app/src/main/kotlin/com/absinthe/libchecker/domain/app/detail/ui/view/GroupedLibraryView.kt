@@ -67,19 +67,20 @@ internal class GroupedLibraryView(context: Context, val row: View, @ColorInt hea
 
   fun bind(item: LibStringItemChip, colorful: Boolean, showLabels: Boolean, onSdkClick: () -> Unit) {
     val group = requireNotNull(item.group)
-    val unknown = group.rule == null
+    val rule = group.rule
+    val unknown = rule == null
     val inferred = item.suggestion != null
     last = group.index == group.count - 1
     header.isVisible = group.index == 0 && (unknown || showLabels)
     setPadding(10.dp, if (group.index == 0) 8.dp else 0, 10.dp, if (last) 4.dp else 0)
     question.isVisible = !unknown && inferred
     if (header.isVisible) {
-      if (group.rule == null) {
+      if (rule == null) {
         label.setText(R.string.detail_sdk_possible)
         label.setChipIconResource(R.drawable.ic_question)
       } else {
         label.text = group.label
-        label.chipIcon = RuleChipIconCache.newDrawable(context, group.rule, colorful)
+        label.chipIcon = RuleChipIconCache.newDrawable(context, rule, colorful)
       }
       label.setOnClickListener(if (unknown) null else OnClickListener { onSdkClick() })
       label.isClickable = !unknown

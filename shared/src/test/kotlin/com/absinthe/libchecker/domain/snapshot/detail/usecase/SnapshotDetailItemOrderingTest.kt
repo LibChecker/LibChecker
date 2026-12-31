@@ -163,6 +163,16 @@ class SnapshotDetailItemOrderingTest {
     }
   }
 
+  @Test
+  fun equalNamesRemainStableAndPrefixesPrecedeLongerNames() {
+    val added = item("split:feature2/classes.dex", ADDED)
+    val removed = item(added.name, REMOVED)
+    val longer = item(added.name + ".backup")
+    val input = listOf(longer, removed, added)
+    assertEquals(listOf(removed, added, longer), orderSnapshotDetailSectionItems(input, DEX))
+    assertEquals(listOf(longer, removed, added), input)
+  }
+
   private fun item(name: String, status: Int = ADDED, type: Int = DEX): SnapshotDetailItem {
     return SnapshotDetailItem(name, "Title: $name", "Details: $name", status, type)
   }

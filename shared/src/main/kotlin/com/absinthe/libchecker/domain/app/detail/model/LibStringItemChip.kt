@@ -17,7 +17,7 @@ data class NativeLibraryItemDisplayData(
   val labels: List<String>
 )
 
-internal fun List<LibStringItemChip>.sortedForDetail(type: Int, recognizedFirst: Boolean): List<LibStringItemChip> = when {
+fun List<LibStringItemChip>.sortedForDetail(type: Int, recognizedFirst: Boolean): List<LibStringItemChip> = when {
   recognizedFirst -> sortedWith(compareByDescending<LibStringItemChip> { it.rule != null }.thenBy { it.item.name })
   type == NATIVE -> sortedByDescending { it.item.size }
   else -> sortedByDescending { it.item.name }

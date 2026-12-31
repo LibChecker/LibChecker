@@ -285,8 +285,9 @@ class MainActivity :
 
   private fun openRecentVisit(item: RecentVisitItem) {
     val visit = item.visit
-    if (visit.type != null) {
-      launchLibReferencePage(visit.name, item.label, visit.type, visit.referredList?.toTypedArray())
+    val type = visit.type
+    if (type != null) {
+      launchLibReferencePage(visit.name, item.label, type, visit.referredList?.toTypedArray())
     } else if (item.app != null) {
       launchDetailPage(item.app)
     } else {
