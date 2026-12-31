@@ -17,6 +17,42 @@ import device_checks as phone
 
 
 class RestorePhasesTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "The CI heap preflight uses Bash on Linux")
+    def test_only_confirmed_heap_fallback_rebuilds_the_snapshot_once(self):
+        script = Path(__file__).resolve().parents[1] / "check_api29_heap.sh"
+        for codes, expected in (("0", 0), ("1", 1), ("16 0", 0), ("16 16", 16), ("16 1", 1)):
+            with self.subTest(codes=codes), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                boot = root / "dev29_fixture.avd/snapshots/default_boot"
+                boot.mkdir(parents=True)
+                probe = root / ".github/scripts/database_restore.py"
+                probe.parent.mkdir(parents=True)
+                probe.write_text(
+                    "import os, sys, pathlib\n"
+                    "assert sys.argv[1:] == ['--check-api29-heap']\n"
+                    "assert os.environ['ANDROID_AVD_HOME'] == os.getcwd()\n"
+                    "codes = pathlib.Path('codes')\n"
+                    "first, *rest = codes.read_text().split()\n"
+                    "codes.write_text(' '.join(rest))\n"
+                    "sys.exit(int(first))\n"
+                )
+                (root / "codes").write_text(codes)
+                wrapper = root / "gradlew"
+                wrapper.write_text('#!/bin/bash\necho "$*" >> tasks\n')
+                wrapper.chmod(0o700)
+                env = dict(os.environ, AVD_HOME=tmp, RUNNER_TEMP=tmp, ANDROID_HOME=tmp, GPU_MODE="test")
+                result = subprocess.run(["bash", script], cwd=root, env=env)
+                self.assertEqual(result.returncode, expected)
+                self.assertEqual((root / "codes").read_text(), "")
+                self.assertEqual(boot.exists(), not codes.startswith("16"))
+                tasks = root / "tasks"
+                if codes.startswith("16"):
+                    self.assertEqual(tasks.read_text().splitlines(), [
+                        "--non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu=test"
+                    ])
+                else:
+                    self.assertFalse(tasks.exists())
+
     def test_order_and_version_gates(self):
         for api in (29, 37):
             calls = []

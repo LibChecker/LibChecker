@@ -1,0 +1,75 @@
+name: Android device tests
+description: Prepare a managed device, run the selected tests and verify fresh results
+outputs:
+  avd_home:
+    description: AVD directory for the separate restore step
+    value: ${{ steps.prepare.outputs.avd_home }}
+  prepare:
+    description: Managed device preparation outcome
+    value: ${{ steps.prepare.outcome }}
+  heap:
+    description: API 29 heap preflight outcome
+    value: ${{ steps.heap.outcome }}
+  instrument:
+    description: Watchdog and instrumentation outcome
+    value: ${{ steps.instrument.outcome }}
+  reports:
+    description: Fresh report verification outcome
+    value: ${{ steps.reports.outcome }}
+runs:
+  using: composite
+  steps:
+    - name: Record PR emulator revision
+      if: github.event_name == 'pull_request'
+      env:
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      shell: bash
+      run: |
+        echo "PR commit \`$HEAD_SHA\` · tested merge \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+    - name: Enable emulator acceleration
+      shell: bash
+      run: |
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator"
+        sudo chown "$USER" /dev/kvm
+        "$ANDROID_HOME/emulator/emulator" -accel-check
+    - name: Prepare managed device and debug APKs
+      id: prepare
+      if: env.SUITE == 'restore' || env.API == '29'
+      shell: bash
+      run: bash .github/scripts/prepare_emulator.sh
+    - name: Check Android 10 process heap before testing
+      id: heap
+      if: env.API == '29'
+      shell: bash
+      env:
+        AVD_HOME: ${{ steps.prepare.outputs.avd_home }}
+      run: bash .github/scripts/check_api29_heap.sh
+    - name: Run core instrumentation tests
+      id: instrument
+      if: env.SUITE != 'restore'
+      shell: bash
+      run: |
+        classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD" --profile "$PROFILE")
+        export PATH="$ANDROID_HOME/platform-tools:$PATH"
+        python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
+          :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" --rerun \
+          -Pandroid.testInstrumentationRunnerArguments.offline=true \
+          "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
+          -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
+    - uses: actions/cache/restore@v5.1.0
+      if: always()
+      continue-on-error: true
+      with:
+        path: |
+          ${{ runner.temp }}/android-history.json
+          ${{ runner.temp }}/android-attempts.json
+        key: android-history-v2-${{ env.SUITE }}-${{ env.API }}-${{ env.HISTORY }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: android-history-v2-${{ env.SUITE }}-${{ env.API }}-${{ env.HISTORY }}-
+    - name: Check for missing or skipped tests
+      id: reports
+      if: always() && env.SUITE != 'restore'
+      shell: bash
+      run: |
+        python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" \
+          --shard "$SHARD" --profile "$PROFILE" --started app/build/reports/android-watchdog/tests-started \
+          --history "$RUNNER_TEMP/android-history.json" >> "$GITHUB_STEP_SUMMARY"

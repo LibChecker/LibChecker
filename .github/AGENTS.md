@@ -2,7 +2,11 @@
 
 - When adding or updating workflow actions, run `gh actions-lock` and verify
   with `gh actions-lock --no-fix`. Commit the generated lockfile alongside the
-  workflow. GitHub rejects unlisted actions before any job starts.
+  workflow. Reference local composite actions with `$/.github/actions/…`
+  so their external dependencies are included in the caller's lock entry.
+- Keep triggers, matrix outputs, `CI Required` and the publication queue in
+  `workflows/android.yml`. Only call `workflows/publish.yml` through the
+  gated publish job. Pass publishing secrets explicitly, never signing keys.
 - Full CI runs workflow-script tests, `spotlessCheck`, and separate
   `assembleFossRelease`/`assembleMarketRelease` builds.
   Nightly CI runs checks and both emulator suites. Release builds and publishing
@@ -68,6 +72,10 @@
 
 ## Managed Android tests
 
+- `actions/android-tests` exposes individual preparation, heap, test and
+  report outcomes. Keep the timed restore and row completion check in the
+  caller: a failed test must not suppress a planned restore after successful
+  setup. `actions/android-diagnostics` runs after the completion check.
 - See [Android validation](../docs/android-validation.md) for controlled
   predecessor and process isolation probes, phone profiles, the manual
   acceptance checklist and interpretation of attempt statistics.

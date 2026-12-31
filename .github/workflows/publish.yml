@@ -1,0 +1,78 @@
+name: Publish artifacts
+
+on:
+  workflow_call:
+    secrets:
+      PERSONAL_ACCESS_TOKEN:
+        required: true
+      TELEGRAM_TO:
+        required: true
+      TELEGRAM_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download Foss APK
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: Foss
+          path: artifacts/foss
+      - name: Download Market APK
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: Market
+          path: artifacts/market
+      - name: Checkout assets main branch
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: LibChecker/assets
+          ref: main
+          path: assets-main
+          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          fetch-depth: 1
+      - name: Prepare assets ci worktree
+        run: bash .github/scripts/prepare_assets_worktree.sh
+      - name: Verify APK pair and prepare both assets branches
+        id: assets
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare_release_assets.py
+      - name: Generate APK size charts
+        working-directory: assets-main
+        run: |
+          if ! python3 "${{ github.workspace }}/.github/scripts/generate_apk_size_chart.py" \
+            --repository . \
+            --output apk-size-history-light.svg \
+            --dark-output apk-size-history-dark.svg \
+            --pending-commit "$GITHUB_SHA" \
+            --pending-date "$(git -C "${{ github.workspace }}" show -s --format=%cs "$GITHUB_SHA")"; then
+            echo "::warning::QuickChart unavailable; keeping previous APK size charts"
+          fi
+      - name: Publish both assets branches atomically
+        run: bash .github/scripts/publish_assets.sh
+      - name: Build Telegram caption
+        id: telegram-caption
+        if: success() && github.ref == 'refs/heads/master'
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
+          COMMIT_URL: ${{ github.event.head_commit.url }}
+          TELEGRAM_FOOTER: Snapshot apk is attached
+          TELEGRAM_TEXT_LIMIT: 1024
+        run: python3 .github/scripts/build_telegram_notification.py
+      - name: Send commit to telegram
+        if: success() && github.ref == 'refs/heads/master'
+        env:
+          CHANNEL_ID: ${{ secrets.TELEGRAM_TO }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          MARKET_FILE: ${{ steps.assets.outputs.market_path }}
+          TELEGRAM_CAPTION_JSON: ${{ steps.telegram-caption.outputs.json }}
+        run: bash .github/scripts/send_telegram.sh

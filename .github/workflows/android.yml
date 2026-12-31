@@ -34,7 +34,7 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
-  
+
 jobs:
   plan:
     name: Plan CI
@@ -72,12 +72,7 @@ jobs:
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6.3.0
-        if: needs.plan.outputs.profile != 'light'
-        with:
-          distribution: 'zulu'
-          java-version: 25
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: $/.github/actions/setup-gradle
         if: needs.plan.outputs.profile != 'light'
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
@@ -105,11 +100,7 @@ jobs:
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '2' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: zulu
-          java-version: 25
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: $/.github/actions/setup-gradle
       - run: >-
           ./gradlew --non-interactive -PunitCoverage
           :analysis:compileCommonMainKotlinMetadata :analysis:jvmTest :analysis:linuxX64Test
@@ -168,89 +159,24 @@ jobs:
         with:
           fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
           persist-credentials: false
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: zulu
-          java-version: 25
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: $/.github/actions/setup-gradle
         with:
           # A PR writes only to its own merge ref. Keep the default branch cache warm too.
           cache-read-only: ${{ github.event_name != 'pull_request' && github.ref_name != github.event.repository.default_branch }}
-      - name: Record PR emulator revision
-        if: github.event_name == 'pull_request'
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          echo "PR commit \`$HEAD_SHA\` · tested merge \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
-      - name: Enable emulator acceleration
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator"
-          sudo chown "$USER" /dev/kvm
-          "$ANDROID_HOME/emulator/emulator" -accel-check
-      - name: Prepare managed device and debug APKs
-        id: prepare
-        if: matrix.suite == 'restore' || matrix.api == 29
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
-            :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}Setup" \
-            -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
-          image=$(find "$HOME" "$RUNNER_TEMP" -type f -name "dev${API}_*.ini" -print -quit)
-          test -n "$image"
-          echo "avd_home=$(dirname "$image")" >> "$GITHUB_OUTPUT"
-      - name: Check Android 10 process heap before testing
-        id: heap
-        if: matrix.api == 29
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          avds="${{ steps.prepare.outputs.avd_home }}"
-          for attempt in 1 2; do
-            code=0
-            ANDROID_AVD_HOME="$avds" python3 .github/scripts/database_restore.py --check-api29-heap || code=$?
-            if [[ $code == 0 ]]; then exit 0; fi
-            # Only regenerate a confirmed 16 MiB snapshot. Never retry tests.
-            if [[ $code != 16 || $attempt == 2 ]]; then exit "$code"; fi
-            mv "$avds"/dev29_*.avd/snapshots/default_boot "$RUNNER_TEMP/invalid-snapshot-$attempt"
-            ./gradlew --non-interactive :app:coreApi29Setup -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
-          done
-      - name: Run core instrumentation tests
-        id: instrument
-        if: matrix.suite != 'restore'
-        run: |
-          classes=$(python3 .github/scripts/core_android_tests.py "$API" --shard "$SHARD" --profile "$PROFILE")
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          python3 .github/scripts/android_watchdog.py "$API" ./gradlew --non-interactive --console=plain \
-            :app:assembleFossDebug :app:assembleFossDebugAndroidTest ":app:coreApi${API}FossDebugAndroidTest" --rerun \
-            -Pandroid.testInstrumentationRunnerArguments.offline=true \
-            "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
-            -Pandroid.testoptions.manageddevices.emulator.gpu="$GPU_MODE"
-      - uses: actions/cache/restore@v5.1.0
-        if: always()
-        continue-on-error: true
-        with:
-          path: |
-            ${{ runner.temp }}/android-history.json
-            ${{ runner.temp }}/android-attempts.json
-          key: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-
-      - name: Check for missing or skipped tests
-        id: reports
-        if: always() && matrix.suite != 'restore'
-        run: |
-          python3 .github/scripts/core_android_tests.py "$API" "app/build/outputs/androidTest-results/managedDevice/debug/flavors/foss/coreApi$API" \
-            --shard "$SHARD" --profile "$PROFILE" --started app/build/reports/android-watchdog/tests-started \
-            --history "$RUNNER_TEMP/android-history.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare device and check instrumentation
+        id: tests
+        uses: $/.github/actions/android-tests
       - name: Verify first launch and in-process database restore
         id: restore
         timeout-minutes: 10
         # The PR detail job reuses its APKs and base AVD, never its installed data.
         # Still run restore after a failed test, but never after failed setup.
         if: >-
-          !cancelled() && steps.prepare.outcome == 'success' &&
-          (matrix.api != 29 || steps.heap.outcome == 'success') &&
+          !cancelled() && steps.tests.outputs.prepare == 'success' &&
+          (matrix.api != 29 || steps.tests.outputs.heap == 'success') &&
           (matrix.suite == 'restore' || (matrix.api == 29 && matrix.suite == 'detail'))
         env:
-          ANDROID_AVD_HOME: ${{ steps.prepare.outputs.avd_home }}
+          ANDROID_AVD_HOME: ${{ steps.tests.outputs.avd_home }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           python3 .github/scripts/database_restore.py --managed "$API"
@@ -272,47 +198,21 @@ jobs:
         id: done
         run: |
           if [[ "$API" == 29 ]]; then
-            test "${{ steps.heap.outcome }}" = success
+            test "${{ steps.tests.outputs.heap }}" = success
           fi
           if [[ "$SUITE" != restore ]]; then
-            test "${{ steps.instrument.outcome }}" = success
-            test "${{ steps.reports.outcome }}" = success
+            test "${{ steps.tests.outputs.instrument }}" = success
+            test "${{ steps.tests.outputs.reports }}" = success
           fi
           if [[ "$SUITE" == restore || ( "$API" == 29 && "$SUITE" == detail ) ]]; then
             test "${{ steps.restore.outcome }}" = success
           fi
           echo "${SUITE}${API}=ok" >> "$GITHUB_OUTPUT"
-      - name: Summarize Android attempts
+      - name: Collect Android diagnostics
         if: always()
-        continue-on-error: true
+        uses: $/.github/actions/android-diagnostics
         env:
           COMPLETION: ${{ steps.done.outcome }}
-        run: |
-          python3 .github/scripts/android_history.py "$RUNNER_TEMP/android-attempts.json" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/cache/save@v5.1.0
-        if: always()
-        continue-on-error: true
-        with:
-          path: |
-            ${{ runner.temp }}/android-history.json
-            ${{ runner.temp }}/android-attempts.json
-          key: android-history-v2-${{ matrix.suite }}-${{ matrix.api }}-${{ env.HISTORY }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Archive sanitized attempt statistics
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: android-${{ matrix.suite }}-statistics-api-${{ matrix.api }}
-          path: ${{ runner.temp }}/attempt-statistics.json
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: android-${{ matrix.suite }}-diagnostics-api-${{ matrix.api }}
-          path: |
-            app/build/reports/android-watchdog/restore-*/**
-            app/build/reports/android-watchdog/*/stall-*/**
-          if-no-files-found: ignore
 
   build:
     needs: [plan, check]
@@ -330,26 +230,16 @@ jobs:
       matrix:
         include:
           - flavor: foss
-            assemble_task: app:assembleFossRelease
             artifact_name: Foss
-            distribution_task: app:distributeFossRelease
-            apk_path: app/build/outputs/distribution/fossRelease
           - flavor: market
-            assemble_task: app:assembleMarketRelease
             artifact_name: Market
-            distribution_task: app:distributeMarketRelease
-            apk_path: app/build/outputs/distribution/marketRelease
 
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-java@v6.3.0
-        with:
-          distribution: 'zulu'
-          java-version: 25
-      - uses: gradle/actions/setup-gradle@v6.5.0
+      - uses: $/.github/actions/setup-gradle
         with:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Build and verify release APK
@@ -361,32 +251,7 @@ jobs:
           ORG_GRADLE_PROJECT_releaseStorePassword: ${{ needs.check.outputs.distribute == 'true' && secrets.KEY_STORE_PASSWORD || '' }}
           ORG_GRADLE_PROJECT_releaseKeyAlias: ${{ needs.check.outputs.distribute == 'true' && secrets.ALIAS || '' }}
           ORG_GRADLE_PROJECT_releaseKeyPassword: ${{ needs.check.outputs.distribute == 'true' && secrets.KEY_PASSWORD || '' }}
-        run: |
-          args=()
-          verify=()
-          if [[ "$DISTRIBUTE" == true ]]; then
-            : "${SIGNING_KEY:?}" "${ORG_GRADLE_PROJECT_releaseStorePassword:?}" "${ORG_GRADLE_PROJECT_releaseKeyAlias:?}" "${ORG_GRADLE_PROJECT_releaseKeyPassword:?}"
-            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-              args+=("-PpublicationTag=$GITHUB_REF_NAME")
-            fi
-            export ORG_GRADLE_PROJECT_releaseStoreFile="$RUNNER_TEMP/release.jks"
-            trap 'rm -f "$ORG_GRADLE_PROJECT_releaseStoreFile"' EXIT
-            (umask 077 && printf '%s' "$SIGNING_KEY" | base64 --decode > "$ORG_GRADLE_PROJECT_releaseStoreFile")
-            unset SIGNING_KEY
-            verify+=(--publication)
-            task=${{ matrix.distribution_task }}
-            directory=${{ matrix.apk_path }}
-            info="$directory/release-info.json"
-          else
-            task=${{ matrix.assemble_task }}
-            directory=app/build/outputs/apk/${{ matrix.flavor }}/release
-            info=app/build/outputs/release-info.json
-            if [[ "${{ matrix.flavor }}" == market ]]; then
-              args+=(-x :app:uploadCrashlyticsMappingFileMarketRelease)
-            fi
-          fi
-          ./gradlew --non-interactive "$task" "${args[@]}"
-          python3 .github/scripts/read_apk_info.py "$directory" "${{ matrix.flavor }}" --info "$info" "${verify[@]}"
+        run: bash .github/scripts/build_release.sh "${{ matrix.flavor }}"
       - name: Upload R8 configuration analyzer report
         if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7.0.2
@@ -399,7 +264,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ matrix.artifact_name }}
-          path: ${{ github.workspace }}/${{ matrix.apk_path }}
+          path: ${{ github.workspace }}/app/build/outputs/distribution/${{ matrix.flavor }}Release
           if-no-files-found: error
       - name: Upload mappings
         if: success() && needs.check.outputs.distribute == 'true' && matrix.flavor == 'market'
@@ -436,127 +301,10 @@ jobs:
       group: libchecker-assets-publish
       queue: max
     name: Publish artifacts
-    runs-on: ubuntu-latest
     needs: [plan, check, unit, android-core, build, required]
     if: success() && needs.plan.outputs.profile == 'full' && needs.check.outputs.distribute == 'true'
-
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Download Foss APK
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: Foss
-          path: artifacts/foss
-      - name: Download Market APK
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: Market
-          path: artifacts/market
-      - name: Checkout assets main branch
-        uses: actions/checkout@v7.0.1
-        with:
-          repository: LibChecker/assets
-          ref: main
-          path: assets-main
-          token: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
-          fetch-depth: 1
-      - name: Prepare assets ci worktree
-        run: bash .github/scripts/prepare_assets_worktree.sh
-      - name: Verify APK pair and prepare both assets branches
-        id: assets
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/prepare_release_assets.py
-      - name: Generate APK size charts
-        working-directory: assets-main
-        run: |
-          if ! python3 "${{ github.workspace }}/.github/scripts/generate_apk_size_chart.py" \
-            --repository . \
-            --output apk-size-history-light.svg \
-            --dark-output apk-size-history-dark.svg \
-            --pending-commit "$GITHUB_SHA" \
-            --pending-date "$(git -C "${{ github.workspace }}" show -s --format=%cs "$GITHUB_SHA")"; then
-            echo "::warning::QuickChart unavailable; keeping previous APK size charts"
-          fi
-      - name: Publish both assets branches atomically
-        run: bash .github/scripts/publish_assets.sh
-      - name: Build Telegram caption
-        id: telegram-caption
-        if: success() && github.ref == 'refs/heads/master'
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          TELEGRAM_FOOTER: Snapshot apk is attached
-          TELEGRAM_TEXT_LIMIT: 1024
-        run: python3 .github/scripts/build_telegram_notification.py
-      - name: Send commit to telegram
-        if: success() && github.ref == 'refs/heads/master'
-        env:
-          CHANNEL_ID: ${{ secrets.TELEGRAM_TO }}
-          BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          MARKET_FILE: ${{ steps.assets.outputs.market_path }}
-          TELEGRAM_CAPTION_JSON: ${{ steps.telegram-caption.outputs.json }}
-        run: |
-          MEDIA_JSON=$(python3 .github/scripts/build_telegram_payload.py --mode media-group)
-          curl -v "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup" \
-            -F "chat_id=${CHANNEL_ID}" \
-            -F "media=${MEDIA_JSON}" \
-            -F marketRelease="@$MARKET_FILE"
-
-  skipped:
-    runs-on: ubuntu-latest
-    if: ${{ startsWith(github.event.head_commit.message, '[skip ci]') }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build Telegram message
-        id: telegram-message
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          TELEGRAM_FOOTER: This push skipped building
-          TELEGRAM_TEXT_LIMIT: 4096
-        run: python3 .github/scripts/build_telegram_notification.py
-      - name: Send commit to telegram
-        env:
-          CHANNEL_ID: ${{ secrets.TELEGRAM_TO }}
-          BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_MESSAGE_JSON: ${{ steps.telegram-message.outputs.json }}
-        run: |
-          PAYLOAD=$(python3 .github/scripts/build_telegram_payload.py --mode message)
-          curl -v "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            -H "Content-Type: application/json" \
-            -d "$PAYLOAD"
-
-  cancelled:
-    runs-on: ubuntu-latest
-    if: ${{ false && cancelled() && github.repository == 'LibChecker/LibChecker' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
-    needs: [check, build]
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build Telegram message
-        id: telegram-message
-        env:
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          TELEGRAM_FOOTER: This push cancelled building
-          TELEGRAM_TEXT_LIMIT: 4096
-        run: python3 .github/scripts/build_telegram_notification.py
-      - name: Send commit to telegram if cancelled
-        env:
-          CHANNEL_ID: ${{ secrets.TELEGRAM_TO }}
-          BOT_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_MESSAGE_JSON: ${{ steps.telegram-message.outputs.json }}
-        run: |
-          PAYLOAD=$(python3 .github/scripts/build_telegram_payload.py --mode message)
-          curl -v "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            -H "Content-Type: application/json" \
-            -d "$PAYLOAD"
+    uses: ./.github/workflows/publish.yml
+    secrets:
+      PERSONAL_ACCESS_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+      TELEGRAM_TO: ${{ secrets.TELEGRAM_TO }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
