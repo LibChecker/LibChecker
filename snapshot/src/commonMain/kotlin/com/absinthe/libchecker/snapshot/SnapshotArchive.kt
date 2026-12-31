@@ -34,8 +34,15 @@ object SnapshotArchive {
     val length = ProtoReader(frame).readVarint32()
     require(length in 0..maxBytes) { "Invalid snapshot length: $length" }
     frame.write(source, length.toLong())
-    return Snapshot.ADAPTER.decode(StrictSnapshotReader(frame))
+    return try {
+      Snapshot.ADAPTER.decode(StrictSnapshotReader(frame))
+    } catch (failure: CharacterCodingException) {
+      // On the JVM this is already an IOException. Native uses a separate exception hierarchy.
+      throw asArchiveError(failure)
+    }
   }
+
+  private fun asArchiveError(failure: Exception): IOException = failure as? IOException ?: IOException("Invalid UTF-8 in snapshot", failure)
 
   /** Does not flush or close the destination. */
   fun write(snapshot: Snapshot, sink: BufferedSink) {

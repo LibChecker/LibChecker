@@ -1,6 +1,11 @@
-# Snapshot JVM library
+# Snapshot Kotlin Multiplatform library
 
-This Kotlin/JVM module owns the Wire schema, delimited archive codec, stored
+The Android host and `:shared` consume the JVM variant. The same sources
+target macOS arm64 and Linux x64 with Kotlin/Native. Production code and the Wire
+schema live in `commonMain`, and the shared regression suite lives in
+`commonTest`.
+
+The module owns the Wire schema, delimited archive codec, stored
 JSON formats, DEX and resource statistics validation, and comparison of
 individual packages or entire snapshot lists. It also selects representative
 apps and aggregates update events into local calendar days. Keep it independent
@@ -38,7 +43,7 @@ of Android, Room, Parcelable, application resources and UI models.
 
 ## Compatibility
 
-Wire generates only `protocol.Snapshot` from `src/main/proto/LibChecker.proto`.
+Wire generates only `protocol.Snapshot` from `src/commonMain/proto/LibChecker.proto`.
 Preserve field numbers and types. An uncompressed `.lcss` payload consists of
 consecutive varint-length-prefixed messages. Read one record at a time, return
 null only at clean EOF and leave the source open. External imports are limited
@@ -50,5 +55,15 @@ Keep JSON defaults, omitted nulls, escaping and stable type IDs compatible with
 stored rows. Unusable DEX statistics must not invalidate valid resource data,
 or vice versa. Preserve the unavailability flags on import.
 
-Run from the project root with
-`./gradlew :snapshot:test :app:testFossDebugUnitTest`.
+Malformed UTF-8 must fail with an Okio IOException on every target, leaving
+the next record readable. The common test includes the original JavaLite
+bytes from `app/src/test/resources/json/history.pb`.
+
+## Verification
+
+- Run `./gradlew :snapshot:compileCommonMainKotlinMetadata :snapshot:jvmTest :app:testFossDebugUnitTest` from the root.
+  The existing `:snapshot:test` entry point also runs the JVM suite.
+- Run `./gradlew :snapshot:macosArm64Test` on Apple Silicon or
+  `./gradlew :snapshot:linuxX64Test` on Linux x64. CI runs the Linux suite.
+  Native execution is host-specific. Cross-compilation alone does not
+  validate runtime behavior.

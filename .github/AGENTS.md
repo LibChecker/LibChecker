@@ -55,6 +55,10 @@
 
 ## JVM coverage
 
+- The Ubuntu unit job also runs `:snapshot:compileCommonMainKotlinMetadata`,
+  `:snapshot:jvmTest` and `:snapshot:linuxX64Test`. Archive the JVM and
+  Native XML results separately.
+
 - Generate coverage with `./gradlew -PunitCoverage :shared:jacocoTestReport :app:createFossDebugUnitTestCoverageReport`.
   Shared coverage includes both the standalone suite and FossDebug execution data.
 - JVM coverage summaries include executable changed lines on PRs. For a local
