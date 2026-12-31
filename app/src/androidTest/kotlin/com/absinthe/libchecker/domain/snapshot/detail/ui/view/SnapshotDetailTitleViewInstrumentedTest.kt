@@ -14,7 +14,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
@@ -40,15 +39,13 @@ class SnapshotDetailTitleViewInstrumentedTest {
           ADDED,
           2,
           "2",
-          "Added",
-          SnapshotDetailItemStatusDisplayData(R.drawable.ic_add, R.color.snapshot_status_added, R.string.snapshot_indicator_added)
+          "Added"
         ),
         SnapshotDetailStatusCount(
           MOVED,
           3,
           "3",
-          "Moved",
-          SnapshotDetailItemStatusDisplayData(R.drawable.ic_move, R.color.snapshot_status_moved, R.string.snapshot_indicator_moved)
+          "Moved"
         )
       )
     )

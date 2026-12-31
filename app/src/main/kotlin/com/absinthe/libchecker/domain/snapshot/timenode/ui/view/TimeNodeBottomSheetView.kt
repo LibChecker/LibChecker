@@ -7,9 +7,9 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNodeItem
-import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetAction
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeHeaderState
+import com.absinthe.libchecker.domain.snapshot.timenode.ui.TimeNodeBottomSheetAction
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.adapter.addSpacingDecoration
 import com.absinthe.libchecker.utils.extensions.dp

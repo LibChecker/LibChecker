@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui.adapter
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
@@ -144,11 +143,6 @@ class SnapshotDetailRowPlannerTest {
       extra = "",
       description = name,
       reportText = reportText,
-      status = SnapshotDetailItemStatusDisplayData(
-        iconRes = 10,
-        colorRes = 11,
-        labelRes = 12
-      ),
       ruleChip = null
     )
   }
@@ -163,12 +157,7 @@ class SnapshotDetailRowPlannerTest {
       diffType = diffType,
       count = count,
       countText = countText,
-      label = label,
-      status = SnapshotDetailItemStatusDisplayData(
-        iconRes = 20 + diffType,
-        colorRes = 30 + diffType,
-        labelRes = 40 + diffType
-      )
+      label = label
     )
   }
 }

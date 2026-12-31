@@ -34,7 +34,7 @@ internal fun createSnapshotItemDisplayData(appName: String = "Example"): Snapsho
     abiDisplayData = SnapshotAbiDisplayData(
       old = SnapshotAbiDisplayItem(
         text = "arm64-v8a",
-        badgeRes = null,
+        badgeAbi = null,
         isMultiArch = false
       ),
       new = null

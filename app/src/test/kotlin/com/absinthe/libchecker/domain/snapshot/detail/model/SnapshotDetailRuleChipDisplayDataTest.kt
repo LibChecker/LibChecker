@@ -16,7 +16,7 @@ class SnapshotDetailRuleChipDisplayDataTest {
     assertEquals(
       SnapshotDetailRuleChipDisplayData(
         label = "Foo SDK",
-        iconRes = 42,
+        icon = rule.icon,
         regexName = "libfoo.*",
         isSimpleColorIcon = false,
         useColorfulIcon = true

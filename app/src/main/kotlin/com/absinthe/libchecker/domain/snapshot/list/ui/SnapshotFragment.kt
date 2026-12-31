@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.text.Html
 import android.text.Spannable
 import android.text.SpannableStringBuilder
@@ -45,9 +46,11 @@ import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayD
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotCapturePlan
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotDashboardAction
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotDashboardDisplayData
+import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemProp
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardDescription
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotDashboardTimestampDescription
+import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListViewModel
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
 import com.absinthe.libchecker.domain.snapshot.list.ui.adapter.SnapshotAdapter
@@ -497,4 +500,12 @@ class SnapshotFragment : BaseListControllerFragment<FragmentSnapshotBinding>() {
       )
     )
   }
+}
+
+internal fun SnapshotUiState.displaySystemProps(resources: Resources) = systemProps.map { change ->
+  val label = when (change.property) {
+    SnapshotSystemProp.BUILD_ID -> R.string.snapshot_build_id
+    SnapshotSystemProp.SECURITY_PATCH -> R.string.snapshot_build_security_patch
+  }
+  buildSnapshotSystemPropDisplayData(resources.getString(label), change.displayValue)
 }

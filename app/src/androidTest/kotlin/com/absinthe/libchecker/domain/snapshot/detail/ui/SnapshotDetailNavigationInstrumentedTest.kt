@@ -35,7 +35,7 @@ import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.presentation.SnapshotDetailViewModel
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder

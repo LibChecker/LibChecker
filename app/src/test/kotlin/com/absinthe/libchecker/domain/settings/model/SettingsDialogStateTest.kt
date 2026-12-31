@@ -112,7 +112,7 @@ class SettingsDialogStateTest {
       apiText = "Target 37",
       abi = SnapshotItemAbiDisplayData(
         abiDisplayData = SnapshotAbiDisplayData(
-          old = SnapshotAbiDisplayItem("arm64-v8a", badgeRes = null, isMultiArch = false),
+          old = SnapshotAbiDisplayItem("arm64-v8a", badgeAbi = null, isMultiArch = false),
           new = null
         ),
         showChangedAbi = false,

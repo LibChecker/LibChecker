@@ -7,7 +7,6 @@ import com.absinthe.libchecker.database.LCDao
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
@@ -15,6 +14,8 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
+import com.absinthe.libchecker.domain.snapshot.comparison.model.historicalCandidates
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp
 import kotlin.uuid.Uuid
@@ -145,10 +146,7 @@ class LocalSnapshotRepository(
     onlyPackage: String?,
     budget: RecoveryBudget
   ): List<SnapshotItem> {
-    val candidates = keys.filter { (name, key) ->
-      val peer = other[name]
-      peer == null || key.versionCode != peer.versionCode || key.lastUpdatedTime != peer.lastUpdatedTime
-    }
+    val candidates = historicalCandidates(keys, other)
     return loadCandidates(timestamp, candidates, keys.size.takeIf { onlyPackage == null }, budget)
   }
 

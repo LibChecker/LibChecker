@@ -1,8 +1,9 @@
-package com.absinthe.libchecker.domain.snapshot.comparison.presentation
+package com.absinthe.libchecker.domain.snapshot.comparison.ui
 
 import android.content.Intent
 import android.net.Uri
 import androidx.core.os.BundleCompat
+import com.absinthe.libchecker.domain.snapshot.comparison.model.ArchiveDocument
 
 internal object ComparisonShareIntentParser {
 
@@ -45,3 +46,8 @@ internal object ComparisonShareIntentParser {
     ) : Result
   }
 }
+
+internal fun Uri.asArchiveDocument() = ArchiveDocument(
+  location = toString(),
+  displayName = encodedPath?.let { Uri.decode(it).substringAfterLast('/') }
+)

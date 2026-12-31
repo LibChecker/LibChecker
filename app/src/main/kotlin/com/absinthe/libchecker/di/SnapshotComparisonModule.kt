@@ -17,7 +17,13 @@ import org.koin.dsl.module
 
 val snapshotComparisonModule = module {
   factory { BuildArchiveSnapshotItemUseCase(androidContext(), get()) }
-  factory { SnapshotComparisonWorkflow(get(), get(), androidContext()::requireAvailableCacheDir) }
+  factory {
+    val reader = get<BuildArchiveSnapshotItemUseCase>()
+    val context = androidContext()
+    SnapshotComparisonWorkflow(get()) { inputs, size ->
+      reader.prepareArchives(inputs, size, context::requireAvailableCacheDir)
+    }
+  }
   factory { BuildPackageComparisonSnapshotItemUseCase(androidContext().packageManager) }
   factory { CompareSnapshotItemsUseCase() }
   factory { CompareSnapshotListsUseCase(get()) }

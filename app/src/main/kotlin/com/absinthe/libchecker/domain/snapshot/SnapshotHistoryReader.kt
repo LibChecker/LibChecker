@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.snapshot
 
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 
 data class SnapshotHistoryPage(val timestamps: List<SnapshotTimestampCount>, val total: Int)
 

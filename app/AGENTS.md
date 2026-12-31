@@ -183,10 +183,13 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 
 ## Snapshots and Room
 
-- `:snapshot` owns portable snapshot models, archive and JSON codecs, stored
-  statistics validation and comparison rules. App `domain/snapshot/` owns
-  capture, selection and comparison orchestration. Keep package conversion
-  and comparison logic out of UI controllers and services.
+- `:snapshot` owns portable records, archive and JSON codecs, statistics
+  validation, comparison plans and candidate selection. App `domain/snapshot/`
+  owns capture, selection, revision checks and comparison execution.
+  Read history through `SnapshotComparisonSource` in comparison and timeline
+  presenters. Keep URI decoding, package lookups, bitmaps, resource IDs and
+  text spans in Android adapters. Reuse prepared archives across history
+  refreshes because document grants can expire.
 - Use the selective APK directory reader only for PackageManager-owned sources.
   External archives and unsupported directory layouts use the compatible ZIP reader.
   Keep partial reads retryable and compare complete rows when changing snapshot scans.

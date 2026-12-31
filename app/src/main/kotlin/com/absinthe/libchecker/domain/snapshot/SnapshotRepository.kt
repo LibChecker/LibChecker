@@ -2,7 +2,6 @@ package com.absinthe.libchecker.domain.snapshot
 
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
@@ -13,10 +12,8 @@ import kotlinx.coroutines.flow.Flow
 
 data class SnapshotCaptureSource(val summary: SnapshotItem, val sourceId: Long, val hasPayload: Boolean)
 
-interface SnapshotRepository {
-  fun observeTarget(requested: Long): Flow<SnapshotTimestampCount?>
-
-  fun observeTimeStamps(): Flow<List<TimeStampItem>>
+interface SnapshotRepository : SnapshotComparisonSource {
+  override fun observeTimeStamps(): Flow<List<TimeStampItem>>
   suspend fun recoverSelection(selection: SnapshotSelection)
   suspend fun publish(selection: SnapshotSelection, write: suspend () -> Long?)
   suspend fun containsSnapshotTimestamp(timestamp: Long): Boolean
@@ -40,7 +37,7 @@ interface SnapshotRepository {
   suspend fun copySnapshotRows(previous: Long, sourceIds: List<Long>, timestamp: Long)
   suspend fun snapshotRowCount(timestamp: Long): Int
   suspend fun getSnapshotSummaries(timestamp: Long): List<SnapshotItem>
-  suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
+  override suspend fun getSnapshot(timestamp: Long, packageName: String): SnapshotItem?
   suspend fun getSnapshotPair(previous: Long?, current: Long, packageName: String): Pair<SnapshotItem?, SnapshotItem?> = previous?.let { getSnapshot(it, packageName) } to getSnapshot(current, packageName)
   suspend fun getSnapshotDiff(packageName: String): SnapshotDiffStoringItem?
   suspend fun getSnapshotDiffs(names: List<String>): List<SnapshotDiffStoringItem>

@@ -48,7 +48,7 @@ class SnapshotItemDisplayDataDescriptionTest {
         abiDisplayData = SnapshotAbiDisplayData(
           old = SnapshotAbiDisplayItem(
             text = "arm64-v8a",
-            badgeRes = null,
+            badgeAbi = null,
             isMultiArch = false
           ),
           new = null
@@ -110,12 +110,12 @@ class SnapshotItemDisplayDataDescriptionTest {
           abiDisplayData = SnapshotAbiDisplayData(
             old = SnapshotAbiDisplayItem(
               text = "arm64-v8a",
-              badgeRes = null,
+              badgeAbi = null,
               isMultiArch = false
             ),
             new = SnapshotAbiDisplayItem(
               text = "armeabi-v7a",
-              badgeRes = null,
+              badgeAbi = null,
               isMultiArch = false
             )
           ),

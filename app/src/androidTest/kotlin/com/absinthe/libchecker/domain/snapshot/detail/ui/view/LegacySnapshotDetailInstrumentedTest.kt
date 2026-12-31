@@ -21,8 +21,8 @@ import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailRuleChipDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
@@ -108,7 +108,7 @@ class LegacySnapshotDetailInstrumentedTest {
   fun bothStylesPreserveAllRowsReportsAndExpansion() = onMain { context ->
     val sections = listOf(NATIVE, SERVICE, METADATA, DEX).map { type ->
       val items = listOf(ADDED, REMOVED, CHANGED, MOVED).map { status -> display(type, status) }
-      SnapshotDetailSection(type, "Section", "[Section]\n", "Expanded", "Collapsed", items, items.map { SnapshotDetailStatusCount(it.item.diffType, 1, "1", "Status", it.status) })
+      SnapshotDetailSection(type, "Section", "[Section]\n", "Expanded", "Collapsed", items, items.map { SnapshotDetailStatusCount(it.item.diffType, 1, "1", "Status") })
     }
     val modern = SnapshotDetailAdapter()
     val legacy = SnapshotDetailAdapter(legacyDetail = true)
@@ -134,7 +134,7 @@ class LegacySnapshotDetailInstrumentedTest {
   fun recycledLegacyCardClearsExtraAndChipAndKeepsLongTextWithinBounds() = onMain { context ->
     val view = LegacySnapshotDetailItemView(context)
     val data = display(SERVICE, MOVED).copy(
-      ruleChip = SnapshotDetailRuleChipDisplayData("Rule", R.drawable.ic_add, null, true, false)
+      ruleChip = SnapshotDetailRuleChipDisplayData("Rule", AndroidRuleIcon(R.drawable.ic_add, true), null, true, false)
     )
     view.render(data)
     var clicks = 0
@@ -214,7 +214,6 @@ class LegacySnapshotDetailInstrumentedTest {
       item.extra,
       "Description",
       "Report $type $status\n",
-      SnapshotDetailItemStatusDisplayData(R.drawable.ic_changed, R.color.snapshot_status_changed, R.string.snapshot_indicator_changed),
       null
     )
   }

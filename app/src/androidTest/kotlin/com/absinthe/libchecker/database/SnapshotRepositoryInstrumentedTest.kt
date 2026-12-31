@@ -21,7 +21,6 @@ import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.database.entity.SnapshotPublication
 import com.absinthe.libchecker.database.entity.SnapshotSummaryItem
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
@@ -31,6 +30,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureBaseline
 import com.absinthe.libchecker.domain.snapshot.list.capture.SnapshotCaptureStage
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelectionRepository
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites

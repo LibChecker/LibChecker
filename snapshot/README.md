@@ -19,6 +19,14 @@ of Android, Room, Parcelable, application resources and UI models.
 - Use `SnapshotDiffItem.visitChanges` with a `SnapshotChangeSink` to obtain
   ordered, unformatted details without changing summary counts. Missing or
   unreadable fields are incomplete evidence. A valid empty array is known empty.
+- `planSnapshotComparison` orders timestamp pairs chronologically and rejects
+  identical timestamps. For a mixed comparison, keep the selected side of
+  the archive and request only its package from history. A pair of archives
+  keeps its order and requires confirmation for different package names.
+- Historical candidates depend on version code and last update time. Live
+  candidates also use tracking and the platform's installation predicate.
+  Preserve iteration order and last-row wins for duplicate package names.
+  Database locks, inventory acquisition and cache publication stay in App.
 - `SnapshotContributions.calculate` takes the local date, time zone, palette
   lookup and update readers. Historical intervals use (previous, current].
   Count a package once per day, processing interval matches before live updates

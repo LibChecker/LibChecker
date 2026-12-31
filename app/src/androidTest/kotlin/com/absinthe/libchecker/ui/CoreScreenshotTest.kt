@@ -20,7 +20,6 @@ import com.absinthe.libchecker.domain.app.detail.model.LibraryDetailHeaderDispla
 import com.absinthe.libchecker.domain.app.detail.ui.view.DetailsTitleView
 import com.absinthe.libchecker.domain.app.detail.ui.view.LibDetailBottomSheetView
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotDetailItemView
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDetailItem
@@ -123,7 +122,6 @@ class CoreScreenshotTest(private val variant: String, private val locale: Locale
         item = SnapshotDetailItem(library, library, "", ADDED, NATIVE),
         title = library,
         extra = "arm64-v8a · 128 KiB",
-        status = SnapshotDetailItemStatusDisplayData(R.drawable.ic_add, R.color.snapshot_status_added, R.string.snapshot_indicator_added),
         description = library,
         reportText = library,
         ruleChip = null

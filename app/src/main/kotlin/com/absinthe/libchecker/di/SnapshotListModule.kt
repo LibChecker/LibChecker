@@ -1,5 +1,7 @@
 package com.absinthe.libchecker.di
 
+import android.os.Build
+import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotBridgeAuthorization
 import com.absinthe.libchecker.data.snapshot.findInstalledSnapshotPackage
@@ -50,7 +52,14 @@ val snapshotListModule = module {
   factory { BuildSnapshotItemDisplayDataUseCase(androidContext(), get()) }
   factory { BuildSnapshotListUpdatePlanUseCase(get(), get(), get()) }
   factory { GetSnapshotPackageIconSourcesUseCase(get()) }
-  factory { BuildSnapshotSystemPropDisplayDataUseCase(get()) }
+  factory {
+    BuildSnapshotSystemPropDisplayDataUseCase(get()) {
+      mapOf(
+        Constants.SystemProps.RO_BUILD_ID to Build.ID,
+        Constants.SystemProps.RO_BUILD_VERSION_SECURITY_PATCH to Build.VERSION.SECURITY_PATCH
+      )
+    }
+  }
   factory {
     val snapshotRepository = get<SnapshotRepository>()
     BuildSnapshotTimeNodeListDataUseCase(

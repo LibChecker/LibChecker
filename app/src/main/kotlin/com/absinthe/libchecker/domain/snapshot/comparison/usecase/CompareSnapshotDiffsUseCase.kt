@@ -6,6 +6,7 @@ import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import com.absinthe.libchecker.domain.snapshot.model.rememberDetailSource
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
@@ -116,8 +117,8 @@ class CompareSnapshotDiffsUseCase(
     archivedDiff == other.archivedDiff && packageSizeDiff == other.packageSizeDiff
 
   suspend fun compareLists(
-    previousItems: List<SnapshotItem>,
-    currentItems: List<SnapshotItem>
+    previousItems: List<SnapshotRecord>,
+    currentItems: List<SnapshotRecord>
   ): List<SnapshotDiffItem>? {
     return compareTrackedSnapshotLists(previousItems, currentItems)
   }

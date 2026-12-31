@@ -18,6 +18,7 @@ import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.SnapshotRead
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotContributionUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
@@ -558,7 +559,7 @@ class HistoricalSnapshotComparisonInstrumentedTest {
     val koin = GlobalContext.get()
     val model = TimeNodeViewModel(
       SavedStateHandle(), repository, koin.get(), koin.get(), koin.get(), koin.get(),
-      koin.get(), CompareSnapshotItemsUseCase(), koin.get(), koin.get()
+      CompareSnapshotContributionUseCase(repository, koin.get(), CompareSnapshotItemsUseCase()), koin.get(), koin.get()
     )
     val app = SnapshotUpdatedAppItem(name, name, 1, 2)
     withTimeout(15_000) {

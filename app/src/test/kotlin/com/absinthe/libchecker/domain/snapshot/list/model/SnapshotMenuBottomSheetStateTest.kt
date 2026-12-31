@@ -1,6 +1,8 @@
 package com.absinthe.libchecker.domain.snapshot.list.model
 
 import com.absinthe.libchecker.constant.options.SnapshotOptions
+import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotMenuBottomSheetState
+import com.absinthe.libchecker.domain.snapshot.list.ui.buildSnapshotMenuBottomSheetState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

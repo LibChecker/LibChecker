@@ -1,23 +1,10 @@
 package com.absinthe.libchecker.services
 
+import com.absinthe.libchecker.domain.snapshot.list.model.CaptureState
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-
-internal sealed interface CaptureState {
-  data object Idle : CaptureState
-
-  sealed interface Active : CaptureState {
-    val requestId: String
-  }
-
-  data class Starting(override val requestId: String) : Active
-
-  data class Running(override val requestId: String, val percent: Int) : Active
-
-  data class Finished(val requestId: String, val timestamp: Long?) : CaptureState
-}
 
 internal class SnapshotCaptureCoordinator {
   companion object {

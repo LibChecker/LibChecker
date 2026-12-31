@@ -4,7 +4,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDetailItem
@@ -73,11 +72,6 @@ class SnapshotDetailAdapterAnimationInstrumentedTest {
       extra = "",
       description = name,
       reportText = "$name\n",
-      status = SnapshotDetailItemStatusDisplayData(
-        iconRes = 1,
-        colorRes = 2,
-        labelRes = 3
-      ),
       ruleChip = null
     )
   }

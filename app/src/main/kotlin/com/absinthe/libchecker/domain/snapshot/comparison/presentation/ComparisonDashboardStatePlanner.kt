@@ -1,13 +1,11 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.presentation
 
-import android.net.Uri
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardSideState
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardState
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInput
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInputs
 import com.absinthe.libchecker.domain.snapshot.comparison.model.buildComparisonDashboardDescription
-import java.io.File
 
 internal object ComparisonDashboardStatePlanner {
 
@@ -29,7 +27,7 @@ internal object ComparisonDashboardStatePlanner {
   ): ComparisonDashboardSideState {
     return when {
       input.isArchive -> {
-        val timestampText = input.uri?.encodedPath?.toFileName() ?: labels.chooseTimestampText
+        val timestampText = input.document?.displayName ?: labels.chooseTimestampText
         ComparisonDashboardSideState(
           timestampText = timestampText,
           appsCountText = ARCHIVE_APPS_COUNT,
@@ -65,10 +63,6 @@ internal object ComparisonDashboardStatePlanner {
         )
       )
     }
-  }
-
-  private fun String.toFileName(): String {
-    return Uri.decode(this).substringAfterLast(File.separator)
   }
 
   private const val ARCHIVE_APPS_COUNT = "1"

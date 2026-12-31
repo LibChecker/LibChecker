@@ -23,6 +23,7 @@ import coil3.request.crossfade
 import coil3.request.error as errorDrawable
 import coil3.request.placeholder
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
@@ -150,7 +151,7 @@ class SnapshotContributionUpdatesPopup(
 
     val icon = AppCompatImageView(context).apply {
       val source = packageIconSources[item.packageName]
-      load((source as? SnapshotPackageIconSource.InstalledPackage)?.packageInfo ?: R.drawable.ic_icon_blueprint) {
+      load((source as? AndroidSnapshotIcon)?.packageInfo ?: R.drawable.ic_icon_blueprint) {
         placeholder(R.drawable.ic_icon_blueprint)
         errorDrawable(R.drawable.ic_icon_blueprint)
         crossfade(false)

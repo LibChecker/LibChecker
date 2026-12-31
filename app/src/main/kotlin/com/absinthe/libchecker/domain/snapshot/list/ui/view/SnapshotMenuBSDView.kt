@@ -10,10 +10,10 @@ import android.widget.LinearLayout
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuLayoutItem
 import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotMenuLayoutItems
+import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotMenuAction
+import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotMenuBottomSheetState
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp

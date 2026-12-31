@@ -1,14 +1,11 @@
 package com.absinthe.libchecker.domain.snapshot.detail.model
 
-import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
+import com.absinthe.libchecker.domain.rules.RuleIcon
 import com.absinthe.libchecker.domain.rules.RuleInfo
-import com.absinthe.libchecker.domain.rules.iconRes
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
@@ -31,7 +28,6 @@ data class SnapshotDetailItemDisplayData(
   val extra: CharSequence,
   val description: String,
   val reportText: String,
-  val status: SnapshotDetailItemStatusDisplayData,
   val ruleChip: SnapshotDetailRuleChipDisplayData?
 ) {
   val previousPackagePath: CharSequence? = if (item.diffType == MOVED) {
@@ -97,7 +93,7 @@ fun buildSnapshotDetailRuleChipDisplayData(
   return rule?.let {
     SnapshotDetailRuleChipDisplayData(
       label = it.label,
-      iconRes = it.iconRes,
+      icon = it.icon,
       regexName = it.regexName,
       isSimpleColorIcon = it.isSimpleColorIcon,
       useColorfulIcon = colorfulRuleIcon
@@ -105,15 +101,9 @@ fun buildSnapshotDetailRuleChipDisplayData(
   }
 }
 
-data class SnapshotDetailItemStatusDisplayData(
-  @DrawableRes val iconRes: Int,
-  @ColorRes val colorRes: Int,
-  @StringRes val labelRes: Int
-)
-
 data class SnapshotDetailRuleChipDisplayData(
   val label: String,
-  @DrawableRes val iconRes: Int,
+  val icon: RuleIcon?,
   val regexName: String?,
   val isSimpleColorIcon: Boolean,
   val useColorfulIcon: Boolean
@@ -123,6 +113,5 @@ data class SnapshotDetailStatusCount(
   val diffType: Int,
   val count: Int,
   val countText: String,
-  val label: String,
-  val status: SnapshotDetailItemStatusDisplayData
+  val label: String
 )

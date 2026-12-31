@@ -3,7 +3,6 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui.adapter
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
@@ -105,12 +104,7 @@ class SnapshotDetailReportTest {
           diffType = if (type == SERVICE) ADDED else MOVED,
           count = items.size,
           countText = items.size.toString(),
-          label = if (type == SERVICE) "Added" else "Moved",
-          status = SnapshotDetailItemStatusDisplayData(
-            iconRes = 10,
-            colorRes = 11,
-            labelRes = 12
-          )
+          label = if (type == SERVICE) "Added" else "Moved"
         )
       )
     )
@@ -133,11 +127,6 @@ class SnapshotDetailReportTest {
       extra = "",
       description = name,
       reportText = reportText,
-      status = SnapshotDetailItemStatusDisplayData(
-        iconRes = 20,
-        colorRes = 21,
-        labelRes = 22
-      ),
       ruleChip = null
     )
   }

@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNodeItem
 import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
@@ -72,10 +73,8 @@ class TimeNodeItemView(context: Context) : AViewGroup(context) {
     },
     bindView = { packageName ->
       when (val iconSource = packageIconSources[packageName]) {
-        is SnapshotPackageIconSource.InstalledPackage -> load(iconSource.packageInfo)
-
-        SnapshotPackageIconSource.Fallback,
-        null -> load(R.drawable.ic_icon_blueprint)
+        is AndroidSnapshotIcon -> load(iconSource.packageInfo)
+        else -> load(R.drawable.ic_icon_blueprint)
       }
     }
   )

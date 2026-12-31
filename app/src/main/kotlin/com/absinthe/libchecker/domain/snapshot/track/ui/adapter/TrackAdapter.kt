@@ -4,6 +4,7 @@ import android.view.ContextThemeWrapper
 import android.view.ViewGroup
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.track.model.TrackedAppListItem
 import com.absinthe.libchecker.domain.snapshot.track.ui.view.TrackItemView
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
@@ -26,7 +27,7 @@ class TrackAdapter(private val onTrackedChanged: (String, Boolean) -> Unit) : Ba
 
   override fun convert(holder: BaseViewHolder, item: TrackedAppListItem) {
     (holder.itemView as TrackItemView).container.apply {
-      icon.load(item.packageInfo)
+      icon.load((item.icon as? AndroidSnapshotIcon)?.packageInfo)
       appName.text = item.label
       packageName.text = item.packageName
       switch.setOnCheckedChangeListener(null)

@@ -11,10 +11,15 @@ import com.absinthe.libchecker.domain.app.ResolvedApks
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase
 import com.absinthe.libchecker.domain.app.packageinfo.PrepareApkAnalysisPackageUseCase.Result
 import com.absinthe.libchecker.domain.app.packageinfo.deleteApkAnalysisCache
+import com.absinthe.libchecker.domain.snapshot.comparison.model.ArchivePreparation
+import com.absinthe.libchecker.domain.snapshot.comparison.model.PreparedSnapshotArchive
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInput
+import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInputs
 import com.absinthe.libchecker.domain.snapshot.readSnapshotFields
 import com.absinthe.libchecker.domain.snapshot.toPackageSnapshot
 import com.absinthe.libchecker.utils.PackageUtils
 import com.absinthe.libchecker.utils.dex.DexStatsCollector
+import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -25,6 +30,24 @@ class BuildArchiveSnapshotItemUseCase(
   private val context: Context,
   private val prepare: PrepareApkAnalysisPackageUseCase
 ) {
+
+  suspend fun prepareArchives(
+    inputs: SnapshotComparisonInputs,
+    iconSize: Int,
+    resolveCacheDir: () -> File
+  ): ArchivePreparation {
+    val cacheDir = resolveCacheDir()
+    var insufficientSpace = false
+    suspend fun read(input: SnapshotComparisonInput): ArchiveSnapshotItem? {
+      val document = input.document ?: return null
+      return runCatching {
+        invoke(Uri.parse(document.location), cacheDir, iconSize) { insufficientSpace = true }
+      }.getOrElseRecoverable { null }
+    }
+    val left = read(inputs.left)
+    val right = read(inputs.right)
+    return ArchivePreparation(left, right, insufficientSpace)
+  }
 
   suspend operator fun invoke(
     uri: Uri,
@@ -89,6 +112,6 @@ internal fun AnalysisSource.Archive.toArchiveSnapshot(
 }
 
 data class ArchiveSnapshotItem(
-  val snapshotItem: SnapshotItem,
+  override val snapshotItem: SnapshotItem,
   val icon: Bitmap
-)
+) : PreparedSnapshotArchive

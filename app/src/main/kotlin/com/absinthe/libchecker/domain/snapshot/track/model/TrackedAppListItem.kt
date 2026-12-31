@@ -1,14 +1,15 @@
 package com.absinthe.libchecker.domain.snapshot.track.model
 
-import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 
 data class TrackedAppListItem(
-  val packageInfo: PackageInfo,
+  val icon: SnapshotPackageIconSource.InstalledPackage,
   val label: String,
-  val packageName: String,
   val description: String,
   val switchState: Boolean = false
-)
+) {
+  val packageName get() = icon.packageName
+}
 
 fun buildTrackedAppListItemDescription(
   label: CharSequence?,
