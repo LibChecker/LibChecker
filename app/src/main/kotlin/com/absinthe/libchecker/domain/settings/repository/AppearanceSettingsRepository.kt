@@ -1,12 +1,10 @@
 package com.absinthe.libchecker.domain.settings.repository
 
-import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 
 interface AppearanceSettingsRepository {
   var darkMode: String
   var localeTag: String?
-  val currentLocale: Locale
   var isAmoledTheme: Boolean
   var isBlurDesign: Boolean
   var isFloatingNavBar: Boolean

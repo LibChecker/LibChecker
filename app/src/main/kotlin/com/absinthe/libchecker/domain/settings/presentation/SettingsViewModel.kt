@@ -1,7 +1,5 @@
 package com.absinthe.libchecker.domain.settings.presentation
 
-import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
@@ -10,11 +8,8 @@ import com.absinthe.libchecker.domain.app.update.AppUpdateInstallResult
 import com.absinthe.libchecker.domain.rules.CloudRulesChecks
 import com.absinthe.libchecker.domain.rules.CloudRulesUpdatePlan
 import com.absinthe.libchecker.domain.settings.model.GetUpdatesDialogState
-import com.absinthe.libchecker.domain.settings.model.LocalePreferenceDisplayData
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
-import com.absinthe.libchecker.utils.ShizukuManager
-import java.util.Locale
-import kotlin.time.Clock
+import com.absinthe.libchecker.domain.settings.repository.SettingsPlatform
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,20 +24,17 @@ import kotlinx.coroutines.launch
 
 class SettingsViewModel(
   private val settingsWorkflow: SettingsWorkflow,
-  private val credentials: GitHubCredentialsRepository
+  private val credentials: GitHubCredentialsRepository,
+  private val platform: SettingsPlatform
 ) : ViewModel() {
-  val monitorPermissionGranted = MutableStateFlow(false)
+  private val monitorGrant = MutableStateFlow(false)
+  val monitorPermissionGranted = monitorGrant.asStateFlow()
 
-  fun requestMonitorPermission(code: Int) {
-    lateinit var listener: ShizukuManager.ListenerHandle
-    listener = ShizukuManager.registerRequestPermissionResultListener { request, grant ->
-      if (request != code) return@registerRequestPermissionResultListener
-      listener.close()
-      monitorPermissionGranted.value = grant == PackageManager.PERMISSION_GRANTED
-    }
-    addCloseable("monitorPermission", AutoCloseable { listener.close() })
-    ShizukuManager.requestPermission(code)
+  fun requestMonitorPermission() {
+    addCloseable("monitorPermission", platform.requestMonitorPermission { monitorGrant.value = it })
   }
+
+  fun consumeMonitorGrant() = monitorGrant.compareAndSet(true, false)
 
   var githubApiToken: String
     get() = credentials.token
@@ -102,7 +94,7 @@ class SettingsViewModel(
   }
 
   fun setApkAnalysisEnabled(enabled: Boolean): Result<Unit> {
-    return settingsWorkflow.setApkAnalysisEnabled(enabled)
+    return platform.setApkAnalysisEnabled(enabled)
   }
 
   fun selectRemoteRulesRepository(repository: String) {
@@ -130,13 +122,9 @@ class SettingsViewModel(
     return result
   }
 
-  fun selectDarkMode(darkMode: String): Int {
-    return settingsWorkflow.selectDarkMode(darkMode)
-  }
+  fun selectDarkMode(darkMode: String) = settingsWorkflow.selectDarkMode(darkMode)
 
-  fun selectLocale(localeTag: String): Locale {
-    return settingsWorkflow.selectLocale(localeTag)
-  }
+  fun selectLocale(localeTag: String) = settingsWorkflow.selectLocale(localeTag)
 
   fun setSnapshotKeepRule(rule: String) {
     settingsWorkflow.setSnapshotKeepRule(rule)
@@ -154,25 +142,7 @@ class SettingsViewModel(
     settingsWorkflow.setLibReferenceThreshold(threshold)
   }
 
-  fun buildLocalePreferenceData(
-    entries: List<CharSequence>,
-    entryValues: List<CharSequence>,
-    selectedTag: String?
-  ): LocalePreferenceDisplayData {
-    return settingsWorkflow.buildLocalePreferenceData(
-      entries = entries,
-      entryValues = entryValues,
-      selectedTag = selectedTag
-    )
-  }
-
-  suspend fun buildLogShareIntent(): Result<Intent?> {
-    return settingsWorkflow.buildLogShareIntent()
-  }
-
-  fun buildInstalledAppsExportFileName(timestampMillis: Long = Clock.System.now().toEpochMilliseconds()): String {
-    return settingsWorkflow.buildInstalledAppsExportFileName(timestampMillis)
-  }
+  suspend fun logShareUri(): Result<String?> = platform.logShareUri()
 }
 
 data class AppUpdateInfoResult(

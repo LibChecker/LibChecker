@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.domain.app.list.model
 
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.database.entity.LCItem
 import java.util.concurrent.ConcurrentHashMap
 
 private const val ROW_DISPLAY_OPTIONS =
@@ -28,7 +27,7 @@ data class AppListRenderState(
   // A generation only fills missing positions until the final full merge. Keep
   // its original icons as fallbacks rather than copying two maps on every scroll.
   internal fun appendViewport(
-    items: List<LCItem>,
+    items: List<AppListEntry>,
     positions: List<Int>,
     updates: Map<String, AppListItemViewState>
   ): AppListRenderState {
@@ -48,7 +47,7 @@ data class AppListRenderState(
 
   // StateFlow or a cancelled renderer can skip intermediate windows. Use the
   // last applied prefix, not just the positions in the latest emission.
-  internal fun changedSince(previous: AppListRenderState, items: List<LCItem>): List<Int> {
+  internal fun changedSince(previous: AppListRenderState, items: List<AppListEntry>): List<Int> {
     val next = itemViewStates as? ViewportRows
     if (next != null) {
       val applied = previous.itemViewStates as? ViewportRows
@@ -63,7 +62,7 @@ data class AppListRenderState(
   }
 
   internal fun changedRows(
-    items: List<LCItem>,
+    items: List<AppListEntry>,
     positions: IntRange,
     updated: AppListRenderState,
     existingPackages: Set<String>? = null
@@ -76,7 +75,7 @@ data class AppListRenderState(
       val previous = itemViewStates[name]
       if (next == null) {
         // A restored or jumped-to row can be visible outside the prepared window.
-        return@filter previous != null || pendingIcons[name]?.key != updated.pendingIcons[name]?.key ||
+        return@filter previous != null || pendingIcons[name]?.cacheKey != updated.pendingIcons[name]?.cacheKey ||
           rowOptions != updated.rowOptions
       }
       previous !== next && previous?.hasSameDisplay(next) != true
@@ -86,8 +85,8 @@ data class AppListRenderState(
   // A display option or Room metadata change does not invalidate a verified icon.
   internal fun retainPendingRows(
     previous: AppListRenderState,
-    sameInstallations: Sequence<LCItem>,
-    sameItem: (LCItem) -> Boolean
+    sameInstallations: Sequence<AppListEntry>,
+    sameItem: (AppListEntry) -> Boolean
   ): AppListRenderState {
     if (previous.itemViewStates.isEmpty() && previous.pendingIcons.isEmpty()) return this
     val sameOptions = previous.rowOptions == rowOptions

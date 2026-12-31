@@ -20,7 +20,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.result
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
 import com.absinthe.libchecker.utils.apk.PackageIconKey
 import kotlinx.coroutines.runBlocking
@@ -44,7 +44,7 @@ class AppIconPlaceholderInstrumentedTest {
     val result = runBlocking { SingletonImageLoader.get(context).execute(request) }
     assertTrue(result is SuccessResult)
     val key = requireNotNull(PackageIconKey.create(info, context)).value
-    assertEquals(key, AppListItemIconDisplay.create(context, info.packageName, info)?.key?.value)
+    assertEquals(key, AndroidAppListIcon.create(context, info.packageName, info)?.key?.value)
     assertEquals(key, (result as SuccessResult).memoryCacheKey?.key)
   }
 
@@ -56,14 +56,14 @@ class AppIconPlaceholderInstrumentedTest {
     val cache = requireNotNull(SingletonImageLoader.get(context).memoryCache)
     val size = context.resources.getDimensionPixelSize(R.dimen.app_icon_size)
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val replacement = AppListItemIconDisplay(info, PackageIconKey("test.homeIcon.replacement", size))
+    val replacement = AndroidAppListIcon(info, PackageIconKey("test.homeIcon.replacement", size))
     val cacheKey = MemoryCache.Key(replacement.key.forDisplay(context, size))
     cache[cacheKey] = MemoryCache.Value(bitmap.asImage())
     try {
       instrumentation.runOnMainSync {
         val row = AppItemView.AppItemContainerView(context)
         val placeholder = row.icon.drawable
-        row.setIconDisplay(AppListItemIconDisplay(info, PackageIconKey("test.homeIcon.pending", size)))
+        row.setIconDisplay(AndroidAppListIcon(info, PackageIconKey("test.homeIcon.pending", size)))
         row.setIconDisplay(replacement)
         val shown = row.icon.drawable as BitmapDrawable
         assertSame(bitmap, shown.bitmap)
@@ -111,7 +111,7 @@ class AppIconPlaceholderInstrumentedTest {
       }
       ContextThemeWrapper(context.createConfigurationContext(config), R.style.AppTheme)
     }
-    val model = requireNotNull(AppListItemIconDisplay.create(displays.first(), info.packageName, info))
+    val model = requireNotNull(AndroidAppListIcon.create(displays.first(), info.packageName, info))
     val bitmaps = displays.map { display ->
       val size = display.resources.getDimensionPixelSize(R.dimen.app_icon_size)
       val result = runBlocking { loader.execute(ImageRequest.Builder(display).data(info).size(size).build()) } as SuccessResult
@@ -137,7 +137,7 @@ class AppIconPlaceholderInstrumentedTest {
         parent = activity.findViewById(android.R.id.content)
         row = AppItemView.AppItemContainerView(activity)
         parent.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        row.setIconDisplay(AppListItemIconDisplay(PackageInfo(), PackageIconKey("test.invalid", 1)))
+        row.setIconDisplay(AndroidAppListIcon(PackageInfo(), PackageIconKey("test.invalid", 1)))
       }
       val deadline = SystemClock.uptimeMillis() + 5_000
       var failed = false

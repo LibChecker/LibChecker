@@ -69,9 +69,8 @@ class SettingsFragment : BaseSettingsFragment() {
     viewLifecycleOwner.lifecycleScope.launch {
       viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         launch {
-          val granted = settingsViewModel.monitorPermissionGranted
-          granted.collect {
-            if (!granted.compareAndSet(true, false)) return@collect
+          settingsViewModel.monitorPermissionGranted.collect {
+            if (!settingsViewModel.consumeMonitorGrant()) return@collect
             runCatching { startMonitor() }.onFailure { Toasty.showShort(requireContext(), R.string.component_monitor_error) }
           }
         }
@@ -108,7 +107,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
       ShizukuManager.Availability.LowVersion -> Toasty.showShort(context, R.string.lib_detail_app_install_source_shizuku_api_too_old)
 
-      ShizukuManager.Availability.PermissionDenied -> settingsViewModel.requestMonitorPermission(R.id.navigation_settings)
+      ShizukuManager.Availability.PermissionDenied -> settingsViewModel.requestMonitorPermission()
 
       ShizukuManager.Availability.Available -> {
         val intent = monitorIntent()
@@ -173,7 +172,7 @@ class SettingsFragment : BaseSettingsFragment() {
 
     findPreference<Preference>(Constants.PREF_EXPORT_LOG)?.bindDebouncedClick {
       lifecycleScope.launch {
-        val logShareIntent = settingsViewModel.buildLogShareIntent().getOrElse { e ->
+        val logUri = settingsViewModel.logShareUri().getOrElse { e ->
           Timber.e(e)
           Toasty.showShort(requireContext(), e.toString())
           recordPreferenceEvent(Constants.PREF_EXPORT_LOG)
@@ -181,7 +180,7 @@ class SettingsFragment : BaseSettingsFragment() {
         } ?: return@launch
 
         runCatching {
-          startActivity(Intent.createChooser(logShareIntent, getString(R.string.export_log)))
+          startActivity(Intent.createChooser(logShareIntent(logUri), getString(R.string.export_log)))
         }.onFailure { e ->
           Timber.e(e)
           Toasty.showShort(requireContext(), e.toString())
@@ -327,4 +326,10 @@ class SettingsFragment : BaseSettingsFragment() {
     super.onResume()
     settingsViewModel.checkForUpdates()
   }
+}
+
+internal fun logShareIntent(uri: String) = Intent(Intent.ACTION_SEND).apply {
+  type = "text/plain"
+  putExtra(Intent.EXTRA_STREAM, uri.toUri())
+  addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 }

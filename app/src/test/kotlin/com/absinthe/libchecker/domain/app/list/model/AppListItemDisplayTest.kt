@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.list.model
 
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.utils.apk.PackageIconKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +15,7 @@ class AppListItemDisplayTest {
 
   @Test
   fun createsRenderableDisplayForAppListItem() {
-    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("example:1:0", 40))
+    val icon = AndroidAppListIcon(PackageInfo(), PackageIconKey("example:1:0", 40))
     val viewState = newViewState(
       icon = icon,
       versionInfo = "2.5.5 (2761)",
@@ -44,7 +45,7 @@ class AppListItemDisplayTest {
 
   @Test
   fun usesPreparedIconWhileMetadataStateIsPending() {
-    val icon = AppListItemIconDisplay(PackageInfo(), PackageIconKey("example:1:0", 40))
+    val icon = AndroidAppListIcon(PackageInfo(), PackageIconKey("example:1:0", 40))
 
     val display = AppListItemDisplay.create(
       label = "Example app",
@@ -82,8 +83,7 @@ class AppListItemDisplayTest {
       abiInfo = "arm64-v8a, Target: 37",
       accessibilityAbiInfo = "arm64-v8a, Target: 37",
       useDetachedAbiBadges = false,
-      abiBadgeRes = 0,
-      largeAbiBadgeRes = 0,
+      badgeAbi = null,
       isAbiBadge64Bit = true,
       showMultiArchBadge = false,
       tintAbiLabels = false,

@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.app.list.model
 
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.domain.app.list.ui.buildAdvancedMenuBottomSheetState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

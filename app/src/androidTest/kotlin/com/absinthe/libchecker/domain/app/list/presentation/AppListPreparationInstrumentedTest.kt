@@ -8,15 +8,15 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.data.app.AndroidAppListPackages
 import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
-import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
-import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
+import com.absinthe.libchecker.domain.app.packageinfo.InstalledPackageState
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.sync.AppListSnapshots
@@ -84,12 +84,14 @@ class AppListPreparationInstrumentedTest {
       override val displayOptions get() = options
     }
     val creations = mutableListOf<String>()
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
-      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
-      creations += name
-      AppListItemIconDisplay.create(context, name, info)
-    }
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    val builder = BuildAppListItemViewStatesUseCase(
+      AndroidAppListPackages(context, installed) { name, info ->
+        assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+        creations += name
+        AndroidAppListIcon.create(context, name, info)
+      }::snapshot
+    )
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     withTimeout(30_000) {
       withContext(Dispatchers.Main) {
         val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
@@ -114,7 +116,7 @@ class AppListPreparationInstrumentedTest {
         assertEquals(1, installed.mapReads)
         assertTrue(full.rows.pendingIcons.isEmpty())
         first.rows.pendingIcons.forEach { (name, icon) -> assertSame(icon, full.rows.iconFor(name)) }
-        assertSame(packages[last], full.rows.iconFor(last)?.packageInfo)
+        assertSame(packages[last], (full.rows.iconFor(last) as? AndroidAppListIcon)?.packageInfo)
         assertEquals(listOf(999), first.rows.changedRows(first.items, 999..999, full.rows))
 
         // A replacement with identical Room fields cannot reuse the old installation.
@@ -125,7 +127,7 @@ class AppListPreparationInstrumentedTest {
         val plan = BuildAppListUpdatePlanUseCase()(full.items, full.rows, changed, 1)
         assertEquals(listOf(999), plan.changedRows)
         val replaced = complete(changed)
-        assertSame(packages[last], replaced.rows.iconFor(last)?.packageInfo)
+        assertSame(packages[last], (replaced.rows.iconFor(last) as? AndroidAppListIcon)?.packageInfo)
 
         // Prepare the visible window, not the top, after a non-scrolling option change.
         creations.clear()
@@ -157,16 +159,18 @@ class AppListPreparationInstrumentedTest {
     val blocked = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
     val creations = AtomicInteger()
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
-      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
-      creations.incrementAndGet()
-      if (name == inventory[36].packageName) {
-        blocked.complete(Unit)
-        release.await(15, TimeUnit.SECONDS)
-      }
-      AppListItemIconDisplay.create(context, name, info)
-    }
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    val builder = BuildAppListItemViewStatesUseCase(
+      AndroidAppListPackages(context, installed) { name, info ->
+        assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+        creations.incrementAndGet()
+        if (name == inventory[36].packageName) {
+          blocked.complete(Unit)
+          release.await(15, TimeUnit.SECONDS)
+        }
+        AndroidAppListIcon.create(context, name, info)
+      }::snapshot
+    )
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     withTimeout(10_000) {
       withContext(Dispatchers.Main) {
         val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
@@ -181,7 +185,7 @@ class AppListPreparationInstrumentedTest {
           assertEquals(first.generation, jumped.generation)
           assertEquals(32 + 18, jumped.preparedCount)
           for (item in inventory.subList(796, 814)) {
-            assertSame(packages[item.packageName], jumped.rows.iconFor(item.packageName)?.packageInfo)
+            assertSame(packages[item.packageName], (jumped.rows.iconFor(item.packageName) as? AndroidAppListIcon)?.packageInfo)
           }
           assertNull(jumped.rows.iconFor(inventory[500].packageName))
         } finally {
@@ -203,14 +207,16 @@ class AppListPreparationInstrumentedTest {
     val blocked = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
     val neighborCreations = AtomicInteger()
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
-      if (name == inventory[36].packageName && neighborCreations.incrementAndGet() == 1) {
-        blocked.complete(Unit)
-        release.await(15, TimeUnit.SECONDS)
-      }
-      AppListItemIconDisplay.create(context, name, info)
-    }
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    val builder = BuildAppListItemViewStatesUseCase(
+      AndroidAppListPackages(context, installed) { name, info ->
+        if (name == inventory[36].packageName && neighborCreations.incrementAndGet() == 1) {
+          blocked.complete(Unit)
+          release.await(15, TimeUnit.SECONDS)
+        }
+        AndroidAppListIcon.create(context, name, info)
+      }::snapshot
+    )
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     withTimeout(10_000) {
       withContext(Dispatchers.Main) {
         val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
@@ -246,15 +252,17 @@ class AppListPreparationInstrumentedTest {
     val old = packages.getValue(inventory[80].packageName)
     val blocked = CompletableDeferred<Unit>()
     val release = CountDownLatch(1)
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed) { name, info ->
-      assertNotSame(Looper.getMainLooper(), Looper.myLooper())
-      if (name == inventory[36].packageName || info === old) {
-        if (info === old) blocked.complete(Unit)
-        release.await(15, TimeUnit.SECONDS)
-      }
-      AppListItemIconDisplay.create(context, name, info)
-    }
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    val builder = BuildAppListItemViewStatesUseCase(
+      AndroidAppListPackages(context, installed) { name, info ->
+        assertNotSame(Looper.getMainLooper(), Looper.myLooper())
+        if (name == inventory[36].packageName || info === old) {
+          if (info === old) blocked.complete(Unit)
+          release.await(15, TimeUnit.SECONDS)
+        }
+        AndroidAppListIcon.create(context, name, info)
+      }::snapshot
+    )
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     withTimeout(10_000) {
       withContext(Dispatchers.Main) {
         val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
@@ -272,7 +280,7 @@ class AppListPreparationInstrumentedTest {
           release.countDown()
           assertNull(stale.await())
           assertSame(replacement, model.uiState.value)
-          assertSame(packages[old.packageName], replacement.rows.iconFor(old.packageName)?.packageInfo)
+          assertSame(packages[old.packageName], (replacement.rows.iconFor(old.packageName) as? AndroidAppListIcon)?.packageInfo)
         } finally {
           release.countDown()
         }
@@ -291,10 +299,10 @@ class AppListPreparationInstrumentedTest {
     val packages = inventory.associate { it.packageName to it.info() }.toMutableMap()
     val installed = CountingInstalled(packages)
     val settings = settings(AdvancedOptions.DEFAULT_OPTIONS and AdvancedOptions.SHOW_SYSTEM_FRAMEWORK_APPS.inv())
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(installed), installed)
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(installed), builder)
+    val builder = BuildAppListItemViewStatesUseCase(AndroidAppListPackages(context, installed)::snapshot)
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     suspend fun render() {
-      val result = content(GetAppListContentUseCase.Request(inventory, "", true, inventory.size)) as GetAppListContentUseCase.Result.Content
+      val result = content(GetAppListContentUseCase.Request(inventory, "", inventory.size)) as GetAppListContentUseCase.Result.Content
       assertEquals(expected.toSet(), result.items.toSet())
       assertEquals(expected.size, result.renderState.itemViewStates.size)
     }

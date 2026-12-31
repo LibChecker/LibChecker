@@ -4,6 +4,7 @@ import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.data.about.AndroidAboutLibrariesRepository
 import com.absinthe.libchecker.data.about.AndroidGitHubContributorsRepository
 import com.absinthe.libchecker.data.app.update.AndroidAppUpdateRepository
+import com.absinthe.libchecker.data.settings.AndroidSettingsPlatform
 import com.absinthe.libchecker.data.settings.EncryptedGitHubCredentialsRepository
 import com.absinthe.libchecker.data.settings.GlobalAppearanceSettingsRepository
 import com.absinthe.libchecker.data.settings.GlobalDeveloperSettingsRepository
@@ -19,6 +20,7 @@ import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepo
 import com.absinthe.libchecker.domain.settings.repository.DeveloperSettingsRepository
 import com.absinthe.libchecker.domain.settings.repository.GitHubCredentialsRepository
 import com.absinthe.libchecker.domain.settings.repository.MonitorIntroPreferences
+import com.absinthe.libchecker.domain.settings.repository.SettingsPlatform
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
@@ -34,18 +36,18 @@ val settingsModule = module {
   single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext(), get(), request = get(), race = get()) }
 
   factory { BuildInAppUpdateDiffDataUseCase(BuildConfig.APPLICATION_ID, androidContext().packageManager, get()) }
+  single<SettingsPlatform> { AndroidSettingsPlatform(androidContext(), ApkDetailActivity::class.java.name, get()) }
   factory {
     SettingsWorkflow(
-      context = androidContext(),
-      applicationId = BuildConfig.APPLICATION_ID,
-      apkAnalysisActivityClassName = ApkDetailActivity::class.java.name,
+      isDevVersion = BuildConfig.IS_DEV_VERSION,
+      isFoss = BuildConfig.IS_FOSS,
+      versionCode = BuildConfig.VERSION_CODE,
       appUpdateRepository = get(),
       appearanceSettingsRepository = get(),
       cloudRulesRepository = get(),
       ruleSettingsRepository = get(),
       snapshotSettingsRepository = get(),
-      libReferenceSettingsRepository = get(),
-      fileLogs = get()
+      libReferenceSettingsRepository = get()
     )
   }
 

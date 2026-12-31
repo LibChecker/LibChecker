@@ -1,9 +1,8 @@
 package com.absinthe.libchecker.domain.settings.presentation
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.domain.app.list.export.ExportInstalledAppsToUriUseCase
+import com.absinthe.libchecker.domain.app.list.export.InstalledAppsExport
 import com.absinthe.libchecker.domain.app.list.export.NoAppsToExport
 import com.absinthe.libchecker.domain.settings.model.ExportAppsDialogState as State
 import kotlinx.coroutines.CancellationException
@@ -16,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-class ExportAppsViewModel(private val export: ExportInstalledAppsToUriUseCase) : ViewModel() {
+class ExportAppsViewModel(private val export: InstalledAppsExport) : ViewModel() {
   private val mutableState = MutableStateFlow<State>(State.Ready)
   val state = mutableState.asStateFlow()
   private var job: Job? = null
@@ -25,7 +24,7 @@ class ExportAppsViewModel(private val export: ExportInstalledAppsToUriUseCase) :
     mutableState.value = State.Preparing
   }
 
-  fun destination(uri: Uri?) {
+  fun destination(uri: String?) {
     if (job?.isCompleted == false) return
     if (uri == null) {
       mutableState.value = State.Ready

@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.model
 
 import androidx.annotation.DrawableRes
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 
 data class ClassifyDialogState(
@@ -21,6 +22,6 @@ data class AndroidVersionLabelDisplayData(
 
 sealed interface ClassifyDialogAction {
   data class OpenApp(
-    val item: LCItem
+    val item: AppListEntry
   ) : ClassifyDialogAction
 }

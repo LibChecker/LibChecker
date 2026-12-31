@@ -2,7 +2,7 @@ package com.absinthe.libchecker.domain.app.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.usecase.ObserveAppListLoadingUseCase
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
@@ -33,7 +33,7 @@ import timber.log.Timber
 
 // One writer and one package subscription per home ViewModelStore, including across recreation.
 internal class AppListSyncCoordinator(
-  items: Flow<List<LCItem>>,
+  items: Flow<List<AppListEntry>>,
   changes: Flow<List<PackageChangeState>>,
   private val hasItems: suspend () -> Boolean,
   private val initialize: suspend ((Int) -> Unit) -> Boolean,
@@ -49,7 +49,7 @@ internal class AppListSyncCoordinator(
   val displayItemsFlow = snapshots.displayItems
   val latestSnapshot get() = snapshots.latest
   fun onFeedbackHandled(revision: Long) = snapshots.onFeedbackHandled(revision)
-  fun currentAppItem(row: LCItem) = snapshots.currentItem(row)
+  fun currentAppItem(row: AppListEntry) = snapshots.currentItem(row)
 
   private val queue = AppListChangeRequestQueue()
   private val writer = Mutex()

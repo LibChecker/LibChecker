@@ -16,8 +16,7 @@ class AppListItemMetadataDisplayTest {
       abiInfo = "arm64-v8a, Target: 37",
       accessibilityAbiInfo = "arm64-v8a, Target: 37",
       useDetachedAbiBadges = true,
-      abiBadgeRes = 1,
-      largeAbiBadgeRes = 2,
+      badgeAbi = 0,
       isAbiBadge64Bit = true,
       showMultiArchBadge = true,
       tintAbiLabels = true,
@@ -29,8 +28,7 @@ class AppListItemMetadataDisplayTest {
     assertEquals("2.5.5 (2759)", display.versionInfo)
     assertSame(viewState.abiInfo, display.abiInfo)
     assertTrue(display.useDetachedAbiBadges)
-    assertEquals(1, display.abiBadgeRes)
-    assertEquals(2, display.largeAbiBadgeRes)
+    assertEquals(0, display.badgeAbi)
     assertTrue(display.isAbiBadge64Bit)
     assertTrue(display.showMultiArchBadge)
     assertTrue(display.tintAbiLabels)
@@ -63,8 +61,7 @@ class AppListItemMetadataDisplayTest {
       abiInfo = "",
       accessibilityAbiInfo = "",
       useDetachedAbiBadges = false,
-      abiBadgeRes = 0,
-      largeAbiBadgeRes = 0,
+      badgeAbi = null,
       isAbiBadge64Bit = false,
       showMultiArchBadge = false,
       tintAbiLabels = false,

@@ -1,14 +1,11 @@
 package com.absinthe.libchecker.domain.app.list.usecase
 
-import android.content.Context
-import android.content.pm.PackageInfo
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_CREATE_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_ITEM_VIEW_STATES
 import com.absinthe.libchecker.domain.app.list.TRACE_APP_LIST_PACKAGE_STATES
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
-import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.utils.traceSuspendSection
 import java.util.concurrent.ConcurrentMap
 import kotlinx.coroutines.CompletableDeferred
@@ -16,42 +13,43 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-class BuildAppListItemViewStatesUseCase(
-  private val context: Context,
-  private val getAppListPackageStatesUseCase: GetAppListPackageStatesUseCase,
-  private val installedAppRepository: InstalledAppRepository,
-  private val createIcon: (String, PackageInfo) -> AppListItemIconDisplay? = { name, info ->
-    AppListItemIconDisplay.create(context, name, info)
-  }
-) {
+/** One installation snapshot for filtering, prefetch, first layout and deferred rendering. */
+interface AppListPackages {
+  fun isPreinstalled(item: AppListEntry): Boolean
+  fun previewIcon(name: String): AppListItemIconDisplay?
+  fun canReuse(item: AppListEntry, icon: AppListItemIconDisplay): Boolean
 
-  fun createPackageStateSnapshot(): GetAppListPackageStatesUseCase.PackageStateSnapshot {
-    return getAppListPackageStatesUseCase.createSnapshot()
-  }
+  // The deferred pass supplies no eager rows. Resolve those only after claiming each row.
+  suspend fun prepare(options: Int, eager: List<AppListEntry>): AppListRowFactory
+}
+
+fun interface AppListRowFactory {
+  fun create(item: AppListEntry, pending: AppListItemIconDisplay?): AppListItemViewState
+}
+
+class BuildAppListItemViewStatesUseCase(
+  private val snapshot: () -> AppListPackages
+) {
+  fun createPackageStateSnapshot() = snapshot()
 
   internal fun prepareIcons(
-    items: List<LCItem>,
-    snapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot
+    items: List<AppListEntry>,
+    snapshot: AppListPackages
   ): Map<String, AppListItemIconDisplay> = buildMap {
     for (item in items) {
       val name = item.packageName
-      val info = snapshot.packageInfo(name) ?: continue
-      if (info.applicationInfo == null) continue
-      createIcon(name, info)?.let { put(name, it) }
+      snapshot.previewIcon(name)?.let { put(name, it) }
     }
   }
 
   suspend operator fun invoke(request: Request): Map<String, AppListItemViewState> = withContext(Dispatchers.IO) {
     traceSuspendSection(TRACE_APP_LIST_ITEM_VIEW_STATES) {
+      if (request.items.isEmpty()) return@traceSuspendSection emptyMap()
       val shared = request.sharedRows
-      val packageStates = if (shared == null) {
-        traceSuspendSection(TRACE_APP_LIST_PACKAGE_STATES) {
-          getAppListPackageStatesUseCase(request.items, request.packageStateSnapshot)
-        }
-      } else {
-        null
+      val factory = traceSuspendSection(TRACE_APP_LIST_PACKAGE_STATES) {
+        val packages = request.packageStateSnapshot ?: snapshot()
+        packages.prepare(request.options, if (shared == null) request.items else emptyList())
       }
-      val apexPackageNames = installedAppRepository.getApexPackageNames()
       traceSuspendSection(TRACE_APP_LIST_CREATE_ITEM_VIEW_STATES) {
         val rows = LinkedHashMap<String, AppListItemViewState>(request.items.size)
         for (item in request.items) {
@@ -71,19 +69,7 @@ class BuildAppListItemViewStatesUseCase(
             null
           }
           try {
-            val state = packageStates?.getValue(name)
-              ?: requireNotNull(request.packageStateSnapshot).state(name, installedAppRepository)
-            val icon = state.packageInfo?.let { info ->
-              request.pendingIcons[name]?.takeIf { it.packageInfo === info } ?: createIcon(name, info)
-            }
-            val row = AppListItemViewState.create(
-              context = context,
-              item = item,
-              packageState = state,
-              icon = icon,
-              options = request.options,
-              isApexPackage = item.packageName in apexPackageNames
-            )
+            val row = factory.create(item, request.pendingIcons[name])
             rows[name] = row
             claim?.complete(row)
           } catch (failure: Throwable) {
@@ -97,9 +83,9 @@ class BuildAppListItemViewStatesUseCase(
   }
 
   data class Request(
-    val items: List<LCItem>,
+    val items: List<AppListEntry>,
     val options: Int,
-    val packageStateSnapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot? = null,
+    val packageStateSnapshot: AppListPackages? = null,
     val pendingIcons: Map<String, AppListItemIconDisplay> = emptyMap(),
     // Only shared by the deferred pass and the viewport for a single render generation.
     val sharedRows: ConcurrentMap<String, CompletableDeferred<AppListItemViewState>>? = null,

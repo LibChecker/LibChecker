@@ -9,11 +9,11 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuAction
-import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuBottomSheetState
 import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuLayoutItem
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
 import com.absinthe.libchecker.domain.app.list.model.buildAdvancedMenuLayoutItems
+import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuAction
+import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBottomSheetState
 import com.absinthe.libchecker.ui.adapter.AppAdapter
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 import com.absinthe.libchecker.ui.app.MenuOptionItemView

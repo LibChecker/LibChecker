@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
+import com.absinthe.libchecker.data.app.AndroidAppListPackages
 import com.absinthe.libchecker.data.app.LocalAppDataSource
 import com.absinthe.libchecker.data.app.LocalInstalledAppRepository
 import com.absinthe.libchecker.data.app.LocalPackageChangeObserver
@@ -22,7 +23,6 @@ import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewState
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.FilterAppListItemsUseCase
 import com.absinthe.libchecker.domain.app.list.usecase.GetAppListContentUseCase
-import com.absinthe.libchecker.domain.app.list.usecase.GetAppListPackageStatesUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
@@ -99,8 +99,8 @@ class AppListViewModelInstrumentedTest {
       }
     }
     val sync = SyncAppListChangesUseCase(counted, rows, koin.get())
-    val builder = BuildAppListItemViewStatesUseCase(context, GetAppListPackageStatesUseCase(counted), counted)
-    val content = GetAppListContentUseCase(context, settings, FilterAppListItemsUseCase(counted), builder)
+    val builder = BuildAppListItemViewStatesUseCase(AndroidAppListPackages(context, counted)::snapshot)
+    val content = GetAppListContentUseCase(context.packageName, android.os.Process.is64Bit(), settings, FilterAppListItemsUseCase(), builder)
     withTimeout(30_000) {
       withContext(Dispatchers.Main) {
         val model = AppListViewModel(SavedStateHandle(), { _, _ -> }, content, builder, koin.get(), settings)
@@ -163,7 +163,7 @@ class AppListViewModelInstrumentedTest {
   fun restoredCommandDoesNotReplayAndPendingExportIsConsumedOnce() {
     val exports = LinkedBlockingQueue<Pair<Uri, Format>>()
     fun model(state: SavedStateHandle) = with(GlobalContext.get()) {
-      AppListViewModel(state, { uri, format -> exports.add(uri to format) }, get(), get(), get(), get())
+      AppListViewModel(state, { uri, format -> exports.add(Uri.parse(uri) to format) }, get(), get(), get(), get())
     }
 
     val destination = Uri.parse("content://test/output")
@@ -178,11 +178,11 @@ class AppListViewModelInstrumentedTest {
       assertTrue(restored.permissionCheckPending)
       assertEquals(query, restored.searchQuery.value)
       assertNull(restored.onSearchQueryChanged(query))
-      restored.onExportDestination(destination)
-      restored.onExportDestination(Uri.EMPTY)
+      restored.onExportDestination(destination.toString())
+      restored.onExportDestination(Uri.EMPTY.toString())
       restored.onSearchQueryChanged(Constants.COMMAND_DUMP_APPS_INFO_TXT)
       restored.onExportDestination(null)
-      restored.onExportDestination(Uri.EMPTY)
+      restored.onExportDestination(Uri.EMPTY.toString())
     }
     assertEquals(destination to Format.Markdown, exports.poll(5, TimeUnit.SECONDS))
     assertNull(exports.poll(250, TimeUnit.MILLISECONDS))

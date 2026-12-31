@@ -1,15 +1,15 @@
-package com.absinthe.libchecker.domain.app.list.model
+package com.absinthe.libchecker.domain.app.list.ui
 
 import android.os.Build
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 
 data class AdvancedMenuBottomSheetState(
   val displayOptions: Int,
-  val demoItem: LCItem,
+  val demoItem: AppListEntry,
   val filterOptions: List<MenuOptionItem>,
   val viewOptions: List<MenuOptionItem>
 )
@@ -31,19 +31,7 @@ fun buildAdvancedMenuBottomSheetState(
 ): AdvancedMenuBottomSheetState {
   return AdvancedMenuBottomSheetState(
     displayOptions = displayOptions,
-    demoItem = LCItem(
-      packageName = Constants.EXAMPLE_PACKAGE,
-      label = "Example",
-      versionName = "2020.3.19",
-      versionCode = 1120,
-      installedTime = 0,
-      lastUpdatedTime = 0,
-      isSystem = false,
-      abi = Constants.ARMV8.toShort(),
-      features = 0,
-      targetApi = targetApi.toShort(),
-      variant = 0
-    ),
+    demoItem = ExampleApp(targetApi.toShort()),
     filterOptions = listOf(
       MenuOptionItem(R.string.adv_show_system_apps, AdvancedOptions.SHOW_SYSTEM_APPS, displayOptions),
       MenuOptionItem(
@@ -67,4 +55,18 @@ fun buildAdvancedMenuBottomSheetState(
       MenuOptionItem(R.string.adv_tint_abi_label, AdvancedOptions.TINT_ABI_LABEL, displayOptions)
     )
   )
+}
+
+private data class ExampleApp(override val targetApi: Short) : AppListEntry {
+  override val packageName = Constants.EXAMPLE_PACKAGE
+  override val label = "Example"
+  override val versionName = "2020.3.19"
+  override val versionCode = 1120L
+  override val installedTime = 0L
+  override val lastUpdatedTime = 0L
+  override val isSystem = false
+  override val abi = Constants.ARMV8.toShort()
+  override val features = 0
+  override val variant: Short = 0
+  override val isArchived = false
 }

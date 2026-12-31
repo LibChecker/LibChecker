@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.app.sync
 
 import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.model.PackageDisplayChange
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -18,7 +19,7 @@ class AppListSnapshotsTest {
   private val app = LCItem("one", "One", "1", 1, 1, 1, false, 0, -1, 35, 0)
   private val room = MutableStateFlow(listOf(app))
   private val snapshots = AppListSnapshots(room, scope)
-  private val displayed = mutableListOf<List<LCItem>>()
+  private val displayed = mutableListOf<List<AppListEntry>>()
 
   init {
     snapshots.displayItems.onEach { displayed.add(it.items) }.launchIn(scope)
@@ -36,9 +37,9 @@ class AppListSnapshotsTest {
     snapshots.beginWrite()
     snapshots.endWrite(changed = true)
     room.value = listOf(app.copy(label = "Updated"))
-    assertEquals(listOf(listOf(app)), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app)), displayed)
     snapshots.endWrite(changed = false)
-    assertEquals(listOf(listOf(app), room.value), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app), room.value), displayed)
   }
 
   @Test
@@ -47,7 +48,7 @@ class AppListSnapshotsTest {
     snapshots.endWrite(changed = true)
     snapshots.beginWrite()
     snapshots.endWrite(changed = false)
-    assertEquals(listOf(listOf(app), listOf(app)), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app), listOf(app)), displayed)
   }
 
   @Test
@@ -100,7 +101,7 @@ class AppListSnapshotsTest {
 
   @Test
   fun featureWritesReachLoadingWithoutRebuildingRows() {
-    val loadingRows = mutableListOf<List<LCItem>>()
+    val loadingRows = mutableListOf<List<AppListEntry>>()
     snapshots.items.onEach { loadingRows.add(it) }.launchIn(scope)
     assertEquals(1, room.subscriptionCount.value)
     room.value = listOf(app.copy(features = 42))
@@ -116,7 +117,7 @@ class AppListSnapshotsTest {
   fun failedReloadKeepsSearchDataEvenWhenRoomRepeatsTheSameRows() {
     snapshots.beginWrite()
     snapshots.endWrite(changed = false)
-    assertEquals(listOf(listOf(app)), displayed)
+    assertEquals<List<List<AppListEntry>>>(listOf(listOf(app)), displayed)
     assertEquals(listOf(app), snapshots.latest?.items)
   }
 
@@ -129,12 +130,12 @@ class AppListSnapshotsTest {
   @Test
   fun canceledWriteStillReconcilesCommittedRowsAndRejectsStaleReplay() {
     snapshots.beginWrite()
-    val recreated = mutableListOf<List<LCItem>>()
+    val recreated = mutableListOf<List<AppListEntry>>()
     snapshots.displayItems.onEach { recreated.add(it.items) }.launchIn(scope)
     assertEquals(0, recreated.size)
     room.value = emptyList()
     snapshots.endWrite(changed = false)
-    assertEquals(listOf(room.value), recreated)
+    assertEquals<List<List<AppListEntry>>>(listOf(room.value), recreated)
     assertEquals(room.value, displayed.last())
   }
 }

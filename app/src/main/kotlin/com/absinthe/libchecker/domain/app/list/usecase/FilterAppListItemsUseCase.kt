@@ -2,15 +2,11 @@ package com.absinthe.libchecker.domain.app.list.usecase
 
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.AdvancedOptions
-import com.absinthe.libchecker.database.entity.LCItem
-import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.utils.extensions.isPreinstalled
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 
-class FilterAppListItemsUseCase(
-  private val installedAppRepository: InstalledAppRepository
-) {
+class FilterAppListItemsUseCase {
 
-  suspend operator fun invoke(request: Request): List<LCItem> {
+  suspend operator fun invoke(request: Request): List<AppListEntry> {
     var filterSequence = request.items.asSequence()
 
     if ((request.options and AdvancedOptions.SHOW_SYSTEM_APPS) == 0) {
@@ -67,12 +63,12 @@ class FilterAppListItemsUseCase(
   }
 
   private fun shouldShowSystemFrameworkApp(
-    item: LCItem,
-    packages: GetAppListPackageStatesUseCase.PackageStateSnapshot
+    item: AppListEntry,
+    packages: AppListPackages
   ): Boolean {
     val isSystemFrameworkPackage = item.packageName.startsWith("com.android.") ||
       item.packageName == "android"
-    return !isSystemFrameworkPackage || packages.frameworkInfo(item, installedAppRepository)?.isPreinstalled() != true
+    return !isSystemFrameworkPackage || !packages.isPreinstalled(item)
   }
 
   private fun isAbi64Bit(abi: Int, isCurrentProcess64Bit: Boolean): Boolean {
@@ -83,11 +79,11 @@ class FilterAppListItemsUseCase(
   }
 
   data class Request(
-    val items: List<LCItem>,
+    val items: List<AppListEntry>,
     val options: Int,
     val keyword: String,
     val isCurrentProcess64Bit: Boolean,
-    val packageStateSnapshot: GetAppListPackageStatesUseCase.PackageStateSnapshot
+    val packageStateSnapshot: AppListPackages
   )
 
   private companion object {

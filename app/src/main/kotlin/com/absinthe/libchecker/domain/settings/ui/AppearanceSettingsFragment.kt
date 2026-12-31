@@ -12,10 +12,14 @@ import androidx.preference.ListPreference
 import androidx.preference.PreferenceDataStore
 import androidx.preference.TwoStatePreference
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.compat.currentAppLocale
 import com.absinthe.libchecker.constant.Constants
+import com.absinthe.libchecker.domain.settings.appearance.NightModeResolver
 import com.absinthe.libchecker.domain.settings.model.LocalePreferenceSummary
+import com.absinthe.libchecker.domain.settings.model.buildLocalePreferenceData
 import com.absinthe.libchecker.ui.base.ThemeTransitionController
 import com.absinthe.libchecker.utils.OsUtils
+import java.util.Locale
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -84,8 +88,8 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
         isVisible = !OsUtils.atLeastT()
         setOnPreferenceChangeListener { _, newValue ->
           if (newValue is String) {
-            val locale = settingsViewModel.selectLocale(newValue)
-            Timber.d("Locale = $locale")
+            settingsViewModel.selectLocale(newValue)
+            Timber.d("Locale = $newValue")
             activity?.recreate()
           }
           true
@@ -96,7 +100,8 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
       setIcon(darkModePreferenceIconRes(value))
       setOnPreferenceChangeListener { _, newValue ->
         val selectedValue = newValue.toString()
-        val nightMode = settingsViewModel.selectDarkMode(selectedValue)
+        settingsViewModel.selectDarkMode(selectedValue)
+        val nightMode = NightModeResolver.resolve(selectedValue)
         val applyPreferencePresentation = {
           value = selectedValue
           setIcon(darkModePreferenceIconRes(selectedValue))
@@ -145,11 +150,15 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
   private fun bindLocalePreference(languagePreference: ListPreference) {
     if (!languagePreference.isVisible) return
     val tag = languagePreference.value
-    val displayData = settingsViewModel.buildLocalePreferenceData(
+    val userLocale = currentAppLocale(settingsViewModel.appearance.localeTag)
+    val displayData = buildLocalePreferenceData(
       entries = languagePreference.entries.toList(),
       entryValues = languagePreference.entryValues.toList(),
       selectedTag = tag
-    )
+    ) { languageTag ->
+      val locale = Locale.forLanguageTag(languageTag)
+      locale.displayNameFor(locale) to locale.displayNameFor(userLocale)
+    }
     Timber.d(
       "Locale = $tag, index = ${languagePreference.entryValues.indexOf(tag)}, " +
         "entries = ${languagePreference.entryValues.toList()}"
@@ -174,3 +183,5 @@ class AppearanceSettingsFragment : BaseSettingsFragment() {
     }
   }
 }
+
+private fun Locale.displayNameFor(displayLocale: Locale): String = if (script.isNotEmpty()) getDisplayScript(displayLocale) else getDisplayName(displayLocale)

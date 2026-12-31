@@ -2,16 +2,11 @@ package com.absinthe.libchecker.data.settings
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.absinthe.libchecker.LibCheckerApp
-import com.absinthe.libchecker.app.SystemServices
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettings
 import com.absinthe.libchecker.domain.settings.repository.AppearanceSettingsRepository
-import com.absinthe.libchecker.utils.OsUtils
 import com.absinthe.libchecker.utils.SPUtils
 import com.absinthe.libchecker.utils.observeValues
-import java.util.Locale
-import timber.log.Timber
 
 class GlobalAppearanceSettingsRepository(
   private val preferences: SharedPreferences = SPUtils.sp
@@ -26,22 +21,6 @@ class GlobalAppearanceSettingsRepository(
     get() = preferences.getString(Constants.PREF_LOCALE, null)
     set(value) {
       preferences.edit { putString(Constants.PREF_LOCALE, value) }
-    }
-
-  override val currentLocale: Locale
-    get() {
-      if (OsUtils.atLeastT()) {
-        return runCatching {
-          val locales = SystemServices.localeManager.getApplicationLocales(LibCheckerApp.app.packageName)
-          if (locales.isEmpty) Locale.getDefault() else locales[0]
-        }.getOrElse { e ->
-          if (e !is SecurityException) throw e
-          Timber.w(e, "Unable to read application locales")
-          Locale.getDefault()
-        }
-      }
-      val tag = localeTag
-      return if (tag.isNullOrEmpty() || tag == "SYSTEM") Locale.getDefault() else Locale.forLanguageTag(tag)
     }
 
   override var isAmoledTheme: Boolean

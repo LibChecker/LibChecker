@@ -137,7 +137,6 @@ object LcAppsExporter {
   }
 
   private const val SLOW_ICON_THRESHOLD_MS = 500L
-  data class ExportResult(val appCount: Int, val partialCount: Int)
   private data class EncodedIcon(
     val index: Int,
     val packageName: String,

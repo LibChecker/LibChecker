@@ -2,8 +2,6 @@ package com.absinthe.libchecker.domain.app.list.ui
 
 import android.content.DialogInterface
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.domain.app.list.model.AdvancedMenuAction
-import com.absinthe.libchecker.domain.app.list.model.buildAdvancedMenuBottomSheetState
 import com.absinthe.libchecker.domain.app.list.ui.view.AdvancedMenuBSDView
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment

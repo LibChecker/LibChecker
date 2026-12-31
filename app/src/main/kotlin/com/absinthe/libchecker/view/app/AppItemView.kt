@@ -25,11 +25,13 @@ import coil3.request.crossfade
 import coil3.request.error
 import coil3.request.placeholder
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.list.AndroidAppListIcon
 import com.absinthe.libchecker.domain.app.list.model.AppListItemDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIconDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemIdentityText
 import com.absinthe.libchecker.domain.app.list.model.AppListItemMetadataDisplay
 import com.absinthe.libchecker.domain.app.list.model.buildAppListItemDescription
+import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
 import com.absinthe.libchecker.utils.extensions.addStrikeThroughSpan
 import com.absinthe.libchecker.utils.extensions.applyCondensedSingleLine
 import com.absinthe.libchecker.utils.extensions.applySingleLineEndEllipsize
@@ -181,7 +183,7 @@ class AppItemView(
     }
 
     fun setIconDisplay(display: AppListItemIconDisplay?) {
-      if (display == null) {
+      if (display !is AndroidAppListIcon) {
         resetIconToPlaceholder()
         return
       }
@@ -255,8 +257,9 @@ class AppItemView(
       setDetachedAbiBadgeLayoutEnabled(display.useDetachedAbiBadges)
 
       if (display.useDetachedAbiBadges) {
-        if (display.largeAbiBadgeRes != 0) {
-          val abiBadge = display.largeAbiBadgeRes.getDrawable(context)?.mutate()?.apply {
+        val badgeRes = display.badgeAbi?.let(PackageInfoFormatter::getLargeAbiBadgeResource) ?: 0
+        if (badgeRes != 0) {
+          val abiBadge = badgeRes.getDrawable(context)?.mutate()?.apply {
             setTint(context.getAbiBadgeTint(display.isAbiBadge64Bit, display.tintAbiLabels))
           }
           val multiArchBadge = if (display.showMultiArchBadge) {
@@ -628,9 +631,7 @@ private fun Context.getAbiBadgeTint(isAbi64Bit: Boolean, tintAbiLabels: Boolean)
 }
 
 private fun Context.buildInlineAbiInfo(display: AppListItemMetadataDisplay): CharSequence {
-  if (display.abiBadgeRes == 0) {
-    return display.abiInfo
-  }
+  val badgeRes = display.badgeAbi?.let(PackageInfoFormatter::getAbiBadgeResource) ?: return display.abiInfo
 
   var paddingString = "  ${display.abiInfo}"
   if (display.showMultiArchBadge) {
@@ -638,7 +639,7 @@ private fun Context.buildInlineAbiInfo(display: AppListItemMetadataDisplay): Cha
   }
   val spanString = SpannableString(paddingString)
 
-  display.abiBadgeRes.getDrawable(this)?.mutate()?.let {
+  badgeRes.getDrawable(this)?.mutate()?.let {
     it.setBounds(0, 0, it.intrinsicWidth, it.intrinsicHeight)
     it.setTint(getAbiBadgeTint(display.isAbiBadge64Bit, display.tintAbiLabels))
     spanString.setSpan(CenterAlignImageSpan(it), 0, 1, ImageSpan.ALIGN_BOTTOM)

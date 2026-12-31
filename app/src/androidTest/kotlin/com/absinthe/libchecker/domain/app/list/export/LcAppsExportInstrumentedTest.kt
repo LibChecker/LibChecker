@@ -104,12 +104,12 @@ class LcAppsExportInstrumentedTest {
     val first = Uri.parse("content://test/first")
     val second = Uri.parse("content://test/second")
     withTimeout(15000) {
-      withContext(Dispatchers.Main) { model.destination(first) }
+      withContext(Dispatchers.Main) { model.destination(first.toString()) }
       started.await()
       try {
         withContext(Dispatchers.Main) {
           model.cancel()
-          model.destination(second)
+          model.destination(second.toString())
           assertEquals(ExportAppsDialogState.Cancelling, model.state.value)
         }
       } finally {
@@ -117,7 +117,7 @@ class LcAppsExportInstrumentedTest {
       }
       model.state.first { it == ExportAppsDialogState.Incomplete(null, empty = false) }
       assertTrue(opened.isEmpty())
-      withContext(Dispatchers.Main) { model.destination(second) }
+      withContext(Dispatchers.Main) { model.destination(second.toString()) }
       val failed = model.state.first { it is ExportAppsDialogState.Incomplete } as ExportAppsDialogState.Incomplete
       assertTrue(failed.empty)
       assertTrue(opened.isEmpty())

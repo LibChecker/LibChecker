@@ -3,7 +3,8 @@ package com.absinthe.libchecker.ui.adapter
 import android.content.Context
 import android.graphics.Color
 import android.view.ViewGroup
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.AndroidAppListRows
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.model.AppListItemDisplay
 import com.absinthe.libchecker.domain.app.list.model.AppListItemViewState
 import com.absinthe.libchecker.domain.app.list.model.AppListRenderState
@@ -18,7 +19,7 @@ import com.chad.library.adapter.base.viewholder.BaseViewHolder
 
 class AppAdapter(
   private val cardMode: CardMode = CardMode.NORMAL
-) : HighlightAdapter<LCItem>(AppListDiffUtil()) {
+) : HighlightAdapter<AppListEntry>(AppListDiffUtil()) {
 
   internal var renderState = AppListRenderState()
     private set
@@ -43,13 +44,13 @@ class AppAdapter(
     )
   }
 
-  override fun convert(holder: BaseViewHolder, item: LCItem) {
+  override fun convert(holder: BaseViewHolder, item: AppListEntry) {
     val root = holder.itemView as AppItemView
     val viewState = getItemViewState(item)
     root.setItemDisplay(createItemDisplay(item, viewState), highlightText)
   }
 
-  override fun convert(holder: BaseViewHolder, item: LCItem, payloads: List<Any>) {
+  override fun convert(holder: BaseViewHolder, item: AppListEntry, payloads: List<Any>) {
     if (payloads.any { it === HIGHLIGHT_TEXT_PAYLOAD }) {
       val root = holder.itemView as AppItemView
       val viewState = getItemViewState(item)
@@ -90,10 +91,10 @@ class AppAdapter(
     }
   }
 
-  private fun getItemViewState(item: LCItem): AppListItemViewState {
+  private fun getItemViewState(item: AppListEntry): AppListItemViewState {
     return renderState.itemViewStates[item.packageName]
       ?: pendingItemViewStateCache.getOrPut(item.packageName) {
-        AppListItemViewState.createPending(
+        AndroidAppListRows.createPending(
           context = context,
           item = item,
           options = renderState.fallbackDisplayOptions
@@ -108,7 +109,7 @@ class AppAdapter(
   }
 
   private fun createItemDisplay(
-    item: LCItem,
+    item: AppListEntry,
     viewState: AppListItemViewState
   ): AppListItemDisplay {
     return AppListItemDisplay.create(
