@@ -7,6 +7,7 @@ import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.app.packageinfo.InstalledPackageState
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
 import kotlin.test.Test
@@ -34,7 +35,7 @@ class BuildSnapshotTimeNodeListDataUseCaseTest {
 
     val result = useCase(listOf(installedPackage.packageName, uninstalledPackage.packageName))
 
-    assertEquals(SnapshotPackageIconSource.InstalledPackage(installedPackage), result[installedPackage.packageName])
+    assertEquals(AndroidSnapshotIcon(installedPackage), result[installedPackage.packageName])
     assertEquals(SnapshotPackageIconSource.Fallback, result[uninstalledPackage.packageName])
   }
 
@@ -76,7 +77,7 @@ class BuildSnapshotTimeNodeListDataUseCaseTest {
     )
     assertEquals(
       mapOf(
-        "com.example.alpha" to SnapshotPackageIconSource.InstalledPackage(installedPackage)
+        "com.example.alpha" to AndroidSnapshotIcon(installedPackage)
       ),
       result.packageIconSources
     )

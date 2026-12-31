@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.detail.ui.model
 
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
@@ -126,7 +127,7 @@ class SnapshotNoDiffRenderStateTest {
 
   @Test
   fun enablesDetailClickForInstalledPackageIconSource() {
-    val iconSource = SnapshotPackageIconSource.InstalledPackage(PackageInfo())
+    val iconSource = AndroidSnapshotIcon(PackageInfo())
     val state = iconSource.toSnapshotNoDiffTitleIconRenderState()
 
     assertEquals(iconSource, state.iconSource)

@@ -1,7 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.list.ui
 
+import com.absinthe.libchecker.domain.snapshot.list.model.CaptureState
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState
-import com.absinthe.libchecker.services.CaptureState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

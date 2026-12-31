@@ -10,8 +10,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
+import com.absinthe.libchecker.domain.snapshot.model.CHANGED
+import com.absinthe.libchecker.domain.snapshot.model.MOVED
+import com.absinthe.libchecker.domain.snapshot.model.REMOVED
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDetailItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -38,19 +40,13 @@ class SnapshotDetailHorizontalAlignmentInstrumentedTest {
       val expansionArrow = titleView.getChildAt(EXPANSION_ARROW_CHILD_INDEX)
       assertTrue(expansionArrow.left < titleText.left)
 
-      listOf(
-        R.drawable.ic_add to R.string.snapshot_indicator_added,
-        R.drawable.ic_changed to R.string.snapshot_indicator_changed,
-        R.drawable.ic_move to R.string.snapshot_indicator_moved,
-        R.drawable.ic_remove to R.string.snapshot_indicator_removed
-      ).forEach { (iconRes, statusLabelRes) ->
+      listOf(ADDED, CHANGED, MOVED, REMOVED).forEach { status ->
         val itemView = SnapshotDetailItemView(context)
         itemView.render(
           SnapshotDetailItemDisplayData(
-            item = SnapshotDetailItem("Item", "Item", "", ADDED, NATIVE),
+            item = SnapshotDetailItem("Item", "Item", "", status, NATIVE),
             title = "Item",
             extra = "",
-            status = SnapshotDetailItemStatusDisplayData(iconRes, R.color.snapshot_status_added, statusLabelRes),
             description = "Snapshot item",
             reportText = "Item",
             ruleChip = null

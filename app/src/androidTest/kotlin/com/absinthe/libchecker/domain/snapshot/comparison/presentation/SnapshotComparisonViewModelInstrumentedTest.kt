@@ -3,15 +3,17 @@ package com.absinthe.libchecker.domain.snapshot.comparison.presentation
 import android.net.Uri
 import android.os.Looper
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.AndroidSnapshotTracking
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotTrackChangeRepository
 import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.comparison.archive.BuildArchiveSnapshotItemUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonLists
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
+import com.absinthe.libchecker.domain.snapshot.comparison.ui.asArchiveDocument
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
@@ -19,8 +21,8 @@ import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
-import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.usecase.CompareTrackedSnapshotListsUseCase
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -80,10 +82,12 @@ class SnapshotComparisonViewModelInstrumentedTest {
   fun resolvesCacheOffMainOnlyForArchives() = runBlocking {
     val koin = GlobalContext.get()
     var requests = 0
-    val workflow = SnapshotComparisonWorkflow(koin.get(), koin.get()) {
-      assertFalse(Looper.getMainLooper().isCurrentThread)
-      requests++
-      throw CacheRequested()
+    val workflow = SnapshotComparisonWorkflow(koin.get()) { inputs, size ->
+      koin.get<BuildArchiveSnapshotItemUseCase>().prepareArchives(inputs, size) {
+        assertFalse(Looper.getMainLooper().isCurrentThread)
+        requests++
+        throw CacheRequested()
+      }
     }
     val model = SnapshotComparisonViewModel(koin.get(), koin.get(), koin.get(), workflow)
     try {
@@ -96,7 +100,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
         model.comparison.first { it is ComparisonResult.Failed }
         assertEquals(0, requests)
         withContext(Dispatchers.Main) {
-          model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.parse("content://test/app.apk"))
+          model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.parse("content://test/app.apk").asArchiveDocument())
           model.compare(48)
         }
         model.comparison.first { it is ComparisonResult.Failed }
@@ -181,7 +185,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
         return SnapshotComparisonLists(previous, listOf(item(newTimestamp).copy(packageName = "another.app")))
       }
     }
-    val workflow = TrackWorkflow(
+    val workflow = AndroidSnapshotTracking(
       InstrumentationRegistry.getInstrumentation().targetContext.packageManager,
       koin.get(),
       repository,
@@ -278,9 +282,11 @@ class SnapshotComparisonViewModelInstrumentedTest {
 
       override suspend fun getTrackItems() = if (tracked) listOf(TrackItem(context.packageName)) else emptyList()
     }
-    val workflow = SnapshotComparisonWorkflow(repository, koin.get()) {
-      preparations++
-      context.cacheDir
+    val workflow = SnapshotComparisonWorkflow(repository) { inputs, size ->
+      koin.get<BuildArchiveSnapshotItemUseCase>().prepareArchives(inputs, size) {
+        preparations++
+        context.cacheDir
+      }
     }
     val compare = CompareSnapshotDiffsUseCase(repository, CompareTrackedSnapshotListsUseCase(repository, koin.get()), koin.get())
     val model = SnapshotComparisonViewModel(compare, repository, koin.get(), workflow)
@@ -294,7 +300,7 @@ class SnapshotComparisonViewModelInstrumentedTest {
     try {
       withContext(Dispatchers.Main) {
         model.selectSnapshot(SnapshotComparisonSide.LEFT, 1)
-        model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.fromFile(File(context.applicationInfo.sourceDir)))
+        model.selectArchive(SnapshotComparisonSide.RIGHT, Uri.fromFile(File(context.applicationInfo.sourceDir)).asArchiveDocument())
         model.compare(48)
       }
       withTimeout(30000) { awaitRow("Example", false) }

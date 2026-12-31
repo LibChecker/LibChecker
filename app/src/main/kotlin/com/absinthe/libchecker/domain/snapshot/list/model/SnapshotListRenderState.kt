@@ -16,4 +16,21 @@ internal class SnapshotListContent(
   val items: List<SnapshotDiffItem>,
   val renderState: SnapshotListRenderState,
   val hideUnchanged: Boolean
-)
+) {
+  companion object {
+    fun selectItems(sourceItems: List<SnapshotDiffItem>, query: String, hideNoComponentChanges: Boolean): List<SnapshotDiffItem> = sourceItems.asSequence()
+      .filter { it.matchesSearchKeyword(query) }
+      .filterNot { hideNoComponentChanges && it.isNothingChanged() }
+      .sortedByDescending { it.updateTime }
+      .toList()
+
+    private fun SnapshotDiffItem.matchesSearchKeyword(keyword: String): Boolean {
+      if (keyword.isEmpty()) {
+        return true
+      }
+      return packageName.contains(keyword, ignoreCase = true) ||
+        labelDiff.old.contains(keyword, ignoreCase = true) ||
+        labelDiff.new?.contains(keyword, ignoreCase = true) == true
+    }
+  }
+}

@@ -1,11 +1,11 @@
 package com.absinthe.libchecker.domain.snapshot.list.usecase
 
-import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNode
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNodeItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,12 +14,12 @@ class BuildSnapshotTimeNodeListDataUseCase(
   private val getSnapshotPackageIconSources: GetSnapshotPackageIconSourcesUseCase,
   private val getSnapshotCountsByTimestamp: suspend () -> Map<Long, Int> = { emptyMap() },
   private val refreshRepresentativeApps:
-  suspend (List<TimeStampItem>) -> List<TimeStampItem> = { it },
+  suspend (List<SnapshotTimeNode>) -> List<SnapshotTimeNode> = { it },
   private val formatTimestamp: (Long) -> String = FormatSnapshotTimestampUseCase()::invoke
 ) {
 
   suspend operator fun invoke(
-    timeStamps: List<TimeStampItem>,
+    timeStamps: List<SnapshotTimeNode>,
     currentTimestamp: Long? = null
   ): SnapshotTimeNodeListData = withContext(Dispatchers.Default) {
     val refreshedTimeStamps = refreshRepresentativeApps(timeStamps)

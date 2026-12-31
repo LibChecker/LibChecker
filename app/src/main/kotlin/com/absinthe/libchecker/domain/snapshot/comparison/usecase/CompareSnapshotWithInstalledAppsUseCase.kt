@@ -9,6 +9,7 @@ import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotItemFactory
 import com.absinthe.libchecker.domain.snapshot.backup.archive.SnapshotArchiveCodec
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
+import com.absinthe.libchecker.domain.snapshot.comparison.model.liveSnapshotCandidates
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
@@ -63,25 +64,11 @@ class CompareSnapshotWithInstalledAppsUseCase(
       installedAppRepository.getFreshApplication(onlyPackage)?.let { mapOf(onlyPackage to it) }.orEmpty()
     }
     val trackedNames = tracked.mapTo(HashSet()) { it.packageName }
-    val candidates = if (onlyPackage == null) previous else previous[onlyPackage]?.let { mapOf(onlyPackage to it) }.orEmpty()
-    val baseline = candidates.filter { (name, key) ->
-      ensureActive()
-      val info = installed[name]
-      info == null || name in trackedNames || runCatching {
-        !matchesSnapshot(info, key)
-      }.getOrElseRecoverable {
+    val (baseline, scanNames) = liveSnapshotCandidates(previous, installed, trackedNames, onlyPackage, { ensureActive() }) { info, key ->
+      runCatching { !matchesSnapshot(info, key) }.getOrElseRecoverable {
         Timber.e(it)
         false
       }
-    }
-    // Added packages follow inventory order; existing ones follow baseline order.
-    val scanNames = buildList {
-      if (onlyPackage == null) {
-        installed.keys.filterNotTo(this, previous::containsKey)
-      } else if (onlyPackage in installed && onlyPackage !in previous) {
-        add(onlyPackage)
-      }
-      baseline.keys.filterTo(this, installed::containsKey)
     }
     Plan(baseline, installed, scanNames, trackedNames, configuration, populateCache = onlyPackage == null)
   }

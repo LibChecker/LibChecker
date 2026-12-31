@@ -1,5 +1,11 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
+interface SnapshotTimeNode {
+  val timestamp: Long
+  val topApps: String?
+  val systemProps: String?
+}
+
 data class SnapshotTimeNodeItem(
   val timestamp: Long,
   val timestampText: String,

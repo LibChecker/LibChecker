@@ -1,10 +1,10 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.presentation
 
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
+import com.absinthe.libchecker.domain.snapshot.SnapshotComparisonSource
+import com.absinthe.libchecker.domain.snapshot.comparison.model.ArchiveDocument
+import com.absinthe.libchecker.domain.snapshot.comparison.model.ArchivePreparation
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardState
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonInputs
@@ -13,6 +13,7 @@ import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparis
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotDiffsUseCase
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.CancellationException
@@ -40,7 +41,7 @@ import timber.log.Timber
 
 class SnapshotComparisonViewModel(
   private val compareSnapshotDiffs: CompareSnapshotDiffsUseCase,
-  private val snapshotRepository: SnapshotRepository,
+  private val snapshotRepository: SnapshotComparisonSource,
   private val formatSnapshotTimestampUseCase: FormatSnapshotTimestampUseCase,
   private val comparisonWorkflow: SnapshotComparisonWorkflow
 ) : ViewModel() {
@@ -61,8 +62,8 @@ class SnapshotComparisonViewModel(
     select(inputs.value.selectSnapshot(side, timestamp))
   }
 
-  internal fun selectArchive(side: SnapshotComparisonSide, uri: Uri) {
-    select(inputs.value.selectArchive(side, uri))
+  internal fun selectArchive(side: SnapshotComparisonSide, document: ArchiveDocument) {
+    select(inputs.value.selectArchive(side, document))
   }
 
   private fun select(next: SnapshotComparisonInputs) {
@@ -137,7 +138,7 @@ class SnapshotComparisonViewModel(
 
   private suspend fun compareOnce(
     selected: SnapshotComparisonInputs,
-    archives: SnapshotComparisonWorkflow.ArchivePreparation?
+    archives: ArchivePreparation?
   ): ComparisonResult = runCatching {
     val plan = comparisonWorkflow.buildPlan(selected, archives?.leftArchive, archives?.rightArchive)
     if (plan == null) ComparisonResult.Failed(archives?.hasNotEnoughStorageSpace == true) else evaluate(plan)
@@ -171,7 +172,7 @@ class SnapshotComparisonViewModel(
     class Failed(val insufficientSpace: Boolean) : ComparisonResult
   }
 
-  fun buildSnapshotPairDiff(left: SnapshotItem, right: SnapshotItem): SnapshotDiffItem {
+  fun buildSnapshotPairDiff(left: SnapshotRecord, right: SnapshotRecord): SnapshotDiffItem {
     return comparisonWorkflow.buildPairDiff(left, right)
   }
 }

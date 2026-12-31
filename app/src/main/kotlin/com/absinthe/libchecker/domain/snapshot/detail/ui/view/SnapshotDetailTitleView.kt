@@ -20,6 +20,7 @@ import androidx.core.view.isVisible
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
+import com.absinthe.libchecker.domain.snapshot.detail.status
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.buildSnapshotDetailSignedCountText
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.resolveSnapshotDetailDividerColor
 import com.absinthe.libchecker.domain.snapshot.model.MOVED

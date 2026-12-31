@@ -1,12 +1,10 @@
 package com.absinthe.libchecker.domain.snapshot.list.presentation
 
-import android.content.res.Resources
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCount
+import com.absinthe.libchecker.domain.snapshot.list.model.CaptureState
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListContent
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotSystemPropChange
-import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotSystemPropDisplayData
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
-import com.absinthe.libchecker.services.CaptureState
 
 internal data class SnapshotUiState(
   val timestamp: Long = 0L,
@@ -28,7 +26,26 @@ internal data class SnapshotUiState(
     else -> comparisonProgress
   }
 
-  fun displaySystemProps(resources: Resources) = systemProps.map { change ->
-    buildSnapshotSystemPropDisplayData(resources.getString(change.labelRes), change.displayValue)
+  fun begin(nextCapture: CaptureState) = copy(
+    capture = nextCapture,
+    comparing = true,
+    comparisonFailed = false,
+    comparisonProgress = 0,
+    comparisonId = comparisonId + 1
+  )
+
+  // A restore can replace history without changing the timestamp.
+  fun matches(time: Long, target: SnapshotDropTarget?) = timestamp == time && dropTarget == target
+
+  fun publish(time: Long, target: SnapshotDropTarget?, content: SnapshotListContent): SnapshotUiState {
+    val retainDashboard = matches(time, target)
+    return copy(
+      timestamp = time,
+      rows = content,
+      comparing = false,
+      dropTarget = target,
+      count = count.takeIf { retainDashboard },
+      systemProps = if (retainDashboard) systemProps else emptyList()
+    )
   }
 }

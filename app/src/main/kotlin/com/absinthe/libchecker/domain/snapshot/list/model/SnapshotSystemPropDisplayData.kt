@@ -1,8 +1,10 @@
 package com.absinthe.libchecker.domain.snapshot.list.model
 
-import androidx.annotation.StringRes
+enum class SnapshotSystemProp { BUILD_ID, SECURITY_PATCH }
 
-data class SnapshotSystemPropChange(@StringRes val labelRes: Int, val displayValue: String)
+data class SnapshotSystemPropChange(val property: SnapshotSystemProp, val previous: String, val current: String) {
+  val displayValue get() = "$previous → $current"
+}
 
 data class SnapshotSystemPropDisplayData(
   val label: String,

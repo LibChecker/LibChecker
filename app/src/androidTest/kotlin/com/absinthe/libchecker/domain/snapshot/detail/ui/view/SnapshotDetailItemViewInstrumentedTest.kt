@@ -11,8 +11,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.SERVICE
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailRuleChipDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.MOVED
@@ -39,14 +39,13 @@ class SnapshotDetailItemViewInstrumentedTest {
         item.extra,
         "Full accessible description",
         "Original report",
-        SnapshotDetailItemStatusDisplayData(R.drawable.ic_move, R.color.snapshot_status_moved, R.string.snapshot_indicator_moved),
         null
       )
       var clicks = 0
       view.setChipOnClickListener { clicks++ }
       // Simple icons must remain tinted even when colorful icons are enabled.
       listOf(true to false, true to true, false to true, false to false).forEach { (simple, colorful) ->
-        view.render(display.copy(ruleChip = SnapshotDetailRuleChipDisplayData("Rule", R.drawable.ic_add, "regex", simple, colorful)))
+        view.render(display.copy(ruleChip = SnapshotDetailRuleChipDisplayData("Rule", AndroidRuleIcon(R.drawable.ic_add, simple), "regex", simple, colorful)))
         assertEquals(display.description, view.contentDescription)
         val textViews = view.children.filterIsInstance<TextView>().toList()
         assertTrue(textViews.any { it.isVisible && it.text.toString().replace("\u200B", "") == "new.Service" })

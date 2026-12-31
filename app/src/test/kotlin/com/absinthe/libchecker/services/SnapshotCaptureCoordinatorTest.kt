@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.services
 
+import com.absinthe.libchecker.domain.snapshot.list.model.CaptureState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

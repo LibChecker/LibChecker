@@ -1,9 +1,9 @@
 package com.absinthe.libchecker.domain.snapshot.track.usecase
 
-import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotListsUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotRecord
 import com.absinthe.libchecker.domain.snapshot.model.rememberDetailSource
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,15 +36,15 @@ class CompareTrackedSnapshotListsUseCase(
   }
 
   private data class Inputs(
-    val oldItems: List<SnapshotItem>,
-    val newItems: List<SnapshotItem>,
+    val oldItems: List<SnapshotRecord>,
+    val newItems: List<SnapshotRecord>,
     val tracked: Set<String>,
     val revision: Long
   )
 
   suspend operator fun invoke(
-    oldItems: List<SnapshotItem>,
-    newItems: List<SnapshotItem>
+    oldItems: List<SnapshotRecord>,
+    newItems: List<SnapshotRecord>
   ): List<SnapshotDiffItem>? {
     if (oldItems.isEmpty() || newItems.isEmpty()) {
       return null

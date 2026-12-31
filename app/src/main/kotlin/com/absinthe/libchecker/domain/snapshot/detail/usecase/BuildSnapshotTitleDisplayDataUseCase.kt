@@ -8,10 +8,10 @@ import androidx.core.text.buildSpannedString
 import androidx.core.text.scale
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.emphasizeSnapshotDetailDiffArrows
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitlePackageSizeData
-import com.absinthe.libchecker.domain.snapshot.detail.model.emphasizeSnapshotDetailDiffArrows
 import com.absinthe.libchecker.domain.snapshot.display.buildSnapshotVersionDisplayDiff
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.utils.LCAppUtils

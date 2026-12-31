@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.database.entity
+package com.absinthe.libchecker.domain.snapshot.model
 
 data class SnapshotTimestampCount(
   val timestamp: Long,

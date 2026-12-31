@@ -20,11 +20,7 @@ class BuildSnapshotListUpdatePlanUseCase(
       snapshotSettingsRepository.options.and(SnapshotOptions.HIDE_NO_COMPONENT_CHANGES) != 0
     val displayOptions = snapshotSettingsRepository.listDisplayOptions
     val sortedItems = withContext(Dispatchers.Default) {
-      sourceItems.asSequence()
-        .filter { it.matchesSearchKeyword(query) }
-        .filterNot { hideNoComponentChanges && it.isNothingChanged() }
-        .sortedByDescending { it.updateTime }
-        .toList()
+      SnapshotListContent.selectItems(sourceItems, query, hideNoComponentChanges)
     }
     return SnapshotListContent(
       sortedItems,
@@ -36,15 +32,6 @@ class BuildSnapshotListUpdatePlanUseCase(
       ),
       hideNoComponentChanges
     )
-  }
-
-  private fun SnapshotDiffItem.matchesSearchKeyword(keyword: String): Boolean {
-    if (keyword.isEmpty()) {
-      return true
-    }
-    return packageName.contains(keyword, ignoreCase = true) ||
-      labelDiff.old.contains(keyword, ignoreCase = true) ||
-      labelDiff.new?.contains(keyword, ignoreCase = true) == true
   }
 }
 

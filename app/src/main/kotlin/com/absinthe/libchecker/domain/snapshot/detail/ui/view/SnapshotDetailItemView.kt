@@ -20,8 +20,10 @@ import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.children
 import androidx.core.view.isVisible
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.detail.iconRes
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailRuleChipDisplayData
+import com.absinthe.libchecker.domain.snapshot.detail.status
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotDetailItemLayoutPlan
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.SnapshotDetailThemeColors
 import com.absinthe.libchecker.domain.snapshot.detail.ui.model.planSnapshotDetailHorizontalLayout

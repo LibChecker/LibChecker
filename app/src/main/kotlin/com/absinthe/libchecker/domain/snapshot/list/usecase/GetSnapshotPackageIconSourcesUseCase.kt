@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.snapshot.list.usecase
 
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,7 +24,7 @@ class GetSnapshotPackageIconSourcesUseCase(
       .distinct()
       .associateWith { packageName ->
         installedApps[packageName]
-          ?.let(SnapshotPackageIconSource::InstalledPackage)
+          ?.let(::AndroidSnapshotIcon)
           ?: SnapshotPackageIconSource.Fallback
       }
   }

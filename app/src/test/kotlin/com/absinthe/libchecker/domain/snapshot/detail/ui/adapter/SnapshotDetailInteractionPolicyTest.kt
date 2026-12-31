@@ -3,8 +3,8 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui.adapter
 import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.SERVICE
+import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailRuleChipDisplayData
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.REMOVED
@@ -61,7 +61,7 @@ class SnapshotDetailInteractionPolicyTest {
         itemType = SERVICE,
         ruleChip = SnapshotDetailRuleChipDisplayData(
           label = "Jetpack App Startup",
-          iconRes = 20,
+          icon = AndroidRuleIcon(20, false),
           regexName = "androidx.startup.*",
           isSimpleColorIcon = false,
           useColorfulIcon = false
@@ -102,11 +102,6 @@ class SnapshotDetailInteractionPolicyTest {
       extra = "",
       description = name,
       reportText = "item report\n",
-      status = SnapshotDetailItemStatusDisplayData(
-        iconRes = 10,
-        colorRes = 11,
-        labelRes = 12
-      ),
       ruleChip = ruleChip
     )
   }

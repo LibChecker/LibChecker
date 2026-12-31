@@ -2,13 +2,13 @@ package com.absinthe.libchecker.domain.snapshot.timenode.usecase
 
 import com.absinthe.libchecker.database.entity.SnapshotDiffStoringItem
 import com.absinthe.libchecker.database.entity.SnapshotItem
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotCaptureSource
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonKey
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp

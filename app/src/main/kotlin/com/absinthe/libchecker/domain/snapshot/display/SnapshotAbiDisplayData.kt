@@ -1,7 +1,5 @@
 package com.absinthe.libchecker.domain.snapshot.display
 
-import androidx.annotation.DrawableRes
-
 data class SnapshotAbiDisplayData(
   val old: SnapshotAbiDisplayItem,
   val new: SnapshotAbiDisplayItem?
@@ -9,6 +7,6 @@ data class SnapshotAbiDisplayData(
 
 data class SnapshotAbiDisplayItem(
   val text: String,
-  @DrawableRes val badgeRes: Int?,
+  val badgeAbi: Int?,
   val isMultiArch: Boolean
 )

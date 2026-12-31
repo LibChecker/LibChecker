@@ -3,19 +3,17 @@ package com.absinthe.libchecker.domain.snapshot.timenode.presentation
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.database.entity.TimeStampItem
-import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemWithInstalledAppUseCase
-import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemsUseCase
+import com.absinthe.libchecker.domain.snapshot.SnapshotComparisonSource
+import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotContributionUseCase
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotTimeNodeListDataUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.DeleteSnapshotTimeStampUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.GetSnapshotPackageIconSourcesUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDropTarget
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.DayContribution
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNode
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedAppItem
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.timenode.model.TimeNodeHeaderState
@@ -40,13 +38,12 @@ import timber.log.Timber
 
 internal class TimeNodeViewModel(
   private val savedState: SavedStateHandle,
-  private val repository: SnapshotRepository,
+  private val repository: SnapshotComparisonSource,
   private val buildList: BuildSnapshotTimeNodeListDataUseCase,
   private val contributions: ComputeSnapshotContributionsUseCase,
   private val deleteNode: DeleteSnapshotTimeStampUseCase,
   private val retention: UpdateSnapshotAutoRemoveThresholdUseCase,
-  private val compareInstalled: CompareSnapshotItemWithInstalledAppUseCase,
-  private val compareItems: CompareSnapshotItemsUseCase,
+  private val compareContribution: CompareSnapshotContributionUseCase,
   val iconSources: GetSnapshotPackageIconSourcesUseCase,
   val formatTimestamp: FormatSnapshotTimestampUseCase
 ) : ViewModel() {
@@ -81,7 +78,7 @@ internal class TimeNodeViewModel(
     }
   }
 
-  private suspend fun load(nodes: List<TimeStampItem>, revision: String) {
+  private suspend fun load(nodes: List<SnapshotTimeNode>, revision: String) {
     val list = buildList(nodes)
     val current = state.value
     val selected = current.selectedTimestamp?.takeIf { time -> nodes.any { it.timestamp == time } }
@@ -151,22 +148,7 @@ internal class TimeNodeViewModel(
     val history = displayed.listData.items.firstOrNull()?.historyRevision
     // A popup can outlive the contribution data from which it was opened.
     if (displayed.contributionData?.days?.values?.none { day -> day.updatedApps.any { it === app } } == true) return@withContext null
-    val previous = app.previousSnapshotTimestamp
-    val current = app.currentSnapshotTimestamp
-    val (revision, rows, tracked) = SnapshotDiffCache.exclusive {
-      val pair = current?.let { repository.getSnapshotPair(previous, it, app.packageName) }
-      val names = if (pair == null) emptySet() else repository.getTrackItems().mapTo(mutableSetOf()) { it.packageName }
-      Triple(SnapshotDiffCache.inputRevisions.value, pair, names)
-    }
-    // PackageManager queries and JSON decoding must not hold the lock.
-    val diff = if (rows == null || (rows.first == null && rows.second == null)) {
-      previous?.let { compareInstalled(it, app.packageName) }
-    } else {
-      compareItems(rows.first, rows.second, tracked)
-    }
-    SnapshotDiffCache.exclusive {
-      diff.takeIf { revision == SnapshotDiffCache.inputRevisions.value && (history == null || history == SnapshotWrites.revisions.value) }
-    }
+    compareContribution(app, history)
   }
 
   companion object {

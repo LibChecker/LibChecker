@@ -60,6 +60,13 @@ private const val SETTINGS = ROOT + "domain.settings."
 private const val HOME = ROOT + "domain.home.presentation."
 private const val REFERENCE = ROOT + "domain.statistics.reference."
 
+private const val SNAPSHOT = ROOT + "domain.snapshot."
+private val snapshotPresentation = listOf(
+  "model.", "list.model.", "list.presentation.", "comparison.model.", "comparison.presentation.",
+  "detail.model.", "detail.presentation.", "timenode.model.", "timenode.presentation.",
+  "track.model.", "track.presentation.", "track.repository."
+).map { SNAPSHOT + it }
+
 private val platformPackages = listOf(
   "android.", "androidx.room", "androidx.compose.", "androidx.fragment.", "androidx.activity.",
   "androidx.recyclerview.", "androidx.appcompat.", "com.google.android.material.", "top.yukonga.miuix.",
@@ -69,6 +76,7 @@ private val platformPackages = listOf(
 )
 
 private fun isPlatformType(name: String): Boolean = name == REFERENCE + "AndroidReferenceAppIcon" ||
+  name == SNAPSHOT + "AndroidSnapshotIcon" || name == SNAPSHOT + "comparison.archive.ArchiveSnapshotItem" ||
   name == LIST + "AndroidAppListIcon" || name == LIST + "AndroidAppListRows" ||
   name == ROOT + "domain.app.packageinfo.InstalledPackageState" || name == "java.util.Locale" ||
   name == ROOT + "BuildConfig" || name == ROOT + "R" || name == ROOT + "domain.rules.AndroidRuleIcon" ||
@@ -95,7 +103,9 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
 
   val presentation = domain && (
-    owner.endsWith("UiState") || owner.startsWith(LIST + "model.") || owner.startsWith(LIST + "presentation.") ||
+    owner.endsWith("UiState") || snapshotPresentation.any(owner::startsWith) ||
+      (owner.startsWith(SNAPSHOT + "display.") && owner.endsWith("DisplayData")) ||
+      owner.startsWith(LIST + "model.") || owner.startsWith(LIST + "presentation.") ||
       owner == LIST + "usecase.GetAppListContentUseCase" || owner == LIST + "usecase.FilterAppListItemsUseCase" ||
       owner == LIST + "usecase.BuildAppListItemViewStatesUseCase" || owner == LIST + "usecase.AppListPackages" ||
       owner == LIST + "usecase.AppListRowFactory" || owner == ROOT + "domain.app.sync.AppListSnapshots" ||

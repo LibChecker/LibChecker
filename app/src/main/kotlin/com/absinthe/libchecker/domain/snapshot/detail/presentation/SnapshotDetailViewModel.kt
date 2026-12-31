@@ -2,11 +2,12 @@ package com.absinthe.libchecker.domain.snapshot.detail.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.ruleChanges
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.repository.SnapshotDetailPayloadRepository
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.SnapshotDetailSectionBuilder
@@ -53,7 +54,7 @@ internal class SnapshotDetailViewModel(
     }
   }
 
-  suspend fun getAppListItem(packageName: String) = apps.getItem(packageName)
+  suspend fun getAppListItem(packageName: String): AppListEntry? = apps.getItem(packageName)
 
   suspend fun iconSource(packageName: String) = iconSources(listOf(packageName))[packageName]
 }

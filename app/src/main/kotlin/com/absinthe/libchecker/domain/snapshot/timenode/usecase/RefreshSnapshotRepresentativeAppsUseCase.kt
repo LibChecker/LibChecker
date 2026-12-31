@@ -5,6 +5,7 @@ import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotRepresentativeApps
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNode
 
 class RefreshSnapshotRepresentativeAppsUseCase(
   private val snapshotRepository: SnapshotRepository,
@@ -15,7 +16,7 @@ class RefreshSnapshotRepresentativeAppsUseCase(
     return SnapshotRepresentativeApps.encode(selectRepresentativeApps(previous, currentItems, getTrackPackageNames()))
   }
 
-  suspend operator fun invoke(timeStamps: List<TimeStampItem>): List<TimeStampItem> {
+  suspend operator fun invoke(timeStamps: List<SnapshotTimeNode>): List<SnapshotTimeNode> {
     if (timeStamps.none { SnapshotRepresentativeApps.needsRefresh(it.topApps) }) {
       return timeStamps
     }

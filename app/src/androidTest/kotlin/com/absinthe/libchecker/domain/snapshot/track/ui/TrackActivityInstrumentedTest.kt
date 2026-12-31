@@ -6,11 +6,11 @@ import androidx.lifecycle.ViewModelStore
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.data.snapshot.AndroidSnapshotTracking
 import com.absinthe.libchecker.data.snapshot.GlobalSnapshotTrackChangeRepository
 import com.absinthe.libchecker.database.entity.TrackItem
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackViewModel
-import com.absinthe.libchecker.domain.snapshot.track.presentation.TrackWorkflow
 import com.absinthe.libchecker.domain.snapshot.track.ui.adapter.TrackAdapter
 import com.absinthe.libchecker.view.app.DotLoadingView
 import com.absinthe.libchecker.view.app.EmptyListView
@@ -43,7 +43,7 @@ class TrackActivityInstrumentedTest {
     try {
       withTimeout(30_000) {
         val model = withContext(Dispatchers.Main) {
-          TrackViewModel(TrackWorkflow(context.packageManager, koin.get(), snapshots, changes)).also {
+          TrackViewModel(AndroidSnapshotTracking(context.packageManager, koin.get(), snapshots, changes)).also {
             store.put("track", it)
             it.loadTrackList()
           }

@@ -22,10 +22,11 @@ import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.SnapshotChangeSink
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.visitChanges
+import com.absinthe.libchecker.domain.snapshot.detail.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.detail.colorSnapshotDetailMetricDeltas
+import com.absinthe.libchecker.domain.snapshot.detail.emphasizeSnapshotDetailDiffArrows
 import com.absinthe.libchecker.domain.snapshot.detail.model.SNAPSHOT_DETAIL_DIFF_ARROW
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemStatusDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailSection
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailStatusCount
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailItemDescription
@@ -33,8 +34,7 @@ import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailR
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailReportSectionText
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailRuleChipDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.buildSnapshotDetailSectionDescription
-import com.absinthe.libchecker.domain.snapshot.detail.model.colorSnapshotDetailMetricDeltas
-import com.absinthe.libchecker.domain.snapshot.detail.model.emphasizeSnapshotDetailDiffArrows
+import com.absinthe.libchecker.domain.snapshot.detail.snapshotStatusResources
 import com.absinthe.libchecker.domain.snapshot.display.formatSnapshotSizeChange
 import com.absinthe.libchecker.domain.snapshot.model.ADDED
 import com.absinthe.libchecker.domain.snapshot.model.CHANGED
@@ -112,7 +112,7 @@ class SnapshotDetailSectionBuilder(
     orderedTypes.mapNotNull { type ->
       val sectionItems = orderSnapshotDetailSectionItems(items, type)
         .map { item ->
-          val status = buildStatusDisplayData(item.diffType)
+          val status = snapshotStatusResources(item.diffType)
           val rule = ruleCache.lookup(item)
           val ruleChip = buildSnapshotDetailRuleChipDisplayData(rule, colorfulRuleIcon)
           val extra = buildExtraDisplayText(item, diffTextStyle)
@@ -127,7 +127,6 @@ class SnapshotDetailSectionBuilder(
               ruleLabel = ruleChip?.label
             ),
             reportText = buildSnapshotDetailReportItemText(item),
-            status = status,
             ruleChip = ruleChip
           )
         }
@@ -186,13 +185,12 @@ class SnapshotDetailSectionBuilder(
     return orderedStatuses.mapNotNull { status ->
       val count = items.count { it.item.diffType == status }
       count.takeIf { it > 0 }?.let {
-        val statusDisplayData = buildStatusDisplayData(status)
+        val statusDisplayData = snapshotStatusResources(status)
         SnapshotDetailStatusCount(
           diffType = status,
           count = it,
           countText = NumberFormat.getIntegerInstance().format(it),
-          label = context.getString(statusDisplayData.labelRes),
-          status = statusDisplayData
+          label = context.getString(statusDisplayData.labelRes)
         )
       }
     }
@@ -210,36 +208,6 @@ class SnapshotDetailSectionBuilder(
       METADATA -> R.string.ref_category_metadata
       DEX -> R.string.ref_category_package
       else -> android.R.string.untitled
-    }
-  }
-
-  private fun buildStatusDisplayData(status: Int): SnapshotDetailItemStatusDisplayData {
-    return when (status) {
-      ADDED -> SnapshotDetailItemStatusDisplayData(
-        iconRes = R.drawable.ic_add,
-        colorRes = R.color.snapshot_status_added,
-        labelRes = R.string.snapshot_indicator_added
-      )
-
-      REMOVED -> SnapshotDetailItemStatusDisplayData(
-        iconRes = R.drawable.ic_remove,
-        colorRes = R.color.snapshot_status_removed,
-        labelRes = R.string.snapshot_indicator_removed
-      )
-
-      CHANGED -> SnapshotDetailItemStatusDisplayData(
-        iconRes = R.drawable.ic_changed,
-        colorRes = R.color.snapshot_status_changed,
-        labelRes = R.string.snapshot_indicator_changed
-      )
-
-      MOVED -> SnapshotDetailItemStatusDisplayData(
-        iconRes = R.drawable.ic_move,
-        colorRes = R.color.snapshot_status_moved,
-        labelRes = R.string.snapshot_indicator_moved
-      )
-
-      else -> throw IllegalArgumentException("wrong diff type")
     }
   }
 

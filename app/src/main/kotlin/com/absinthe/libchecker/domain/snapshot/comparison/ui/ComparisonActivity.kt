@@ -26,14 +26,15 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.database.entity.SnapshotItem
 import com.absinthe.libchecker.databinding.ActivityComparisonBinding
 import com.absinthe.libchecker.domain.app.list.GetRandomAppIconUseCase
+import com.absinthe.libchecker.domain.snapshot.comparison.archive.ArchiveSnapshotItem
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardAction
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardLabels
 import com.absinthe.libchecker.domain.snapshot.comparison.model.ComparisonDashboardState
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonPlan
 import com.absinthe.libchecker.domain.snapshot.comparison.model.SnapshotComparisonSide
-import com.absinthe.libchecker.domain.snapshot.comparison.presentation.ComparisonShareIntentParser
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel
 import com.absinthe.libchecker.domain.snapshot.comparison.presentation.SnapshotComparisonViewModel.ComparisonResult
+import com.absinthe.libchecker.domain.snapshot.comparison.ui.ComparisonShareIntentParser
 import com.absinthe.libchecker.domain.snapshot.comparison.ui.view.ComparisonDashboardView
 import com.absinthe.libchecker.domain.snapshot.detail.ui.launchSnapshotDetail
 import com.absinthe.libchecker.domain.snapshot.detail.ui.view.SnapshotEmptyView
@@ -158,7 +159,7 @@ class ComparisonActivity :
         if (uri == null) {
           return@registerForActivityResult
         }
-        viewModel.selectArchive(archiveChoosingSide, uri)
+        viewModel.selectArchive(archiveChoosingSide, uri.asArchiveDocument())
       }
   }
 
@@ -247,10 +248,10 @@ class ComparisonActivity :
 
       is ComparisonShareIntentParser.Result.PackagePair -> {
         result.leftUri?.let {
-          viewModel.selectArchive(SnapshotComparisonSide.LEFT, it)
+          viewModel.selectArchive(SnapshotComparisonSide.LEFT, it.asArchiveDocument())
         }
         result.rightUri?.let {
-          viewModel.selectArchive(SnapshotComparisonSide.RIGHT, it)
+          viewModel.selectArchive(SnapshotComparisonSide.RIGHT, it.asArchiveDocument())
         }
         repeat(result.invalidItemCount) {
           showToast(R.string.album_item_comparison_invalid_shared_items)
@@ -319,10 +320,12 @@ class ComparisonActivity :
             dialog.dismiss()
           }
         }
+        val leftIcon = (plan.left as? ArchiveSnapshotItem)?.icon
+        val rightIcon = (plan.right as? ArchiveSnapshotItem)?.icon
         launchSnapshotDetail(
           this,
           viewModel.buildSnapshotPairDiff(plan.left.snapshotItem, plan.right.snapshotItem),
-          getIconsCombo(plan.left.icon, plan.right.icon)
+          if (leftIcon != null && rightIcon != null) getIconsCombo(leftIcon, rightIcon) else null
         )
         viewModel.dismiss(result)
       }

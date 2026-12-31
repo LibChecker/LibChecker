@@ -1,6 +1,7 @@
 package com.absinthe.libchecker.domain.snapshot.comparison.model
 
-import android.net.Uri
+/** The platform preserves the original document address and decodes its display name. */
+data class ArchiveDocument(val location: String, val displayName: String?)
 
 data class SnapshotComparisonInputs(
   val left: SnapshotComparisonInput = SnapshotComparisonInput(),
@@ -17,8 +18,8 @@ data class SnapshotComparisonInputs(
     return replace(side, SnapshotComparisonInput.snapshot(timestamp))
   }
 
-  fun selectArchive(side: SnapshotComparisonSide, uri: Uri): SnapshotComparisonInputs {
-    return replace(side, SnapshotComparisonInput.archive(uri))
+  fun selectArchive(side: SnapshotComparisonSide, document: ArchiveDocument): SnapshotComparisonInputs {
+    return replace(side, SnapshotComparisonInput.archive(document))
   }
 
   private fun replace(
@@ -34,7 +35,7 @@ data class SnapshotComparisonInputs(
 
 data class SnapshotComparisonInput(
   val timestamp: Long = UNSELECTED_TIMESTAMP,
-  val uri: Uri? = null
+  val document: ArchiveDocument? = null
 ) {
 
   val isSelected: Boolean
@@ -51,10 +52,10 @@ data class SnapshotComparisonInput(
       return SnapshotComparisonInput(timestamp = timestamp)
     }
 
-    fun archive(uri: Uri): SnapshotComparisonInput {
+    fun archive(document: ArchiveDocument): SnapshotComparisonInput {
       return SnapshotComparisonInput(
         timestamp = ARCHIVE_TIMESTAMP,
-        uri = uri
+        document = document
       )
     }
   }
@@ -73,3 +74,9 @@ enum class SnapshotComparisonSide {
 
 private const val UNSELECTED_TIMESTAMP = 0L
 private const val ARCHIVE_TIMESTAMP = -1L
+
+data class ArchivePreparation(
+  val leftArchive: PreparedSnapshotArchive?,
+  val rightArchive: PreparedSnapshotArchive?,
+  val hasNotEnoughStorageSpace: Boolean
+)

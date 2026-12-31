@@ -12,6 +12,7 @@ import androidx.core.view.children
 import androidx.core.view.isVisible
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitlePackageSizeData
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
@@ -157,10 +158,8 @@ class SnapshotTitleView(
 
   fun setIconSource(iconSource: SnapshotPackageIconSource?) {
     when (iconSource) {
-      is SnapshotPackageIconSource.InstalledPackage -> iconView.load(iconSource.packageInfo)
-
-      SnapshotPackageIconSource.Fallback,
-      null -> setFallbackIcon()
+      is AndroidSnapshotIcon -> iconView.load(iconSource.packageInfo)
+      else -> setFallbackIcon()
     }
   }
 

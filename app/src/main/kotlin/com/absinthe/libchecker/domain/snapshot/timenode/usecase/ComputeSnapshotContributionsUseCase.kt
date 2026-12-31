@@ -1,12 +1,12 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.usecase
 
 import com.absinthe.libchecker.app.SystemServices
-import com.absinthe.libchecker.database.entity.TimeStampItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotUpdateInterval
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotContributionData
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotPalette
+import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotTimeNode
 import com.absinthe.libchecker.domain.snapshot.timenode.model.SnapshotUpdatedApp
 import com.absinthe.libchecker.utils.extensions.getAppName
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
@@ -26,12 +26,12 @@ class ComputeSnapshotContributionsUseCase(
 ) {
 
   suspend operator fun invoke(
-    timeStamps: List<TimeStampItem>,
+    timeStamps: List<SnapshotTimeNode>,
     timeZone: TimeZone = TimeZoneContext.System.currentTimeZone()
   ): SnapshotContributionData = withContext(Dispatchers.Default) {
     val today = clock.todayIn(timeZone)
     SnapshotContributions.calculate(
-      timeStamps = timeStamps.map(TimeStampItem::timestamp),
+      timeStamps = timeStamps.map(SnapshotTimeNode::timestamp),
       today = today,
       timeZone = timeZone,
       colorForIndex = { SnapshotPalette.getColor(it) },

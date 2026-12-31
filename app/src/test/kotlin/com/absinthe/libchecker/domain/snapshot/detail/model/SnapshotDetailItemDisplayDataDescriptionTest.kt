@@ -44,15 +44,13 @@ class SnapshotDetailItemDisplayDataDescriptionTest {
             diffType = ADDED,
             count = 1,
             countText = "1",
-            label = "Added",
-            status = SnapshotDetailItemStatusDisplayData(0, 0, 0)
+            label = "Added"
           ),
           SnapshotDetailStatusCount(
             diffType = CHANGED,
             count = 1,
             countText = "1",
-            label = "Changed",
-            status = SnapshotDetailItemStatusDisplayData(0, 0, 0)
+            label = "Changed"
           )
         ),
         expansionStateLabel = "Expanded"

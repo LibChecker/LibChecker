@@ -8,9 +8,9 @@ import com.absinthe.libchecker.domain.app.model.FileSizeFormatter
 import com.absinthe.libchecker.domain.snapshot.display.BuildSnapshotItemDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemCardPresentation
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemDisplayData
-import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotMenuAction
-import com.absinthe.libchecker.domain.snapshot.list.model.buildSnapshotMenuBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotListViewModel
+import com.absinthe.libchecker.domain.snapshot.list.ui.SnapshotMenuAction
+import com.absinthe.libchecker.domain.snapshot.list.ui.buildSnapshotMenuBottomSheetState
 import com.absinthe.libchecker.domain.snapshot.list.ui.view.SnapshotMenuBSDView
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment

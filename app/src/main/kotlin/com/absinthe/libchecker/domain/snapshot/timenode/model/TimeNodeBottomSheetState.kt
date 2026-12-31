@@ -1,6 +1,5 @@
 package com.absinthe.libchecker.domain.snapshot.timenode.model
 
-import android.graphics.Rect
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotTimeNodeListData
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -29,25 +28,6 @@ sealed interface TimeNodeHeaderState {
   data class AddApk(
     val isLeft: Boolean
   ) : TimeNodeHeaderState
-}
-
-sealed interface TimeNodeBottomSheetAction {
-  data class SelectItem(
-    val item: SnapshotTimeNodeItem
-  ) : TimeNodeBottomSheetAction
-
-  data class SelectTile(
-    val dayContribution: DayContribution,
-    val anchorRect: Rect
-  ) : TimeNodeBottomSheetAction
-
-  data class AddApk(
-    val isLeft: Boolean
-  ) : TimeNodeBottomSheetAction
-
-  data class SetAutoRemoveEnabled(
-    val enabled: Boolean
-  ) : TimeNodeBottomSheetAction
 }
 
 fun TimeNodeBottomSheetState.withListData(

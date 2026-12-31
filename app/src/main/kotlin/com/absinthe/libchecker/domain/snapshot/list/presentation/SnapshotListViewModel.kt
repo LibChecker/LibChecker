@@ -4,7 +4,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.database.entity.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
 import com.absinthe.libchecker.domain.snapshot.SnapshotRepository
 import com.absinthe.libchecker.domain.snapshot.SnapshotSettingsRepository
@@ -12,19 +11,20 @@ import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapsho
 import com.absinthe.libchecker.domain.snapshot.comparison.usecase.CompareSnapshotItemWithInstalledAppUseCase
 import com.absinthe.libchecker.domain.snapshot.display.FormatSnapshotTimestampUseCase
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotDashboardCounter
+import com.absinthe.libchecker.domain.snapshot.list.model.CaptureState
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListContent
 import com.absinthe.libchecker.domain.snapshot.list.model.SnapshotListRenderState
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotCapturePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotListUpdatePlanUseCase
 import com.absinthe.libchecker.domain.snapshot.list.usecase.BuildSnapshotSystemPropDisplayDataUseCase
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
+import com.absinthe.libchecker.domain.snapshot.model.SnapshotTimestampCount
 import com.absinthe.libchecker.domain.snapshot.selection.SnapshotSelection
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotDiffCache
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotListSyncCoordinator.Target
 import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTrackChangeRepository
-import com.absinthe.libchecker.services.CaptureState
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -185,13 +185,7 @@ internal class SnapshotListViewModel(
   private fun beginComparison(capture: CaptureState = state.value.capture) {
     dashboardJob?.cancel()
     rowsJob?.cancel()
-    state.value = state.value.copy(
-      capture = capture,
-      comparing = true,
-      comparisonFailed = false,
-      comparisonProgress = 0,
-      comparisonId = state.value.comparisonId + 1
-    )
+    state.value = state.value.begin(capture)
   }
 
   private suspend fun compare(target: Target) {
@@ -278,7 +272,7 @@ internal class SnapshotListViewModel(
     rowsJob?.cancel()
     rowsJob = viewModelScope.launch {
       val timestamp = currentTimeStamp
-      val sameTarget = state.value.timestamp == timestamp && state.value.dropTarget == comparedTarget
+      val sameTarget = state.value.matches(timestamp, comparedTarget)
       val rows = runCatching {
         buildSnapshotListUpdatePlanUseCase(items, state.value.query)
       }.getOrElse { e ->
@@ -292,11 +286,9 @@ internal class SnapshotListViewModel(
       }
       ensureActive()
       if (timestamp != 0L && !SnapshotWrites.isCurrent(comparedTarget, timestamp)) return@launch
-      val previous = state.value.takeIf { sameTarget }
-        ?: state.value.copy(timestamp = timestamp, count = null, systemProps = emptyList())
       displayedItems = items
       displayedPreview = previewTimestamp != null && timestamp != snapshotSelection.getCurrentTimestamp()
-      state.value = previous.copy(rows = rows, comparing = false, dropTarget = comparedTarget)
+      state.value = state.value.publish(timestamp, comparedTarget, rows)
       if (dashboardDirty) {
         dashboardDirty = false
         refreshDashboard(timestamp)

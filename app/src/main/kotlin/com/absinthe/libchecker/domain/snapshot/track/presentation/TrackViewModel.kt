@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.snapshot.track.model.TrackedAppListItem
+import com.absinthe.libchecker.domain.snapshot.track.repository.SnapshotTracking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,7 +15,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class TrackViewModel(
-  private val trackWorkflow: TrackWorkflow
+  private val tracking: SnapshotTracking
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(TrackListUiState())
@@ -31,7 +32,7 @@ class TrackViewModel(
 
     loadJob = viewModelScope.launch {
       val apps = runCatching {
-        withContext(Dispatchers.IO) { trackWorkflow.getItems() }
+        withContext(Dispatchers.IO) { tracking.getItems() }
       }.getOrElse { e ->
         if (e !is PackageListLoadException) throw e
         Timber.w(e)
@@ -40,8 +41,8 @@ class TrackViewModel(
       }
       // A database restore can replace the entire tracked set while this screen is retained.
       // Keep the installed labels and the current search, and only read the changed switches.
-      trackWorkflow.revisions.collectLatest {
-        val tracked = trackWorkflow.trackedPackages()
+      tracking.revisions.collectLatest {
+        val tracked = tracking.trackedPackages()
         fun applySwitches(items: List<TrackedAppListItem>) = items.map { app ->
           val checked = app.packageName in tracked
           if (checked == app.switchState) app else app.copy(switchState = checked)
@@ -67,7 +68,7 @@ class TrackViewModel(
 
   fun setPackageTracked(packageName: String, tracked: Boolean) {
     viewModelScope.launch {
-      trackWorkflow.setPackageTracked(packageName, tracked)
+      tracking.setPackageTracked(packageName, tracked)
     }
   }
 

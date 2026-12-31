@@ -7,8 +7,6 @@ package com.absinthe.libchecker.architecture
  * violations and stale entries, so this list cannot silently grow.
  */
 internal val LEGACY_ARCHITECTURE_VIOLATIONS = setOf(
-  "ARCH-017 com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState -> android.content.res.Resources",
-  "ARCH-017 com.absinthe.libchecker.domain.snapshot.list.presentation.SnapshotUiState -> com.absinthe.libchecker.services.CaptureState",
   "ARCH-017 com.absinthe.libchecker.domain.statistics.reference.presentation.NativeLibraryCompanionsViewModel -> com.absinthe.libchecker.database.entity.LCItem",
   "ARCH-011 com.absinthe.libchecker.domain.app.detail.ui.controller.DetailPackageComparisonController -> com.absinthe.libchecker.domain.snapshot.detail.ui.SnapshotDetailNavigationKt",
   "ARCH-011 com.absinthe.libchecker.domain.home.ui.HomePagerController -> com.absinthe.libchecker.domain.app.list.ui.AppListFragment",

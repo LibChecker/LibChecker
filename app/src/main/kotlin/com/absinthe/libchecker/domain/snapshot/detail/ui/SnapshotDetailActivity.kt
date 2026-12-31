@@ -28,7 +28,8 @@ import com.absinthe.libchecker.compat.IntentCompat
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.SnapshotOptions
 import com.absinthe.libchecker.databinding.ActivitySnapshotDetailBinding
-import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailDiffTextStyle
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
+import com.absinthe.libchecker.domain.snapshot.detail.SnapshotDetailDiffTextStyle
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotDetailItemDisplayData
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotReportExportTarget
 import com.absinthe.libchecker.domain.snapshot.detail.model.SnapshotTitleDisplayData
@@ -322,7 +323,7 @@ class SnapshotDetailActivity :
         else -> {
           binding.snapshotTitle.setIconSource(iconSource)
           binding.collapsedToolbarTitle.setIcon(
-            (iconSource as? SnapshotPackageIconSource.InstalledPackage)?.packageInfo
+            (iconSource as? AndroidSnapshotIcon)?.packageInfo
           )
         }
       }

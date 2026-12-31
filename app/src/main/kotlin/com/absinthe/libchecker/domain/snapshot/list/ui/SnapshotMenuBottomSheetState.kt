@@ -1,4 +1,4 @@
-package com.absinthe.libchecker.domain.snapshot.list.model
+package com.absinthe.libchecker.domain.snapshot.list.ui
 
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.constant.options.SnapshotOptions

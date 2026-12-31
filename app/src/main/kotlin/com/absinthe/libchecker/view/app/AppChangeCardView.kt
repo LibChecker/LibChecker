@@ -18,6 +18,8 @@ import androidx.core.view.marginStart
 import coil3.dispose
 import coil3.load
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.app.model.PackageInfoFormatter
+import com.absinthe.libchecker.domain.snapshot.AndroidSnapshotIcon
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayData
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotAbiDisplayItem
 import com.absinthe.libchecker.domain.snapshot.display.SnapshotItemAppNameDisplayData
@@ -203,10 +205,8 @@ class AppChangeCardView(
     fun setIconSource(iconSource: SnapshotPackageIconSource?) {
       this.iconSource = iconSource
       when (iconSource) {
-        is SnapshotPackageIconSource.InstalledPackage -> icon.load(iconSource.packageInfo)
-
-        SnapshotPackageIconSource.Fallback,
-        null -> loadPlaceholderIcon()
+        is AndroidSnapshotIcon -> icon.load(iconSource.packageInfo)
+        else -> loadPlaceholderIcon()
       }
     }
 
@@ -461,7 +461,7 @@ private fun AppChangeCardView.SnapshotItemContainerView.buildAbiSpanString(
   tintBadge: Boolean,
   tintAbiLabels: Boolean
 ): SpannableString {
-  val badgeRes = item.badgeRes ?: return SpannableString(item.text)
+  val badgeRes = item.badgeAbi?.let(PackageInfoFormatter::getAbiBadgeResource) ?: return SpannableString(item.text)
   var paddingString = "  ${item.text}"
   if (item.isMultiArch) {
     paddingString = "  $paddingString"

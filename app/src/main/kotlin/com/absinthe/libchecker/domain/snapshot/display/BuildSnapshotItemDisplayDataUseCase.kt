@@ -276,9 +276,7 @@ class BuildSnapshotItemDisplayDataUseCase(private val context: Context, private 
     val abiInt = abi.toInt()
     return SnapshotAbiDisplayItem(
       text = PackageInfoFormatter.getAbiString(context, abiInt, showExtraInfo = false),
-      badgeRes = PackageInfoFormatter.getAbiBadgeResource(abiInt).takeIf {
-        abiInt != Constants.ERROR && abiInt != Constants.OVERLAY && it != 0
-      },
+      badgeAbi = abiInt.takeUnless { it == Constants.ERROR || it == Constants.OVERLAY },
       isMultiArch = abi / Constants.MULTI_ARCH == 1
     )
   }
