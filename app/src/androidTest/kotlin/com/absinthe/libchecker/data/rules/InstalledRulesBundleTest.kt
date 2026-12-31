@@ -14,7 +14,6 @@ import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.api.request.CloudRuleBundleRequest
 import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.constant.Constants
@@ -102,7 +101,8 @@ class InstalledRulesBundleTest {
 
   @Test
   fun updatedBundleChangesLookupAndRejectedReplacementKeepsItReadable() {
-    val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val assets = context.assets
     val original = assets.open("lcrules/v5/metadata.json").bufferedReader().use {
       JsonUtil.json.decodeFromString<RuleBundleMetadata>(it.readText())
     }
@@ -154,20 +154,20 @@ class InstalledRulesBundleTest {
     SQLiteDatabase.openDatabase(database.path, null, SQLiteDatabase.OPEN_READWRITE).use {
       it.execSQL("UPDATE rules_table SET label = 'Updated Flutter', labelEn = NULL WHERE name = 'libflutter.so'")
     }
-    val updated = install(original.copy(dataVersion = original.dataVersion + 1, contentSha256 = database.sha256()))
+    val nextVersion = maxOf(original.dataVersion, RulesRepository.getLocalVersion(context)) + 1
+    val updated = install(original.copy(dataVersion = nextVersion, contentSha256 = database.sha256()))
     assertEquals(listOf("Updated Flutter", "Flutter"), labels())
-    val context = InstrumentationRegistry.getInstrumentation().targetContext
     var source = Constants.REPO_GITHUB
     val settings = object : RuleSettingsRepository by GlobalRuleSettingsRepository() {
       override val remoteRepository: String get() = source
     }
     val request = CloudRuleBundleRequest { url ->
-      assertEquals(ApiUrls.rulesV5Root(source) + "manifest.json", url)
+      assertEquals("https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/rules-data/manifest.json", url)
       source = Constants.REPO_GITLAB
       updated
     }
     val plan = runBlocking { requireNotNull(AndroidCloudRulesRepository(context, request, settings).getVersionInfo()) }
-    assertEquals(ApiUrls.rulesV5Root(Constants.REPO_GITHUB) + updated.androidArtifact().path, plan.url)
+    assertEquals("https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/rules-data/" + updated.androidArtifact().path, plan.url)
     assertEquals(updated, plan.manifest)
     if (InstrumentationRegistry.getArguments().getString("activateFixtureRules") == "true") {
       check(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
@@ -183,13 +183,19 @@ class InstalledRulesBundleTest {
     assertEquals(listOf("Updated Flutter", "Flutter"), labels())
   }
 
-  @Test fun missingManifestDoesNotFallBackOrChangeInstalledVersion() = runBlocking {
+  @Test fun missingManifestTriesAllSourcesWithoutChangingInstalledVersion() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val version = RulesRepository.getLocalVersion(context)
-    val request = CloudRuleBundleRequest { throw NetworkFailure.Http(404) }
+    val attempts = mutableListOf<String>()
+    val request = CloudRuleBundleRequest { url ->
+      attempts.add(url)
+      throw NetworkFailure.Http(404)
+    }
     val repository = AndroidCloudRulesRepository(context, request)
     val failure = runCatching { repository.getVersionInfo() }.exceptionOrNull()
     assertEquals(404, (failure as NetworkFailure.Http).status)
+    assertEquals(3, attempts.distinct().size)
+    assertEquals("https://api.github.com/repos/LibChecker/LibChecker-Rules/contents/manifest.json?ref=rules-data", attempts.last())
     assertEquals(version, RulesRepository.getLocalVersion(context))
   }
 

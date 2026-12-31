@@ -18,15 +18,16 @@ import org.junit.runner.RunWith
 class AndroidAppUpdateRepositoryInstrumentedTest {
 
   @Test
-  fun failedGitHubApiTriesDirectRawBeforeCachedProxy() = runBlocking {
+  fun usesApiOnlyAfterRawAndProxyFail() = runBlocking {
     val hosts = mutableListOf<String>()
     var directAvailable = true
     var malformed = false
+    var proxyAvailable = true
     val client = OkHttpClient.Builder().addInterceptor { chain ->
       val request = chain.request()
       hosts += request.url.host
       val direct = request.url.host == "raw.githubusercontent.com"
-      val unavailable = request.url.host == "api.github.com" || (direct && !directAvailable)
+      val unavailable = (request.url.host == "gh.absinthe.life" && !proxyAvailable) || (direct && !directAvailable)
       Response.Builder()
         .request(request)
         .protocol(Protocol.HTTP_1_1)
@@ -43,18 +44,19 @@ class AndroidAppUpdateRepositoryInstrumentedTest {
     )
 
     assertEquals(3000, repository.requestUpdateInfo(AppUpdateChannel.CI)?.app?.versionCode)
-    assertEquals(listOf("api.github.com", "raw.githubusercontent.com"), hosts)
+    assertEquals(listOf("raw.githubusercontent.com"), hosts)
 
     hosts.clear()
     directAvailable = false
     assertEquals(3000, repository.requestUpdateInfo(AppUpdateChannel.CI)?.app?.versionCode)
-    assertEquals(listOf("api.github.com", "raw.githubusercontent.com", "gh.absinthe.life"), hosts)
+    assertEquals(listOf("raw.githubusercontent.com", "gh.absinthe.life"), hosts)
 
     hosts.clear()
     directAvailable = true
+    proxyAvailable = false
     malformed = true
     assertEquals(3000, repository.requestUpdateInfo(AppUpdateChannel.CI)?.app?.versionCode)
-    assertEquals(listOf("api.github.com", "raw.githubusercontent.com", "gh.absinthe.life"), hosts)
+    assertEquals(listOf("gh.absinthe.life", "raw.githubusercontent.com", "api.github.com"), hosts)
   }
 
   private companion object {

@@ -60,6 +60,18 @@ class OfficialStatisticBundleStoreTest {
     assertEquals(true, File(checkNotNull(cached.single().icon.localPath)).isFile)
   }
 
+  @Test fun rejectsOlderBundlesAfterRestartAndRemembersIdenticalContentAtANewerVersion() {
+    val root = temporaryFolder.newFolder()
+    val archive = createBundle(VALID_SVG)
+    val store = createStore(root)
+    val current = store.install(manifestFor(archive, version = 7), archive)
+    store.recordVersion(manifestFor(archive, version = 9))
+    val reopened = createStore(root)
+    assertEquals(9, reopened.currentVersion)
+    assertFailsWith<IllegalStateException> { reopened.install(manifestFor(archive, version = 8), archive) }
+    assertEquals(current, reopened.loadCachedStatistics())
+  }
+
   @Test
   fun excessiveNestingIsRejectedBeforeDecodingAndKeepsTheActiveChart() {
     val store = createStore()

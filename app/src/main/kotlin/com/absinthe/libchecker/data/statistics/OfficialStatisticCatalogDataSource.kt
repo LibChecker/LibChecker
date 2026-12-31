@@ -1,10 +1,9 @@
 package com.absinthe.libchecker.data.statistics
 
+import com.absinthe.libchecker.api.InFlight
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -14,24 +13,27 @@ class OfficialStatisticCatalogDataSource(
   private val appVersionCode: Long
 ) : RemoteStatisticCatalogDataSource {
 
-  private val refreshMutex = Mutex()
+  private val refresh = InFlight<Unit, List<StatisticDefinition>?>()
 
   override suspend fun getCachedStatistics(): List<StatisticDefinition> = withContext(Dispatchers.IO) {
     bundleStore.loadCachedStatistics()
   }
 
   override suspend fun refreshStatistics(): List<StatisticDefinition>? = withContext(Dispatchers.IO) {
-    refreshMutex.withLock {
+    refresh.get(Unit) {
       runCatching {
         val manifest = remoteSource.getManifest()
-        bundleStore.validateManifest(manifest)
-        if (manifest.minimumAppVersionCode > appVersionCode) {
+        OfficialStatisticBundleStore.validateManifest(manifest)
+        if (manifest.minimumAppVersionCode > appVersionCode || manifest.bundleVersion < bundleStore.currentVersion) {
           return@runCatching bundleStore.loadCachedStatistics()
         }
-        bundleStore.readCurrent(manifest.bundleSha256)?.let { return@runCatching it }
+        bundleStore.readCurrent(manifest.bundleSha256)?.let {
+          bundleStore.recordVersion(manifest)
+          return@runCatching it
+        }
         val destination = bundleStore.downloadFile
         try {
-          remoteSource.downloadBundle(destination, manifest.bundleSize)
+          remoteSource.downloadBundle(destination, manifest)
           bundleStore.install(manifest, destination)
         } finally {
           destination.delete()

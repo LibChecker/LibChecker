@@ -31,7 +31,7 @@ val settingsModule = module {
   single<GitHubContributorsRepository> { AndroidGitHubContributorsRepository(get(), get()) }
   single<AppearanceSettingsRepository> { GlobalAppearanceSettingsRepository() }
   single<DeveloperSettingsRepository> { GlobalDeveloperSettingsRepository() }
-  single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext(), get(), request = get()) }
+  single<AppUpdateRepository> { AndroidAppUpdateRepository(androidContext(), get(), request = get(), race = get()) }
 
   factory { BuildInAppUpdateDiffDataUseCase(BuildConfig.APPLICATION_ID, androidContext().packageManager, get()) }
   factory {

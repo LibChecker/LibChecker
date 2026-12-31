@@ -1,7 +1,6 @@
 package com.absinthe.libchecker.di
 
 import com.absinthe.libchecker.BuildConfig
-import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.ApiUrls
 import com.absinthe.libchecker.data.statistics.AndroidKotlinVersionRepository
 import com.absinthe.libchecker.data.statistics.AndroidStatisticEvidenceRepository
@@ -17,6 +16,7 @@ import com.absinthe.libchecker.data.statistics.OfficialStatisticRemoteSource
 import com.absinthe.libchecker.data.statistics.RemoteStatisticCatalogDataSource
 import com.absinthe.libchecker.data.statistics.SharedPreferencesStatisticSelectionStore
 import com.absinthe.libchecker.data.statistics.StatisticSelectionStore
+import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartPresenter
 import com.absinthe.libchecker.domain.statistics.chart.presentation.ChartViewModel
 import com.absinthe.libchecker.domain.statistics.chart.repository.AndroidDistributionRepository
@@ -47,11 +47,9 @@ val statisticsChartModule = module {
     AssetStatisticCatalogDataSource(androidContext(), get())
   }
   single<OfficialStatisticRemoteSource> {
-    HttpOfficialStatisticRemoteSource(
-      client = ApiManager.okHttpClient,
-      manifestUrl = ApiUrls.chartRulesManifestUrl,
-      bundleUrl = ApiUrls.chartRulesBundleUrl
-    )
+    val settings = get<RuleSettingsRepository>()
+    val store = get<OfficialStatisticBundleStore>()
+    HttpOfficialStatisticRemoteSource(get(), get(), { store.currentVersion }) { ApiUrls.rulesSources(settings.remoteRepository) }
   }
   single {
     OfficialStatisticBundleStore(

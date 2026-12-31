@@ -1,5 +1,6 @@
 package com.absinthe.libchecker.data.statistics
 
+import com.absinthe.libchecker.api.SourceRace
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -49,7 +50,7 @@ class ChartManifestReadInstrumentedTest {
       Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
         .code(200).message("OK").body(body).build()
     }.build()
-    return HttpOfficialStatisticRemoteSource(client, "https://example.com/manifest", "https://example.com/bundle")
+    return HttpOfficialStatisticRemoteSource(client, SourceRace()) { listOf("https://example.com/") }
   }
 
   private class TrackingBody(onRead: () -> Unit = {}) : ResponseBody() {

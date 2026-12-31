@@ -24,6 +24,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.Retrofit
@@ -33,7 +34,6 @@ import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.Path
 import retrofit2.http.Query
-import retrofit2.http.Streaming
 import retrofit2.http.Url
 
 private const val MAX_JSON_BYTES = 2L * 1024 * 1024
@@ -43,6 +43,7 @@ private interface JsonService {
   @GET(ApiUrls.ANDROID_VERSION_DISTRIBUTION_URL)
   suspend fun requestDistribution(): Response<List<AndroidDistribution>>
 
+  @Headers("Cache-Control: max-age=0")
   @GET
   suspend fun requestV5Manifest(@Url url: String): Response<RuleBundleManifest>
 
@@ -87,12 +88,14 @@ private interface JsonService {
     @Header("Referer") referer: String = BuildConfig.APPLICATION_ID
   ): Response<GetAppUpdateInfo>
 
-  @GET("https://raw.githubusercontent.com/LibChecker/assets/main/{$CHANNEL}.json")
+  @Headers("Cache-Control: max-age=0")
+  @GET("${ApiUrls.ASSETS_RAW_ROOT}{$CHANNEL}.json")
   suspend fun requestDirectAppUpdateInfo(
     @Path(CHANNEL) channel: String,
     @Header("Referer") referer: String = BuildConfig.APPLICATION_ID
   ): Response<GetAppUpdateInfo>
 
+  @Headers("Cache-Control: max-age=0")
   @GET("${ApiUrls.ASSETS_REPO_FALLBACK_BASE_URL}{$CHANNEL}.json")
   suspend fun requestFallbackAppUpdateInfo(
     @Path(CHANNEL) channel: String,
@@ -107,7 +110,7 @@ internal class RetrofitRequests(client: OkHttpClient) :
   GitHubRequest,
   LibDetailRequest {
   private val service by lazy {
-    retrofitBuilder(client, MAX_JSON_BYTES)
+    retrofitBuilder(client)
       .addConverterFactory(JsonUtil.json.asConverterFactory("application/json".toMediaType()))
       .build().create(JsonService::class.java)
   }
@@ -142,22 +145,16 @@ internal class RetrofitRequests(client: OkHttpClient) :
   }
 }
 
-private interface DocumentService {
-  @GET
-  @Streaming
-  suspend fun get(@Url url: String, @Header("Referer") referer: String): Response<ResponseBody>
-}
-
-internal fun rulesDocumentRequest(client: OkHttpClient): RulesDocumentRequest {
-  val service = retrofitBuilder(client, null).build().create(DocumentService::class.java)
-  return RulesDocumentRequest { url, maxBytes ->
-    networkCall { service.get(url, BuildConfig.APPLICATION_ID).requireBody().readBytesWithinLimit(maxBytes) }
+internal fun rulesDocumentRequest(client: OkHttpClient): RulesDocumentRequest = RulesDocumentRequest { url, maxBytes ->
+  networkCall {
+    val request = Request.Builder().url(url).header("Referer", BuildConfig.APPLICATION_ID).build()
+    client.newCall(request).consume { it.readBytesWithinLimit(maxBytes, this) }
   }
 }
 
-private fun retrofitBuilder(client: OkHttpClient, limit: Long?): Retrofit.Builder {
+private fun retrofitBuilder(client: OkHttpClient): Retrofit.Builder {
   val builder = client.newBuilder()
-  // Retrofit buffers error bodies even for @Streaming. Retain only status and headers.
+  // Retrofit buffers error bodies. Retain only status and headers.
   builder.interceptors().add(
     0,
     Interceptor { chain ->
@@ -167,16 +164,15 @@ private fun retrofitBuilder(client: OkHttpClient, limit: Long?): Retrofit.Builde
         return@Interceptor response.newBuilder().body(ResponseBody.EMPTY).build()
       }
       // The converter buffers JSON. Streaming SDK documents enforce their own smaller limits.
-      if (limit != null) {
-        try {
-          val body = response.body
-          if (body.contentLength() > limit || body.source().request(limit + 1)) {
-            throw IOException("JSON response exceeds size limit")
-          }
-        } catch (failure: Throwable) {
-          response.close()
-          throw failure
+      val limit = MAX_JSON_BYTES
+      try {
+        val body = response.body
+        if (body.contentLength() > limit || body.source().request(limit + 1)) {
+          throw IOException("JSON response exceeds size limit")
         }
+      } catch (failure: Throwable) {
+        response.close()
+        throw failure
       }
       response
     }

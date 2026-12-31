@@ -11,6 +11,8 @@ import androidx.core.content.FileProvider
 import com.absinthe.libchecker.BuildConfig
 import com.absinthe.libchecker.api.ApiManager
 import com.absinthe.libchecker.api.ApiUrls
+import com.absinthe.libchecker.api.InFlight
+import com.absinthe.libchecker.api.SourceRace
 import com.absinthe.libchecker.api.bean.GetAppUpdateInfo
 import com.absinthe.libchecker.api.request.GetAppUpdateRequest
 import com.absinthe.libchecker.api.request.NetworkFailure
@@ -23,8 +25,6 @@ import com.absinthe.libchecker.utils.OsUtils
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,25 +36,24 @@ class AndroidAppUpdateRepository(
   private val request: GetAppUpdateRequest,
   packageInstaller: PackageInstaller? = null,
   okHttpClient: OkHttpClient? = null,
-  private val sdkInt: Int = Build.VERSION.SDK_INT
+  private val sdkInt: Int = Build.VERSION.SDK_INT,
+  private val race: SourceRace = SourceRace()
 ) : AppUpdateRepository {
   private val packageInstaller by lazy { packageInstaller ?: context.packageManager.packageInstaller }
   private val okHttpClient by lazy { okHttpClient ?: ApiManager.okHttpClient }
 
-  override suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? {
+  private val updates = InFlight<Pair<AppUpdateChannel, Int>, GetAppUpdateInfo>()
+
+  override suspend fun requestUpdateInfo(channel: AppUpdateChannel): GetAppUpdateInfo? = updates.get(channel to credentials.version) {
     val requestValue = channel.requestValue
-    val authorization = credentials.authorizationHeaderFor(ApiUrls.ASSETS_REPO_BASE_URL)
-    try {
-      return request.requestAppUpdateInfo(requestValue, authorization)
-    } catch (_: NetworkFailure) {
-      currentCoroutineContext().ensureActive()
+    val roots = listOf(ApiUrls.ASSETS_RAW_ROOT, ApiUrls.ASSETS_REPO_FALLBACK_BASE_URL, ApiUrls.ASSETS_REPO_BASE_URL)
+    race.fetch(roots, timeoutMillis = 3_500, version = { info: GetAppUpdateInfo -> info.appForFlavor(BuildConfig.IS_FOSS)?.versionCode ?: 0 }) { root ->
+      when (root) {
+        ApiUrls.ASSETS_RAW_ROOT -> request.requestDirectAppUpdateInfo(requestValue)
+        ApiUrls.ASSETS_REPO_FALLBACK_BASE_URL -> request.requestFallbackAppUpdateInfo(requestValue)
+        else -> request.requestAppUpdateInfo(requestValue, credentials.authorizationHeaderFor(root))
+      } ?: throw NetworkFailure.InvalidResponse()
     }
-    try {
-      return request.requestDirectAppUpdateInfo(requestValue)
-    } catch (_: NetworkFailure) {
-      currentCoroutineContext().ensureActive()
-    }
-    return request.requestFallbackAppUpdateInfo(requestValue)
   }
 
   override suspend fun installUpdate(url: String): AppUpdateInstallResult = withContext(Dispatchers.IO) {

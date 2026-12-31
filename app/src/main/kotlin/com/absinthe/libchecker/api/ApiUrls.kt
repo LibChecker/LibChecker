@@ -1,14 +1,15 @@
 package com.absinthe.libchecker.api
 
 import com.absinthe.libchecker.constant.Constants
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private const val WORKING_BRANCH = "v4"
 
 object ApiUrls {
-  internal const val GITHUB_ROOT_URL =
-    "https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/$WORKING_BRANCH/"
-  private const val GITLAB_ROOT_URL =
-    "https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/$WORKING_BRANCH/"
+  private const val GITHUB_RAW = "https://raw.githubusercontent.com/LibChecker/LibChecker-Rules/"
+  private const val GITLAB_RAW = "https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/"
+  internal const val GITHUB_ROOT_URL = "$GITHUB_RAW$WORKING_BRANCH/"
+  internal const val RULES_API_PATH = "/repos/LibChecker/LibChecker-Rules/contents/"
 
   const val GITHUB_NEW_ISSUE_URL =
     "https://github.com/LibChecker/LibChecker-Rules/issues/new?labels=&template=submit_new_rule.yml"
@@ -21,20 +22,19 @@ object ApiUrls {
   const val ASSETS_REPO_BASE_URL = "https://api.github.com/repos/LibChecker/assets/contents/"
   const val ASSETS_REPO_FALLBACK_BASE_URL = "https://gh.absinthe.life/raw.githubusercontent.com/LibChecker/assets/main/"
 
-  fun rulesRoot(repository: String) = when (repository) {
-    Constants.REPO_GITHUB -> GITHUB_ROOT_URL
-    Constants.REPO_GITLAB -> GITLAB_ROOT_URL
-    else -> GITHUB_ROOT_URL
+  const val ASSETS_RAW_ROOT = "https://raw.githubusercontent.com/LibChecker/assets/main/"
+  const val CHART_PATH = "chart/cloud/v2/"
+
+  fun rulesRootsInPreferenceOrder(repository: String, branch: String = WORKING_BRANCH): List<String> {
+    val github = "$GITHUB_RAW$branch/"
+    val gitlab = "$GITLAB_RAW$branch/"
+    return if (repository == Constants.REPO_GITLAB) listOf(gitlab, github) else listOf(github, gitlab)
   }
 
-  fun rulesRootsInPreferenceOrder(repository: String): List<String> = when (repository) {
-    Constants.REPO_GITLAB -> listOf(GITLAB_ROOT_URL, GITHUB_ROOT_URL)
-    else -> listOf(GITHUB_ROOT_URL, GITLAB_ROOT_URL)
+  fun rulesSources(repository: String, data: Boolean = false): List<String> {
+    val branch = if (data) "rules-data" else WORKING_BRANCH
+    return rulesRootsInPreferenceOrder(repository, branch) + "https://api.github.com$RULES_API_PATH?ref=$branch"
   }
 
-  fun rulesV5Root(repository: String) = rulesRoot(repository).replace("/v4/", "/rules-data/")
-
-  private const val CHART_ROOT_URL = "${GITHUB_ROOT_URL}chart/cloud/v2/"
-  val chartRulesManifestUrl = "${CHART_ROOT_URL}manifest.json"
-  val chartRulesBundleUrl = "${CHART_ROOT_URL}chart.bundle"
+  fun file(root: String, path: String) = root.toHttpUrl().newBuilder().addPathSegments(path).build().toString()
 }

@@ -28,6 +28,4 @@ object ApiManager {
       .addInterceptor(AndroidDevelopersInterceptor())
       .build()
   }
-
-  internal val requests by lazy { RetrofitRequests(okHttpClient) }
 }

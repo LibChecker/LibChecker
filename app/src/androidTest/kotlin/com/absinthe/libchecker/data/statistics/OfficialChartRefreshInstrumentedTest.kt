@@ -144,7 +144,7 @@ class OfficialChartRefreshInstrumentedTest {
       return StatisticRemoteManifest(1, revision, bytes.sha256().lowercase(), bytes.size.toLong(), 0)
     }
 
-    override suspend fun downloadBundle(destination: File, maximumBytes: Long) {
+    override suspend fun downloadBundle(destination: File, manifest: StatisticRemoteManifest) {
       downloads.incrementAndGet()
       val bytes = bundles.getValue(revision)
       if (failDownload) {
