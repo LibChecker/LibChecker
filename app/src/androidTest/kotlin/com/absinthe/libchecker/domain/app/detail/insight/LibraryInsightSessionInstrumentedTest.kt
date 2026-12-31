@@ -7,9 +7,14 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisSession
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailAnalysisTarget
+import com.absinthe.libchecker.domain.app.detail.presentation.DetailArchive
 import com.absinthe.libchecker.domain.app.detail.presentation.DetailSessionAccess
+import com.absinthe.libchecker.domain.app.detail.presentation.LibraryInsightTarget
 import com.absinthe.libchecker.domain.app.detail.presentation.LibraryInsightViewModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,17 +105,53 @@ class LibraryInsightSessionInstrumentedTest {
       model.load(uuid, session, "en", nativeLibrary = false)
       started.await()
       assertEquals(LibraryInsightUiState.Loading, model.state.value)
-      session.packageInfoStateFlow.value = PackageInfo().apply { packageName = "other.package" }
+      session.replace(PackageInfo().apply { packageName = "other.package" })
       cancelled.await()
       model.state.first { it == LibraryInsightUiState.Hidden }
     }
   }
 
-  private class Session(info: PackageInfo) : DetailSessionAccess {
-    override val packageInfoStateFlow = MutableStateFlow<PackageInfo?>(info)
-    override val analysisId = 1L
-    override val isInstalledTarget = true
-    override suspend fun <T> readPackage(info: PackageInfo, read: suspend () -> T): T = read()
+  @Test
+  fun reloadingTheSamePackageCannotResumeThePreviousDialog() = runBlocking {
+    val started = CompletableDeferred<Unit>()
+    val cancelled = CompletableDeferred<Unit>()
+    var reads = 0
+    val repository = repository(readCatalog = { RemoteDocumentResult.Success(catalog) }, readDefinition = {
+      reads++
+      started.complete(Unit)
+      try {
+        awaitCancellation()
+      } finally {
+        cancelled.complete(Unit)
+      }
+    })
+    withModel(repository) { model, session, _ ->
+      model.load(uuid, session, "en", nativeLibrary = false)
+      started.await()
+      assertEquals(LibraryInsightUiState.Loading, model.state.value)
+      session.reload()
+      cancelled.await()
+      model.state.first { it == LibraryInsightUiState.Hidden }
+      assertEquals(1, reads)
+    }
+  }
+
+  private class Session(private val scope: CoroutineScope, private val info: PackageInfo, repository: LibraryInsightRepository) :
+    DetailSessionAccess,
+    AutoCloseable {
+    private val resolver = ResolveLibraryInsightUseCase(repository, LibraryInsightDefinitionValidator(), LibraryInsightProbeEngine())
+    private var owner = DetailAnalysisSession<DetailArchive>(scope, 1, DetailAnalysisTarget.Installed(info.packageName))
+    override val insightTarget = MutableStateFlow<LibraryInsightTarget?>(resolver.bind(owner, info))
+
+    fun reload() = replace(info)
+
+    fun replace(info: PackageInfo) {
+      owner.close()
+      owner = DetailAnalysisSession(scope, owner.id + 1, DetailAnalysisTarget.Installed(info.packageName))
+      insightTarget.value = resolver.bind(owner, info)
+    }
+
+    override fun close() = owner.close()
   }
 
   private suspend fun withModel(
@@ -124,10 +165,12 @@ class LibraryInsightSessionInstrumentedTest {
         override val viewModelStore = ViewModelStore()
       }
       val factory = viewModelFactory {
-        initializer { LibraryInsightViewModel(ResolveLibraryInsightUseCase(repository, LibraryInsightDefinitionValidator(), LibraryInsightProbeEngine()), repository) }
+        initializer { LibraryInsightViewModel(repository) }
       }
       try {
-        block(ViewModelProvider(owner, factory)[LibraryInsightViewModel::class.java], Session(info), owner.viewModelStore)
+        Session(this, info, repository).use { session ->
+          block(ViewModelProvider(owner, factory)[LibraryInsightViewModel::class.java], session, owner.viewModelStore)
+        }
       } finally {
         owner.viewModelStore.clear()
       }

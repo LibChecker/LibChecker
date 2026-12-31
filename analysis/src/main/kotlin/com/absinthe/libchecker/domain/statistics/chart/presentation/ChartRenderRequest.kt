@@ -1,12 +1,12 @@
 package com.absinthe.libchecker.domain.statistics.chart.presentation
 
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDefinition
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFingerprint
 
 data class ChartRenderRequest(
   val key: ChartRenderRequestKey,
-  val items: List<LCItem>,
+  val items: List<AppListEntry>,
   val statistic: StatisticDefinition
 )
 
@@ -17,7 +17,7 @@ data class ChartRenderRequestKey(
   val itemsHash: Int,
   // Adjacent scan-marker changes can cancel in the 32-bit hash. Reuse the
   // immutable Room snapshot for structural equality only after a hash match.
-  private val featureRows: List<LCItem>? = null
+  private val featureRows: List<AppListEntry>? = null
 ) {
   override fun toString(): String = "ChartRenderRequestKey($statisticKey, detailed=$useDetailedAbiChart, system=$showSystemApps, itemsHash=$itemsHash)"
 
@@ -29,7 +29,7 @@ data class ChartRenderRequestKey(
 }
 
 fun createChartRenderRequest(
-  items: List<LCItem>,
+  items: List<AppListEntry>,
   statistic: StatisticDefinition,
   useDetailedAbiChart: Boolean,
   showSystemApps: Boolean
@@ -47,13 +47,13 @@ fun createChartRenderRequest(
   )
 }
 
-private fun List<LCItem>.chartRequestHash(fingerprint: StatisticFingerprint): Int {
+private fun List<AppListEntry>.chartRequestHash(fingerprint: StatisticFingerprint): Int {
   return fold(1) { result, item ->
     31 * result + item.chartRequestHash(fingerprint)
   }
 }
 
-private fun LCItem.chartRequestHash(fingerprint: StatisticFingerprint): Int {
+private fun AppListEntry.chartRequestHash(fingerprint: StatisticFingerprint): Int {
   return when (fingerprint) {
     StatisticFingerprint.ARTIFACT -> chart16KBRequestHash()
     StatisticFingerprint.FEATURES -> fullChartRequestHash(includeFeatures = true)
@@ -61,7 +61,7 @@ private fun LCItem.chartRequestHash(fingerprint: StatisticFingerprint): Int {
   }
 }
 
-private fun LCItem.chart16KBRequestHash(): Int {
+private fun AppListEntry.chart16KBRequestHash(): Int {
   var result = packageName.hashCode()
   result = 31 * result + isSystem.hashCode()
   result = 31 * result + abi.hashCode()
@@ -70,7 +70,7 @@ private fun LCItem.chart16KBRequestHash(): Int {
   return result
 }
 
-private fun LCItem.fullChartRequestHash(includeFeatures: Boolean): Int {
+private fun AppListEntry.fullChartRequestHash(includeFeatures: Boolean): Int {
   var result = packageName.hashCode()
   result = 31 * result + label.hashCode()
   result = 31 * result + versionName.hashCode()

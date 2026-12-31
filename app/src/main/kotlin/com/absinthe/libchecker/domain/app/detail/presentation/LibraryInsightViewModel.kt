@@ -7,7 +7,6 @@ import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightRepositor
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightResult
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightUiState
 import com.absinthe.libchecker.domain.app.detail.insight.RemoteDocumentResult
-import com.absinthe.libchecker.domain.app.detail.insight.ResolveLibraryInsightUseCase
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class LibraryInsightViewModel(
-  private val resolveLibraryInsight: ResolveLibraryInsightUseCase,
   private val repository: LibraryInsightRepository
 ) : ViewModel() {
 
@@ -40,12 +38,12 @@ class LibraryInsightViewModel(
   }
 
   internal fun load(key: String, detail: DetailSessionAccess, localeTag: String, nativeLibrary: Boolean) {
-    val info = detail.packageInfoStateFlow.value ?: return
     job?.cancel()
     _state.value = LibraryInsightUiState.Hidden
+    val target = detail.insightTarget.value ?: return
     job = viewModelScope.launch {
-      detail.packageInfoStateFlow.collectLatest { current ->
-        if (current !== info) {
+      detail.insightTarget.collectLatest { current ->
+        if (current !== target) {
           _state.value = LibraryInsightUiState.Hidden
           return@collectLatest
         }
@@ -54,22 +52,17 @@ class LibraryInsightViewModel(
         val result = runCatching {
           val prefetched = preloadJob?.await()
           preloadJob = null
-          detail.readPackage(current) {
-            val installed = detail.isInstalledTarget
-            if (nativeLibrary) {
-              resolveLibraryInsight.resolveNativeLibrary(key, current, localeTag, installed, prefetched)
-            } else {
-              resolveLibraryInsight(key, current, localeTag, installed, prefetched) {
-                context.ensureActive()
-                supported = true
-                _state.value = LibraryInsightUiState.Loading
-              }
-            }
+          current.resolve(key, localeTag, nativeLibrary, prefetched) {
+            context.ensureActive()
+            if (detail.insightTarget.value !== target) return@resolve
+            supported = true
+            _state.value = LibraryInsightUiState.Loading
           }
         }.getOrElseRecoverable {
           if (supported) LibraryInsightResult.Unavailable else LibraryInsightResult.NotSupported
         }
         context.ensureActive()
+        if (detail.insightTarget.value !== target) return@collectLatest
         _state.value = when (result) {
           is LibraryInsightResult.Content -> LibraryInsightUiState.Content(result.content)
           LibraryInsightResult.NotSupported -> LibraryInsightUiState.Hidden

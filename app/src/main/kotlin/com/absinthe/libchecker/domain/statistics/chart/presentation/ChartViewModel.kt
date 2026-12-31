@@ -2,10 +2,9 @@ package com.absinthe.libchecker.domain.statistics.chart.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.absinthe.libchecker.constant.AndroidVersions
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.list.usecase.BuildAppListItemViewStatesUseCase
-import com.absinthe.libchecker.domain.app.repository.AppListRepository
+import com.absinthe.libchecker.domain.app.repository.AppListSource
 import com.absinthe.libchecker.domain.app.sync.FeatureScanCoordinator
 import com.absinthe.libchecker.domain.statistics.chart.model.ChartGroup
 import com.absinthe.libchecker.domain.statistics.chart.model.ClassifyDialogState
@@ -34,7 +33,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ChartViewModel internal constructor(
-  appListRepository: AppListRepository,
+  appListRepository: AppListSource,
   scans: FeatureScanCoordinator,
   internal val charts: ChartPresenter,
   private val buildAppListItemViewStates: BuildAppListItemViewStatesUseCase,
@@ -60,13 +59,13 @@ class ChartViewModel internal constructor(
   private val initialCatalogLoad: Job
 
   private val appListItemsState = appListRepository.items
-    .map<List<LCItem>, List<LCItem>?> { it }
+    .map<List<AppListEntry>, List<AppListEntry>?> { it }
     .stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5_000),
       initialValue = null
     )
-  private val appListItems: Flow<List<LCItem>> = appListItemsState.filterNotNull()
+  private val appListItems: Flow<List<AppListEntry>> = appListItemsState.filterNotNull()
   private val featureInitializationPlans: Flow<ChartFeatureInitializationPlan> =
     observeChartFeatureInitializationPlans(appListItemsState)
   val currentStatistic: StatisticDefinition?
@@ -241,7 +240,6 @@ class ChartViewModel internal constructor(
   }
 
   internal suspend fun buildClassifyDialogState(group: ChartGroup, title: String, subtitle: String?): ClassifyDialogState {
-    val version = group.apiLevel?.let { api -> AndroidVersions.versions.find { it.version == api } }
     return ClassifyDialogState(
       title = title,
       subtitle = subtitle?.takeUnless { it.trim() == title.trim() },
@@ -250,7 +248,7 @@ class ChartViewModel internal constructor(
         BuildAppListItemViewStatesUseCase.Request(group.items, chartSettingsRepository.appListDisplayOptions)
       ),
       itemChips = group.itemChips,
-      androidVersion = buildAndroidVersionLabelDisplayData(version)
+      androidVersion = buildAndroidVersionLabelDisplayData.forApi(group.apiLevel)
     )
   }
 

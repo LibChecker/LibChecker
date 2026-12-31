@@ -8,7 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 
 /** Bound both active work and completed results waiting for the ordered consumer. */
-internal suspend fun <P, T> processInOrder(
+suspend fun <P, T> processInOrder(
   items: List<P>,
   limit: Int,
   prepare: suspend (Int, P) -> T,

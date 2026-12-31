@@ -12,6 +12,8 @@ class BuildAndroidVersionLabelDisplayDataUseCase(
   }
 ) {
 
+  fun forApi(api: Int?) = invoke(AndroidVersions.versions.find { it.version == api })
+
   operator fun invoke(node: AndroidVersions.Node?): AndroidVersionLabelDisplayData? {
     node ?: return null
     val text = buildString {
@@ -22,7 +24,7 @@ class BuildAndroidVersionLabelDisplayDataUseCase(
       node.releaseDate?.let { append(", ").append(formatReleaseDate(it)) }
     }
     return AndroidVersionLabelDisplayData(
-      iconRes = node.iconRes,
+      apiLevel = node.version,
       text = text
     )
   }

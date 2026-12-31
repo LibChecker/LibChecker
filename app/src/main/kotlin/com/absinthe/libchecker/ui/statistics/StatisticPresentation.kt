@@ -12,7 +12,6 @@ import coil3.request.error as errorDrawable
 import coil3.request.fallback
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDrawableIcon
-import com.absinthe.libchecker.domain.statistics.chart.model.StatisticFacetSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconRenderMode
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconSpec
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticIconTintRole
@@ -43,9 +42,6 @@ internal suspend fun StatisticIconSpec.resolveDrawable(
     }
   } ?: resolvedDrawable
 }
-
-internal val StatisticFacetSpec.summaryTitle: StatisticTitleSpec
-  get() = shortTitle ?: title
 
 internal val StatisticIconSpec.monochromeTintRole: StatisticIconTintRole?
   get() = tintRole.takeIf { renderMode == StatisticIconRenderMode.MONOCHROME }

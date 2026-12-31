@@ -14,9 +14,8 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.compat.toRuleInfo
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore
-import com.absinthe.libchecker.domain.app.AnalysisSource
 import com.absinthe.libchecker.domain.rules.BatchRuleCatalog
-import com.absinthe.libchecker.domain.rules.NativeRuleValidation
+import com.absinthe.libchecker.domain.rules.NativeRuleEvidence
 import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
 import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
@@ -24,6 +23,7 @@ import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.isChineseRuleLanguage
+import com.absinthe.libchecker.domain.rules.resolveNativeRules
 import com.absinthe.rulesbundle.LCRemoteRepo
 import com.absinthe.rulesbundle.LCRules
 import java.io.File
@@ -208,41 +208,10 @@ object RulesRepository : RuleCatalog, BatchRuleCatalog, KoinComponent {
 
   override suspend fun getNativeRules(
     names: Collection<String>,
-    source: AnalysisSource,
+    source: NativeRuleEvidence,
     onIncomplete: () -> Unit
   ): Map<String, RuleInfo?> {
-    val distinctNames = if (names is Set<String>) names else names.toSet()
-    val rules = distinctNames.associateWith { getRule(it, NATIVE, true) }
-    val namesToValidate = rules
-      .filterValues { it != null }
-      .keys
-      .filter(::requiresNativeLibValidation)
-    if (namesToValidate.isEmpty()) {
-      return rules
-    }
-
-    val validationResults = checkNativeLibValidations(
-      source = source,
-      nativeLibs = namesToValidate,
-      otherNativeLibNames = names,
-      onIncomplete = onIncomplete,
-      checkCancelled = currentCoroutineContext()::ensureActive
-    )
-    return rules.mapValues { (name, rule) ->
-      rule?.takeIf { validationResults[name] != false }
-    }
-  }
-
-  override fun requiresNativeLibValidation(nativeLib: String): Boolean = NativeRuleValidation.requiresNativeLibValidation(nativeLib)
-
-  override fun checkNativeLibValidations(
-    source: AnalysisSource,
-    nativeLibs: Collection<String>,
-    otherNativeLibNames: Collection<String>?,
-    onIncomplete: () -> Unit,
-    checkCancelled: () -> Unit
-  ): Map<String, Boolean> = NativeRuleValidation.validateNativeLibraries(nativeLibs, otherNativeLibNames) { patterns ->
-    source.findClasses(patterns, checkCancelled, onIncomplete)
+    return resolveNativeRules(names, source, onIncomplete) { getRule(it, NATIVE, true) }
   }
 
   private fun SQLiteException.isRecoverableRulesDatabaseFailure(): Boolean {

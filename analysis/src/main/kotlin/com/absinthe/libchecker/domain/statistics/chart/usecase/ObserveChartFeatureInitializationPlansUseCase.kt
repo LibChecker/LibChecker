@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.chart.usecase
 
-import com.absinthe.libchecker.database.entity.LCItem
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
@@ -15,7 +15,7 @@ class ObserveChartFeatureInitializationPlansUseCase(
   val initialPending: Boolean
     get() = featureInitializationRepository.isRunning
 
-  operator fun invoke(items: Flow<List<LCItem>?>): Flow<ChartFeatureInitializationPlan> = flow {
+  operator fun invoke(items: Flow<List<AppListEntry>?>): Flow<ChartFeatureInitializationPlan> = flow {
     var previousPending = initialPending
     combine(
       items,

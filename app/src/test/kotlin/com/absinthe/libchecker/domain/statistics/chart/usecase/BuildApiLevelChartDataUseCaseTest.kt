@@ -2,6 +2,7 @@ package com.absinthe.libchecker.domain.statistics.chart.usecase
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import com.absinthe.libchecker.data.statistics.AndroidPackageChartSource
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
 import com.absinthe.libchecker.domain.app.model.PackageChangeState
@@ -62,7 +63,7 @@ class BuildApiLevelChartDataUseCaseTest {
       LCItem("app.cached", "Cached", "1.0", 1L, 0L, 0L, false, 0, 0, 35, 0),
       LCItem("app.fallback", "Fallback", "1.0", 1L, 0L, 0L, false, 0, 0, 34, 0)
     )
-    val result = PackageChartGroups(repository)(items, StatisticNativeOperator.TARGET_SDK, showSystemApps = true)
+    val result = AndroidPackageChartSource(repository).groups(items, StatisticNativeOperator.TARGET_SDK, showSystemApps = true)
 
     assertEquals(listOf(34, 35), result.keys.toList())
     assertEquals(1, getPackageInfoCalls)

@@ -32,7 +32,7 @@ class BuildAndroidVersionLabelDisplayDataUseCaseTest {
   )
 
   @Test
-  fun `builds final icon text and description`() {
+  fun `builds final API level text and description`() {
     val display = useCase(
       AndroidVersions.Node(
         version = 35,
@@ -45,7 +45,7 @@ class BuildAndroidVersionLabelDisplayDataUseCaseTest {
 
     assertEquals(
       AndroidVersionLabelDisplayData(
-        iconRes = 123,
+        apiLevel = 35,
         text = "Vanilla Ice Cream, 15, 2024-01"
       ),
       display

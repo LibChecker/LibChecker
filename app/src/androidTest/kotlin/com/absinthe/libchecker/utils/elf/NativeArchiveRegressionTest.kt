@@ -7,9 +7,10 @@ import com.absinthe.libchecker.annotation.ET_NOT_ELF
 import com.absinthe.libchecker.constant.Constants.ARMV7
 import com.absinthe.libchecker.constant.Constants.ARMV8
 import com.absinthe.libchecker.constant.Constants.X86
+import com.absinthe.libchecker.data.statistics.AndroidPageSizeChartSource
 import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
-import com.absinthe.libchecker.domain.statistics.chart.usecase.BuildPageSize16KBChartDataUseCase
+import com.absinthe.libchecker.domain.statistics.chart.usecase.alignmentGroups
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer.is16KBAligned
 import java.io.File
 import java.nio.ByteBuffer
@@ -109,7 +110,7 @@ class NativeArchiveRegressionTest {
       override fun getApplicationMap(forceUpdate: Boolean) = mapOf(info.packageName to info)
     }
     val item = LCItem(info.packageName, "test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 35, 0)
-    val result = BuildPageSize16KBChartDataUseCase(repository)(listOf(item), showSystemApps = true) {}
+    val result = AndroidPageSizeChartSource(repository).alignmentGroups(listOf(item), showSystemApps = true) {}
     assertTrue(result.support16KB.isEmpty())
   }
 
@@ -123,16 +124,16 @@ class NativeArchiveRegressionTest {
     val repository = object : InstalledAppRepository by GlobalContext.get().get<InstalledAppRepository>() {
       override fun getApplicationMap(forceUpdate: Boolean) = mapOf(info.packageName to info)
     }
-    val chart = BuildPageSize16KBChartDataUseCase(repository)
+    val chart = AndroidPageSizeChartSource(repository)
     val item = LCItem(info.packageName, "test", "1", 1, 0, 0, false, ARMV8.toShort(), 0, 35, 0)
     val items = listOf(item)
-    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.notSupport16KB)
+    assertEquals(listOf(item), chart.alignmentGroups(items, showSystemApps = true) {}.notSupport16KB)
     base.writeBytes(valid)
     assertTrue(base.setLastModified(stamp))
-    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.support16KB)
+    assertEquals(listOf(item), chart.alignmentGroups(items, showSystemApps = true) {}.support16KB)
     base.writeBytes(apk("legacy.apk", library to elf(true, 4096)).readBytes())
     assertTrue(base.setLastModified(stamp + 2000))
-    assertEquals(listOf(item), chart(items, showSystemApps = true) {}.notSupport16KB)
+    assertEquals(listOf(item), chart.alignmentGroups(items, showSystemApps = true) {}.notSupport16KB)
   }
 
   private fun packageInfo(base: File, vararg splits: File) = PackageInfo().apply {

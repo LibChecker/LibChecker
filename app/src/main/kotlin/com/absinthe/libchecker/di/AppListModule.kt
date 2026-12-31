@@ -40,6 +40,7 @@ import com.absinthe.libchecker.domain.app.maintenance.CheckRequiredPackageAvaila
 import com.absinthe.libchecker.domain.app.maintenance.ClearApkCacheUseCase
 import com.absinthe.libchecker.domain.app.repository.AppListRepository
 import com.absinthe.libchecker.domain.app.repository.AppListSettingsRepository
+import com.absinthe.libchecker.domain.app.repository.AppListSource
 import com.absinthe.libchecker.domain.app.repository.FeatureInitializationRepository
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.app.search.HandleAppListSearchCommandUseCase
@@ -55,6 +56,7 @@ val appListModule = module {
   single<AppDataSource> { LocalAppDataSource(hostPackage = androidContext().packageName) }
   single { LocalPackageChangeObserver(androidContext(), get()) }
   single<InstalledAppRepository> { LocalInstalledAppRepository(get(), get()) }
+  single<AppListSource> { get<AppListRepository>() }
   single<AppListRepository> { LocalAppListRepository(get()) }
   single<AppListItemFactory> { AndroidAppListItemFactory(androidContext()) }
   single<AppListExportMetadata> { AndroidAppListExportMetadata(androidContext()) }

@@ -4,9 +4,9 @@ import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.feature.FeatureUpdate
 import kotlinx.coroutines.flow.Flow
 
-interface AppListRepository {
+interface AppListRepository : AppListSource {
 
-  val items: Flow<List<LCItem>>
+  override val items: Flow<List<LCItem>>
 
   suspend fun hasItems(): Boolean
 

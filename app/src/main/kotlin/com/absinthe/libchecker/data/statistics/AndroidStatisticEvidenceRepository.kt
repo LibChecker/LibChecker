@@ -7,8 +7,8 @@ import android.util.LruCache
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
-import com.absinthe.libchecker.database.entity.LCItem
 import com.absinthe.libchecker.domain.app.AnalysisSource
+import com.absinthe.libchecker.domain.app.list.model.AppListEntry
 import com.absinthe.libchecker.domain.app.model.sameInstalledVersion
 import com.absinthe.libchecker.domain.app.repository.InstalledAppRepository
 import com.absinthe.libchecker.domain.statistics.chart.model.StatisticDexClassQuery
@@ -44,7 +44,7 @@ class AndroidStatisticEvidenceRepository(
     LruCache<ArtifactRevision, Map<String, Any?>>(MANIFEST_CACHE_SIZE)
 
   override fun matchesAll(
-    item: LCItem,
+    item: AppListEntry,
     queries: Set<StatisticArtifactQuery>,
     checkCancellation: () -> Unit
   ): Map<StatisticArtifactQuery, Boolean> {

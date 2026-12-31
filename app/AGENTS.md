@@ -26,6 +26,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 - Instrumentation tests must not depend on execution order. Copy shared
   framework and repository objects, including mutable nested fields, before
   changing them for a fixture. Restore global overrides in `finally`.
+- After updating the Debug APK in place, let Home synchronize the application
+  list before checking scanned permission references to the Debug app itself.
+  Follow the search and reference sequence in `.github/scripts/database_restore.py`.
+  A stale install revision is intentionally excluded from the scan.
 - For asynchronous UI tests, wait for the expected state or register for the
   event before triggering it. Use `awaitUiState` or `ActivityScenario.awaitActivity`
   for bounded main-thread checks, especially while animations keep the message
@@ -69,9 +73,10 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Preserve installation identity when reusing icons, including same-version
   replacements. Only the overlay detail sheet needs the app row parcel.
 - `:analysis` owns statistic definitions, validation, staged conditions and SDK
-  insight definitions, binary headers, rule policy and reference membership.
-  App supplies package evidence, file and network access, localization and
-  UI state.
+  insight resolution, binary headers, rule policy and reference membership.
+  It groups read-only app rows and builds chart presentation data. App supplies
+  the per-scan package and alignment readers, labels, palette and icon mapping,
+  APK probes, file and network access. Keep Android resources out of chart state.
 - `domain/statistics/` owns statistics/reference orchestration. Keep
   package scanning, package-info lookups, and rule-matching loops out of
   fragments, ViewModels, and chart data sources. Model built-in and external
@@ -80,8 +85,8 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   Preserve unknown evidence through negation and chart grouping. Feature chart
   refreshes must compare actual inputs, not just a hash of the feature masks.
 - ARCH-017 guards domain `*UiState`, home navigation, settings, application
-  list and reference presentation boundaries. List and treemap share
-  `ReferenceRow` results. Navigate by reference name, label, type and package
+  list, reference, chart and SDK insight presentation boundaries. List and
+  treemap share `ReferenceRow` results. Navigate by reference name, label, type and package
   names. Resolve drawable IDs on Android and prepare app icon previews only
   for package and shared UID groups, never during view binding.
 - Keep Retrofit declarations and response handling in the `api` implementation.
@@ -142,6 +147,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   return locations. Display bundle members in place with one return to their parent.
 - Scope target-specific work to `DetailAnalysisSession`. Reattach on configuration
   changes and keep tab render generations separate from analysis identity.
+  `AndroidDetailTargets` acquires installed, archive and preview inputs.
+  Keep PackageInfo and cache files out of shared ready states. Bind SDK
+  probes to the active session, including same-package reloads.
   Revalidate the installed revision after a stop. When it changes, close or
   rebind target-specific dialogs and restore toolbar actions from current state.
   Retain imported archives for readers outside the session. Preserve pending
@@ -245,9 +253,9 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   matches. Keep full PackageInfo batches scoped to the scan.
 
 - App `domain/app/detail/insight/` runs validated SDK probes on selected package
-  sources and resolves results for display. Keep SDK-specific UUIDs, archive
-  paths, prefixes, artifact coordinates, and fingerprint data in LibChecker-Rules
-  rather than hardcoding them in the client. Fetch fingerprint indexes by stable
+  sources and supplies locale fallback keys to the shared resolver. Keep
+  SDK-specific UUIDs, archive paths, prefixes, artifact coordinates, and
+  fingerprint data in LibChecker-Rules. Fetch fingerprint indexes by stable
   paths and match them locally. Never put locally captured fingerprints in
   request URLs or logs.
 - Publish client support for a new SDK-details schema, reader, or capture type

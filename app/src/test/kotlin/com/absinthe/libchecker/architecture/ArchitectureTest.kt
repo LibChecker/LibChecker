@@ -58,6 +58,7 @@ private fun JavaClass.domainSlice(): String? = if (name.startsWith(ROOT + "domai
 private const val LIST = ROOT + "domain.app.list."
 private const val SETTINGS = ROOT + "domain.settings."
 private const val HOME = ROOT + "domain.home.presentation."
+private const val CHART = ROOT + "domain.statistics.chart."
 private const val REFERENCE = ROOT + "domain.statistics.reference."
 
 private const val SNAPSHOT = ROOT + "domain.snapshot."
@@ -103,7 +104,9 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
 
   val presentation = domain && (
-    owner.endsWith("UiState") || snapshotPresentation.any(owner::startsWith) ||
+    owner == ROOT + "domain.app.detail.presentation.LibraryInsightViewModel" ||
+      owner.startsWith(CHART + "model.") || owner.startsWith(CHART + "presentation.") ||
+      owner.endsWith("UiState") || snapshotPresentation.any(owner::startsWith) ||
       (owner.startsWith(SNAPSHOT + "display.") && owner.endsWith("DisplayData")) ||
       owner.startsWith(LIST + "model.") || owner.startsWith(LIST + "presentation.") ||
       owner == LIST + "usecase.GetAppListContentUseCase" || owner == LIST + "usecase.FilterAppListItemsUseCase" ||
@@ -208,6 +211,16 @@ class ArchitectureTest {
   @Test fun sharedEnginesKeepPlatformAdaptersOutsideTheirModelsAndAlgorithms() {
     val anchors = listOf("snapshot.SnapshotArchive", "domain.statistics.chart.usecase.StatisticConditionEvaluator")
     val classes = productionClasses(anchors)
+    listOf(
+      "domain.app.detail.insight.LibraryInsightResolver",
+      "domain.app.detail.presentation.DetailAnalysisSession",
+      "domain.app.detail.presentation.DetailAnalysisTarget",
+      "domain.app.detail.presentation.DetailAnalysisState",
+      "domain.app.detail.presentation.DetailSessionAccess",
+      "domain.rules.RuleCatalog",
+      "domain.statistics.chart.presentation.ChartPresenter",
+      "domain.statistics.chart.usecase.StatisticAppScanner"
+    ).forEach { classes.get(ROOT + it) }
     val export = ROOT + "domain.app.list.export."
     listOf("ExportReport", "LcApps", "ExportAppListUseCase").forEach { classes.get(export + it) }
     val forbidden = listOf("timber.", "retrofit2.", "okhttp3.")

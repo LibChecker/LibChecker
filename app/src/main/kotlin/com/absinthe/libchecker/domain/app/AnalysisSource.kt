@@ -6,6 +6,7 @@ import com.absinthe.libchecker.compat.IZipFile
 import com.absinthe.libchecker.compat.ZipFileCompat
 import com.absinthe.libchecker.domain.app.buildmetadata.evidenceSplits
 import com.absinthe.libchecker.domain.app.packageinfo.ArchiveDeclarations
+import com.absinthe.libchecker.domain.rules.NativeRuleEvidence
 import com.absinthe.libchecker.utils.FreezeUtils
 import com.absinthe.libchecker.utils.apk.ArtifactRevision
 import com.absinthe.libchecker.utils.apk.readApkIdentity
@@ -36,7 +37,7 @@ internal class ResolvedApks(
   }
 }
 
-sealed class AnalysisSource(val info: PackageInfo) {
+sealed class AnalysisSource(val info: PackageInfo) : NativeRuleEvidence {
   class Installed(info: PackageInfo) : AnalysisSource(info)
   class Archive(info: PackageInfo) : AnalysisSource(info) {
     internal val declarations by lazy { ArchiveDeclarations(info) }
@@ -78,7 +79,7 @@ sealed class AnalysisSource(val info: PackageInfo) {
     return app.uid > 0 && app.flags and ApplicationInfo.FLAG_INSTALLED != 0 && !FreezeUtils.isAppFrozen(app)
   }
 
-  fun findClasses(patterns: Set<String>, checkCancelled: () -> Unit, onIncomplete: () -> Unit): Set<String> {
+  override fun findClasses(patterns: Set<String>, checkCancelled: () -> Unit, onIncomplete: () -> Unit): Set<String> {
     if (this is Preview || patterns.isEmpty()) return emptySet()
     val path = info.applicationInfo?.sourceDir ?: run {
       onIncomplete()

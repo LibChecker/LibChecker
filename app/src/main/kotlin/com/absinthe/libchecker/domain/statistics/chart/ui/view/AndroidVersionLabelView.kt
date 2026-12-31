@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.view.marginStart
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.constant.AndroidVersions
 import com.absinthe.libchecker.domain.statistics.chart.model.AndroidVersionLabelDisplayData
 import com.absinthe.libchecker.utils.extensions.getResourceIdByAttr
 import com.absinthe.libchecker.utils.extensions.styledTextView
@@ -30,7 +31,7 @@ class AndroidVersionLabelView(context: Context) : AViewGroup(context) {
   }
 
   fun bind(data: AndroidVersionLabelDisplayData) {
-    icon.setImageResource(data.iconRes ?: com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android)
+    icon.setImageResource(AndroidVersions.versions.find { it.version == data.apiLevel }?.iconRes ?: com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android)
     text.text = data.text
     contentDescription = data.contentDescription
   }

@@ -81,7 +81,9 @@ data class StatisticFacetSpec(
   val title: StatisticTitleSpec,
   val shortTitle: StatisticTitleSpec? = null,
   val condition: StatisticConditionSpec
-)
+) {
+  val summaryTitle: StatisticTitleSpec get() = shortTitle ?: title
+}
 
 @Serializable
 data class StatisticConditionSpec(

@@ -69,7 +69,7 @@ class DetailTabUiState internal constructor(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class DetailTabsStateHolder internal constructor(
-  private var analysis: DetailAnalysisSession,
+  private var analysis: AndroidDetailSession,
   private var loader: DetailContentLoader,
   private val filters: DetailFilterController,
   private val ruleSettings: RuleSettingsRepository
@@ -89,7 +89,7 @@ class DetailTabsStateHolder internal constructor(
   private var observations: Job? = null
   private val pages = mutableMapOf<Pair<Key, Int>, DetailTabUiState>()
 
-  internal fun startAnalysis(analysis: DetailAnalysisSession) {
+  internal fun startAnalysis(analysis: AndroidDetailSession) {
     this.analysis = analysis
     reset()
   }

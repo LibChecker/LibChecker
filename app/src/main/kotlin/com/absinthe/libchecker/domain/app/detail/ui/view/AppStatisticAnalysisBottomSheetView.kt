@@ -19,7 +19,6 @@ import com.absinthe.libchecker.ui.adapter.BindOnlyAdapter
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.statistics.loadStatisticIcon
 import com.absinthe.libchecker.ui.statistics.resolve
-import com.absinthe.libchecker.ui.statistics.summaryTitle
 import com.absinthe.libchecker.utils.extensions.addPaddingTop
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.fullWidthParams
