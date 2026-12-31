@@ -3,13 +3,19 @@ package com.absinthe.libchecker.domain.snapshot.detail.ui
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.net.Uri
+import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.FileProvider
+import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.room3.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.os.Parcelables
 import androidx.test.platform.app.InstrumentationRegistry
+import coil3.BitmapImage
+import coil3.result
+import com.absinthe.libchecker.awaitActivity
 import com.absinthe.libchecker.data.snapshot.FileSnapshotCaptureStage
 import com.absinthe.libchecker.data.snapshot.FileSnapshotDetailPayloadRepository
 import com.absinthe.libchecker.data.snapshot.LocalSnapshotRepository
@@ -33,10 +39,9 @@ import com.absinthe.libchecker.domain.snapshot.sync.SnapshotWrites
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.RefreshSnapshotRepresentativeAppsUseCase
 import com.absinthe.libchecker.domain.snapshot.timenode.usecase.SelectSnapshotRepresentativeAppsUseCase
 import java.io.File
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -129,20 +134,23 @@ class SnapshotRoundTripJourneyTest {
     val id = FileSnapshotDetailPayloadRepository(directory).save(item)
     try {
       ActivityScenario.launch<SnapshotDetailActivity>(snapshotDetailIntent(context, id)).use { scenario ->
-        withTimeout(15_000) {
-          var visible = false
-          while (!visible) {
-            scenario.onActivity { activity ->
-              val text = activity.binding.root.descendants.filterIsInstance<TextView>()
-                .filter { it.isShown }.joinToString { it.text }
-              visible = activity.requirePackageName() == item.packageName && "fixture-10" in text && "fixture-20" in text
-            }
-            if (!visible) delay(50)
+        scenario.awaitActivity("Restored versions and both package icons", 15_000) { activity ->
+          val binding = activity.binding
+          val text = binding.root.descendants.filterIsInstance<TextView>()
+            .filter { it.isShown }.joinToString { it.text }
+          if (activity.requirePackageName() != item.packageName || "fixture-10" !in text || "fixture-20" !in text) {
+            return@awaitActivity false
           }
+          val expanded = binding.snapshotTitle.loadedIcon() ?: return@awaitActivity false
+          val collapsed = binding.collapsedToolbarTitle.loadedIcon() ?: return@awaitActivity false
+          assertSame("Both headers should share one package raster", expanded, collapsed)
+          true
         }
       }
     } finally {
       File(directory, id).delete()
     }
   }
+
+  private fun ViewGroup.loadedIcon() = (children.filterIsInstance<ImageView>().single().result?.image as? BitmapImage)?.bitmap
 }

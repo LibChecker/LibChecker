@@ -133,6 +133,49 @@ class RestoreTimingTest(unittest.TestCase):
 
 
 class SnapshotHeapTest(unittest.TestCase):
+    def test_api29_uses_the_gradle_abi_when_both_images_are_present(self):
+        import database_restore as db
+
+        with tempfile.TemporaryDirectory() as tmp:
+            avds = Path(tmp)
+            for abi in ("x86", "x86_64"):
+                (avds / f"dev29_google_apis_{abi}_Pixel_2.ini").touch()
+            for hosted, abi in (("true", "x86_64"), ("false", "x86")):
+                with patch.dict(os.environ, GITHUB_ACTIONS=hosted):
+                    self.assertEqual(db.managed_image(avds, "29").stem, f"dev29_google_apis_{abi}_Pixel_2")
+
+    def test_api37_cold_boot_requires_phone_and_16k_before_install(self):
+        import database_restore as db
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, ANDROID_AVD_HOME=tmp, ANDROID_HOME=tmp), \
+                patch("sys.platform", "linux"), patch("subprocess.Popen") as emulator, \
+                patch("subprocess.check_output") as adb, patch("subprocess.run") as probe, \
+                patch("time.sleep"), patch.object(db, "verify") as verify:
+            (Path(tmp) / "dev37_test.ini").touch()
+            emulator.return_value.poll.return_value = None
+            probe.side_effect = [
+                subprocess.CompletedProcess([], 0, "1\nService phone: not found\n"),
+                subprocess.CompletedProcess([], 0, "1\nService phone: found\n"),
+            ]
+            adb.side_effect = ["", "37\n16384\n"]
+            db.verify_managed("37")
+            args = emulator.call_args.args[0]
+            self.assertIn("-read-only", args)
+            self.assertIn("-no-snapshot", args)
+            self.assertEqual(probe.call_count, 2)
+            self.assertIn("service check phone", probe.call_args.args[0][-1])
+            verify.assert_called_once_with("emulator-5582", heap_only=False)
+            for wrong in ("37\n4096\n", "36\n16384\n"):
+                verify.reset_mock()
+                emulator.reset_mock()
+                probe.side_effect = [subprocess.CompletedProcess([], 0, "1\nService phone: found\n")]
+                adb.side_effect = ["", wrong, ""]
+                with self.assertRaisesRegex(RuntimeError, "16 KB"):
+                    db.verify_managed("37")
+                verify.assert_not_called()
+                emulator.assert_called_once()
+
     def test_windows_shutdown_targets_only_the_launched_avd(self):
         import database_restore as db
         import subprocess
@@ -168,6 +211,7 @@ class SnapshotHeapTest(unittest.TestCase):
                 patch("subprocess.run") as boot, patch.object(db, "verify", side_effect=failed):
             (Path(tmp) / "dev29_test.ini").touch()
             emulator.return_value.poll.return_value = None
+            boot.return_value.returncode = 0
             boot.return_value.stdout = "1"
             adb.side_effect = ["", crash]
             self.assertEqual(db.verify_managed("29", heap_only=True), 16)
@@ -204,9 +248,12 @@ class SnapshotHeapTest(unittest.TestCase):
                 patch("subprocess.run") as boot, patch.object(db, "verify") as verify:
             (Path(tmp) / "dev29_test.ini").touch()
             emulator.return_value.poll.return_value = None
+            boot.return_value.returncode = 0
             boot.return_value.stdout = "1"
             devices.return_value = ""
             db.verify_managed("29", heap_only=True)
+            self.assertIn("-no-snapshot-save", emulator.call_args.args[0])
+            self.assertNotIn("-no-snapshot", emulator.call_args.args[0])
             serial = verify.call_args.args[0]
             verify.assert_called_once_with(serial, heap_only=True)
             devices.return_value = f"{serial}\toffline\n"

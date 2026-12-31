@@ -23,13 +23,19 @@ class UnitCoverageTest(unittest.TestCase):
 
     def test_shared_production_changes_use_the_package_relative_path(self):
         diff = """diff --git a/A b/A
-+++ b/shared/src/main/kotlin/example/State.kt
++++ b/shared/src/commonMain/kotlin/example/State.kt
 @@ -3 +3,2 @@
 diff --git a/B b/B
-+++ b/shared/src/test/kotlin/example/StateTest.kt
++++ b/shared/src/commonTest/kotlin/example/StateTest.kt
 @@ -0,0 +1 @@
+diff --git a/C b/C
++++ b/shared/src/jvmMain/kotlin/example/Rows.kt
+@@ -0,0 +5 @@
+diff --git a/D b/D
++++ b/shared/src/nativeMain/kotlin/example/Rows.kt
+@@ -0,0 +9 @@
 """
-        self.assertEqual({"example/State.kt": {3, 4}}, changed_lines(diff))
+        self.assertEqual({"example/State.kt": {3, 4}, "example/Rows.kt": {5}}, changed_lines(diff))
 
     def test_only_added_executable_production_lines_contribute(self):
         changed = changed_lines("""diff --git a/A b/A

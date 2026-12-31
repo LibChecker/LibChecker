@@ -1,7 +1,7 @@
 # Snapshot Kotlin Multiplatform library
 
 The Android host and `:shared` consume the JVM variant. The same sources
-target macOS arm64 and Linux x64 with Kotlin/Native. Production code and the Wire
+target macOS arm64, Linux x64 and Windows x64 with Kotlin/Native. Production code and the Wire
 schema live in `commonMain`, and the shared regression suite lives in
 `commonTest`.
 
@@ -63,7 +63,8 @@ bytes from `app/src/test/resources/json/history.pb`.
 
 - Run `./gradlew :snapshot:compileCommonMainKotlinMetadata :snapshot:jvmTest :app:testFossDebugUnitTest` from the root.
   The existing `:snapshot:test` entry point also runs the JVM suite.
-- Run `./gradlew :snapshot:macosArm64Test` on Apple Silicon or
+- Run `.\gradlew.bat :snapshot:mingwX64Test` on Windows x64,
+  `./gradlew :snapshot:macosArm64Test` on Apple Silicon or
   `./gradlew :snapshot:linuxX64Test` on Linux x64. CI runs the Linux suite.
   Native execution is host-specific. Cross-compilation alone does not
   validate runtime behavior.

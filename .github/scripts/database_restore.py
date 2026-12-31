@@ -143,20 +143,47 @@ def verify_managed(api, *, heap_only=False):
         return run_copy(api, heap_only=heap_only)
 
 
+def managed_image(avds, api):
+    images = list(avds.glob(f"dev{api}_*.ini"))
+    if len(images) > 1 and api == "29":
+        # Both images can be installed when reproducing the Linux CI shard locally.
+        # Follow coreApi29.require64Bit instead of taking the first directory entry.
+        abi = "x86_64" if os.environ.get("GITHUB_ACTIONS") == "true" else "x86"
+        images = [image for image in images if image.stem == f"dev29_google_apis_{abi}_Pixel_2"]
+    if len(images) != 1:
+        raise RuntimeError(f"Expected one matching API {api} managed device in {avds}, found {len(images)}")
+    return images[0]
+
+
+def boot_ready(serial, api):
+    command = "getprop sys.boot_completed"
+    expected = ["1"]
+    if api == "37":
+        command += "; service check phone"
+        expected.append("Service phone: found")
+    result = subprocess.run(
+        ["adb", "-s", serial, "shell", command], capture_output=True, text=True, timeout=15,
+    )
+    return result.returncode == 0 and result.stdout.strip().splitlines() == expected
+
+
 def run_copy(api, *, heap_only):
     home = Path(os.environ.get("ANDROID_USER_HOME", Path.home() / ".android"))
     avds = Path(os.environ.get("ANDROID_AVD_HOME", home / "avd/gradle-managed"))
-    image, = avds.glob(f"dev{api}_*.ini")
+    image = managed_image(avds, api)
     emulator = Path(os.environ["ANDROID_HOME"]) / "emulator/emulator"
     # adb can briefly retain a stopped probe. Never use its serial for restore.
     port = "5584" if heap_only else {"29": "5580", "37": "5582"}[api]
     serial = f"emulator-{port}"
     if serial in subprocess.check_output(["adb", "devices"], text=True, timeout=15):
         raise RuntimeError(f"{serial} is already in use")
-    # Match the GPU used to create the managed snapshot. Switching renderers forces a cold boot.
-    gpu = "swiftshader_indirect" if os.environ.get("GITHUB_ACTIONS") else "auto"
+    # API 37 Quick Boot can resume a dying phone service, then crash system_server
+    # on the first network callback. Cold boot only the disposable restore copy.
+    # API 29 must keep using the same snapshot as its process-heap preflight.
+    snapshot = "-no-snapshot" if api == "37" else "-no-snapshot-save"
+    gpu = os.environ.get("GPU_MODE") or ("swiftshader_indirect" if os.environ.get("GITHUB_ACTIONS") else "auto")
     process = subprocess.Popen(
-        [emulator, "-avd", image.stem, "-read-only", "-no-snapshot-save", "-no-window",
+        [emulator, "-avd", image.stem, "-read-only", snapshot, "-no-window",
          "-no-audio", "-gpu", gpu, "-port", port],
         env={**os.environ, "ANDROID_AVD_HOME": str(avds)},
     )
@@ -165,18 +192,22 @@ def run_copy(api, *, heap_only):
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline and process.poll() is None:
                 try:
-                    boot = subprocess.run(
-                        ["adb", "-s", serial, "shell", "getprop", "sys.boot_completed"],
-                        capture_output=True, text=True, timeout=15,
-                    )
+                    if boot_ready(serial, api):
+                        break
                 except subprocess.TimeoutExpired:
                     continue
-                if boot.stdout.strip() == "1":
-                    break
                 time.sleep(2)
             else:
                 event("restore-boot", "EMULATOR_BOOT", time.monotonic() - (deadline - 180))
                 raise BootFailure(f"Failed to boot {image.stem}")
+        if api == "37":
+            image_info = subprocess.check_output(
+                ["adb", "-s", serial, "shell", "getprop ro.build.version.sdk; getconf PAGE_SIZE"],
+                text=True, timeout=15,
+            ).split()
+            if image_info != ["37", "16384"]:
+                raise RuntimeError(f"Expected API 37 with 16 KB pages, got {image_info}")
+            print(f"[{serial}] API 37, 16 KB pages, phone service registered", flush=True)
         return verify(serial, heap_only=heap_only)
     except Exception:
         if os.environ.get("GITHUB_JOB") == "android-core":

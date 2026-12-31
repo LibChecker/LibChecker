@@ -24,8 +24,10 @@ class BenchmarkTraceTest(unittest.TestCase):
             self.assertEqual(len(names), source.count("TraceSectionMetric("), path)
             metrics.update(names)
         self.assertTrue(metrics)
-        source = "\n".join(path.read_text(encoding="utf-8") for module in ("app", "shared", "compat")
-                           for path in (ROOT / module / "src/main").rglob("*.kt"))
+        # The Android app consumes both source sets of the shared JVM variant.
+        sources = ("app/src/main", "shared/src/commonMain", "shared/src/jvmMain", "compat/src/main")
+        source = "\n".join(path.read_text(encoding="utf-8") for directory in sources
+                           for path in (ROOT / directory).rglob("*.kt"))
         produced = set(trace_names(source, r"trace\w*|begin\w*Section"))
         # Reference kinds are chosen at runtime, not one constant per trace.
         template = re.search(r'return "(LC Reference [^"]*\$typeName)"', source)

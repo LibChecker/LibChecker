@@ -1,0 +1,20 @@
+name: Set up Gradle
+description: Configure LibChecker's Java toolchain and Gradle cache after checkout
+inputs:
+  cache-encryption-key:
+    description: Optional key for configuration cache entries
+    default: ''
+  cache-read-only:
+    description: Only restore the Gradle cache outside the default branch unless explicitly overridden
+    default: ${{ github.event.repository != null && github.ref_name != github.event.repository.default_branch }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6.3.0
+      with:
+        distribution: zulu
+        java-version: 25
+    - uses: gradle/actions/setup-gradle@v6.5.0
+      with:
+        cache-encryption-key: ${{ inputs.cache-encryption-key }}
+        cache-read-only: ${{ inputs.cache-read-only }}

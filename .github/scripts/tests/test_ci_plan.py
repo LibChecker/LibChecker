@@ -69,7 +69,8 @@ class PlanTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ci.schedule(event, "light")
         for path in ("build.gradle.kts", "gradle/libs.versions.toml", "analysis/src/Evidence.kt",
-                     ".github/scripts/ci_plan.py", ".github/workflows/android.yml",
+                     ".github/scripts/ci_plan.py", ".github/workflows/android.yml", ".github/workflows/publish.yml",
+                     ".github/actions/android-tests/action.yml", ".github/scripts/build_release.sh",
                      ".github/scripts/core_android_tests.py", ".github/scripts/android_test_profiles.py",
                      "app/schemas/12.json", "snapshot/src/archive.kt", "compat/foo.kt", "hidden-api/foo.java",
                      "app/src/main/AndroidManifest.xml", ci.APP + "domain/snapshot/backup/ui/Sheet.kt",

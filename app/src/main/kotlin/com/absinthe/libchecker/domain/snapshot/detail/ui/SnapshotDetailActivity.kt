@@ -14,6 +14,10 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.SimpleItemAnimator
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.DEX
@@ -45,7 +49,6 @@ import com.absinthe.libchecker.domain.snapshot.detail.usecase.BuildSnapshotTitle
 import com.absinthe.libchecker.domain.snapshot.detail.usecase.CreateSnapshotReportShareUriUseCase
 import com.absinthe.libchecker.domain.snapshot.display.incompleteMessage
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDiffItem
-import com.absinthe.libchecker.domain.snapshot.model.SnapshotPackageIconSource
 import com.absinthe.libchecker.ui.app.CheckPackageOnResumingActivity
 import com.absinthe.libchecker.ui.navigation.launchDetailPage
 import com.absinthe.libchecker.ui.navigation.launchLibReferencePage
@@ -304,29 +307,30 @@ class SnapshotDetailActivity :
   }
 
   private fun bindSnapshotIcon() {
+    fun display(bitmap: Bitmap) {
+      binding.snapshotTitle.setIconImage(bitmap)
+      binding.collapsedToolbarTitle.setIcon(bitmap)
+    }
+
     val snapshotIcon = _icon?.takeIf { entity.packageName.contains("/") }
     if (snapshotIcon != null) {
-      binding.snapshotTitle.setIconImage(snapshotIcon)
-      binding.collapsedToolbarTitle.setIcon(snapshotIcon)
+      display(snapshotIcon)
       return
     }
 
     binding.snapshotTitle.setFallbackIcon()
     binding.collapsedToolbarTitle.setFallbackIcon()
     lifecycleScope.launch {
-      when (val iconSource = viewModel.iconSource(entity.packageName)) {
-        null -> {
-          binding.snapshotTitle.setFallbackIcon()
-          binding.collapsedToolbarTitle.setFallbackIcon()
-        }
-
-        else -> {
-          binding.snapshotTitle.setIconSource(iconSource)
-          binding.collapsedToolbarTitle.setIcon(
-            (iconSource as? AndroidSnapshotIcon)?.packageInfo
-          )
-        }
-      }
+      val source = viewModel.iconSource(entity.packageName) as? AndroidSnapshotIcon ?: return@launch
+      // A cold cache lets both headers run AppIconLoader concurrently. Rasterize once
+      // through the package fetcher and give each view its own drawable for the same bitmap.
+      val request = ImageRequest.Builder(this@SnapshotDetailActivity)
+        .data(source.packageInfo)
+        .size(resources.getDimensionPixelSize(R.dimen.app_icon_size))
+        .build()
+      val result = imageLoader.execute(request) as? SuccessResult ?: return@launch
+      val icon = result.image as? BitmapImage ?: return@launch
+      display(icon.bitmap)
     }
   }
 
