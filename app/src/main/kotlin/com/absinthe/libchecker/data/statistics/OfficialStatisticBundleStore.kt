@@ -45,6 +45,22 @@ class OfficialStatisticBundleStore internal constructor(
     get() = (currentPointer.takeIf { it.isFile } ?: backupPointer.takeIf { it.isFile })
       ?.readText()?.trim()?.takeIf(DIRECTORY_NAME::matches)
 
+  val currentVersion: Int
+    @Synchronized get() = activeDirectoryName?.let { name ->
+      val marker = File(File(bundlesDirectory, name), VERSION_FILE)
+      if (marker.isFile && marker.length() in 1..10) marker.readText().toIntOrNull() else null
+    } ?: 0
+
+  @Synchronized
+  fun recordVersion(manifest: StatisticRemoteManifest) {
+    val name = activeDirectoryName ?: return
+    if (currentSha256 != manifest.bundleSha256 || manifest.bundleVersion <= currentVersion) return
+    val directory = File(bundlesDirectory, name)
+    val staged = File(directory, "$VERSION_FILE.tmp")
+    staged.writeText(manifest.bundleVersion.toString())
+    Files.move(staged.toPath(), File(directory, VERSION_FILE).toPath(), ATOMIC_MOVE)
+  }
+
   val currentSha256: String?
     get() = activeDirectoryName?.substringBefore('-')
 
@@ -73,6 +89,7 @@ class OfficialStatisticBundleStore internal constructor(
     bundleFile: File
   ): List<StatisticDefinition> {
     validateManifest(manifest)
+    check(manifest.bundleVersion >= currentVersion) { "Refusing chart downgrade" }
     check(bundleFile.length() == manifest.bundleSize) {
       "Chart bundle size does not match its manifest"
     }
@@ -101,6 +118,7 @@ class OfficialStatisticBundleStore internal constructor(
         iconFile.writeBytes(bytes)
       }
       val installed = loadInstalledBundle(target)
+      File(target, VERSION_FILE).writeText(manifest.bundleVersion.toString())
       publishCurrent(target.name)
       verified = installed
       return installed.definitions
@@ -199,16 +217,6 @@ class OfficialStatisticBundleStore internal constructor(
     return bundle
   }
 
-  fun validateManifest(manifest: StatisticRemoteManifest) {
-    check(manifest.schemaVersion == STATISTIC_SCHEMA_VERSION) {
-      "Unsupported chart manifest schema: ${manifest.schemaVersion}"
-    }
-    check(manifest.bundleVersion >= 1) { "Invalid chart bundle version" }
-    check(SHA_256.matches(manifest.bundleSha256)) { "Invalid chart bundle digest" }
-    check(manifest.bundleSize in 1..MAX_BUNDLE_BYTES) { "Invalid chart bundle size" }
-    check(manifest.minimumAppVersionCode >= 0) { "Invalid minimum app version" }
-  }
-
   private fun publishCurrent(directoryName: String) {
     val temporaryPointer = File(rootDirectory, "$CURRENT_FILE.tmp")
     temporaryPointer.writeText("$directoryName\n")
@@ -252,6 +260,16 @@ class OfficialStatisticBundleStore internal constructor(
   )
 
   companion object {
+    fun validateManifest(manifest: StatisticRemoteManifest) {
+      check(manifest.schemaVersion == STATISTIC_SCHEMA_VERSION) {
+        "Unsupported chart manifest schema: ${manifest.schemaVersion}"
+      }
+      check(manifest.bundleVersion >= 1) { "Invalid chart bundle version" }
+      check(SHA_256.matches(manifest.bundleSha256)) { "Invalid chart bundle digest" }
+      check(manifest.bundleSize in 1..MAX_BUNDLE_BYTES) { "Invalid chart bundle size" }
+      check(manifest.minimumAppVersionCode >= 0) { "Invalid minimum app version" }
+    }
+
     const val MAX_BUNDLE_BYTES = 2L * 1024 * 1024
     private const val MAX_CATALOG_BYTES = 256 * 1024
     private const val MAX_UNCOMPRESSED_BYTES = 4L * 1024 * 1024
@@ -259,6 +277,7 @@ class OfficialStatisticBundleStore internal constructor(
     private const val MAX_STATISTICS = 64
     private const val CATALOG_FILE = "catalog.json"
     private const val BUNDLES_DIRECTORY = "bundles"
+    private const val VERSION_FILE = "bundle.version"
     private const val CURRENT_FILE = "current"
     private const val DOWNLOAD_FILE = "chart.bundle.part"
     private val SHA_256 = Regex("[a-f0-9]{64}")

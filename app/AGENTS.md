@@ -217,6 +217,12 @@ Read the sections relevant to the change. For managed emulators, screenshot base
 
 ## Rules and SDK details
 
+- Fetch official rule files through `ApiUrls.rulesSources` and the shared
+  `SourceRace`. Keep the GitHub Contents API last to conserve quota. Validate
+  versioned manifests before choosing a winner. Race archives only to the
+  first byte, then check size and digest before publication. Use stable URLs
+  for HTTP revalidation. Only the official GitHub API may receive credentials
+  and its responses must stay out of the shared HTTP cache.
 - Invalidate rule-derived results from the active catalog version and language.
   A downloaded manifest alone does not establish which database is serving
   queries. Reference scans retain package membership independently of rule

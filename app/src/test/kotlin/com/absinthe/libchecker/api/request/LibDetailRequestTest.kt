@@ -44,7 +44,7 @@ class LibDetailRequestTest {
     }
     server.start()
     try {
-      val request = ApiManager.requests
+      val request = RetrofitRequests(ApiManager.okHttpClient)
       fun load(path: String) = runBlocking { request.requestLibDetail("http://127.0.0.1:${server.address.port}/", path, "lib") }
       assertEquals("test", load("exact").uuid)
       for (path in listOf("chunked", "gzip", "known")) {
@@ -117,13 +117,14 @@ class LibDetailRequestTest {
     }
   }
 
-  @Test fun mirrorFailureEndsTheRequestWithoutRetryLoop() {
-    val request = Request(listOf(http(429), http(502)))
+  @Test fun apiIsLastAfterTwoTransientFailures() {
+    val request = Request(listOf(http(429), http(502), http(503)))
     val failure = assertFailsWith<NetworkFailure.Http> {
       runBlocking { request.loadDetail(Constants.REPO_GITHUB, "services-libs/regex", "com/demo/Service") }
     }
-    assertEquals(502, failure.status)
-    assertEquals(2, request.urls.size)
-    assertEquals("https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/v4/services-libs/regex/com/demo/Service.json", request.urls.last())
+    assertEquals(503, failure.status)
+    assertEquals(3, request.urls.size)
+    assertEquals("api.github.com", java.net.URI(request.urls.last()).host)
+    assertEquals("https://gitlab.com/zhaobozhen/LibChecker-Rules/-/raw/v4/services-libs/regex/com/demo/Service.json", request.urls[1])
   }
 }

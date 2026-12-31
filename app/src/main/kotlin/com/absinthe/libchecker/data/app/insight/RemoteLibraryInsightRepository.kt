@@ -1,5 +1,8 @@
 package com.absinthe.libchecker.data.app.insight
 
+import com.absinthe.libchecker.api.ApiUrls
+import com.absinthe.libchecker.api.InFlight
+import com.absinthe.libchecker.api.SourceRace
 import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.api.request.RulesDocumentRequest
 import com.absinthe.libchecker.domain.app.detail.insight.LibraryInsightCatalog
@@ -17,8 +20,11 @@ import kotlinx.serialization.json.JsonObject
 
 class RemoteLibraryInsightRepository(
   private val request: RulesDocumentRequest,
+  private val race: SourceRace = SourceRace(),
   private val rulesRoots: () -> List<String>
 ) : LibraryInsightRepository {
+
+  private val documents = InFlight<Pair<String, Int>, ByteArray?>()
 
   override suspend fun getCatalog(): RemoteDocumentResult<LibraryInsightCatalog> = fetch(CATALOG_PATH, MAX_CATALOG_BYTES)
 
@@ -37,24 +43,29 @@ class RemoteLibraryInsightRepository(
     maxBytes: Int
   ): RemoteDocumentResult<T> = withContext(Dispatchers.IO) {
     if (!isSafePath(path)) return@withContext RemoteDocumentResult.Failure
-    var foundFailure = false
-    for (root in rulesRoots()) {
-      val bytes = try {
-        request.get(root + path, maxBytes)
-      } catch (failure: NetworkFailure) {
-        if (failure !is NetworkFailure.Http || failure.status != 404) foundFailure = true
-        continue
-      } ?: return@withContext RemoteDocumentResult.Failure
-      coroutineContext.ensureActive()
-      val value = runCatching {
-        val text = bytes.decodeToString()
-        requireBoundedJsonDepth(text)
-        JsonUtil.json.decodeFromString<T>(text)
-      }.getOrNull()
-      if (value != null) return@withContext RemoteDocumentResult.Success(value)
-      foundFailure = true
+    val roots = rulesRoots()
+    if (roots.isEmpty()) return@withContext RemoteDocumentResult.NotFound
+    var onlyMissing = true
+    try {
+      race.fetch(roots, retry = { failure ->
+        if (failure !is NetworkFailure.Http || failure.status != 404) onlyMissing = false
+        failure is NetworkFailure
+      }) { root ->
+        val url = ApiUrls.file(root, path)
+        val bytes = documents.get(url to maxBytes) { request.get(url, maxBytes) } ?: throw NetworkFailure.InvalidResponse()
+        coroutineContext.ensureActive()
+        val value = try {
+          val text = bytes.decodeToString()
+          requireBoundedJsonDepth(text)
+          JsonUtil.json.decodeFromString<T>(text)
+        } catch (failure: IllegalArgumentException) {
+          throw NetworkFailure.InvalidResponse(failure)
+        }
+        RemoteDocumentResult.Success(value)
+      }
+    } catch (_: NetworkFailure) {
+      if (onlyMissing) RemoteDocumentResult.NotFound else RemoteDocumentResult.Failure
     }
-    if (foundFailure) RemoteDocumentResult.Failure else RemoteDocumentResult.NotFound
   }
 
   private fun isSafePath(path: String): Boolean {
