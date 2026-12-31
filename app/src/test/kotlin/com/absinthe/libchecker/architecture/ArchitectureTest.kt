@@ -258,7 +258,11 @@ class ArchitectureTest {
         // Okio exceptions are typealiases on JVM. Wire also emits IOException on its adapter.
         val archiveException = (type.name == ROOT + "snapshot.SnapshotArchive" || type.name.startsWith(ROOT + "protocol.Snapshot$")) &&
           (target == "java.io.IOException" || target == "java.io.EOFException")
-        !urlParser && !archiveException && !edge.isInvariantLowercase() && (isPlatformType(target.substringBefore('$')) || forbidden.any(target::startsWith) || target == "java.io.Serializable")
+        // kotlin.text.CharacterCodingException is a java.nio typealias on JVM.
+        val utf8Catch = type.name == ROOT + "snapshot.SnapshotArchive" && target == CharacterCodingException::class.java.name &&
+          ".read(okio.Source, int)> catches type <$target>" in edge.description
+        !urlParser && !archiveException && !utf8Catch && !edge.isInvariantLowercase() &&
+          (isPlatformType(target.substringBefore('$')) || forbidden.any(target::startsWith) || target == "java.io.Serializable")
       }
     }
     assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))

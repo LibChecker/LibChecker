@@ -37,4 +37,4 @@ search keys across host recreation.
   trace sections for work that can resume on another thread.
 
 Run `./gradlew :shared:test` for the independent JVM suite. For integration,
-run `./gradlew spotlessCheck :app:checkArchitectureBoundaries :analysis:test :snapshot:test :shared:test :app:testFossDebugUnitTest`.
+run `./gradlew spotlessCheck :app:checkArchitectureBoundaries :analysis:test :snapshot:jvmTest :shared:test :app:testFossDebugUnitTest`.

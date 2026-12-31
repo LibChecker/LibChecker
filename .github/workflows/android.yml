@@ -94,7 +94,7 @@ jobs:
   unit:
     needs: plan
     if: github.event.deleted != true && needs.plan.outputs.profile != 'light'
-    name: JVM tests and coverage
+    name: JVM tests, coverage and snapshot Native tests
     env:
       ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
       ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
@@ -110,7 +110,10 @@ jobs:
           distribution: zulu
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6.5.0
-      - run: ./gradlew --non-interactive -PunitCoverage :analysis:test :snapshot:test :shared:jacocoTestReport :app:createFossDebugUnitTestCoverageReport
+      - run: >-
+          ./gradlew --non-interactive -PunitCoverage
+          :analysis:test :snapshot:compileCommonMainKotlinMetadata :snapshot:jvmTest :snapshot:linuxX64Test
+          :shared:jacocoTestReport :app:createFossDebugUnitTestCoverageReport
       - name: Summarize JVM tests
         if: always()
         env:
@@ -122,7 +125,8 @@ jobs:
           name: foss-jvm-reports
           path: |
             analysis/build/test-results/test/*.xml
-            snapshot/build/test-results/test/*.xml
+            snapshot/build/test-results/jvmTest/*.xml
+            snapshot/build/test-results/linuxX64Test/*.xml
             shared/build/test-results/test/*.xml
             shared/build/reports/jacoco/test/
             app/build/test-results/testFossDebugUnitTest/*.xml
