@@ -9,7 +9,7 @@ import kotlinx.coroutines.yield
 
 // All requests and result application run on the owning ViewModel's main dispatcher.
 // A cancelled worker must check cancellation after IO before publishing its result.
-internal class SnapshotListSyncCoordinator(
+class SnapshotListSyncCoordinator(
   private val scope: CoroutineScope,
   private val compare: suspend (Target) -> Unit,
   private val updatePackages: suspend (Set<String>) -> Unit

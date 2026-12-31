@@ -18,6 +18,13 @@ search keys across host recreation.
 - Chart presentation resolves labels per request. The host maps palette and
   symbol keys to resources. SDK lookups fetch only validated fixed paths
   and match local evidence without sending fingerprints.
+- App supplies component and native library evidence, localized rule labels
+  and ELF export readers. Keep SDK inference and grouping here. Confirmed
+  rule hits can be anchors, inferred rows cannot. Preserve competing owners
+  and incomplete reads. Group only the filtered rows for display.
+- `LibStringItemDisplay` is the common row contract. Android supplies the
+  resource preview and static library implementations. Keep drawable and
+  package lookups out of shared models.
 - `DetailAnalysisSession` owns one target. Reattachment requires the same
   kind and source. Reloads need distinct IDs. An archive can move to a bundle
   parent while existing readers keep their own leases. Reject stale results

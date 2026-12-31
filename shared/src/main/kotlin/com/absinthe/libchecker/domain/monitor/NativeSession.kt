@@ -2,9 +2,9 @@ package com.absinthe.libchecker.domain.monitor
 
 import com.absinthe.libchecker.domain.rules.RuleInfo
 
-internal data class NativeProcess(val uid: Int, val pid: Int, val started: Long)
+data class NativeProcess(val uid: Int, val pid: Int, val started: Long)
 
-internal data class NativeGroup(
+data class NativeGroup(
   val pkg: String,
   val uid: Int,
   val rules: List<RuleInfo>,
@@ -14,7 +14,7 @@ internal data class NativeGroup(
 
 // Mutated only by the service's main dispatcher. Different processes may load
 // the same SDK, but the user sees one entry per SDK in the current card.
-internal class NativeSession {
+class NativeSession {
   private val seen = LinkedHashMap<NativeProcess, MutableSet<String>>()
   private var group: NativeGroup? = null
   private var muted: Pair<Int, String>? = null

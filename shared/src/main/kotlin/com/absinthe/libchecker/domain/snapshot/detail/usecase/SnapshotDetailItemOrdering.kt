@@ -4,7 +4,7 @@ import com.absinthe.libchecker.annotation.DEX
 import com.absinthe.libchecker.annotation.LibType
 import com.absinthe.libchecker.domain.snapshot.model.SnapshotDetailItem
 
-internal fun orderSnapshotDetailSectionItems(
+fun orderSnapshotDetailSectionItems(
   items: List<SnapshotDetailItem>,
   @LibType type: Int
 ): List<SnapshotDetailItem> {

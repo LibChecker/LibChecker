@@ -1,11 +1,15 @@
 package com.absinthe.libchecker.architecture
 
+import com.tngtech.archunit.core.domain.Dependency
 import com.tngtech.archunit.core.domain.JavaClass
 import com.tngtech.archunit.core.domain.JavaClasses
+import com.tngtech.archunit.core.domain.JavaFieldAccess
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.core.importer.Location
 import java.net.URI
+import java.util.Locale
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val ROOT = "com.absinthe.libchecker."
@@ -194,6 +198,17 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   }
 }
 
+// Kotlin lowers common String.lowercase() to String.toLowerCase(Locale.ROOT) on the JVM.
+// Keep locale-dependent calls and explicit Locale fields outside shared code.
+private fun Dependency.isInvariantLowercase(): Boolean {
+  if (targetClass.name != "java.util.Locale") return false
+  val read = convertTo(JavaFieldAccess::class.java).singleOrNull() ?: return false
+  return read.target.name == "ROOT" && originClass.methodCallsFromSelf.any { call ->
+    call.origin == read.origin && call.lineNumber == read.lineNumber &&
+      call.target.fullName == "java.lang.String.toLowerCase(java.util.Locale)"
+  }
+}
+
 class ArchitectureTest {
   private fun productionClasses(anchors: List<String>): JavaClasses {
     // Resolve production jars or IDE class directories without importing test fixtures.
@@ -218,6 +233,13 @@ class ArchitectureTest {
       "domain.statistics.reference.presentation.LibReferenceViewModel",
       "domain.statistics.chart.presentation.ChartViewModel",
       "domain.app.detail.insight.LibraryInsightResolver",
+      "domain.app.detail.model.ComponentSdkDetector",
+      "domain.app.detail.model.NativeSdkDetector",
+      "domain.app.detail.model.LibStringItemDisplay",
+      "domain.home.recent.RecentVisitsRepository",
+      "domain.monitor.NativeSession",
+      "domain.snapshot.sync.SnapshotListSyncCoordinator",
+      "domain.snapshot.detail.usecase.SnapshotDetailItemOrderingKt",
       "domain.app.detail.presentation.DetailAnalysisSession",
       "domain.app.detail.presentation.DetailAnalysisTarget",
       "domain.app.detail.presentation.DetailAnalysisState",
@@ -236,10 +258,25 @@ class ArchitectureTest {
         // Okio exceptions are typealiases on JVM. Wire also emits IOException on its adapter.
         val archiveException = (type.name == ROOT + "snapshot.SnapshotArchive" || type.name.startsWith(ROOT + "protocol.Snapshot$")) &&
           (target == "java.io.IOException" || target == "java.io.EOFException")
-        !urlParser && !archiveException && (isPlatformType(target.substringBefore('$')) || forbidden.any(target::startsWith) || target == "java.io.Serializable")
+        !urlParser && !archiveException && !edge.isInvariantLowercase() && (isPlatformType(target.substringBefore('$')) || forbidden.any(target::startsWith) || target == "java.io.Serializable")
       }
     }
     assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
+  }
+
+  private class CaseMapping {
+    fun invariant(value: String) = value.lowercase()
+    fun localized(value: String) = value.lowercase(Locale.getDefault())
+    fun root() = Locale.ROOT
+  }
+
+  @Test fun invariantCaseMappingDoesNotAllowLocaleAccessInSharedCode() {
+    val fixture = ClassFileImporter().importClasses(CaseMapping::class.java).get(CaseMapping::class.java)
+    val locale = fixture.directDependenciesFromSelf.filter { it.targetClass.name == "java.util.Locale" }
+    assertTrue(locale.any { ".invariant(" in it.description && it.isInvariantLowercase() })
+    assertTrue(locale.any { ".localized(" in it.description })
+    assertTrue(locale.any { ".root(" in it.description })
+    assertFalse(locale.any { ".invariant(" !in it.description && it.isInvariantLowercase() })
   }
 
   @Test fun productionBoundaries() {

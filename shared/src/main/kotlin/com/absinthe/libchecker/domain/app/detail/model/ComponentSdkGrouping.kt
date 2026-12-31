@@ -14,10 +14,10 @@ enum class SdkEvidence { MULTIPLE_MATCHES, PRIVATE_PROCESS, CUSTOM_ACTION, COMMO
 data class SdkSuggestion(val anchor: RuleInfo?, val namespace: String, val evidence: SdkEvidence)
 
 // Android v5 has no UUID column. Compare both translations, independent of display language and artwork.
-internal fun RuleInfo.sdkKey(otherLabels: Map<RuleInfo, String>) = label to (otherLabels[this] ?: label)
+fun RuleInfo.sdkKey(otherLabels: Map<RuleInfo, String>) = label to (otherLabels[this] ?: label)
 
 // Work on one complete application snapshot. Only catalog matches can be anchors.
-internal object ComponentSdkDetector {
+object ComponentSdkDetector {
   private val generic = setOf("android", "app", "apps", "core", "common", "sdk", "service", "services", "internal", "impl", "mobile", "lib", "api", "util", "utils", "client", "platform", "push")
   private val genericProcesses = setOf("push", "remote", "worker", "service", "main", "sync", "background", "daemon", "webview")
 
@@ -103,7 +103,7 @@ internal object ComponentSdkDetector {
 }
 
 // Group only visible rows. Confirmed members lead each group and supply the detail action.
-internal fun List<LibStringItemChip>.groupBySdk(otherLabels: Map<RuleInfo, String> = emptyMap()): List<LibStringItemChip> {
+fun List<LibStringItemChip>.groupBySdk(otherLabels: Map<RuleInfo, String> = emptyMap()): List<LibStringItemChip> {
   val ordered = sortedWith(compareByDescending<LibStringItemChip> { it.rule != null }.thenBy { it.item.name })
   val groups = ordered.groupBy { row ->
     (row.rule ?: row.suggestion?.anchor)?.sdkKey(otherLabels) ?: row.suggestion?.namespace?.let { it to null }
