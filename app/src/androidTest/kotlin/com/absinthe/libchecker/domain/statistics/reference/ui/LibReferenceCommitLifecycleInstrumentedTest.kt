@@ -13,8 +13,8 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceComputationController
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
@@ -244,12 +244,12 @@ class LibReferenceCommitLifecycleInstrumentedTest {
     }
   }
 
-  private fun result(rows: List<LibReference>) = LibReferenceComputationController.Result(
+  private fun result(rows: List<ReferenceRow>) = LibReferenceComputationController.Result(
     rows,
     ComputeLibReferenceUseCase.MatchConfig(1, false)
   )
 
-  private fun reference(name: String) = LibReference(name, null, setOf("com.tencent.mm"), NATIVE)
+  private fun reference(name: String) = ReferenceRow(name, null, setOf("com.tencent.mm"), NATIVE)
 
   private class DeferredLayoutRecyclerView(context: Context, private val commits: LinkedBlockingQueue<Runnable>) : RecyclerView(context) {
     var computingLayout = true

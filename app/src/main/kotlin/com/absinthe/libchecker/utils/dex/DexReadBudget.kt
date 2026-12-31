@@ -12,7 +12,7 @@ internal val sharedDexReadBudget = DexReadBudget(minOf(Runtime.getRuntime().maxM
 
 // Reserve the whole entry atomically. A supported DEX larger than the shared
 // budget can still be read, but must run alone. Visitors borrow the DEX only.
-internal class DexReadBudget(private val capacity: Int) {
+internal class DexReadBudget(val capacity: Int) {
   private val bytes = Semaphore(capacity, true)
 
   // One reclaimable allocation for sequential scans. No parsed state or strong reference
@@ -20,7 +20,6 @@ internal class DexReadBudget(private val capacity: Int) {
   private val spare = AtomicReference<WeakReference<ByteArray>?>()
 
   private fun acquire(size: Long, checkCancelled: () -> Unit, wait: Boolean = true): Int {
-    if (size !in 0..MAX_BUFFERED_DEX_BYTES) throw IOException("Unsupported DEX size: $size")
     val weight = size.coerceIn(1L, capacity.toLong()).toInt()
     runCatching {
       while (!bytes.tryAcquire(weight, if (wait) 50 else 0, TimeUnit.MILLISECONDS)) {
@@ -38,15 +37,6 @@ internal class DexReadBudget(private val capacity: Int) {
     } catch (failure: Throwable) {
       bytes.release(weight)
       throw failure
-    }
-  }
-
-  fun withEntry(size: Long, checkCancelled: () -> Unit, read: () -> Unit) {
-    val weight = acquire(size, checkCancelled)
-    try {
-      read()
-    } finally {
-      bytes.release(weight)
     }
   }
 

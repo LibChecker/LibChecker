@@ -175,7 +175,6 @@ class LibraryInsightDefinitionValidator {
     const val MAX_BYTES_PER_FILE = 64L * 1024 * 1024
     const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
     const val MAX_TOKEN_LENGTH = 256
-    const val SDK_DETAILS_PREFIX = "sdk-details/"
     val LOOKUP_VALUE = Regex("^[A-Za-z0-9._-]{1,128}$")
 
     private val NATIVE_NAME = Regex("""[A-Za-z0-9_+.-]+\.so""")

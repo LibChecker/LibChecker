@@ -14,6 +14,44 @@ import kotlin.test.assertTrue
 class StreamingDexClassScannerTest {
 
   @Test
+  fun emptyQueriesDoNotReadTheStreamAndEmptyStringsStopAtTheHeader() {
+    val empty = ByteArray(0).inputStream()
+    assertTrue(StreamingDexClassScanner.findClasses(empty, emptyList()).isEmpty())
+    val skipped = StreamingDexClassScanner.findStringMatches(empty, emptyList())
+    assertTrue(skipped.matches.isEmpty())
+    assertEquals(0, skipped.bytesRead)
+    val dex = createDex41("Lsample;")
+    dex.writeIntLe(STRING_IDS_SIZE_OFFSET, 0)
+    dex.writeIntLe(STRING_IDS_OFFSET_OFFSET, 0)
+    val result = StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf("Lsample;"))
+    assertTrue(result.matches.isEmpty())
+    assertEquals(DEX_CONTAINER_HEADER_SIZE, result.bytesRead)
+  }
+
+  @Test
+  fun invalidTableIndicesDoNotTurnStringHitsIntoDefinedClasses() {
+    val name = "Lsample;"
+    for (table in listOf(DEX_CONTAINER_HEADER_SIZE + UINT_SIZE, DEX_CONTAINER_HEADER_SIZE + 2 * UINT_SIZE)) {
+      for (index in listOf(-1, 1)) {
+        val dex = createDex41(name)
+        dex.writeIntLe(table, index)
+        assertFailsWith<IOException> { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf(name)) }
+        assertEquals(listOf(name), StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf(name)).matches)
+      }
+    }
+  }
+
+  @Test
+  fun outOfBoundsStringDataIsNeitherAClassNorAConfirmedMiss() {
+    val dex = createDex41("Lsample;")
+    for (offset in listOf(0, dex.size)) {
+      dex.writeIntLe(DEX_CONTAINER_HEADER_SIZE, offset)
+      assertFailsWith<IOException> { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf("Lmissing;")) }
+      assertFailsWith<IOException> { StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf("missing")) }
+    }
+  }
+
+  @Test
   fun obfuscatedInnerClassesMatchOnlyTheirExactPackageBoundary() {
     val descriptors = listOf("La/b\$1;", "La/b\$c;", "Laa/b;", "La/工具;")
     val dex = createDex(
@@ -105,12 +143,12 @@ class StreamingDexClassScannerTest {
       hasAny = true,
       entrySize = dex.size.toLong()
     )
-    val foundStrings = StreamingDexClassScanner.findStrings(
+    val foundStrings = StreamingDexClassScanner.findStringMatches(
       dex.inputStream(),
       KOTLIN_RUNTIME_MARKERS + "kotlin.decoy.Missing",
       stopAfterMatches = KOTLIN_RUNTIME_MARKERS.size,
       entrySize = dex.size.toLong()
-    )
+    ).matches
 
     assertTrue(definedClasses.isEmpty())
     assertEquals(KOTLIN_RUNTIME_MARKERS, foundStrings)
@@ -139,18 +177,18 @@ class StreamingDexClassScannerTest {
     val singleMarkerDex = createDex(classWithStringConstants(KOTLIN_RUNTIME_MARKERS.take(1)))
     val twoMarkerDex = createDex(classWithStringConstants(KOTLIN_RUNTIME_MARKERS))
 
-    val singleMarkerMatches = StreamingDexClassScanner.findStrings(
+    val singleMarkerMatches = StreamingDexClassScanner.findStringMatches(
       singleMarkerDex.inputStream(),
       KOTLIN_RUNTIME_MARKERS,
       stopAfterMatches = KOTLIN_RUNTIME_MARKERS.size,
       entrySize = singleMarkerDex.size.toLong()
-    )
-    val twoMarkerMatches = StreamingDexClassScanner.findStrings(
+    ).matches
+    val twoMarkerMatches = StreamingDexClassScanner.findStringMatches(
       twoMarkerDex.inputStream(),
       KOTLIN_RUNTIME_MARKERS,
       stopAfterMatches = KOTLIN_RUNTIME_MARKERS.size,
       entrySize = twoMarkerDex.size.toLong()
-    )
+    ).matches
 
     assertTrue(singleMarkerMatches.size < KOTLIN_RUNTIME_MARKERS.size)
     assertEquals(KOTLIN_RUNTIME_MARKERS.size, twoMarkerMatches.size)
@@ -219,12 +257,12 @@ class StreamingDexClassScannerTest {
       )
     )
 
-    val foundStrings = StreamingDexClassScanner.findStrings(
+    val foundStrings = StreamingDexClassScanner.findStringMatches(
       dex.inputStream(),
       KOTLIN_RUNTIME_MARKERS,
       stopAfterMatches = KOTLIN_RUNTIME_MARKERS.size,
       entrySize = dex.size.toLong()
-    )
+    ).matches
 
     assertEquals(KOTLIN_RUNTIME_MARKERS, foundStrings)
   }
@@ -234,11 +272,11 @@ class StreamingDexClassScannerTest {
     val marker = "协程"
     val dex = createDex(classWithStringConstants(listOf(marker)))
 
-    val foundStrings = StreamingDexClassScanner.findStrings(
+    val foundStrings = StreamingDexClassScanner.findStringMatches(
       dex.inputStream(),
       listOf(marker),
       entrySize = dex.size.toLong()
-    )
+    ).matches
 
     assertEquals(listOf(marker), foundStrings)
   }
@@ -271,7 +309,7 @@ class StreamingDexClassScannerTest {
     val probe = StreamingDexClassScanner.StringPatterns(listOf(descriptor)).Probe(emptyList())
     assertEquals(listOf("Lsample/*"), StreamingDexClassScanner.findClasses(source(), listOf("Lsample/*"), strings = probe))
     assertEquals(setOf(descriptor), probe.matches)
-    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStrings(source(), listOf("missing", descriptor)))
+    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStringMatches(source(), listOf("missing", descriptor)).matches)
   }
 
   @Test
@@ -295,7 +333,7 @@ class StreamingDexClassScannerTest {
     val descriptor = "Lsample/Only;"
     val dex = createDex41(descriptor)
     dex.writeIntLe(TYPE_IDS_OFFSET_OFFSET, Int.MAX_VALUE)
-    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStrings(dex.inputStream(), listOf(descriptor)))
+    assertEquals(listOf(descriptor), StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf(descriptor)).matches)
     assertFailsWith<IOException> { StreamingDexClassScanner.countClasses(dex.inputStream(), dex.size.toLong()) }
     val other = createDex41(descriptor)
     other.writeIntLe(STRING_IDS_SIZE_OFFSET, Int.MAX_VALUE)
@@ -320,7 +358,7 @@ class StreamingDexClassScannerTest {
       val size = dex.size.toLong()
       assertFailsWith<IOException> { StreamingDexClassScanner.countClasses(dex.inputStream(), size) }
       assertFailsWith<IOException> { StreamingDexClassScanner.findClasses(dex.inputStream(), listOf("*"), entrySize = size) }
-      assertFailsWith<IOException> { StreamingDexClassScanner.findStrings(dex.inputStream(), listOf("missing"), entrySize = size) }
+      assertFailsWith<IOException> { StreamingDexClassScanner.findStringMatches(dex.inputStream(), listOf("missing"), entrySize = size).matches }
     }
   }
 

@@ -3,14 +3,11 @@ package com.absinthe.libchecker.utils
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
 import android.view.ContextThemeWrapper
@@ -154,49 +151,5 @@ object UiUtils {
     }
 
     return bitmap.toDrawable(context.resources)
-  }
-
-  fun drawablesAreEqual(d1: Drawable?, d2: Drawable?): Boolean {
-    if (d1 == null || d2 == null) return d1 == d2
-    if (d1 === d2) return true
-
-    val bmp1 = d1.toBitmapSafely()
-    val bmp2 = d2.toBitmapSafely()
-
-    if (bmp1.width != bmp2.width || bmp1.height != bmp2.height) return false
-    return bmp1.sameAs(bmp2)
-  }
-
-  fun Drawable.toBitmapSafely(): Bitmap {
-    val w = intrinsicWidth.takeIf { it > 0 } ?: 1
-    val h = intrinsicHeight.takeIf { it > 0 } ?: 1
-    val bitmap = createBitmap(w, h)
-    val canvas = Canvas(bitmap)
-    setBounds(0, 0, w, h)
-    draw(canvas)
-    return bitmap
-  }
-
-  fun Drawable.toCircularBitmap(maxSize: Int = 128): Bitmap {
-    val bitmap = createBitmap(
-      intrinsicWidth.coerceAtMost(maxSize),
-      intrinsicHeight.coerceAtMost(maxSize)
-    )
-    val canvas = Canvas(bitmap)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
-
-    val size = min(bitmap.width, bitmap.height)
-    val output = createBitmap(size, size)
-    val rect = Rect(0, 0, size, size)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    val canvasOut = Canvas(output)
-    val radius = size / 2f
-
-    canvasOut.drawCircle(radius, radius, radius, paint)
-    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-    canvasOut.drawBitmap(bitmap, null, rect, paint)
-
-    return output
   }
 }

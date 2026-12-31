@@ -2,12 +2,12 @@ package com.absinthe.libchecker.domain.statistics.reference.model
 
 data class LibReferenceTreemapItem(
   val id: String,
-  val reference: LibReference?,
+  val reference: ReferenceRow?,
   val count: Long,
   val libraryCount: Int = 1
 )
 
-fun buildLibReferenceTreemapData(references: List<LibReference>, aggregateSmallReferences: Boolean = true): List<LibReferenceTreemapItem> {
+fun buildLibReferenceTreemapData(references: List<ReferenceRow>, aggregateSmallReferences: Boolean = true): List<LibReferenceTreemapItem> {
   val items = ArrayList<LibReferenceTreemapItem>()
   var otherCount = 0L
   var otherLibraries = 0

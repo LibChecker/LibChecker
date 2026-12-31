@@ -9,6 +9,7 @@ import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.METADATA
 import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SERVICE
+import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.app.list.model.InstalledPackageState
 import com.absinthe.libchecker.domain.app.model.AppInstallSource
@@ -21,9 +22,16 @@ import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
 import com.absinthe.libchecker.domain.rules.ReferenceRuleResult
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
+import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
+import com.absinthe.libchecker.domain.statistics.reference.model.MultipleAppsIconItemDisplay
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
+import com.absinthe.libchecker.domain.statistics.reference.model.matchesSearchQuery
+import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -444,6 +452,39 @@ class ComputeLibReferenceUseCaseTest {
   }
 
   @Test
+  fun previewsKeepTheFirstFourAvailablePackagesAndSearchTheDisplayedUid() {
+    val reads = mutableListOf<String>()
+    val first = target("first").apply { applicationInfo = null }
+    val fallbackApp = target("fallback").apply { applicationInfo!!.uid = 12345 }
+    val repository = FakeInstalledAppRepository(listOf(first, target("third"), target("fourth"))) { name, _, _ ->
+      reads += name
+      fallbackApp.takeIf { name == "fallback" }
+    }
+    val lookup = GetLibReferenceIconPackagesUseCase(repository).snapshot()
+    val members = linkedSetOf("missing", "first", "fallback", "third", "fourth", "fifth")
+    val row = ReferenceRow.from(LibReferenceItem("shared", null, members, SHARED_UID), lookup) { error("Unexpected permission read") }
+    assertSame(members, row.referredList)
+    assertEquals(listOf("missing", "fallback"), reads)
+    assertEquals(listOf("first", "fallback", "third", "fourth"), row.iconPackages.map { it.packageName })
+    fallbackApp.applicationInfo!!.uid = 99999
+    val display = MultipleAppsIconItemDisplay.create(row, "Unknown", "Package")
+    assertEquals("UID 12345", display.label)
+    assertTrue(row.matchesSearchQuery(display.label, LibReferenceSearchLabels()))
+    assertFalse(row.matchesSearchQuery("99999", LibReferenceSearchLabels()))
+    assertEquals("6", display.count)
+  }
+
+  @Test
+  fun permissionRowsResolveOnlyTheLabelAndKeepTheirMembership() {
+    val item = LibReferenceItem("android.permission.CAMERA", null, setOf("one", "two"), PERMISSION)
+    val row = ReferenceRow.from(item, { error("Unexpected icon lookup") }, PermissionLabelResolver { "拍摄照片" })
+    assertSame(item.referredList, row.referredList)
+    assertFalse(row.showsAppIcons)
+    assertTrue(row.matchesSearchQuery("照片", LibReferenceSearchLabels()))
+    assertTrue(row.matchesSearchQuery("camera", LibReferenceSearchLabels()))
+  }
+
+  @Test
   fun collidingNamesChooseTheSamePreviewAfterInsertionRemovalAndReordering() = runBlocking {
     val names = listOf("AaAaAa", "AaAaBB", "AaBBAa", "AaBBBB", "BBAaAa").map { "same.sdk.$it" }
     assertEquals(1, names.map { it.hashCode() }.distinct().size)
@@ -453,10 +494,10 @@ class ComputeLibReferenceUseCaseTest {
     val useCase = ComputeLibReferenceUseCase(repository, EmptyRuleCatalog)
     val config = config(LibReferenceOptions.PACKAGES)
     var index = checkNotNull(useCase.buildIndex(config) {})
-    fun preview(current: ComputeLibReferenceUseCase.ReferenceIndex) = icons(
-      current.snapshotReferences().single().packageNames,
-      repository.getApplicationMap()
-    ).map { it.packageName }
+    fun preview(current: ComputeLibReferenceUseCase.ReferenceIndex): List<String> {
+      val lookup = icons.snapshot()
+      return lookup(current.snapshotReferences().single().packageNames).map { it.packageName }
+    }
     apps.add(0, target(names.first()))
     repeat(3) { step ->
       if (step == 1) apps.reverse()

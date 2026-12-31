@@ -267,7 +267,7 @@ class ProfileContractTest(unittest.TestCase):
 
     def test_every_profile_is_an_ordered_subset_and_union_preserves_full_coverage(self):
         combined = "smoke," + ",".join(sorted(core.profiles.DOMAINS))
-        for api, counts in ((29, (240, 44)), (37, (232, 126))):
+        for api, counts in ((29, (241, 45)), (37, (233, 127))):
             full = core.selectors(api)
             self.assertEqual(core.selectors(api, profile=combined), full)
             for shard, count in zip(("core", "detail"), counts):

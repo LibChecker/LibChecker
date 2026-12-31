@@ -48,6 +48,8 @@ COMMON = (
     "data.app.LocalAppDataSourceInstrumentedTest#removalDuringEnumerationSurvivesRefreshAndLeavesOldSnapshotIntact",
     "data.app.LocalAppDataSourceInstrumentedTest#failedLookupAndFailedFallbackKeepUnknownRowsAndPublishConfirmedChanges",
     "domain.snapshot.comparison.presentation.SnapshotComparisonViewModelInstrumentedTest",
+    "utils.extensions.FragmentArgumentsInstrumentedTest",
+    "domain.statistics.reference.ui.LibReferenceActionBarIconInstrumentedTest",
     "domain.statistics.reference.ui.LibReferenceAppsInstrumentedTest",
     "utils.extensions.PackageFeaturesTest",
     "data.statistics.PackageEvidenceInstrumentedTest#scansTwentyDexEntriesWithOneOpenAndStopsAtFirstCompleteMatch",

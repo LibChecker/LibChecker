@@ -15,8 +15,8 @@ import com.absinthe.libchecker.domain.home.ui.view.RecentVisitGroup
 import com.absinthe.libchecker.domain.rules.RuleCatalog
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.ruleChanges
-import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
+import com.absinthe.libchecker.domain.statistics.reference.resolveReferenceIcon
 import com.absinthe.libchecker.ui.home.RecentVisitItem
 import com.absinthe.libchecker.utils.extensions.dpToDimension
 import com.absinthe.libchecker.utils.extensions.getOrElseRecoverable

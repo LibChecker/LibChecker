@@ -23,6 +23,11 @@ and copy the APK metadata and baseline profiles into
 Use ordinary `assemble` for development. The normal and round launcher icons
 use adaptive XML on every supported Android version (API 26+).
 
+For Debug comparisons, start with empty APK output directories on both sides
+or repackage with `./gradlew :app:packageFossDebug --rerun :app:packageMarketDebug --rerun`.
+Incremental ZIP updates can leave large gaps between entries even when their
+contents are identical. Compare signed APK bytes and compressed DEX sizes separately.
+
 Check that resource shrinking preserves resource IDs, configurations, values,
 and bundled data with:
 

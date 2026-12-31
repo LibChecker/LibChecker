@@ -1,13 +1,14 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui.view
 
 import android.content.Context
-import android.content.pm.PackageInfo
 import android.graphics.Outline
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.appcompat.widget.AppCompatImageView
 import coil3.load
+import com.absinthe.libchecker.domain.statistics.reference.AndroidReferenceAppIcon
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceAppIcon
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.AViewGroup
 
@@ -29,7 +30,7 @@ class MultipleAppsIconView(context: Context) : AViewGroup(context) {
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
-  fun setIcons(packages: Iterable<PackageInfo>) {
+  fun setIcons(packages: Iterable<ReferenceAppIcon>) {
     if (icons.isNotEmpty()) {
       removeAllViews()
       icons.clear()
@@ -38,7 +39,7 @@ class MultipleAppsIconView(context: Context) : AViewGroup(context) {
     while (icons.size < 4 && iterator.hasNext()) {
       val icon = AppCompatImageView(context).also {
         it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        it.load(iterator.next())
+        it.load((iterator.next() as? AndroidReferenceAppIcon)?.info)
       }
       icons.add(icon)
       addView(icon)

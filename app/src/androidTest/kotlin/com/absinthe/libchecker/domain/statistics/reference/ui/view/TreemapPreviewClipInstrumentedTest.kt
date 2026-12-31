@@ -19,7 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.utils.OsUtils
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -42,7 +42,7 @@ class TreemapPreviewClipInstrumentedTest {
         val height = width / 2
         val apps = (1..6).map { "pkg$it" }.toSet()
         view.layout(0, 0, width, height * 2)
-        view.submitReferences((1..320).map { LibReference("lib$it", null, apps, NATIVE) })
+        view.submitReferences((1..320).map { ReferenceRow("lib$it", null, apps, NATIVE) })
         view.layout(0, 0, width, height)
         view.reflowForViewport()
         val field = LibReferenceTreemapView::class.java.getDeclaredField("filterAnimator").apply { isAccessible = true }
@@ -110,7 +110,7 @@ class TreemapPreviewClipInstrumentedTest {
         scenario.onActivity {
           assertEquals(width, view.width)
           assertEquals(height, view.height)
-          view.submitReferences((1..80).map { LibReference("Library $it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
+          view.submitReferences((1..80).map { ReferenceRow("Library $it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
           field("zoomFocusX").setFloat(view, width * 0.65f)
           field("zoomFocusY").setFloat(view, height * 0.65f)
           assertTrue(view.isHardwareAccelerated)
@@ -183,7 +183,7 @@ class TreemapPreviewClipInstrumentedTest {
           // Exercise the height-only path, followed by the final reflow and a filter
           // with both retained (opaque) and disappearing (translucent) tiles.
           val references = (1..284).map { index ->
-            LibReference("Library $index", null, (1..(index % 80 + 1)).map { "pkg$it" }.toSet(), NATIVE)
+            ReferenceRow("Library $index", null, (1..(index % 80 + 1)).map { "pkg$it" }.toSet(), NATIVE)
           }
           scenario.onActivity { view.submitReferences(references) }
           compareFrame("full")

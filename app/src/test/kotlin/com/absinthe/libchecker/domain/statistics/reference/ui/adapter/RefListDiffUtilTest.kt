@@ -2,7 +2,7 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.adapter
 
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PACKAGE
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -11,7 +11,7 @@ class RefListDiffUtilTest {
   @Test
   fun keepsReferenceIdentityAndDetectsMembershipChanges() {
     val diff = RefListDiffUtil()
-    val reference = LibReference("sample", null, linkedSetOf("one", "two"), NATIVE)
+    val reference = ReferenceRow("sample", null, linkedSetOf("one", "two"), NATIVE)
     val reordered = reference.copy(referredList = linkedSetOf("two", "one"))
     val replaced = reference.copy(referredList = setOf("one", "three"))
     val differentType = reference.copy(type = PACKAGE)

@@ -1,13 +1,10 @@
 package com.absinthe.libchecker.domain.statistics.reference.presentation
 
-import android.content.pm.PackageInfo
-import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.domain.app.repository.PackageListLoadException
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_MAP_RESULT
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_SUBMIT_RESULT
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItem
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.repository.PermissionLabelResolver
 import com.absinthe.libchecker.domain.statistics.reference.usecase.ComputeLibReferenceUseCase
 import com.absinthe.libchecker.domain.statistics.reference.usecase.GetLibReferenceConfigUseCase
@@ -34,7 +31,7 @@ class LibReferenceComputationController(
   private val updateLoadingState: (LibReferenceLoadingState) -> Unit
 ) {
   // Even identical rows complete a new request and must dismiss its loading state.
-  class Result(val rows: List<LibReference>, val config: ComputeLibReferenceUseCase.MatchConfig)
+  class Result(val rows: List<ReferenceRow>, val config: ComputeLibReferenceUseCase.MatchConfig)
 
   private val _libReference = MutableStateFlow<Result?>(null)
   val libReference = _libReference.asStateFlow()
@@ -129,11 +126,11 @@ class LibReferenceComputationController(
           currentCoroutineContext().ensureActive()
           publish(request) { updateLoadingState(LibReferenceLoadingState.Organizing()) }
           val refList = traceSuspendSection(TRACE_REFERENCE_MAP_RESULT) {
-            val packages = getLibReferenceIconPackagesUseCase.currentPackages()
+            val icons = getLibReferenceIconPackagesUseCase.snapshot()
             var lastProgress = 0
             items.mapIndexed { position, item ->
               currentCoroutineContext().ensureActive()
-              val reference = item.toLibReference(packages)
+              val reference = ReferenceRow.from(item, icons, permissionLabelResolver)
               currentCoroutineContext().ensureActive()
               val progress = ((position + 1).toLong() * 100 / items.size).toInt()
               if (progress != lastProgress) {
@@ -161,17 +158,6 @@ class LibReferenceComputationController(
         block()
       }
     }
-  }
-
-  private fun LibReferenceItem.toLibReference(packageInfoByName: Map<String, PackageInfo>): LibReference {
-    return LibReference(
-      libName,
-      rule,
-      referredList,
-      type,
-      iconPackages = getLibReferenceIconPackagesUseCase(referredList, packageInfoByName),
-      resolvedLabel = if (type == PERMISSION) permissionLabelResolver.resolve(libName) else null
-    )
   }
 
   class Factory(

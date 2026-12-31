@@ -1,5 +1,8 @@
 import com.android.build.api.dsl.ManagedVirtualDevice
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import com.google.firebase.crashlytics.buildtools.gradle.tasks.InjectMappingFileIdTask
+import com.google.firebase.crashlytics.buildtools.gradle.tasks.InjectVersionControlInfoTask
+import com.google.gms.googleservices.GoogleServicesTask
 
 plugins {
   alias(libs.plugins.android.application)
@@ -143,6 +146,18 @@ android {
 
 registerAppBoundaries(rulesBundleTestData)
 
+// Both plugins register resource producers for every flavor. A skipped task can still
+// expose its old output to the resource merger in an existing checkout.
+tasks.configureEach {
+  when {
+    this is GoogleServicesTask && name.startsWith("processFoss") -> outputDirectory
+    this is InjectMappingFileIdTask && name.startsWith("injectCrashlyticsMappingFileIdFoss") -> resourceDir
+    this is InjectVersionControlInfoTask && name.startsWith("injectCrashlyticsVersionControlInfoFoss") -> resourceDir
+    else -> return@configureEach
+  }.set(layout.buildDirectory.dir("generated/unusedFossResources/$name"))
+  enabled = false
+}
+
 androidComponents {
   onVariants { variant ->
     variant.outputs.forEach { output ->
@@ -176,6 +191,7 @@ dependencies {
   implementation(libs.androidX.appcompat)
   implementation(libs.androidX.appfunctions)
   implementation(libs.androidX.browser)
+  implementation(libs.androidX.collection)
   implementation(libs.androidX.constraintLayout)
   implementation(libs.androidX.core)
   implementation(libs.androidX.fragment)

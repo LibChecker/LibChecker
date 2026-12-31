@@ -188,7 +188,8 @@ class PackageEvidenceInstrumentedTest {
     val entered = CountDownLatch(1)
     val release = CountDownLatch(1)
     val reader = FutureTask {
-      sharedDexReadBudget.withEntry(1, {}) {
+      sharedDexReadBudget.Workspace().use { workspace ->
+        workspace.borrow(1) {}
         entered.countDown()
         release.await()
       }
@@ -198,7 +199,9 @@ class PackageEvidenceInstrumentedTest {
       assertTrue(entered.await(5, TimeUnit.SECONDS))
       // Release the competing reader only once we have waited. The test timeout
       // catches a leaked permit without assuming how many times the budget polls.
-      sharedDexReadBudget.withEntry(MAX_BUFFERED_DEX_BYTES, release::countDown) {
+      sharedDexReadBudget.Workspace().use { workspace ->
+        // Exercise the real allocation without requesting 64 MiB on small heaps.
+        workspace.borrow(sharedDexReadBudget.capacity.toLong(), release::countDown)
         // With all bytes reserved, a second scan must stop before opening an entry.
         val cancelAt = SystemClock.elapsedRealtime() + 100
         assertThrows(CancellationException::class.java) {

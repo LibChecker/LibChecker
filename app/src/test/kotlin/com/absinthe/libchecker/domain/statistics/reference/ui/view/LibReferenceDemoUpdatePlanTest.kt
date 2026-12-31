@@ -3,7 +3,7 @@ package com.absinthe.libchecker.domain.statistics.reference.ui.view
 import com.absinthe.libchecker.annotation.ACTIVITY
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.SERVICE
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,7 +65,7 @@ class LibReferenceDemoUpdatePlanTest {
     assertEquals("next", queue.offer("next"))
   }
 
-  private fun reference(name: String, type: Int) = LibReference(
+  private fun reference(name: String, type: Int) = ReferenceRow(
     libName = name,
     rule = null,
     referredList = emptySet(),

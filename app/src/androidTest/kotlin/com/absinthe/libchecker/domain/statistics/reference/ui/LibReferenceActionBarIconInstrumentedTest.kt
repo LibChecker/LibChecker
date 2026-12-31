@@ -1,9 +1,12 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.widget.Toolbar
+import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,7 +14,6 @@ import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.database.RulesRepository
 import com.absinthe.libchecker.domain.rules.iconRes
-import com.absinthe.libchecker.utils.UiUtils
 import com.absinthe.libchecker.utils.extensions.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -51,14 +53,35 @@ class LibReferenceActionBarIconInstrumentedTest {
         scenario.onActivity { icon = it.findViewById<Toolbar>(R.id.toolbar).logo }
         val currentIcon = icon
         if (currentIcon != null) {
-          assertTrue(UiUtils.drawablesAreEqual(expectedIcon, currentIcon))
+          assertTrue(drawablesAreEqual(expectedIcon, currentIcon))
           return@use
         }
         Thread.sleep(25)
       }
       scenario.onActivity {
-        assertTrue(UiUtils.drawablesAreEqual(expectedIcon, it.findViewById<Toolbar>(R.id.toolbar).logo))
+        assertTrue(drawablesAreEqual(expectedIcon, it.findViewById<Toolbar>(R.id.toolbar).logo))
       }
     }
+  }
+
+  private fun drawablesAreEqual(d1: Drawable?, d2: Drawable?): Boolean {
+    if (d1 == null || d2 == null) return d1 == d2
+    if (d1 === d2) return true
+
+    val bmp1 = d1.toBitmapSafely()
+    val bmp2 = d2.toBitmapSafely()
+
+    if (bmp1.width != bmp2.width || bmp1.height != bmp2.height) return false
+    return bmp1.sameAs(bmp2)
+  }
+
+  private fun Drawable.toBitmapSafely(): Bitmap {
+    val w = intrinsicWidth.takeIf { it > 0 } ?: 1
+    val h = intrinsicHeight.takeIf { it > 0 } ?: 1
+    val bitmap = createBitmap(w, h)
+    val canvas = Canvas(bitmap)
+    setBounds(0, 0, w, h)
+    draw(canvas)
+    return bitmap
   }
 }

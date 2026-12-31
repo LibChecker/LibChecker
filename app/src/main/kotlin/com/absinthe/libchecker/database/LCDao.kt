@@ -348,10 +348,6 @@ interface LCDao {
   suspend fun deleteDuplicateSnapshotItems(timestamps: List<Long>)
 
   @Transaction
-  @Query("DELETE FROM snapshot_table")
-  suspend fun deleteAllSnapshots()
-
-  @Transaction
   @Query("DELETE FROM snapshot_table WHERE timeStamp = :timestamp")
   suspend fun deleteSnapshots(timestamp: Long)
 
@@ -396,9 +392,6 @@ interface LCDao {
 
   @Upsert
   suspend fun insertSnapshotDiffs(items: List<SnapshotDiffStoringItem>)
-
-  @Update
-  suspend fun updateSnapshotDiff(item: SnapshotDiffStoringItem)
 
   @Query("DELETE FROM diff_table WHERE packageName = :packageName")
   suspend fun deleteSnapshotDiff(packageName: String)

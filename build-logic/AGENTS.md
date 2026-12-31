@@ -32,6 +32,10 @@ matching kapk tag first. A sibling source checkout never overrides the dependenc
   Local market release/minify checks must exclude
   `:app:uploadCrashlyticsMappingFileMarketRelease`; the existing task graph
   otherwise executes a mapping upload. See `docs/rules-data.md`.
+- When building the Market benchmark target locally, also exclude
+  `:app:uploadCrashlyticsMappingFileMarketBenchmark`. Keep Google Services
+  and Crashlytics resource generation scoped to Market. Check a previously
+  built FOSS checkout as well as fresh outputs when updating these plugins.
 - Release build: `./gradlew :app:assembleRelease -x :app:uploadCrashlyticsMappingFileMarketRelease`
 - Market R8 rule check when full signing is blocked:
   `./gradlew :app:minifyMarketReleaseWithR8 -x :app:uploadCrashlyticsMappingFileMarketRelease`

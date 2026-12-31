@@ -20,10 +20,10 @@ import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceListRenderState
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceMenuAction
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceMenuBottomSheetState
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
+import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceMenuAction
+import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceMenuBottomSheetState
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
 import com.absinthe.libchecker.ui.app.MenuOptionItemView
 import com.absinthe.libchecker.utils.extensions.dp
@@ -305,7 +305,7 @@ class LibReferenceMenuBSDView(
   }
 
   private fun animateSingleDemoInsertionIfPossible(
-    currentItems: List<LibReference>,
+    currentItems: List<ReferenceRow>,
     nextState: LibReferenceMenuBottomSheetState,
     transitionGeneration: Int
   ): Boolean {
@@ -367,7 +367,7 @@ class LibReferenceMenuBSDView(
     return true
   }
 
-  private fun preparePendingDemoInsertion(reference: LibReference, itemView: View) {
+  private fun preparePendingDemoInsertion(reference: ReferenceRow, itemView: View) {
     val pendingInsertion = pendingDemoInsertion ?: return
     if (!demoTransitionGate.isCurrent(pendingInsertion.generation)) return
     if (pendingInsertion.identity.first != reference.libName || pendingInsertion.identity.second != reference.type) return
@@ -464,7 +464,7 @@ class LibReferenceMenuBSDView(
   }
 
   private fun animateSingleDemoRemovalIfPossible(
-    currentItems: List<LibReference>,
+    currentItems: List<ReferenceRow>,
     nextState: LibReferenceMenuBottomSheetState,
     transitionGeneration: Int
   ): Boolean {
@@ -640,7 +640,7 @@ class LibReferenceMenuBSDView(
     demoDivider.alpha = 1f
   }
 
-  private fun demoItemsChanged(items: List<LibReference>): Boolean {
+  private fun demoItemsChanged(items: List<ReferenceRow>): Boolean {
     val currentItems = demoAdapter.data.toList()
     if (currentItems.size != items.size) return true
     return currentItems.zip(items).any { (current, next) ->

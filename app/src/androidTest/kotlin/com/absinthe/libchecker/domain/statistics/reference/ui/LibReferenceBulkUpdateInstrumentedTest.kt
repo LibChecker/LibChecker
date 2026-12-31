@@ -9,7 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -23,11 +23,11 @@ class LibReferenceBulkUpdateInstrumentedTest {
   @Test
   fun largeFilterReplacementDoesNotDispatchIndividualMoves() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val all = HashMap<String, LibReference>()
-    val filtered = HashMap<String, LibReference>()
+    val all = HashMap<String, ReferenceRow>()
+    val filtered = HashMap<String, ReferenceRow>()
     repeat(10_000) { index ->
       val name = "com.example.library$index.Component"
-      val reference = LibReference(name, null, setOf("app.one", "app.two"), NATIVE)
+      val reference = ReferenceRow(name, null, setOf("app.one", "app.two"), NATIVE)
       all[name] = reference
       if (index < 5_000) filtered[name] = reference
     }
@@ -136,5 +136,5 @@ class LibReferenceBulkUpdateInstrumentedTest {
     }
   }
 
-  private fun reference(index: Int) = LibReference("com.example.library$index.Component", null, setOf("app.one", "app.two"), NATIVE)
+  private fun reference(index: Int) = ReferenceRow("com.example.library$index.Component", null, setOf("app.one", "app.two"), NATIVE)
 }

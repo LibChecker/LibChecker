@@ -5,14 +5,24 @@ import java.util.concurrent.atomic.AtomicInteger
 
 private val nextCookie = AtomicInteger()
 
-// A coroutine may resume on another worker. Thread-local trace sections cannot span suspension.
-internal suspend inline fun <T> traceSuspendSection(name: String, crossinline block: suspend () -> T): T {
-  if (!OsUtils.atLeastQ() || !Trace.isEnabled()) return block()
+// Keep platform calls outside the inlined coroutine body.
+private fun beginTrace(name: String): Int? {
+  if (!OsUtils.atLeastQ() || !Trace.isEnabled()) return null
   val cookie = nextCookie.incrementAndGet()
   Trace.beginAsyncSection(name, cookie)
+  return cookie
+}
+
+private fun endTrace(name: String, cookie: Int) {
+  if (OsUtils.atLeastQ()) Trace.endAsyncSection(name, cookie)
+}
+
+// A coroutine may resume on another worker. Thread-local trace sections cannot span suspension.
+internal suspend inline fun <T> traceSuspendSection(name: String, crossinline block: suspend () -> T): T {
+  val cookie = beginTrace(name) ?: return block()
   return try {
     block()
   } finally {
-    Trace.endAsyncSection(name, cookie)
+    endTrace(name, cookie)
   }
 }

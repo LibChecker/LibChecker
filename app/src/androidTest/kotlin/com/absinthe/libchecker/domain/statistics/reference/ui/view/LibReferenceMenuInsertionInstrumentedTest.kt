@@ -8,7 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.domain.statistics.reference.model.buildLibReferenceMenuBottomSheetState
+import com.absinthe.libchecker.domain.statistics.reference.ui.buildLibReferenceMenuBottomSheetState
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
