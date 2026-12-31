@@ -55,6 +55,22 @@ private fun JavaClass.isDomainUi(): Boolean = name.startsWith(ROOT + "domain.") 
 
 private fun JavaClass.domainSlice(): String? = if (name.startsWith(ROOT + "domain.")) name.removePrefix(ROOT + "domain.").substringBefore('.') else null
 
+private const val REFERENCE = ROOT + "domain.statistics.reference."
+
+private val platformPackages = listOf(
+  "android.", "androidx.room", "androidx.compose.", "androidx.fragment.", "androidx.activity.",
+  "androidx.recyclerview.", "androidx.appcompat.", "com.google.android.material.", "top.yukonga.miuix.",
+  "com.absinthe.rulesbundle.", "com.absinthe.lc.rulesbundle.", "kotlinx.parcelize.", "coil3.",
+  "java.net.", "java.nio.", "java.text.", "java.time.", "java.util.zip.",
+  ROOT + "database.", ROOT + "services.", ROOT + "compat.", ROOT + "databinding."
+)
+
+private fun isPlatformType(name: String): Boolean = name == REFERENCE + "AndroidReferenceAppIcon" ||
+  name == ROOT + "R" || name == ROOT + "domain.rules.AndroidRuleIcon" ||
+  (name.startsWith("androidx.annotation.") && (name.endsWith("Res") || name.endsWith("ColorInt"))) ||
+  (name.startsWith("java.io.") && name != "java.io.Serializable") ||
+  platformPackages.any(name::startsWith)
+
 private fun violations(type: JavaClass): List<BoundaryViolation> {
   val transport = type.packageName == ROOT + "api"
   val networkContract = type.packageName == ROOT + "api.request" || type.packageName == ROOT + "api.bean"
@@ -73,6 +89,10 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
   val owner = type.name.substringBefore('$').removeSuffix("Kt")
   val useCase = domain && (".usecase." in type.name || owner.endsWith("UseCase"))
 
+  val presentation = domain && (
+    owner.endsWith("UiState") || owner.startsWith(REFERENCE + "model.") ||
+      owner.startsWith(REFERENCE + "presentation.") || owner.startsWith(REFERENCE + "repository.")
+    )
   val sourceSlice = type.domainSlice()
   val ioDispatcherViolation = if (controller) {
     type.accessesFromSelf.firstOrNull { access ->
@@ -100,6 +120,9 @@ private fun violations(type: JavaClass): List<BoundaryViolation> {
       )
     fun violation(code: String, detail: String) = BoundaryViolation(code, type.name, targetType, detail)
     when {
+      presentation && (isPlatformType(targetType) || edge.targetClass.isUiDependency()) ->
+        violation("ARCH-017", "Keep page state and shared reference models portable: ${edge.description}")
+
       domain && target.startsWith("com.absinthe.rulesbundle.") ->
         violation("ARCH-016", "Keep Rules Bundle types behind the Android adapter: ${edge.description}")
 
@@ -165,14 +188,15 @@ class ArchitectureTest {
     val classes = productionClasses(anchors)
     val export = ROOT + "domain.app.list.export."
     listOf("ExportReport", "LcApps", "ExportAppListUseCase").forEach { classes.get(export + it) }
-    val forbidden = listOf("android.", "androidx.room", "com.absinthe.rulesbundle.", "timber.", "retrofit2.", "okhttp3.", "java.net.")
+    val forbidden = listOf("timber.", "retrofit2.", "okhttp3.")
     val leaks = classes.filter { it.name.startsWith(ROOT) }.flatMap { type ->
       type.directDependenciesFromSelf.filter { edge ->
         val target = edge.targetClass.name
         val urlParser = type.simpleName == "JvmReferenceUrlKt" && target == "java.net.URI"
-        val platformExport = type.name.startsWith(export) &&
-          (target.startsWith("java.io.") || target.startsWith("java.text.") || target.startsWith(ROOT + "database."))
-        platformExport || (!urlParser && (forbidden.any(target::startsWith) || target == "java.io.Serializable"))
+        // Okio exceptions are typealiases on JVM. Wire also emits IOException on its adapter.
+        val archiveException = (type.name == ROOT + "snapshot.SnapshotArchive" || type.name.startsWith(ROOT + "protocol.Snapshot$")) &&
+          (target == "java.io.IOException" || target == "java.io.EOFException")
+        !urlParser && !archiveException && (isPlatformType(target.substringBefore('$')) || forbidden.any(target::startsWith) || target == "java.io.Serializable")
       }
     }
     assertTrue(leaks.isEmpty(), leaks.joinToString("\n"))
@@ -293,6 +317,12 @@ class ArchitectureTest {
     assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.activity.ComponentActivity" })
     assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.activity.result.ActivityResultLauncher" })
     assertTrue(errors.any { it.code == "ARCH-013" && it.target == "androidx.lifecycle.LifecycleOwner" })
+  }
+
+  @Test fun rejectsPlatformTypesInPageStateIncludingGenericArguments() {
+    val fixture = ClassFileImporter().importClass(Class.forName(ROOT + "domain.InvalidUiState"))
+    val targets = violations(fixture).filter { it.code == "ARCH-017" }.map { it.target }.toSet()
+    assertTrue(targets.containsAll(listOf("android.content.pm.PackageInfo", ROOT + "database.entity.LCItem", "java.io.File")), targets.toString())
   }
 
   @Test fun rejectsIoDispatcherInUi() {

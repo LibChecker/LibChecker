@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItemDisplay
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceFallbackIcon
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,7 +83,7 @@ class LibReferenceItemViewInstrumentedTest {
     italicLabel = false,
     libName = name,
     count = "123",
-    iconRes = R.drawable.ic_question,
+    icon = ReferenceFallbackIcon.UNKNOWN,
     iconContentDescription = "Jetpack",
     desaturateIcon = false,
     canOpenDetail = true,

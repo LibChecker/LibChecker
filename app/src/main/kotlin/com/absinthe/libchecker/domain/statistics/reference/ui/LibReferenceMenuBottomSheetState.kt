@@ -1,6 +1,5 @@
-package com.absinthe.libchecker.domain.statistics.reference.model
+package com.absinthe.libchecker.domain.statistics.reference.ui
 
-import android.content.pm.PackageInfo
 import com.absinthe.libchecker.R
 import com.absinthe.libchecker.annotation.ACTION
 import com.absinthe.libchecker.annotation.ACTION_IN_RULES
@@ -16,10 +15,12 @@ import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceAppIcon
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.ui.app.MenuOptionItem
 
 data class LibReferenceMenuBottomSheetState(
-  val demoItems: List<LibReference>,
+  val demoItems: List<ReferenceRow>,
   val colorfulRuleIcon: Boolean,
   val options: List<MenuOptionItem>
 )
@@ -34,7 +35,7 @@ sealed interface LibReferenceMenuAction {
 fun buildLibReferenceMenuBottomSheetState(
   currentOptions: Int,
   colorfulRuleIcon: Boolean = true,
-  demoIconPackages: List<PackageInfo> = emptyList()
+  demoIconPackages: List<ReferenceAppIcon> = emptyList()
 ): LibReferenceMenuBottomSheetState {
   return LibReferenceMenuBottomSheetState(
     demoItems = buildLibReferenceDemoItems(currentOptions, demoIconPackages),
@@ -61,8 +62,8 @@ fun buildLibReferenceMenuBottomSheetState(
 
 private fun buildLibReferenceDemoItems(
   currentOptions: Int,
-  demoIconPackages: List<PackageInfo>
-): List<LibReference> = buildList {
+  demoIconPackages: List<ReferenceAppIcon>
+): List<ReferenceRow> = buildList {
   if (currentOptions and LibReferenceOptions.NATIVE_LIBS > 0) {
     add(
       markedDemoReference(
@@ -177,8 +178,8 @@ private fun markedDemoReference(
   iconRes: Int,
   count: Int,
   ruleType: Int = type
-): LibReference {
-  return LibReference(
+): ReferenceRow {
+  return ReferenceRow(
     libName = libName,
     rule = RuleInfo(libName, ruleType, label, AndroidRuleIcon(iconRes, false)),
     referredList = demoReferredPackages(count),
@@ -190,9 +191,9 @@ private fun unmarkedDemoReference(
   libName: String,
   type: Int,
   count: Int,
-  iconPackages: List<PackageInfo> = emptyList()
-): LibReference {
-  return LibReference(
+  iconPackages: List<ReferenceAppIcon> = emptyList()
+): ReferenceRow {
+  return ReferenceRow(
     libName = libName,
     rule = null,
     referredList = demoReferredPackages(count),

@@ -19,7 +19,7 @@ import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.annotation.PROVIDER
 import com.absinthe.libchecker.annotation.RECEIVER
 import com.absinthe.libchecker.domain.statistics.reference.model.NativeLibraryCompanion
-import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
+import com.absinthe.libchecker.domain.statistics.reference.resolveReferenceIcon
 import com.absinthe.libchecker.utils.extensions.copyToClipboard
 import com.absinthe.libchecker.utils.extensions.dp
 import com.absinthe.libchecker.utils.extensions.getColorByAttr

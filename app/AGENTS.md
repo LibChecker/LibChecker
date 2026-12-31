@@ -56,8 +56,7 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   UI dependencies in use cases and APK, DEX, and ELF readers.
 - Rule lookups in domain flows go through `domain.rules.RuleCatalog`; do not
   import `database.RulesRepository` from `domain`. Use `RuleInfo` across features.
-  Keep the Bundle Parcelable conversion in `compat/BundleRule.kt` so existing
-  reference parcels keep their original layout.
+  Convert Bundle rules to `RuleInfo` in `compat/BundleRule.kt`.
 - UI controllers must not switch to `Dispatchers.IO`; keep suspend entry points
   main-safe and move IO into use cases or repositories.
 - `domain/app/` owns app-list use cases and repository/factory interfaces.
@@ -75,6 +74,11 @@ Read the sections relevant to the change. For managed emulators, screenshot base
   keys, while external rule icons use validated SVG files.
   Preserve unknown evidence through negation and chart grouping. Feature chart
   refreshes must compare actual inputs, not just a hash of the feature masks.
+- ARCH-017 checks domain `*UiState` classes and reference models, presentation
+  and repository contracts for platform dependencies. List and treemap share
+  `ReferenceRow` results. Navigate by reference name, label, type and package
+  names. Resolve drawable IDs on Android and prepare app icon previews only
+  for package and shared UID groups, never during view binding.
 - Keep Retrofit declarations and response handling in the `api` implementation.
   Inject plain `api.request` contracts into repositories. Keep retries and mirror
   selection in repositories, propagate cancellation, and enforce response limits

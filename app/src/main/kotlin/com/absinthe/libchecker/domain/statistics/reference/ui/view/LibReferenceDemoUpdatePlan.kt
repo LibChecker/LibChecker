@@ -1,6 +1,6 @@
 package com.absinthe.libchecker.domain.statistics.reference.ui.view
 
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 
 internal sealed interface LibReferenceDemoUpdatePlan {
 
@@ -46,8 +46,8 @@ internal class LibReferenceDemoTransitionQueue<T> {
 }
 
 internal fun planLibReferenceDemoUpdate(
-  currentItems: List<LibReference>,
-  nextItems: List<LibReference>
+  currentItems: List<ReferenceRow>,
+  nextItems: List<ReferenceRow>
 ): LibReferenceDemoUpdatePlan {
   if (currentItems.size == nextItems.size + 1) {
     currentItems.indices.forEach { removedIndex ->
@@ -68,7 +68,7 @@ internal fun planLibReferenceDemoUpdate(
   return LibReferenceDemoUpdatePlan.ApplyImmediately
 }
 
-private fun List<LibReference>.sameDemoSequence(other: List<LibReference>): Boolean {
+private fun List<ReferenceRow>.sameDemoSequence(other: List<ReferenceRow>): Boolean {
   return size == other.size && zip(other).all { (current, next) ->
     current.libName == next.libName && current.type == next.type
   }

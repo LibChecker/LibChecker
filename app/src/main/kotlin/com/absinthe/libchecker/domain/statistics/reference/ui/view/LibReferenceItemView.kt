@@ -12,6 +12,7 @@ import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.text.buildSpannedString
 import androidx.core.text.italic
 import com.absinthe.libchecker.R
+import com.absinthe.libchecker.domain.statistics.reference.drawableRes
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItemDisplay
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.utils.extensions.getDimensionPixelSize
@@ -55,7 +56,7 @@ class LibReferenceItemView(context: Context) : TextColumnRowView(context) {
 
   fun bind(display: LibReferenceItemDisplay, highlightText: String) {
     icon.apply {
-      setImageResource(display.iconRes)
+      setImageResource(display.icon.drawableRes)
       contentDescription = display.iconContentDescription
       importantForAccessibility = if (display.canOpenDetail) {
         View.IMPORTANT_FOR_ACCESSIBILITY_YES

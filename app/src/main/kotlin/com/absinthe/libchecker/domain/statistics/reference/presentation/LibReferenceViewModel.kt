@@ -9,9 +9,9 @@ import com.absinthe.libchecker.constant.options.withOption
 import com.absinthe.libchecker.domain.rules.RuleRevision
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.ruleChanges
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.model.matchesSearchQuery
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.usecase.BuildLibReferenceDetailDialogRequestUseCase
@@ -53,7 +53,7 @@ class LibReferenceViewModel(
         }
       }
     }
-  private var sourceRows: List<LibReference>? = null
+  private var sourceRows: List<ReferenceRow>? = null
   private val references = libReferenceComputationController.libReference
   private var observedThreshold = libReferenceSettingsRepository.threshold
   private var observedShowSystemApps = libReferenceSettingsRepository.showSystemApps

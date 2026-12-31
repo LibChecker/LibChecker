@@ -79,7 +79,7 @@ internal class ReferenceTreemapDelegate(
   fun render(state: LibReferenceUiState.Rows, animate: Boolean) {
     binding.treemap.isVisible = true
     binding.treemapEmpty.isVisible = state.references.isEmpty()
-    binding.treemap.submitReferences(state.references, animate, aggregateSmallReferences = state.query.isEmpty())
+    binding.treemap.submitReferences(state.references, animate, aggregateSmallReferences = state.aggregateSmallReferences)
   }
 
   fun dispose() {

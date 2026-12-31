@@ -17,7 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.NATIVE
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.utils.OsUtils
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -48,7 +48,7 @@ class TreemapFrameTimingTest {
         instrumentation.waitForIdleSync()
         for (count in listOf(80, 320)) {
           val references = (1..count).map { index ->
-            LibReference("Library $index rendering test", null, (1..(index % 80 + 6)).map { "pkg$it" }.toSet(), NATIVE)
+            ReferenceRow("Library $index rendering test", null, (1..(index % 80 + 6)).map { "pkg$it" }.toSet(), NATIVE)
           }
           scenario.onActivity {
             view.submitReferences(references)

@@ -35,9 +35,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.model.buildLibReferenceTreemapData
-import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
+import com.absinthe.libchecker.domain.statistics.reference.resolveReferenceIcon
 import com.absinthe.libchecker.utils.extensions.getColorByAttr
 import com.absinthe.libchecker.view.drawable.setG2Shape
 import com.google.android.material.R as MaterialR
@@ -48,7 +48,7 @@ class LibReferenceTreemapView @JvmOverloads constructor(
   attrs: AttributeSet? = null,
   private val zoomEnabled: Boolean = true
 ) : View(context, attrs) {
-  var onReferenceClick: (LibReference) -> Unit = {}
+  var onReferenceClick: (ReferenceRow) -> Unit = {}
   var colorfulRuleIcon: Boolean = true
     set(value) {
       if (field == value) return
@@ -59,7 +59,7 @@ class LibReferenceTreemapView @JvmOverloads constructor(
 
   private data class Cell(
     val id: String,
-    val reference: LibReference?,
+    val reference: ReferenceRow?,
     val bounds: RectF,
     val label: String,
     val lines: List<String>,
@@ -178,7 +178,7 @@ class LibReferenceTreemapView @JvmOverloads constructor(
     }
     IconStyle(drawable, background, foreground)
   }
-  private var references = emptyList<LibReference>()
+  private var references = emptyList<ReferenceRow>()
   private var aggregateSmallReferences = true
   private var items = buildLibReferenceTreemapData(references).associateBy { it.id }
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -342,7 +342,7 @@ class LibReferenceTreemapView @JvmOverloads constructor(
     filterCells = emptyList()
   }
 
-  fun submitReferences(references: List<LibReference>, animate: Boolean = false, aggregateSmallReferences: Boolean = true) {
+  fun submitReferences(references: List<ReferenceRow>, animate: Boolean = false, aggregateSmallReferences: Boolean = true) {
     if (this.references == references && this.aggregateSmallReferences == aggregateSmallReferences) return
     val previous = if (filterCells.isEmpty()) cells.map { it to 1f } else filterCells.map { it.rendered.copy(bounds = RectF(it.rendered.bounds)) to it.alpha }
     this.references = references.toList()

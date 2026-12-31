@@ -1,19 +1,9 @@
 -dontusemixedcaseclassnames
 -verbose
 
-# Preserve some attributes that may be required for reflection.
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
-
-# We want to keep methods in Activity that could be used in the XML attribute onClick.
-# -keepclassmembers class * extends android.app.Activity {
-#     public void *(android.view.View);
-# }
-
-# Preserve annotated Javascript interface methods.
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
-}
-
+# android-defaults.keep covers signatures, nested classes and JavaScript interfaces.
+-keepattributes *Annotation*,SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
 -dontwarn javax.annotation.**
 -dontwarn org.xmlpull.v1.XmlPullParser
@@ -27,12 +17,6 @@
 -assumenosideeffects class java.util.Objects {
     ** requireNonNull(...);
 }
-
-# Gson uses generic type information stored in a class file when working with fields. Proguard
-# removes such information by default, so configure it to keep all of it.
--keepattributes Signature,InnerClasses
--keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute SourceFile
 
 # R8 full mode
 # FragmentFactory calls these constructors by reflection, including class-based transactions.

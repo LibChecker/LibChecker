@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.database.sqlite.SQLiteDatabase
-import android.os.Parcel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.absinthe.libchecker.annotation.ACTION
@@ -19,25 +18,20 @@ import com.absinthe.libchecker.api.request.NetworkFailure
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.data.rules.RuleBundleStore.Companion.sha256
 import com.absinthe.libchecker.database.RulesRepository
-import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.ReferenceRuleQuery
 import com.absinthe.libchecker.domain.rules.RuleBundleArtifact
 import com.absinthe.libchecker.domain.rules.RuleBundleManifest
 import com.absinthe.libchecker.domain.rules.RuleBundleMetadata
-import com.absinthe.libchecker.domain.rules.RuleInfo
 import com.absinthe.libchecker.domain.rules.RuleSettingsRepository
 import com.absinthe.libchecker.domain.rules.iconRes
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.utils.JsonUtil
 import com.absinthe.libchecker.utils.elf.NativeLibraryAnalyzer
 import com.absinthe.rulesbundle.LCRules
-import com.absinthe.rulesbundle.Rule as BundleRule
 import com.absinthe.rulesbundle.RuleReader
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
-import kotlinx.parcelize.parcelableCreator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
@@ -52,35 +46,8 @@ class InstalledRulesBundleTest {
   @get:Rule
   val temporary = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
 
-  @Test fun referenceParcelsKeepTheBundleRuleLayoutForHitsAndMisses() {
-    assertEquals(com.absinthe.rulesbundle.ACTION, ACTION_IN_RULES)
-    val rule = BundleRule("sdk.Action", ACTION_IN_RULES, "SDK", 42, "https://example.org/docs", "sdk.*", true)
-    for (legacy in listOf(rule, null)) {
-      val old = Parcel.obtain()
-      val current = Parcel.obtain()
-      try {
-        old.writeString("sdk.Action")
-        old.writeParcelable(legacy, 0)
-        old.writeInt(1)
-        old.writeString("example.app")
-        old.writeInt(ACTION)
-        old.writeString("Label")
-        old.setDataPosition(0)
-        val restored = parcelableCreator<LibReference>().createFromParcel(old)
-        val expected = legacy?.let { RuleInfo("sdk.Action", ACTION_IN_RULES, "SDK", AndroidRuleIcon(42, true), "https://example.org/docs", "sdk.*") }
-        assertEquals(expected, restored.rule)
-        assertEquals(setOf("example.app"), restored.referredList)
-        assertEquals("Label", restored.resolvedLabel)
-        restored.writeToParcel(current, 0)
-        org.junit.Assert.assertArrayEquals(old.marshall(), current.marshall())
-      } finally {
-        old.recycle()
-        current.recycle()
-      }
-    }
-  }
-
   @Test fun batchAndSingleLookupsPreserveActiveCatalogResults() = runBlocking {
+    assertEquals(com.absinthe.rulesbundle.ACTION, ACTION_IN_RULES)
     val queries = listOf(
       ReferenceRuleQuery("libflutter.so", NATIVE),
       ReferenceRuleQuery("com.tencent.android.tpush.service.XGVipPushService", SERVICE),

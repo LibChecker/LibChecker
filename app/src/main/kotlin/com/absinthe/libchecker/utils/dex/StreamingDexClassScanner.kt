@@ -188,20 +188,6 @@ internal object StreamingDexClassScanner {
   }
 
   /** Finds exact string constants while retaining only the DEX string offset table in memory. */
-  fun findStrings(
-    inputStream: InputStream,
-    stringPatterns: List<String>,
-    stopAfterMatches: Int = stringPatterns.size,
-    entrySize: Long? = null,
-    checkCancelled: () -> Unit = {}
-  ): List<String> = findStringMatches(
-    inputStream = inputStream,
-    stringPatterns = stringPatterns,
-    stopAfterMatches = stopAfterMatches,
-    entrySize = entrySize,
-    checkCancelled = checkCancelled
-  ).matches
-
   fun findStringMatches(
     inputStream: InputStream,
     stringPatterns: List<String>,

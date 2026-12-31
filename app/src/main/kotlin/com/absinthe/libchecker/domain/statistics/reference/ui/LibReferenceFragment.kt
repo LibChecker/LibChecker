@@ -24,14 +24,14 @@ import com.absinthe.libchecker.domain.statistics.chart.ui.ChartActivity
 import com.absinthe.libchecker.domain.statistics.reference.TRACE_REFERENCE_RESULT_TO_FIRST_LAYOUT
 import com.absinthe.libchecker.domain.statistics.reference.beginReferenceAsyncSection
 import com.absinthe.libchecker.domain.statistics.reference.endReferenceAsyncSection
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceAction
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceListRenderState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceLoadingState
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceSearchLabels
-import com.absinthe.libchecker.domain.statistics.reference.model.resolveReferenceIcon
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceUiState
 import com.absinthe.libchecker.domain.statistics.reference.presentation.LibReferenceViewModel
+import com.absinthe.libchecker.domain.statistics.reference.resolveReferenceIcon
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LIB_REFERENCE_PROVIDER
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.LibReferenceAdapter
 import com.absinthe.libchecker.domain.statistics.reference.ui.adapter.MULTIPLE_APPS_ICON_PROVIDER
@@ -333,7 +333,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
     }
   }
 
-  private fun showLibReferenceDetail(ref: LibReference) {
+  private fun showLibReferenceDetail(ref: ReferenceRow) {
     val context = (context as? BaseActivity<*>) ?: return
     viewLifecycleOwner.lifecycleScope.launch {
       val request = libReferenceViewModel.buildDetailDialogRequest(ref.libName, ref.type) ?: return@launch
@@ -414,7 +414,7 @@ class LibReferenceFragment : BaseListControllerFragment<FragmentLibReferenceBind
     )
   }
 
-  private fun openReferenceApps(item: LibReference) {
+  private fun openReferenceApps(item: ReferenceRow) {
     activity?.findViewById<View>(androidx.appcompat.R.id.search_src_text)?.clearFocus()
     activity?.launchLibReferencePage(
       item.libName,

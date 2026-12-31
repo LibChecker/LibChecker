@@ -5,13 +5,11 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.absinthe.libchecker.R
-import com.absinthe.libchecker.annotation.PACKAGE
-import com.absinthe.libchecker.annotation.SHARED_UID
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceAction
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceItemDisplay
 import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceListRenderState
 import com.absinthe.libchecker.domain.statistics.reference.model.MultipleAppsIconItemDisplay
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.model.canOpenDetail
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.LibReferenceItemView
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.MultipleAppsIconItemView
@@ -25,11 +23,11 @@ const val MULTIPLE_APPS_ICON_PROVIDER = 1
 
 class LibReferenceAdapter(
   private val allowDetailAction: Boolean = true,
-  private val onItemBound: (LibReference, View) -> Unit = { _, _ -> },
+  private val onItemBound: (ReferenceRow, View) -> Unit = { _, _ -> },
   // Full statistics replacements avoid quadratic move processing; only the small menu demo uses diffs.
   diffUpdates: Boolean = false,
   private val onAction: (LibReferenceAction) -> Unit
-) : BaseQuickAdapter<LibReference, BaseViewHolder>(diffCallback = if (diffUpdates) RefListDiffUtil() else null) {
+) : BaseQuickAdapter<ReferenceRow, BaseViewHolder>(diffCallback = if (diffUpdates) RefListDiffUtil() else null) {
 
   private var renderState = LibReferenceListRenderState()
   private val integerFormat by lazy { NumberFormat.getIntegerInstance() }
@@ -42,11 +40,8 @@ class LibReferenceAdapter(
     renderState = state
   }
 
-  override fun getItemViewType(position: Int, list: List<LibReference>): Int {
-    return when (list[position].type) {
-      PACKAGE, SHARED_UID -> MULTIPLE_APPS_ICON_PROVIDER
-      else -> LIB_REFERENCE_PROVIDER
-    }
+  override fun getItemViewType(position: Int, list: List<ReferenceRow>): Int {
+    return if (list[position].showsAppIcons) MULTIPLE_APPS_ICON_PROVIDER else LIB_REFERENCE_PROVIDER
   }
 
   override fun onCreateDefViewHolder(parent: ViewGroup, viewType: Int): BaseViewHolder {
@@ -59,7 +54,7 @@ class LibReferenceAdapter(
     return BaseViewHolder(view)
   }
 
-  override fun convert(holder: BaseViewHolder, item: LibReference) {
+  override fun convert(holder: BaseViewHolder, item: ReferenceRow) {
     val state = renderState
     when (val view = holder.itemView) {
       is LibReferenceItemView -> {
@@ -87,13 +82,11 @@ class LibReferenceAdapter(
       }
 
       is MultipleAppsIconItemView -> {
-        val sharedUid = item.iconPackages.firstNotNullOfOrNull { it.applicationInfo?.uid }
         view.bind(
           display = MultipleAppsIconItemDisplay.create(
             reference = item,
             notMarkedLabel = notMarkedLabel,
             packageLabel = packageLabel,
-            sharedUidLabel = sharedUid?.let { "UID $it" } ?: "UID",
             labelSuffix = state.labelSuffix
           ),
           highlightText = state.highlightText

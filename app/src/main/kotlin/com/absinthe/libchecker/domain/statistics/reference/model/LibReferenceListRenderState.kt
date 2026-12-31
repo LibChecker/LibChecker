@@ -8,6 +8,6 @@ data class LibReferenceListRenderState(
 
 sealed interface LibReferenceAction {
   data class DetailIconClicked(
-    val reference: LibReference
+    val reference: ReferenceRow
   ) : LibReferenceAction
 }

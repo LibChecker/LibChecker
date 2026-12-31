@@ -5,8 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import com.absinthe.libchecker.constant.Constants
 import com.absinthe.libchecker.constant.options.withOption
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReferenceMenuAction
-import com.absinthe.libchecker.domain.statistics.reference.model.buildLibReferenceMenuBottomSheetState
+import com.absinthe.libchecker.domain.statistics.reference.AndroidReferenceAppIcon
 import com.absinthe.libchecker.domain.statistics.reference.ui.view.LibReferenceMenuBSDView
 import com.absinthe.libchecker.ui.base.BaseBottomSheetViewDialogFragment
 import com.absinthe.libchecker.utils.Telemetry
@@ -22,10 +21,12 @@ class LibReferenceMenuBSDFragment : BaseBottomSheetViewDialogFragment<LibReferen
 
   private val demoIconPackages by lazy {
     listOf(
-      PackageInfo().apply {
-        packageName = requireContext().packageName
-        applicationInfo = ApplicationInfo(requireContext().applicationInfo)
-      }
+      AndroidReferenceAppIcon(
+        PackageInfo().apply {
+          packageName = requireContext().packageName
+          applicationInfo = ApplicationInfo(requireContext().applicationInfo)
+        }
+      )
     )
   }
 

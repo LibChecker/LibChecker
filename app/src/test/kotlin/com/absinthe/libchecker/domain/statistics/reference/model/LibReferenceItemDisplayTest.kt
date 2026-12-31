@@ -8,6 +8,7 @@ import com.absinthe.libchecker.annotation.PERMISSION
 import com.absinthe.libchecker.annotation.SHARED_UID
 import com.absinthe.libchecker.domain.rules.AndroidRuleIcon
 import com.absinthe.libchecker.domain.rules.RuleInfo
+import com.absinthe.libchecker.domain.statistics.reference.drawableRes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,7 +27,7 @@ class LibReferenceItemDisplayTest {
     val rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false))
 
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "libsample.so",
         rule = rule,
         referredList = setOf("one", "two"),
@@ -43,7 +44,7 @@ class LibReferenceItemDisplayTest {
     assertFalse(display.italicLabel)
     assertEquals("libsample.so", display.libName)
     assertEquals("2", display.count)
-    assertEquals(42, display.iconRes)
+    assertEquals(42, display.icon.drawableRes)
     assertEquals("Sample SDK", display.iconContentDescription)
     assertEquals(!rule.isSimpleColorIcon, display.desaturateIcon)
     assertTrue(display.canOpenDetail)
@@ -52,7 +53,7 @@ class LibReferenceItemDisplayTest {
 
   @Test
   fun disablesDetailActionForNonInteractiveDemoDisplay() {
-    val reference = LibReference(
+    val reference = ReferenceRow(
       libName = "libsample.so",
       rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false)),
       referredList = setOf("one"),
@@ -77,7 +78,7 @@ class LibReferenceItemDisplayTest {
   @Test
   fun appendsLabelSuffixToReferenceDisplay() {
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "libsample.so",
         rule = RuleInfo("libsample.so", NATIVE, "Sample SDK", AndroidRuleIcon(42, false)),
         referredList = setOf("one"),
@@ -98,7 +99,7 @@ class LibReferenceItemDisplayTest {
   @Test
   fun buildsAndroidPermissionDisplayWithPermissionLabel() {
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "android.permission.CAMERA",
         rule = null,
         referredList = setOf("one"),
@@ -114,7 +115,7 @@ class LibReferenceItemDisplayTest {
 
     assertEquals("Camera", display.label)
     assertFalse(display.italicLabel)
-    assertEquals(com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android, display.iconRes)
+    assertEquals(com.absinthe.lc.rulesbundle.R.drawable.ic_lib_android, display.icon.drawableRes)
     assertEquals("android.permission.CAMERA", display.iconContentDescription)
     assertFalse(display.desaturateIcon)
     assertFalse(display.canOpenDetail)
@@ -127,7 +128,7 @@ class LibReferenceItemDisplayTest {
   @Test
   fun buildsUnknownPermissionDisplayWithPermissionFallbackLabel() {
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "com.example.permission.UNKNOWN",
         rule = null,
         referredList = setOf("one"),
@@ -152,7 +153,7 @@ class LibReferenceItemDisplayTest {
   fun buildsPermissionDisplayWithFallbackWhenLabelMatchesPermissionName() {
     val permissionName = "android.permission.INTERNET"
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = permissionName,
         rule = null,
         referredList = setOf("one"),
@@ -173,7 +174,7 @@ class LibReferenceItemDisplayTest {
   @Test
   fun buildsMetadataDisplayWithMetadataLabel() {
     val display = LibReferenceItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "com.example.feature",
         rule = null,
         referredList = setOf("one"),
@@ -188,22 +189,21 @@ class LibReferenceItemDisplayTest {
 
     assertEquals("Metadata", display.label)
     assertFalse(display.italicLabel)
-    assertEquals(R.drawable.ic_question, display.iconRes)
+    assertEquals(R.drawable.ic_question, display.icon.drawableRes)
     assertEquals("Metadata, com.example.feature, 1", display.contentDescription)
   }
 
   @Test
   fun buildsPackageGroupDisplayWithWildcardSuffix() {
     val display = MultipleAppsIconItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "com.example",
         rule = null,
         referredList = setOf("one", "two"),
         type = PACKAGE
       ),
       notMarkedLabel = "Not marked",
-      packageLabel = "Package",
-      sharedUidLabel = "UID 1000"
+      packageLabel = "Package"
     )
 
     assertEquals("Package", display.label)
@@ -217,7 +217,7 @@ class LibReferenceItemDisplayTest {
   @Test
   fun appendsLabelSuffixToMultipleAppsDisplay() {
     val display = MultipleAppsIconItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "com.example",
         rule = null,
         referredList = setOf("one"),
@@ -225,7 +225,6 @@ class LibReferenceItemDisplayTest {
       ),
       notMarkedLabel = "Not marked",
       packageLabel = "Package",
-      sharedUidLabel = "UID 1000",
       labelSuffix = "(Example)"
     )
 
@@ -236,15 +235,18 @@ class LibReferenceItemDisplayTest {
   @Test
   fun buildsSharedUidDisplayWithUidValueInLabel() {
     val display = MultipleAppsIconItemDisplay.create(
-      reference = LibReference(
+      reference = ReferenceRow(
         libName = "android.uid.system",
         rule = null,
         referredList = setOf("one", "two"),
-        type = SHARED_UID
+        type = SHARED_UID,
+        iconPackages = listOf(object : ReferenceAppIcon {
+          override val packageName = "one"
+          override val uid = 1000
+        })
       ),
       notMarkedLabel = "Not marked",
-      packageLabel = "Package",
-      sharedUidLabel = "UID 1000"
+      packageLabel = "Package"
     )
 
     assertEquals("UID 1000", display.label)
@@ -256,7 +258,7 @@ class LibReferenceItemDisplayTest {
 
   @Test
   fun searchesResolvedPermissionLabel() {
-    val reference = LibReference(
+    val reference = ReferenceRow(
       libName = "android.permission.CAMERA",
       rule = null,
       referredList = setOf("one"),
@@ -269,19 +271,19 @@ class LibReferenceItemDisplayTest {
 
   @Test
   fun searchesVisibleCategoryLabels() {
-    val metadata = LibReference(
+    val metadata = ReferenceRow(
       libName = "com.example.feature",
       rule = null,
       referredList = setOf("one"),
       type = METADATA
     )
-    val packageGroup = LibReference(
+    val packageGroup = ReferenceRow(
       libName = "com.example",
       rule = null,
       referredList = setOf("one"),
       type = PACKAGE
     )
-    val sharedUid = LibReference(
+    val sharedUid = ReferenceRow(
       libName = "android.uid.system",
       rule = null,
       referredList = setOf("one"),

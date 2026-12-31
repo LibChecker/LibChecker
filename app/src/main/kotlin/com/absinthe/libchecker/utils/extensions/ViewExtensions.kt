@@ -197,7 +197,6 @@ fun View.isRtl(): Boolean {
   return layoutDirection == View.LAYOUT_DIRECTION_RTL
 }
 
-fun View?.visibleWidth() = if (this != null && isVisible) measuredWidth else 0
 fun View?.visibleHeight() = if (this != null && isVisible) measuredHeight else 0
 
 /**

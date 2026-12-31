@@ -30,11 +30,11 @@ import com.absinthe.libchecker.constant.options.LibReferenceOptions
 import com.absinthe.libchecker.domain.app.list.ui.AdvancedMenuBSDFragment
 import com.absinthe.libchecker.domain.home.ui.MainActivity
 import com.absinthe.libchecker.domain.snapshot.track.ui.TrackActivity
-import com.absinthe.libchecker.domain.statistics.reference.model.LibReference
-import com.absinthe.libchecker.domain.statistics.reference.model.buildLibReferenceMenuBottomSheetState
+import com.absinthe.libchecker.domain.statistics.reference.model.ReferenceRow
 import com.absinthe.libchecker.domain.statistics.reference.repository.LibReferenceSettingsRepository
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceFragment
 import com.absinthe.libchecker.domain.statistics.reference.ui.LibReferenceMenuBSDFragment
+import com.absinthe.libchecker.domain.statistics.reference.ui.buildLibReferenceMenuBottomSheetState
 import com.absinthe.libchecker.ui.app.BottomSheetRecyclerView
 import com.absinthe.libchecker.ui.base.ThemeTransitionController
 import com.google.android.material.navigation.NavigationBarView
@@ -56,7 +56,7 @@ class LibReferenceTreemapInstrumentedTest {
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
         view.layout(0, 0, 600, 900)
-        view.submitReferences((1..80).map { LibReference("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
+        view.submitReferences((1..80).map { ReferenceRow("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
         fun field(name: String) = LibReferenceTreemapView::class.java.getDeclaredField(name).apply { isAccessible = true }
         val originalCells = field("cells").get(view)
         var clicks = 0
@@ -95,7 +95,7 @@ class LibReferenceTreemapInstrumentedTest {
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
         view.layout(0, 0, 600, 900)
-        view.submitReferences((1..80).map { LibReference("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
+        view.submitReferences((1..80).map { ReferenceRow("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) })
         fun field(name: String) = LibReferenceTreemapView::class.java.getDeclaredField(name).apply { isAccessible = true }
         val history = field("zoomHistory").get(view) as List<*>
         fun scroll(amount: Float) {
@@ -143,7 +143,7 @@ class LibReferenceTreemapInstrumentedTest {
       scenario.onActivity { activity ->
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
-        val references = (1..40).map { LibReference("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
+        val references = (1..40).map { ReferenceRow("lib$it", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
         view.layout(0, 0, 1200, 500)
         view.submitReferences(references)
         view.layout(0, 0, 1200, 70)
@@ -173,7 +173,7 @@ class LibReferenceTreemapInstrumentedTest {
       scenario.onActivity { activity ->
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
-        view.submitReferences(listOf(LibReference("test", null, (1..10).map { "pkg$it" }.toSet(), NATIVE)))
+        view.submitReferences(listOf(ReferenceRow("test", null, (1..10).map { "pkg$it" }.toSet(), NATIVE)))
         val animatorField = LibReferenceTreemapView::class.java.getDeclaredField("contentFadeAnimator").apply { isAccessible = true }
         val cellsField = LibReferenceTreemapView::class.java.getDeclaredField("cells").apply { isAccessible = true }
         fun opacity(): Float {
@@ -207,7 +207,7 @@ class LibReferenceTreemapInstrumentedTest {
       scenario.onActivity { activity ->
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
-        val references = listOf(LibReference("libsmall.so", null, setOf("pkg"), NATIVE))
+        val references = listOf(ReferenceRow("libsmall.so", null, setOf("pkg"), NATIVE))
         val itemsField = LibReferenceTreemapView::class.java.getDeclaredField("items").apply { isAccessible = true }
         fun ids() = (itemsField.get(view) as Map<*, *>).keys
         view.submitReferences(references)
@@ -228,8 +228,8 @@ class LibReferenceTreemapInstrumentedTest {
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
         view.layout(0, 0, 600, 900)
-        val large = LibReference("large", null, (1..30).map { "pkg$it" }.toSet(), NATIVE)
-        val small = (1..100).map { LibReference("lib$it", null, setOf("a", "b", "c"), NATIVE) }
+        val large = ReferenceRow("large", null, (1..30).map { "pkg$it" }.toSet(), NATIVE)
+        val small = (1..100).map { ReferenceRow("lib$it", null, setOf("a", "b", "c"), NATIVE) }
         view.submitReferences(small + large)
         val provider = checkNotNull(view.accessibilityNodeProvider)
         val other = checkNotNull(provider.createAccessibilityNodeInfo(1))
@@ -298,7 +298,7 @@ class LibReferenceTreemapInstrumentedTest {
     }
   }
 
-  private fun reference(name: String, count: Int) = LibReference(name, null, (1..count).map { "pkg$it" }.toSet(), NATIVE)
+  private fun reference(name: String, count: Int) = ReferenceRow(name, null, (1..count).map { "pkg$it" }.toSet(), NATIVE)
 
   private fun LibReferenceTreemapView.assertBoundedReflow() {
     val field = LibReferenceTreemapView::class.java.getDeclaredField("filterAnimator").apply { isAccessible = true }
@@ -336,7 +336,7 @@ class LibReferenceTreemapInstrumentedTest {
       scenario.onActivity { activity ->
         val view = LibReferenceTreemapView(activity)
         activity.setContentView(view)
-        val references = (1..8).map { LibReference("lib$it.so", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
+        val references = (1..8).map { ReferenceRow("lib$it.so", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
         view.submitReferences(references)
         view.layout(0, 0, 600, 900)
         val field = LibReferenceTreemapView::class.java.getDeclaredField("filterAnimator").apply { isAccessible = true }
@@ -368,7 +368,7 @@ class LibReferenceTreemapInstrumentedTest {
           }
           val view = LibReferenceTreemapView(android.view.ContextThemeWrapper(activity.createConfigurationContext(configuration), com.google.android.material.R.style.Theme_Material3_DayNight))
           activity.setContentView(view)
-          view.submitReferences(listOf(LibReference("libtest.so", null, (1..10).map { "pkg$it" }.toSet(), NATIVE)))
+          view.submitReferences(listOf(ReferenceRow("libtest.so", null, (1..10).map { "pkg$it" }.toSet(), NATIVE)))
           val width = if (landscape) 900 else 600
           val height = if (landscape) 600 else 900
           view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
@@ -411,7 +411,7 @@ class LibReferenceTreemapInstrumentedTest {
     ActivityScenario.launch(TrackActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
         val view = LibReferenceTreemapView(activity)
-        val references = (1..8).map { LibReference("lib$it.so", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
+        val references = (1..8).map { ReferenceRow("lib$it.so", null, (1..(it + 5)).map { n -> "pkg$n" }.toSet(), NATIVE) }
         view.submitReferences(references)
         view.layout(0, 0, 600, 900)
         fun field(name: String) = LibReferenceTreemapView::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -747,10 +747,10 @@ class LibReferenceTreemapInstrumentedTest {
       Intent(instrumentation.targetContext, TrackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
     lateinit var view: LibReferenceTreemapView
-    var selected: LibReference? = null
+    var selected: ReferenceRow? = null
     val references = listOf(
-      LibReference("liblarge.so", null, (1..9).map { "app$it" }.toSet(), NATIVE),
-      LibReference("libsmall.so", null, (1..6).map { "app$it" }.toSet(), NATIVE)
+      ReferenceRow("liblarge.so", null, (1..9).map { "app$it" }.toSet(), NATIVE),
+      ReferenceRow("libsmall.so", null, (1..6).map { "app$it" }.toSet(), NATIVE)
     )
     try {
       instrumentation.runOnMainSync {
@@ -800,7 +800,7 @@ class LibReferenceTreemapInstrumentedTest {
           assertFalse(view.canScrollHorizontally(direction))
         }
         selected = null
-        view.submitReferences(listOf(LibReference("small", null, setOf("a", "b", "c"), NATIVE)))
+        view.submitReferences(listOf(ReferenceRow("small", null, setOf("a", "b", "c"), NATIVE)))
         val otherNode = checkNotNull(provider.createAccessibilityNodeInfo(0))
         assertEquals(activity.getString(R.string.lib_reference_other_description, 1, 3L), otherNode.contentDescription)
         assertFalse(otherNode.isClickable)
